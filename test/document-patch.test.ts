@@ -894,6 +894,29 @@ describe("DocumentStream", () => {
     );
   });
 
+  it("asks for the whole document each time that it has lost it", async () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    let current = withObjects("a");
+    const { stream, shown, asked } = streamed(async () =>
+      feed.whole(window, current, { tab: 1 }),
+    );
+    const step = async (...ids: string[]) => {
+      current = withObjects(...ids);
+      stream.take(feed.message(window, current, { tab: 1 }));
+      await settled();
+    };
+    await step("a");
+    // The tab closed and opened again, twice: a step on it comes as a patch on a
+    // document that the window no longer has.
+    for (const [times, id] of ["b", "c"].entries()) {
+      stream.forget(1);
+      await step("a", id);
+      assert.equal(asked.length, times + 1);
+      assert.deepEqual(Object.keys(shown.at(-1)?.[0].objects ?? {}), ["a", id]);
+    }
+  });
+
   it("asks again at the next step where the main process didn't answer", async () => {
     const first = withObjects("a");
     const main = mainProcess(first);

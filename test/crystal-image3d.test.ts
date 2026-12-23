@@ -188,6 +188,11 @@ describe("the input of TripoSR", () => {
     );
     const red = row.filter((green) => green < 0.25).length;
     assert.ok(Math.abs(red - 0.85 * TRIPOSR_SIZE) < 4, `${red} red pixels`);
+    const [first, last] = [
+      row.findIndex((green) => green < 0.25),
+      row.findLastIndex((green) => green < 0.25),
+    ];
+    assert.ok(Math.abs(first - 38) < 8 && Math.abs(last - 473) < 8);
   });
 
   it("makes a large picture smaller, each pixel counted", () => {
@@ -288,6 +293,43 @@ describe("the field of a model", () => {
     assert.ok((field.level[0] as number) < 0);
   });
 
+  it("holds what the model says at every point near its surface, however fine the surface is", async () => {
+    // A ball with a wave on it that the coarse grid alone would lose.
+    const level = (x: number, y: number, z: number) =>
+      0.45 - Math.hypot(x, y, z) + 0.05 * Math.sin(14 * x) * Math.sin(11 * y);
+    const steps = { coarse: 12, fine: 3, chunk: 400 };
+    const { side, level: levels } = await sampleField(
+      async (points) =>
+        Float32Array.from(
+          { length: points.length / 3 },
+          (_, at) =>
+            THRESHOLD +
+            level(
+              points[at * 3] as number,
+              points[at * 3 + 1] as number,
+              points[at * 3 + 2] as number,
+            ),
+        ),
+      steps,
+    );
+    const cell = (2 * RADIUS) / (side - 1);
+    const at = (index: number) => -RADIUS + index * cell;
+    let near = 0;
+    for (let k = 1; k < side - 1; k += 1) {
+      for (let j = 1; j < side - 1; j += 1) {
+        for (let i = 1; i < side - 1; i += 1) {
+          const truth = level(at(i), at(j), at(k));
+          if (Math.abs(truth) < cell) {
+            near += 1;
+            const got = levels[(k * side + j) * side + i] as number;
+            assert.ok(Math.abs(got - truth) < 1e-4, `${[i, j, k]}: ${got}`);
+          }
+        }
+      }
+    }
+    assert.ok(near > 1000, `${near}`);
+  });
+
   it("keeps the faces of its cube outside, where the model fills it", async () => {
     const field = await sampleField(
       async (points) =>
@@ -335,6 +377,12 @@ describe("the surface of a field", () => {
     const volume = volumeOf(mesh);
     const ball = (4 / 3) * Math.PI * 0.5 ** 3;
     assert.ok(Math.abs(volume - ball) / ball < 0.08, `${volume} of ${ball}`);
+    // Every point of it lies on the ball, to a small part of a cell of the grid.
+    const cell = (2 * RADIUS) / 29;
+    for (let at = 0; at < mesh.positions.length; at += 3) {
+      const r = Math.hypot(...mesh.positions.subarray(at, at + 3));
+      assert.ok(Math.abs(r - 0.5) < 0.15 * cell, `${r}`);
+    }
     const { min, max } = boxOf(mesh);
     for (let axis = 0; axis < 3; axis += 1) {
       assert.ok(Math.abs((max[axis] as number) - 0.5) < 0.05);

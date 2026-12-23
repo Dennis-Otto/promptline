@@ -363,6 +363,26 @@ describe("constraints between points of a path", () => {
       holds(points, { kind: "symmetric", from: 4, to: 2, with: [0, 3] }),
       false,
     );
+    // About a slanted axis that starts elsewhere: across it, their middle on it.
+    const slanted: Point[] = [
+      [10, 20],
+      [40, 60],
+      [22 + 8, 36 - 6],
+      [22 - 8, 36 + 6],
+      [22 - 5, 36 + 6],
+      [22 - 8 - 4, 36 + 6 + 3],
+    ];
+    for (const [to, mirrored] of [
+      [3, true],
+      [4, false],
+      [5, false],
+    ] as const) {
+      assert.equal(
+        holds(slanted, { kind: "symmetric", from: 2, to, with: [0, 1] }),
+        mirrored,
+        `${to}`,
+      );
+    }
   });
 
   it("gives the solver the pairs, leaving out those past the points and an axis without a side", () => {
@@ -479,6 +499,15 @@ describe("tangent curves at a point", () => {
     const turned = smoothed(out, [{ kind: "tangent", from: 1 }]);
     near(turned[0]?.anchors[1]?.out?.[0], 20);
     near(turned[0]?.anchors[1]?.out?.[1], 0);
+    // A side that slants and starts elsewhere: 10 mm on along (8, 6).
+    const slant = parsePath("M2 1 L10 7 C10 17 20 10 20 0") as Draft[];
+    const on = smoothed(slant, [{ kind: "tangent", from: 1 }]);
+    near(on[0]?.anchors[1]?.out?.[0], 18);
+    near(on[0]?.anchors[1]?.out?.[1], 13);
+    const back = parsePath("M0 0 C0 10 10 -3 10 7 L18 13") as Draft[];
+    const comes = smoothed(back, [{ kind: "tangent", from: 1 }]);
+    near(comes[0]?.anchors[1]?.in?.[0], 2);
+    near(comes[0]?.anchors[1]?.in?.[1], 1);
     // Only in: the side out is straight, on to (20, 10).
     const into = parsePath("M0 0 C0 10 10 0 10 10 L20 10") as Draft[];
     const along = smoothed(into, [{ kind: "tangent", from: 1 }]);
@@ -620,6 +649,20 @@ describe("a point pinned on another object", () => {
     assert.match(after.d, /^M 35 5 L 30 0/);
     // Where all is where it belongs, nothing moves.
     assert.deepEqual(linkOperations(moved, solve), []);
+  });
+
+  it("lands on the other's point however the path is turned, scaled and leant", () => {
+    const transform = [2, 1, -0.5, 3, 40, -7] as const;
+    const document = withObjects(RECT, path("M0 0 L30 0", { transform }));
+    const [x, y] = linkedPlace(
+      document,
+      document.objects.p as DrawObject,
+      { id: "r", point: 2 },
+      [5, -5],
+    ) as [number, number];
+    const [a, b, c, d, e, f] = transform;
+    near(a * x + c * y + e, 140 + 5);
+    near(b * x + d * y + f, 70 - 5);
   });
 
   it("refuses its own path, an object gone, or a point that it hasn't", () => {

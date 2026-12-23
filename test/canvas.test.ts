@@ -89,6 +89,7 @@ import {
   type Document,
   type DrawObject,
   IDENTITY,
+  type Matrix,
 } from "../src/shared/document/model.ts";
 import {
   apply,
@@ -123,6 +124,15 @@ describe("the view", () => {
     );
     assert.equal(free.offsetX, 72 + (1000 - 416 - 300 * free.scale) / 2);
     assert.equal(free.offsetY, 64 + (600 - 64 - 200 * free.scale) / 2);
+    // A bar below as one above: less room, and its middle higher.
+    const above = fit({ width: 300, height: 200 }, 1000, 600, {
+      top: 0,
+      right: 0,
+      bottom: 100,
+      left: 0,
+    });
+    assert.equal(above.scale, (600 - 100 - 2 * MARGIN) / 200);
+    assert.ok(Math.abs(above.offsetY - MARGIN) < 1e-9);
     assert.equal(fit({ width: 1e6, height: 1e6 }, 10, 10).scale, MIN_SCALE);
   });
 
@@ -178,6 +188,25 @@ describe("the view", () => {
       multiply([2, 0, 0, 2, 0, 0], [1, 0, 0, 1, 1, 2]),
       [2, 0, 0, 2, 2, 4],
     );
+    // Any two: b takes a point somewhere, and a takes it on from there.
+    const at = ([a, b, c, d, e, f]: Matrix, [x, y]: readonly number[]) => [
+      a * (x as number) + c * (y as number) + e,
+      b * (x as number) + d * (y as number) + f,
+    ];
+    const [first, second]: Matrix[] = [
+      [2, 3, 5, 7, 11, 13],
+      [17, 19, 23, 29, 31, 37],
+    ];
+    for (const point of [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+    ]) {
+      assert.deepEqual(
+        at(multiply(second as Matrix, first as Matrix), point),
+        at(second as Matrix, at(first as Matrix, point)),
+      );
+    }
   });
 });
 

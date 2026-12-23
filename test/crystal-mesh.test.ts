@@ -277,6 +277,23 @@ describe("writing a model and reading it back", () => {
     });
   }
 
+  it("keeps a triangle whichever of its corners is the first vertex", () => {
+    for (const triangles of [
+      [0, 1, 2],
+      [2, 0, 1],
+      [1, 2, 0],
+    ]) {
+      const mesh = readModel(
+        writeModel(
+          { ...TRIANGLE, triangles: Uint32Array.from(triangles) },
+          "obj",
+        ),
+        "obj",
+      );
+      assert.deepEqual([...mesh.triangles], triangles);
+    }
+  });
+
   it("keeps the vertices shared in all but an STL, which has three of its own to each triangle", () => {
     for (const format of ["obj", "ply", "3mf", "amf", "glb"] as const) {
       const mesh = readModel(writeModel(CUBE, format), format);
@@ -340,6 +357,15 @@ describe("writing a model and reading it back", () => {
     // The first two triangles lie on the bottom of the cube, the last two on its right.
     assert.deepEqual(normal(view, 0), [0, 0, -1]);
     assert.deepEqual(normal(view, 11), [1, 0, 0]);
+    // One that leans every way: along (1, 2, 3) by the right hand.
+    const leaning: Mesh = {
+      positions: Float32Array.from([6, 0, 0, 0, 3, 0, 0, 0, 2]),
+      triangles: Uint32Array.from([0, 1, 2]),
+    };
+    assert.deepEqual(
+      normal(new DataView(writeModel(leaning, "stl").buffer), 0),
+      [1, 2, 3].map((value) => Math.fround(value / Math.sqrt(14))),
+    );
     const point: Mesh = {
       positions: Float32Array.from([1, 1, 1, 1, 1, 1, 1, 1, 1]),
       triangles: Uint32Array.from([0, 1, 2]),
@@ -925,6 +951,26 @@ ${meshObject(
       "3mf",
     );
     assert.deepEqual(positionsOf(inches).slice(3, 6), [25.4, 0, 0]);
+  });
+
+  it("moves a point by every number of a transform, that of a part before that of its item", () => {
+    const mesh = readModel(
+      threeMf({
+        "3D/3dmodel.model": `<model><resources>${meshObject("1", [[1, 10, 100]], [])}<object id="2"><components><component objectid="1" transform="0 1 0 0 0 1 1 0 0 1 2 3"/></components></object></resources><build><item objectid="2" transform="1 2 3 4 5 6 7 8 9 20 30 40"/></build></model>`,
+      }),
+      "3mf",
+    );
+    // The part's: x to y, y to z, z to x, moved by (1, 2, 3): (101, 3, 13). The item's
+    // then takes a row for each of these.
+    const [x, y, z] = [100 + 1, 1 + 2, 10 + 3];
+    assert.deepEqual(
+      [...mesh.positions],
+      [
+        x + 4 * y + 7 * z + 20,
+        2 * x + 5 * y + 8 * z + 30,
+        3 * x + 6 * y + 9 * z + 40,
+      ],
+    );
   });
 
   it("takes a transform of other than twelve numbers as none", () => {

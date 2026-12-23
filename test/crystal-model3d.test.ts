@@ -598,6 +598,18 @@ describe("the picture of the front of a model", () => {
     assert.equal(left[3], 255);
     assert.equal(right[3], 255);
     assert.ok((left[0] as number) > (right[0] as number) + 60);
+    // Turned an eighth round x: the upper one to the light.
+    const tipped = modelPicture(
+      model3dOf({
+        src: glbUrl(boxMesh([0, 0, 0], [10, 10, 10])),
+        turn: [45, 0, 0],
+      }),
+      20,
+    );
+    assert.equal(tipped.width, 14);
+    const [upper, lower] = [pixel(tipped, 7, 4), pixel(tipped, 7, 15)];
+    assert.deepEqual([upper[3], lower[3]], [255, 255]);
+    assert.ok((upper[0] as number) > (lower[0] as number) + 60);
   });
 
   it("is clear where a mesh isn't, and grey where it is", () => {
@@ -681,6 +693,11 @@ describe("the picture of the front of a model", () => {
     const upperLeft = pixel(picture, 5, 5)[0] as number;
     const lowerRight = pixel(picture, 10, 10)[0] as number;
     assert.ok(upperLeft > lowerRight + 40);
+    // Above the middle and beside it each lighter than on the other side of it.
+    const redAt = (column: number, row: number) =>
+      pixel(picture, column, row)[0] as number;
+    assert.ok(redAt(8, 4) > redAt(8, 11) + 40);
+    assert.ok(redAt(4, 8) > redAt(11, 8) + 40);
   });
 
   it("shades a field without a slope in its darkest grey, and gives up on a ray that creeps along a surface", () => {

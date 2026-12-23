@@ -301,6 +301,16 @@ describe("the relations of copies", () => {
       { kind: "pin", from: 0, at: [0, 0] },
       { kind: "pin", from: 1, at: [40, 40] },
     ]);
+    // Turned by another angle and scaled, the distance goes with the copy.
+    const scaled = relatedCopy(
+      document.objects,
+      document.objects.line as DrawObject,
+      { copyOf: () => "other", matrix: [3, 4, -8, 6, 0, 0], stays: false },
+    ) as Path;
+    assert.deepEqual(scaled.constraints?.[1]?.offset, [
+      3 * 2 - 8 * 1,
+      4 * 2 + 6 * 1,
+    ]);
     // In place, it stays on the same post; and one without an offset gets none.
     const still = duplicated(document, ["line"], 0);
     const kept = applyAll(document, still.operations).document;
@@ -440,6 +450,10 @@ describe("the relations of copies", () => {
       ).follows?.turn;
     assert.equal(copy([1, 0, 0, 1, 5, 5], 30), 30);
     assert.equal(copy([-1, 0, 0, 1, 5, 5], 30), -30);
+    // Turned over and turned: what swaps the sides decides, not where they point.
+    assert.equal(copy([0, 1, 1, 0, 5, 5], 30), -30);
+    assert.equal(copy([0, 1, -1, 0, 5, 5], 30), 30);
+    assert.equal(copy([-1, 0, 0, -1, 5, 5], 30), 30);
     assert.equal(copy([-1, 0, 0, 1, 5, 5]), undefined);
   });
 
