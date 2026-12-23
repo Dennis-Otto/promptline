@@ -1451,6 +1451,30 @@ describe("the MCP server of the app", () => {
       ),
     );
     history.undo();
+    // With the space that the fields of the window say; one that is none is left out.
+    const apart = async (space: object) => {
+      await fake.handlers.get("nest")?.(
+        ...([
+          {},
+          { ids: ["n0", "n1", "n2"], turn: false, sheet: false, ...space },
+        ] as never[]),
+      );
+      const [one, two] = ["n0", "n1"].map(
+        (id) => history.document.objects[id]?.transform as readonly number[],
+      ) as [readonly number[], readonly number[]];
+      history.undo();
+      return {
+        left: Math.min(one[4] as number, two[4] as number),
+        gap: Math.max(
+          Math.abs((one[4] as number) - (two[4] as number)) - 30,
+          Math.abs((one[5] as number) - (two[5] as number)) - 20,
+        ),
+      };
+    };
+    const wide = await apart({ gap: 25, margin: 40 });
+    assert.ok(wide.gap >= 24.9 && wide.left >= 39.9, JSON.stringify(wide));
+    const usual = await apart({ gap: -1, margin: 101 });
+    assert.ok(usual.gap < 24 && usual.left < 39, JSON.stringify(usual));
     // Nothing to nest makes no step, nor does a call without a request.
     assert.equal(await nest("all", true), null);
     // Nor do parts on a plate of two sides, which stay with the back drawn onto them.

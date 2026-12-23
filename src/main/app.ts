@@ -72,7 +72,10 @@ import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { needsWindow } from "../shared/document/image.ts";
 import { machineOf } from "../shared/document/machines.ts";
-import { withMaterialValues } from "../shared/document/material-library.ts";
+import {
+  startOfMaterial,
+  withMaterialValues,
+} from "../shared/document/material-library.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -83,6 +86,7 @@ import {
   MAX_PLATES,
   type StyleReference,
 } from "../shared/document/model.ts";
+import { MAX_NEST_SPACE } from "../shared/document/nest.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
 import {
@@ -4731,7 +4735,15 @@ export function startApp(
     // The nesting of the window's button, beside the main process: each way that it
     // tries shows, its result is one step of the user, and Escape ends it.
     ipcMain.handle("nest", async (_event, request: unknown) => {
-      const { ids, turn, sheet } = (request ?? {}) as Record<string, unknown>;
+      const { ids, turn, sheet, gap, margin } = (request ?? {}) as Record<
+        string,
+        unknown
+      >;
+      // The space between the parts and to the edges, as the fields of the window say it.
+      const space = (value: unknown) =>
+        typeof value === "number" && value >= 0 && value <= MAX_NEST_SPACE
+          ? value
+          : undefined;
       const document = history.document;
       // A locked object stays where it is, as for the chat, and keeps its room.
       const found = (Array.isArray(ids) ? ids : []).filter(
@@ -4744,7 +4756,7 @@ export function startApp(
       const shared = sheet === true ? drawingSheet(document) : undefined;
       const { parts, kept } = looseParts(
         document,
-        withWhatLiesOn(document, nestParts(document, found)),
+        withWhatLiesOn(document, nestParts(document, found), space(margin)),
       );
       if (parts.length === 0) {
         return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
@@ -4756,6 +4768,8 @@ export function startApp(
         {
           parts,
           turn: turn === true,
+          gap: space(gap),
+          margin: space(margin),
           ...(shared ? { sheet: shared } : {}),
         },
         (look) =>
@@ -5686,7 +5700,7 @@ export function startApp(
           thickness: 3,
           laser: {},
         };
-        added = materials.add(String(name), base).id;
+        added = materials.add(String(name), startOfMaterial(base)).id;
       });
       return "refused" in view ? view : { ...view, added };
     });

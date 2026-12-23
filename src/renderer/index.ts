@@ -229,6 +229,7 @@ import {
 } from "../shared/document/inlay.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import { kerfTestModule } from "../shared/document/kerf-test.ts";
 import type { LayeredOptions } from "../shared/document/layered.ts";
 import {
   selectedTopper,
@@ -256,9 +257,12 @@ import {
   type LaserModule,
   MATERIALS,
   type Material,
+  MODULE_NAMES,
   type ModuleKind,
+  materialKerf,
   materialOf,
   moduleOf,
+  withMaterialKerf,
 } from "../shared/document/materials.ts";
 import type { Mechanism, MechanismKind } from "../shared/document/mechanism.ts";
 import type {
@@ -286,6 +290,7 @@ import {
   platesSize,
   topOpenLayer,
 } from "../shared/document/model.ts";
+import { leastGap } from "../shared/document/nest-gap.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
 import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
@@ -681,6 +686,7 @@ import {
   boxActionEdit,
   colorPickerHtml,
   crystalActEdit,
+  DEFAULT_NEST_SPACE,
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
@@ -692,12 +698,14 @@ import {
   inspect,
   inspectorHtml,
   matchingVariables,
+  type NestSpace,
   ownMachineChange,
   ownMachineField,
   parseMm,
   plateActionEdit,
   pointHtml,
   type RepeatFields,
+  readNestSpace,
   readRepeat,
   steppedNumber,
   topperChange,
@@ -3427,7 +3435,14 @@ function showInspector(shown: Document, selected: readonly string[]) {
       settings.pictureModel,
       text,
     ),
-    testView(shown, selected, pickedCell, library.materials, locale),
+    testView(
+      shown,
+      selected,
+      pickedCell,
+      library.materials,
+      locale,
+      modulesHere(),
+    ),
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -3467,6 +3482,10 @@ function showInspector(shown: Document, selected: readonly string[]) {
         ...inspection,
         spread: spreadCount,
         ...(price ? { price } : fits ? { fits } : {}),
+        // Beside the button that nests, the space that it keeps.
+        ...(inspection.actions?.some((action) => action.act === "nest")
+          ? { nest: { space: nestSpace, least: leastGap(shown, selected) } }
+          : {}),
       }),
       locale,
       selectedStop,
@@ -4178,6 +4197,14 @@ async function nestLive(turn: boolean, sheet = false) {
   if (nesting || !current) {
     return;
   }
+  // A space that is no number has its field marked, and nothing moves.
+  const space = readNestSpace(nestSpace);
+  if (typeof space === "string") {
+    inspector
+      .querySelector<HTMLInputElement>(`input[name="nest-${space}"]`)
+      ?.focus();
+    return;
+  }
   nesting = true;
   nested = null;
   const start = current;
@@ -4187,6 +4214,7 @@ async function nestLive(turn: boolean, sheet = false) {
       stillThere(start, selection),
       turn,
       sheet,
+      space,
     );
     const stayed = made
       ? [
@@ -10262,6 +10290,15 @@ inspector.addEventListener("change", (event) => {
     roundRadius = input.value;
     return;
   }
+  // So does the space of a nesting, which says at once where the kerf needs more.
+  if (input.name.startsWith("nest-")) {
+    nestSpace = {
+      ...nestSpace,
+      [input.name.slice("nest-".length)]: input.value,
+    };
+    repaint();
+    return;
+  }
   // So do the numbers of a repeat.
   if (input.name.startsWith("repeat-")) {
     repeatFields = {
@@ -14768,7 +14805,8 @@ function openCellPresetSheet() {
 }
 /**
  * Keeps the kerf of the slot that holds the tab tight as the kerf of the material that
- * the selected kerf test tests, in the library, for every project.
+ * the selected kerf test tests, on the module of the X1 that cut it, in the library, for
+ * every project.
  */
 async function keepTestKerf(kerf: number) {
   const selected = current
@@ -14778,22 +14816,19 @@ async function keepTestKerf(kerf: number) {
     current && selected
       ? testMaterial(current, selected.test, library.materials, locale).material
       : null;
-  if (!material) {
+  if (!(current && selected && material)) {
     return;
   }
   // Where the slot of no kerf fits, the cut is too fine to make up for: the material
-  // keeps none. Either way the kerf is measured now.
-  const { kerf: _before, ...rest } = material;
+  // keeps none. Either way the kerf is measured now, for the module that cut the test.
+  const module = kerfTestModule(current, selected.group, modulesHere());
   const kept = await keepMaterial(
-    window.app.saveMaterial({
-      ...rest,
-      ...(kerf > 0 ? { kerf } : {}),
-      kerfMeasured: true,
-    }),
+    window.app.saveMaterial(withMaterialKerf(material, kerf, module)),
   );
   if (kept) {
     canvasStatus.textContent = text("test.kerfKept", {
       material: material.name[locale],
+      module: MODULE_NAMES[module],
       kerf: `${formatNumber(locale, kerf)} mm`,
     });
     repaint();
@@ -14810,7 +14845,9 @@ async function keepTestKerf(kerf: number) {
  * where `ask`; whether it did.
  */
 async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
-  const offer = current ? kerfOffer(current, material, locale) : null;
+  const offer = current
+    ? kerfOffer(current, material, locale, modulesHere())
+    : null;
   if (
     !offer ||
     (ask &&
@@ -14851,7 +14888,10 @@ async function applyMaterialKerf(from: "test" | "drawing") {
         ? testMaterial(current, selected.test, library.materials, locale)
             .material
         : null;
-  if (from === "drawing" && !(material && kerfOffer(current, material))) {
+  if (
+    from === "drawing" &&
+    !(material && kerfOffer(current, material, locale, modulesHere()))
+  ) {
     tell(text("kerfApply.none"), text("kerfApply.noneDetail"));
     return;
   }
@@ -15501,6 +15541,8 @@ async function showAdjusted(id: string, raster: Raster) {
   adjustBusy = false;
 }
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
+/** The space that the nestings of the window keep, as typed last. */
+let nestSpace: NestSpace = DEFAULT_NEST_SPACE;
 /** The geometry that CanvasKit does, its results with their holes kept as holes. */
 const geometry: Geometry = kitGeometry(kit);
 
@@ -17774,7 +17816,12 @@ const kerfForm = document.querySelector("#kerf-form") as HTMLFormElement;
 function showKerfSummary() {
   (kerfForm.querySelector(".grid-summary") as HTMLElement).textContent =
     kerfTestSummary(
-      readKerfTestSheet(formValues(kerfForm), locale, library.materials),
+      readKerfTestSheet(
+        formValues(kerfForm),
+        locale,
+        library.materials,
+        modulesHere(),
+      ),
       locale,
     );
 }
@@ -18594,6 +18641,7 @@ async function openKerfSheet() {
     locale,
     library.materials,
     drawingMaterial(),
+    modulesHere(),
   );
   showKerfSummary();
   if (!kerfSheet.open) {
@@ -18617,6 +18665,7 @@ function kerfMade(): TestMade {
     formValues(kerfForm),
     locale,
     library.materials,
+    modulesHere(),
   );
   return typeof read === "string"
     ? read
@@ -20809,6 +20858,7 @@ function inlayChoice(): Inlay | string {
     { round: inlaySwitch("round"), numbers: inlaySwitch("numbers") },
     inlayMaterials(library.materials),
     locale,
+    modulesHere(),
   );
 }
 /**
@@ -20922,6 +20972,7 @@ async function openInlaySheet() {
     { base: start?.base.id ?? "", insert: start?.insert.id ?? "" },
     inlayShapes(current, inlayIds).length,
     locale,
+    modulesHere().cut,
   );
   inlaySheet.showModal();
   inlayForm.querySelector<HTMLSelectElement>('select[name="insert"]')?.focus();
@@ -20940,6 +20991,7 @@ inlayForm.addEventListener("change", (event) => {
     ).value = kerfField(
       library.materials.find((each) => each.id === field.value),
       locale,
+      modulesHere().cut,
     );
   }
 });
@@ -21886,9 +21938,10 @@ function sheetThickness(document: Document): number {
 }
 /** The kerf that the cuts of the drawing burn away: that of the layer that a sheet draws on, else its material's. */
 function sheetKerf(document: Document): number | undefined {
+  const material = chosenMaterial(document, library.materials)?.material;
   return (
     topOpenLayer(document)?.kerf ??
-    chosenMaterial(document, library.materials)?.material?.kerf
+    (material ? materialKerf(material, modulesHere().cut) : undefined)
   );
 }
 /** The ids of the members of a group as a document has them. */
@@ -22141,8 +22194,10 @@ async function openSlotsSheet() {
     return;
   }
   slotsObjects = objects;
+  const thickness = sheetThickness(current);
   slotsForm.innerHTML = generators.slotsSheetHtml(locale, {
-    thickness: sheetThickness(current),
+    thickness,
+    from: generators.slotWidthOf(current, objects, thickness),
   });
   slotsSheet.showModal();
   slotsForm.querySelector<HTMLInputElement>('input[name="scale"]')?.focus();
@@ -22164,7 +22219,7 @@ function slotsMade(): Edit | string | null {
     return wanted;
   }
   try {
-    return generators.keepSlotsEdit(current, slotsObjects, wanted);
+    return generators.bringSlotsEdit(current, slotsObjects, wanted);
   } catch (error) {
     return refusalWords(error, locale);
   }

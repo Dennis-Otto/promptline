@@ -2,16 +2,28 @@
  * What the inspector shows of a material test that is selected, once it is lasered. Of a
  * grid: the cell last clicked, with its values, and Save as Preset…, which keeps them as
  * a preset of the material that the grid tests. Of a kerf test: the number of each slot
- * as a button that keeps it as the kerf of the material, the kerf it has now pressed;
+ * as a button that keeps it as the kerf of the material on the module of the X1 that
+ * cut the test, the kerf it has there now pressed;
  * a slot of no kerf keeps none. Once the kerf is measured, the design of that material
  * takes it at a click as well: Apply to the design.
  * The material is the test's, else the drawing's. Plain functions, for the tests.
  */
-import { type KerfPlan, kerfPlan } from "../shared/document/kerf-apply.ts";
+import {
+  type KerfPlan,
+  kerfOfMaterial,
+  kerfPlan,
+} from "../shared/document/kerf-apply.ts";
+import { kerfTestModule } from "../shared/document/kerf-test.ts";
 import { documentMaterial } from "../shared/document/look.ts";
 import { chosenMaterial } from "../shared/document/material-library.ts";
 import type { MaterialTest } from "../shared/document/material-test.ts";
-import type { Material } from "../shared/document/materials.ts";
+import {
+  DEFAULT_MODULES,
+  type Material,
+  MODULE_NAMES,
+  materialKerf,
+  type ProcessModules,
+} from "../shared/document/materials.ts";
 import type { Document, Id } from "../shared/document/model.ts";
 import { selectedTest, testCellOf } from "../shared/document/test-grid.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
@@ -50,18 +62,19 @@ export interface KerfOffer {
 /**
  * The offer to bring the design to the measured kerf of a material: the boxes, the kits
  * and the layers to cut of the drawing, where it is of that material, each change from
- * its kerf to the new one and what stays; null where nobody measured the kerf, the
- * drawing is of another material, or nothing changes.
+ * its kerf to the one of the module that cuts it and what stays; null where nobody
+ * measured the kerf, the drawing is of another material, or nothing changes.
  */
 export function kerfOffer(
   document: Document,
   material: Material,
   locale: Locale = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): KerfOffer | null {
-  if (!material.kerfMeasured || documentMaterial(document) !== material.id) {
+  if (documentMaterial(document) !== material.id) {
     return null;
   }
-  const plan = kerfPlan(document, material.kerf ?? 0);
+  const plan = kerfPlan(document, kerfOfMaterial(material, modules, true));
   if (plan.changes.length === 0) {
     return null;
   }
@@ -84,7 +97,7 @@ export function kerfOffer(
   );
   return {
     plan,
-    kerf: mm(plan.kerf),
+    kerf: plan.kerfs.map(mm).join(" / "),
     label:
       count === 0
         ? text("test.applyKerfLayers")
@@ -117,6 +130,7 @@ export function testView(
   picked: Id | null,
   materials: readonly Material[],
   locale: Locale = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): TestView | null {
   const selected = selectedTest(document, ids);
   if (!selected) {
@@ -142,21 +156,26 @@ export function testView(
   const named = material.name[locale];
   if (test.kind === "kerf") {
     const mm = (kerf: number) => `${formatNumber(locale, kerf)} mm`;
-    const offer = kerfOffer(document, material, locale);
+    const offer = kerfOffer(document, material, locale, modules);
+    const cutBy = kerfTestModule(document, group, modules);
+    const module = MODULE_NAMES[cutBy];
+    const now = materialKerf(material, cutBy);
     return {
       title,
       detail,
       hint:
-        text("test.kerfHint", { material: named }) +
-        (material.kerf
-          ? ` ${text("test.kerfNow", { kerf: mm(material.kerf) })}`
-          : ""),
+        text("test.kerfHint", { material: named, module }) +
+        (now ? ` ${text("test.kerfNow", { kerf: mm(now) })}` : ""),
       actions: [
         ...(test.kerfs ?? []).map((kerf) => ({
           act: `test:kerf:${kerf}`,
           label: mm(kerf),
-          pressed: (material.kerf ?? 0) === kerf,
-          hint: text("test.kerfKeep", { kerf: mm(kerf), material: named }),
+          pressed: (now ?? 0) === kerf,
+          hint: text("test.kerfKeep", {
+            kerf: mm(kerf),
+            material: named,
+            module,
+          }),
         })),
         // The design of the material, brought to the kerf as one step.
         ...(offer

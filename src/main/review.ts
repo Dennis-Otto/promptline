@@ -38,6 +38,7 @@ const REVIEWED: readonly FindingKind[] = [
   "mark-on-cut",
   "pin-tight",
   "pin-loose",
+  "slot-loose",
   "tiny",
   "wide-line",
   "light-area",
@@ -128,6 +129,8 @@ const MEANING: Record<
     `are a hole or slot and the part through it, which reaches ${problem.size} mm into the material around it: it doesn't go in or splits the part`,
   "pin-loose": (problem) =>
     `are a hole and the part through it, which fills only ${problem.size} % of the hole: it turns loose or doesn't grip`,
+  "slot-loose": (problem) =>
+    `are a slot and the board or the finger in it, which is ${problem.size} mm narrower than the slot, so that the joint wobbles${problem.slots ? `: scale_keeping_slots with from ${problem.slots.from} brings every slot of that width to the board` : ""}`,
   tiny: () =>
     "is a part smaller than 0.5 mm, which the laser doesn't cut cleanly",
   "wide-line": (problem) =>

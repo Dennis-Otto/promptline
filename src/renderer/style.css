@@ -2325,6 +2325,22 @@ body[data-guide-drag="x"] {
   margin-top: 8px;
 }
 
+/* The space that a nesting keeps, under the button that nests. */
+#panel-inspector .nest-space {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+#panel-inspector .nest-least {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 #panel-inspector .contour button {
   height: 26px;
   padding: 0 10px;
@@ -9146,6 +9162,22 @@ svg.sheet-font-icon {
 
 .material-hint {
   margin: 10px 0 0;
+}
+
+/* The kerf of each laser module, folded away while none has one of its own. */
+.material-kerfs {
+  margin-top: 10px;
+}
+
+.material-kerfs-title {
+  width: fit-content;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.material-kerfs .material-hint {
+  margin: 4px 0 8px;
 }
 
 .material-heading {

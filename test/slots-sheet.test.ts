@@ -26,7 +26,7 @@ describe("the sheet that scales and keeps the slots", () => {
     assert.ok(
       html.endsWith(
         '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-slots="cancel">Cancel</button>' +
-          '<button type="submit" class="default">Scale</button></div>',
+          '<button type="submit" class="default">Apply</button></div>',
       ),
     );
     // In German with a decimal comma; without a fit, each slot as it is drawn.
@@ -37,7 +37,7 @@ describe("the sheet that scales and keeps the slots", () => {
         '<input name="fit" value="" inputmode="decimal" autocomplete="off" placeholder="Wie gezeichnet">',
       ),
     );
-    assert.ok(de.includes(">Skalieren</button>"));
+    assert.ok(de.includes(">Anwenden</button>"));
     assert.equal(slotsSheetHtml(), slotsSheetHtml("en", { thickness: 3 }));
   });
 
@@ -69,7 +69,8 @@ describe("the sheet that scales and keeps the slots", () => {
       scale: 0.5,
       thickness: 3,
     });
-    const one = "Give one size: a scale in %, a width or a height.";
+    const one =
+      "Give one size, a scale in %, a width or a height, or a thickness of the material other than the width of the slots.";
     assert.equal(readSlotsSheet({ thickness: "3" }), one);
     assert.equal(
       readSlotsSheet({ scale: "50", width: "10", thickness: "3" }),

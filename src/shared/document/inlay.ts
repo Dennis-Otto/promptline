@@ -16,7 +16,14 @@ import { kept } from "../kept.ts";
 import { inZone } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { MAX_FIT } from "./inlay-part.ts";
-import type { Laser, Material } from "./materials.ts";
+import {
+  DEFAULT_MODULES,
+  type Laser,
+  type Material,
+  materialKerf,
+  materialLaser,
+  type ProcessModules,
+} from "./materials.ts";
 import {
   type Document,
   type DocumentMaterial,
@@ -121,17 +128,23 @@ export interface InlayCut {
   readonly insert: string;
 }
 
-/** The side of a material as an inlay takes it: its kerf, unless another is given, and its values to cut and engrave. */
+/**
+ * The side of a material as an inlay takes it: its kerf on the module that cuts, unless
+ * another is given, and its values to cut and engrave on the modules that do it, none
+ * where the material has none for them.
+ */
 export function inlaySide(
   material: Material,
   locale: "en" | "de" = "en",
-  kerf: number = material.kerf ?? 0,
+  given?: number,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): InlaySide {
+  const kerf = given ?? materialKerf(material, modules.cut) ?? 0;
   return {
     material: { id: material.id, name: material.name[locale] },
     kerf,
-    cut: material.laser.cut,
-    engrave: material.laser["engrave-vector"],
+    cut: materialLaser(material, "cut", modules.cut),
+    engrave: materialLaser(material, "engrave-vector", modules.engrave),
   };
 }
 

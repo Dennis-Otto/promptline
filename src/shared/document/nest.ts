@@ -19,6 +19,9 @@ export const NEST_GAP = 2;
 /** The space between the parts and the edges of the artboard, in mm, unless asked otherwise. */
 export const NEST_MARGIN = 3;
 
+/** The most space in mm that a field of the window takes between the parts, or to the edges. */
+export const MAX_NEST_SPACE = 100;
+
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
 /**

@@ -2,8 +2,10 @@
  * The sheet that scales a kit of plates while its slots keep the thickness of the
  * material: one size, as a scale in %, a width or a height; the thickness the slots
  * take; and a fit, the allowance that makes each slot that much wider than the
- * material, or none to keep each as it is drawn. As plain functions, so that the
- * tests run them without a page.
+ * material, or none to keep each as it is drawn. A kit drawn for another thickness says
+ * how wide its slots are now, as the sheet measured them, and needs no size: its slots
+ * become as wide as the material. As plain functions, so that the tests run them without
+ * a page.
  */
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
@@ -15,11 +17,14 @@ const SIZES = ["scale", "width", "height"] as const;
 /** What the sheet starts with: the thickness of the material, and a fit, if any. */
 export interface SlotsSheetStart {
   readonly thickness: number;
+  /** How wide the slots of the selection are, in mm, as slotWidthOf measures them; none or null without slots. */
+  readonly from?: number | null | undefined;
   readonly fit?: number | undefined;
 }
 
-/** A scale that keeps the slots, as the sheet reads it: one size, the scale as a factor, the thickness, and the fit unless left empty. */
+/** A scale that keeps the slots, as the sheet reads it: one size, the scale as a factor, the thickness, the fit unless left empty, and the width of slots drawn for another board. */
 export interface SlotsSheetValues {
+  readonly from?: number;
   readonly scale?: number;
   readonly width?: number;
   readonly height?: number;
@@ -60,6 +65,13 @@ export function slotsSheetHtml(
   return (
     `<div class="settings-group">${sizes}</div>` +
     `<div class="settings-group">` +
+    field(
+      text("slots.from"),
+      "from",
+      "mm",
+      start.from ? number(start.from) : "",
+      text("slots.none"),
+    ) +
     field(text("slots.thickness"), "thickness", "mm", number(start.thickness)) +
     field(
       text("slots.fit"),
@@ -93,17 +105,32 @@ export function readSlotsSheet(
     }
     sizes[key] = key === "scale" ? value / 100 : value;
   }
-  if (Object.keys(sizes).length !== 1) {
-    return text("slots.oneSize");
-  }
   const thickness = parseMm(String(values.thickness ?? ""));
   if (thickness === null || thickness <= 0) {
     return text("slots.refused", { field: text("slots.thickness") });
+  }
+  const now = String(values.from ?? "").trim();
+  const from = now === "" ? undefined : parseMm(now);
+  if (from === null || (from !== undefined && from <= 0)) {
+    return text("slots.refused", { field: text("slots.from") });
   }
   const typed = String(values.fit ?? "").trim();
   const fit = typed === "" ? undefined : parseMm(typed);
   if (fit === null || (fit !== undefined && thickness + fit <= 0)) {
     return text("slots.refusedFit");
   }
-  return { ...sizes, thickness, ...(fit === undefined ? {} : { fit }) };
+  // Slots as wide as the material already keep that width; others come to it, or to a fit.
+  const other =
+    from !== undefined &&
+    (Math.abs(from - thickness) >= 0.05 || fit !== undefined);
+  const many = Object.keys(sizes).length;
+  if (many > 1 || (many === 0 && !other)) {
+    return text("slots.oneSize");
+  }
+  return {
+    ...sizes,
+    thickness,
+    ...(fit === undefined ? {} : { fit }),
+    ...(other ? { from } : {}),
+  };
 }

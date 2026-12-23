@@ -917,6 +917,80 @@ async function check(stage) {
   await still(stage, "check");
 }
 
+/** A crate of four boards drawn for a thicker one: the check names its slots, with the button that brings them to it. */
+async function slots(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "plywood-3");
+  await page.evaluate(async () => {
+    const { layers } = await window.app.document();
+    const cuts = layers.find((layer) => layer.process === "cut");
+    // Two slots of 3.7 mm in each board of 160 × 60 mm, half as deep as it is high.
+    const boards = [
+      ["Board A", 30, 30, false],
+      ["Board B", 30, 110, false],
+      ["Board C", 220, 30, true],
+      ["Board D", 220, 110, true],
+    ];
+    const notch = (x, open, bottom) =>
+      `H${x - 1.85} V${bottom} H${x + 1.85} V${open}`;
+    await window.app.edit("A crate for a thicker board", [
+      { type: "set-artboard", artboard: { width: 420, height: 210 } },
+      ...boards.map(([name, x, y, below], at) => ({
+        type: "add-object",
+        layer: cuts.id,
+        index: at,
+        object: {
+          id: `board-${at}`,
+          kind: "path",
+          name,
+          transform: below ? [1, 0, 0, -1, x, y + 60] : [1, 0, 0, 1, x, y],
+          style: { fill: null, stroke: "#e03131", strokeWidth: 0.4 },
+          process: null,
+          d: `M0 0 ${notch(40, 0, 30)} ${notch(120, 0, 30)} H160 V60 H0 Z`,
+        },
+      })),
+    ]);
+    await window.app.assemble();
+  });
+  await fit(page);
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "warning",
+  );
+  await page.locator("#check").click();
+  await page.locator("#check-list .fix").waitFor();
+  await page.mouse.move(2, 2);
+  await still(stage, "slots");
+}
+
+/** The sheet of a kerf test cut by the diode, its comb and its tab on the canvas before they are added. */
+async function kerfTest(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "plywood-3");
+  // A sheet little larger than the test, so that its numbers can be read.
+  await page.evaluate(() =>
+    window.app.edit("A rest of plywood", [
+      {
+        type: "set-artboard",
+        artboard: { width: 140, height: 80, machine: "x1" },
+      },
+    ]),
+  );
+  await fit(page);
+  await page.locator('#tools [data-command="add"]').click();
+  await page.locator('#add-menu [data-add="kerf-test"]').click();
+  await page.locator("#kerf-sheet[open]").waitFor();
+  await page.selectOption('#kerf-form [name="module"]', "20@blue");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.previewing === "true",
+  );
+  await page.waitForTimeout(700);
+  await still(stage, "kerf-test");
+}
+
 /** A photo in every raster method on birch, side by side. */
 async function compare(stage) {
   const { page } = stage;
@@ -1227,5 +1301,7 @@ await session(["flat-parts"], flatParts);
 await session(["board-kit"], boardKit);
 // Its sheet has a row more below the view.
 await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
+await session(["slots"], slots);
+await session(["kerf-test"], kerfTest);
 // The connection to the app that was ended at once would keep Node waiting.
 process.exit(0);

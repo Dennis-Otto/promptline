@@ -12,12 +12,13 @@
  */
 
 import { contentKey, kept, keptBy, objectKey } from "../kept.ts";
-import { buildParts } from "../solid/build.ts";
-import { pinFits } from "../solid/fit.ts";
+import { buildParts, type ChosenPart } from "../solid/build.ts";
+import { ownKerf, PIN_TOLERANCE, pinFits } from "../solid/fit.ts";
 import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
 import { layerOfObjects } from "../solid/marks.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
 import { objectSheets } from "../solid/sheets.ts";
+import { type SlotBoard, slotBoards, slotPlay } from "../solid/slot-play.ts";
 import { helpsToBuild } from "../solid/upright.ts";
 import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
@@ -106,6 +107,7 @@ export const FINDINGS = [
   "mark-on-cut",
   "pin-tight",
   "pin-loose",
+  "slot-loose",
   "tiny",
   "text",
   "no-process",
@@ -165,6 +167,12 @@ export interface Finding {
   readonly material?: string;
   /** The width in mm that a detail is finer than, or the least gap between parts. */
   readonly size?: number;
+  /**
+   * The slots that it is about where a board stands in them that is thicker or thinner:
+   * how wide they are and how thick the board is, in mm, to bring them to it
+   * (slots-to-board.ts).
+   */
+  readonly slots?: { readonly from: number; readonly to: number };
   /** Each object or pair that it names, and where it lies. */
   readonly places: readonly Place[];
   /**
@@ -193,6 +201,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "mark-on-cut": "warning",
   "pin-tight": "warning",
   "pin-loose": "warning",
+  "slot-loose": "warning",
   tiny: "warning",
   text: "warning",
   "no-process": "info",
@@ -919,9 +928,11 @@ interface Item {
   readonly process?: Process;
   readonly material?: string;
   readonly size?: number;
+  readonly slots?: { readonly from: number; readonly to: number };
 }
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
+const hundredth = (value: number) => Math.round(value * 100) / 100;
 
 /** The middle of a box. */
 const centre = (box: { x: number; y: number; width: number; height: number }) =>
@@ -1941,7 +1952,9 @@ function sheetItems(
  * without an assembly. The holes and the slots open at an edge that don't fit the part
  * in them: where it is larger, how far it reaches into the material, in mm to a tenth; where it
  * is loose in it, how much of the hole it fills, in %. Each names the object of the hole
- * and that of the outline of the part through it. And the marks that the assembled
+ * and that of the outline of the part through it. The slots wider than the board in them
+ * and the gaps wider than their fingers, by how much, and the fingers wider than their
+ * gaps, as solid/slot-play.ts measures them. And the marks that the assembled
  * piece hides or shows the wrong way, as solid/mark-check.ts finds them: each names the
  * mark and the outline of its part, and of the part that covers it, with how much it
  * covers in %, or how far to turn the mark, in degrees clockwise.
@@ -1951,17 +1964,35 @@ function assemblyItems(document: Document, thickness: number): Item[] {
     return [];
   }
   const placed = buildParts(solidParts(document), document.assembly, thickness);
+  const boards = slotBoards(placed, thickness);
+  // The outline of the part first, which an open slot (OPEN_SLOT) is in.
+  const idsOf = (part: ChosenPart, hole: number, pin: ChosenPart) => [
+    (part.part.sources[hole + 1] as { object: Id }).object,
+    (pin.part.sources[0] as { object: Id }).object,
+  ];
+  // The width of a slot and of the board that stands in it, which the fix goes by.
+  const slotsOf = (board: SlotBoard) =>
+    board.kind === "slot"
+      ? { slots: { from: hundredth(board.width), to: board.takes } }
+      : {};
+  const tightAt = new Set<string>();
   const pins = pinFits(placed, thickness, document).flatMap(
     ({ fit, tight, loose }): Item[] => {
       if (!(tight || loose)) {
         return [];
       }
       const kind = tight ? "pin-tight" : "pin-loose";
-      const ids = [
-        // The outline of the part first, which an open slot (OPEN_SLOT) is in.
-        (fit.part.part.sources[fit.hole + 1] as { object: Id }).object,
-        (fit.pin.part.sources[0] as { object: Id }).object,
-      ];
+      const ids = idsOf(fit.part, fit.hole, fit.pin);
+      const board = boards.find(
+        (each) =>
+          each.part === fit.part &&
+          each.hole === fit.hole &&
+          each.board === fit.pin &&
+          Math.hypot(each.at[0] - fit.at[0], each.at[1] - fit.at[1]) < 0.5,
+      );
+      if (tight) {
+        tightAt.add(findingKey(kind, ids));
+      }
       return [
         {
           kind,
@@ -1971,10 +2002,33 @@ function assemblyItems(document: Document, thickness: number): Item[] {
           size: tight
             ? Math.round(fit.reach * 10) / 10
             : Math.round(fit.filled * 100),
+          ...(board ? slotsOf(board) : {}),
         },
       ];
     },
   );
+  const slots = boards.flatMap((board): Item[] => {
+    const play = slotPlay(board);
+    const kerfs =
+      (ownKerf(board.part, document) + ownKerf(board.board, document)) / 2;
+    const tight = board.reach > PIN_TOLERANCE + kerfs;
+    const kind = tight ? "pin-tight" : "slot-loose";
+    const ids = idsOf(board.part, board.hole, board.board);
+    // A pair that a hole or a slot told of already counts once.
+    return (tight && !tightAt.has(findingKey(kind, ids))) ||
+      (!tight && play > 0)
+      ? [
+          {
+            kind,
+            key: findingKey(kind, ids),
+            ids: [...new Set(ids)],
+            at: board.at,
+            size: tenth(tight ? board.reach : play),
+            ...slotsOf(board),
+          },
+        ]
+      : [];
+  });
   const marks = markProblems(document, placed, thickness).map(
     (problem): Item => {
       const ids = [
@@ -1992,7 +2046,7 @@ function assemblyItems(document: Document, thickness: number): Item[] {
       };
     },
   );
-  return [...pins, ...marks];
+  return [...pins, ...slots, ...marks];
 }
 
 /** How near two lines lie, in mm, to count as touching rather than as too close. */
@@ -2057,7 +2111,8 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
       item.kind,
       item.layer ?? "",
       item.process ?? "",
-      item.size ?? "",
+      // The slots of one width and one board, which one fix brings together.
+      `${item.size ?? ""} ${item.slots?.from ?? ""} ${item.slots?.to ?? ""}`,
       from ? "source" : "",
     ].join("\n");
     const alike = groups.get(group);
@@ -2091,6 +2146,7 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
       ...(first.process ? { process: first.process } : {}),
       ...(first.material ? { material: first.material } : {}),
       ...(first.size !== undefined ? { size: first.size } : {}),
+      ...(first.slots ? { slots: first.slots } : {}),
       places,
       ...(from ? { source: true as const } : {}),
     };

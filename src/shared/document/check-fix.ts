@@ -2,9 +2,12 @@
  * The fix of a finding of the check that needs no eye for the design, as one step of the
  * history: of objects that lie on each other all but one go, of an outline drawn twice in
  * one path the second goes, and an outline left open is closed, where its ends meet or
- * lie so near each other that the gap is a slip. What takes a decision, such as which of
- * two parts moves, stays with the user and the agent. Plain functions over the document.
+ * lie so near each other that the gap is a slip. The slots of a kit drawn for another
+ * board become as wide as the one that stands in them, in every part of the assembly.
+ * What takes a decision, such as which of two parts moves, stays with the user and the
+ * agent. Plain functions over the document.
  */
+import { solidParts } from "../solid/parts.ts";
 import type { Finding } from "./check.ts";
 import { joinParts, worldParts } from "./join.ts";
 import {
@@ -21,6 +24,7 @@ import type { Operation } from "./operations.ts";
 import { type Draft, toPathData } from "./path-data.ts";
 import { emptiedGroups } from "./refs.ts";
 import { JOIN_TOLERANCE, meetingSets } from "./rings.ts";
+import { slotsToBoardEdit } from "./slots-to-board.ts";
 
 /**
  * The widest gap in mm between the ends of an outline that a fix closes: a slip of the
@@ -149,6 +153,26 @@ function withoutGaps(document: Document, finding: Finding): Fix | null {
 }
 
 /**
+ * The step that brings every slot of the assembled parts as wide as those of the finding
+ * to the board in them, and the tabs as long: the parts of a kit were drawn for one board.
+ */
+function withoutWrongSlots(document: Document, finding: Finding): Fix | null {
+  if (!finding.slots) {
+    return null;
+  }
+  const placed = new Set(Object.keys(document.assembly?.parts ?? {}));
+  const ids = solidParts(document).flatMap((part) =>
+    placed.has(part.id) ? part.sources.map(({ object }) => object) : [],
+  );
+  const { from, to } = finding.slots;
+  const { label, operations } = slotsToBoardEdit(document, [...new Set(ids)], {
+    from,
+    thickness: to,
+  });
+  return operations.length > 0 ? { label, operations } : null;
+}
+
+/**
  * The step that fixes what it can of a finding at once; null for a finding that takes a
  * decision, or where all of it is locked.
  */
@@ -160,6 +184,10 @@ export function fixEdit(document: Document, finding: Finding): Fix | null {
       return withoutDoubleLines(document, finding);
     case "open-cut":
       return withoutGaps(document, finding);
+    case "pin-tight":
+    case "pin-loose":
+    case "slot-loose":
+      return withoutWrongSlots(document, finding);
     default:
       return null;
   }
