@@ -149,6 +149,7 @@ describe("the names of the steps in German", () => {
       ["Remove 2 object(s)", "2 Objekt(e) entfernen"],
       ["Remove 1 doubled object(s)", "1 doppeltes Objekt entfernen"],
       ["Remove 2 doubled object(s)", "2 doppelte Objekte entfernen"],
+      ["Bring the slots to 3.5 mm", "Schlitze auf 3,5 mm bringen"],
       ["Close 1 outline(s)", "1 Kontur schließen"],
       ["Close 2 outline(s)", "2 Konturen schließen"],
       ["Set the cornerRadius by a formula", "Eckenradius per Formel setzen"],

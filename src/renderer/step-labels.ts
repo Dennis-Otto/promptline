@@ -366,6 +366,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   ],
   [/^Make (.+) sharp at 500 PPI$/, (a) => `${a} auf 500 PPI scharf machen`],
   [/^Bring (.+) to 500 PPI$/, (a) => `${a} auf 500 PPI bringen`],
+  [/^Bring the slots to (.+) mm$/, (a) => `Schlitze auf ${a} mm bringen`],
   [/^Stretch (.+)$/, (a) => `${a} strecken`],
   [/^Add a living hinge to (.+)$/, (a) => `Biegescharnier in ${a} schneiden`],
   [/^Set the laser modules$/, () => "Lasermodule festlegen"],

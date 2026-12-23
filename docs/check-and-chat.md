@@ -36,7 +36,8 @@ The check looks at the parts of all layers at once. A part is a group, or an obj
 - **Marks over a cut:** a text or a small closed shape that the laser burns mostly onto one part, and that reaches over the part's edge, into a slot of a finger joint or over a hole, by more than 0.3 mm, so that the cut takes a piece of it away. Its place is where it reaches furthest over the cut. What crosses a cut on purpose is left out: a pattern of many shapes or of six or more alike, an area that runs over the edge across most of its own width, as a bleed does, a picture, anything printed, a mark that lies across several parts, an ornament round a hole, a mark in a group with its cut, and marks to build by, such as glue lines.
 - **Pins that don't fit their holes:** once the parts are placed in 3D (`place_parts`), a hole whose part through it, such as an axle or a pin, doesn't fit it. Its place is the middle of the hole on its plate, with the hole and the part through it.
   - **Too tight:** the part through the hole, or the board in a slot open at an edge, is larger than it and reaches more than 0.2 mm into the material around it, so it doesn't go in or splits the part. Where the outlines of a box or a kit make up for their kerf, a press fit overlaps by as much in the drawing, which counts as a fit.
-  - **Too loose:** the part through it fills less than 85 % of the hole, such as a square axle in a round hole, so it turns loose or doesn't grip. A slot, in which a part slides by design, is never loose, and neither is a hole that turns on its pin by a hinge of the assembly, such as the knuckles of a lid or the discs of a lock.
+  - **Too loose:** the part through it fills less than 85 % of the hole, such as a square axle in a round hole, so it turns loose or doesn't grip. A slot, in which a part slides by design, is never loose along its length, and neither is a hole that turns on its pin by a hinge of the assembly, such as the knuckles of a lid or the discs of a lock.
+  - **Slots wider than the board:** a slot is more than 0.5 mm wider than the board that stands in it, as in a kit drawn for plywood of 4 mm and cut of one of 3 mm, or a gap in an edge is that much wider than the finger in it, so the joint wobbles.
 - **Marks that the assembled piece hides or shows the wrong way:** once two parts or more are placed in 3D, Promptline looks at each engraving, score and picture on its own model of the piece, without SolidCraft. Its place is the middle of the mark, with the mark, its part and, where one covers it, the other part.
   - **Covered:** another part lies on the mark or close in front of it and covers 8 % of it or more, such as a steering wheel over a name or a wall over a motif. The finding says how much and which part.
   - **Facing into the piece:** the mark lies on the side of a part that faces into the piece, while its other side shows, so that the part is likely turned over. A plate whose name says inside, such as "Lid inside", faces in by design, and so does the back of a part that another plate holds.
@@ -52,6 +53,12 @@ Each finding says what is wrong and what to do about it. Where that takes no eye
 
 - **Remove Doubles** keeps one of the objects that lie on each other, the lowest that isn't locked, and takes the second outline of a path away.
 - **Close Outline** joins single lines that meet end to end all round into one path, and closes an outline whose gap is at most 0.5 mm. An outline with a wider gap stays as it is, as Promptline can't know what belongs there.
+- **Bring Slots to 3 mm** changes every slot of the assembled parts that is as wide as those of the finding to the board that stands in them, and every tab as long as the slots were wide to its thickness, where a slot is too wide or too narrow. Each slot keeps its middle, and nothing else moves. A box with finger joints and a hinge, a latch or a lock draw theirs from their numbers, so change their thickness instead.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/slots.dark.png">
+  <img src="images/screenshots/slots.png" alt="A crate whose slots are too wide for its boards of 3 mm: the check says by how much, with the button Bring Slots to 3 mm." width="1280">
+</picture>
 
 ## What a template brought
 

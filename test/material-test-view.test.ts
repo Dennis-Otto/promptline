@@ -168,33 +168,33 @@ describe("the view of a material test", () => {
     );
     assert.equal(
       view?.hint,
-      "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für Birkensperrholz 3 mm zu speichern. Die Fuge ist jetzt 0,15 mm.",
+      "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für Birkensperrholz 3 mm, geschnitten mit CO₂ 55 W, zu speichern. Die Fuge ist jetzt 0,15 mm.",
     );
     assert.deepEqual(view?.actions, [
       {
         act: "test:kerf:0",
         label: "0 mm",
         pressed: false,
-        hint: "0 mm als Fuge von Birkensperrholz 3 mm speichern",
+        hint: "0 mm als Fuge von Birkensperrholz 3 mm mit CO₂ 55 W speichern",
       },
       {
         act: "test:kerf:0.15",
         label: "0,15 mm",
         pressed: true,
-        hint: "0,15 mm als Fuge von Birkensperrholz 3 mm speichern",
+        hint: "0,15 mm als Fuge von Birkensperrholz 3 mm mit CO₂ 55 W speichern",
       },
       {
         act: "test:kerf:0.2",
         label: "0,2 mm",
         pressed: false,
-        hint: "0,2 mm als Fuge von Birkensperrholz 3 mm speichern",
+        hint: "0,2 mm als Fuge von Birkensperrholz 3 mm mit CO₂ 55 W speichern",
       },
     ]);
     // A material without a kerf of its own has the slot of no kerf pressed.
     const loose = testView(test, [made.comb], null, [withoutKerf]);
     assert.equal(
       loose?.hint,
-      "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for Birch plywood 3 mm.",
+      "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for Birch plywood 3 mm cut by the CO₂ 55 W.",
     );
     assert.deepEqual(
       loose?.actions.map((each) => each.pressed),

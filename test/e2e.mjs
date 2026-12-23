@@ -37,6 +37,7 @@ import { filledModules, readQr } from "./code-raster.ts";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { deviceTestSteps } from "./e2e-device-test.mjs";
+import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
@@ -6557,6 +6558,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await textSteps(page, app, { expect, mcpClient, callTool });
   await incrementalSolidcraftSteps(page, app);
   await generatorSteps(page, app, { expect, mcpClient, callTool, recordMenus });
+  await fitSteps(page, app, { expect });
   await papercraftSteps(page, app, { expect, mcpClient, callTool });
   await flatSteps(page, { expect, mcpClient, callTool });
   await thicknessSteps(page, app, { expect, mcpClient, callTool });
@@ -26242,6 +26244,8 @@ async function materialTestSteps(page, app) {
     () =>
       document.querySelector('#kerf-form [name="material"]')?.value ===
         "plywood-3" &&
+      document.querySelector('#kerf-form [name="module"]')?.value ===
+        "55@co2" &&
       document.querySelector("#kerf-form .grid-summary")?.textContent ===
         "7 slots, about 87 × 23 mm" &&
       document.querySelector("#canvas").dataset.previewing === "true",
@@ -26316,8 +26320,8 @@ async function materialTestSteps(page, app) {
       offered.detail.includes("; the layer Box 0.15 mm → 0.2 mm") &&
       offered.detail.endsWith(" Undo takes it back.") &&
       offered.button === "Apply to the design: 1 part" &&
-      offered.kept?.kerf === 0.2 &&
-      offered.kept?.kerfMeasured === true,
+      offered.kept?.kerfs?.["55@co2"] === 0.2 &&
+      offered.kept?.kerf === 0.15,
     `The click on 0.2 mm asked ${JSON.stringify(offered)}.`,
   );
   await page.click('#alert button[data-answer="0"]');
@@ -26349,7 +26353,7 @@ async function materialTestSteps(page, app) {
     )?.textContent,
     kerf: (await window.app.materials()).materials.find(
       (each) => each.id === "plywood-3",
-    )?.kerf,
+    )?.kerfs?.["55@co2"],
   }));
   expect(
     later.label === offered.button && later.kerf === 0.15,
