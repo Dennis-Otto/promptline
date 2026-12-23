@@ -8,17 +8,16 @@
 | Hear of every new release | the [announcements](https://github.com/Dennis-Otto/promptline/discussions/categories/announcements), or *Watch* → *Custom* → *Releases* |
 | Report a vulnerability | privately, as described in [SECURITY.md](SECURITY.md) |
 
-<<<<<<< before updating
-Please read the [README](README.md) first. For bugs, include the release, the set-up and the steps to reproduce. *Report a Problem…* in the menu of Promptline copies its last errors, without paths, addresses or serial numbers, to paste into the report.
-=======
 Please read the [README](README.md) first. For bugs, include the release, the system and its version and the steps to reproduce.
->>>>>>> after updating
 
 English and German are both welcome. This community project has no guaranteed response times and offers no private operational support.
 
 Never post tokens, keys, passwords or other personal data.
 
 <!-- The text of this project about its support starts below this line, and every update of the blueprint keeps it. -->
+
+*Report a Problem…* in the menu of Promptline copies its last errors, without paths, addresses or serial numbers, to paste into the report.
+
 <!-- The text of this project about its support ends above this line. -->
 
 ## What happens with your issue

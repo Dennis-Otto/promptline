@@ -11,9 +11,6 @@
 //                                         unpacked into release/ on this system
 //
 // The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
-<<<<<<< before updating
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
-=======
 import {
   existsSync,
   mkdtempSync,
@@ -21,7 +18,6 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
->>>>>>> after updating
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -72,26 +68,10 @@ if (!installed) {
   fetchElectron();
 }
 
-<<<<<<< before updating
-// The data of the app in a folder of this run, so that the test leaves the user's own
-// settings, window and copy after a crash alone, even while their Promptline is open.
-const env = {
-  ...process.env,
-  PROMPTLINE_USER_DATA: mkdtempSync(
-    path.join(tmpdir(), "promptline-e2e-data-"),
-  ),
-};
-const app = await electron.launch(
-  installed
-    ? { executablePath: installedApp(), args: [], env }
-    : { args: ["."], env },
-);
-=======
 // Chromium's own switch, which Electron takes as the folder of app.getPath("userData").
 const data = mkdtempSync(path.join(tmpdir(), "e2e-app-"));
 const own = [`--user-data-dir=${data}`];
 let app;
->>>>>>> after updating
 try {
   app = await electron.launch(
     installed
