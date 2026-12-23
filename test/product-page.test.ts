@@ -215,11 +215,10 @@ describe("the product pictures that the window draws", () => {
     });
   });
 
-  it("says why where the page drew nothing, answered otherwise, took too long or isn't there", async () => {
+  it("says why where the page drew nothing, answered otherwise or isn't there", async () => {
     const page = fakePage();
     const { work } = fakeWork();
-    // Room enough that a slow runner answers in time where the page answers at once.
-    const ask = pageProduct(page.ipc, page.window, work, 250, 800);
+    const ask = pageProduct(page.ipc, page.window, work);
     page.answering(({ id }) =>
       page.reply(id, "the window couldn't draw the product picture: no WebGL"),
     );
@@ -242,19 +241,6 @@ describe("the product pictures that the window draws", () => {
     assert.deepEqual(await ask(request("webm")), {
       unavailable: "the window made no WEBM",
     });
-    page.answering(() => {});
-    assert.deepEqual(await ask(request("jpeg")), {
-      unavailable:
-        "the window drew no frame within 0.25 s: ask for fewer pixels",
-    });
-    page.answering(({ id }) => {
-      const going = setInterval(() => page.progress(id), 25);
-      setTimeout(() => clearInterval(going), 1200);
-    });
-    assert.deepEqual(await ask(request("jpeg")), {
-      unavailable:
-        "the window was still drawing after 0.8 s: ask for fewer frames or fewer pixels",
-    });
     const gone = fakePage();
     gone.answering(({ id }) => {
       gone.destroy();
@@ -273,6 +259,44 @@ describe("the product pictures that the window draws", () => {
       { unavailable: "the window of Promptline isn't open" },
     );
     assert.ok(PRODUCT_TIMEOUT < PRODUCT_LONGEST);
+  });
+
+  it("gives the page its time for each frame, and all of them the longest time", async (t) => {
+    // The clock of the test, so that a busy computer is never late itself.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const page = fakePage();
+    const { work } = fakeWork();
+    const ask = pageProduct(page.ipc, page.window, work, 250, 800);
+    /** What came of a request by now, null while it still waits. */
+    const waiting = async (asked: Promise<unknown>) => {
+      const none = Symbol("waits");
+      const by = await Promise.race([
+        asked,
+        new Promise((resolve) => setImmediate(() => resolve(none))),
+      ]);
+      return by === none ? null : by;
+    };
+    const slow = ask(request("jpeg"));
+    t.mock.timers.tick(249);
+    assert.equal(await waiting(slow), null);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await waiting(slow), {
+      unavailable:
+        "the window drew no frame within 0.25 s: ask for fewer pixels",
+    });
+    // Each frame gives the next its time anew, up to the longest.
+    const many = ask(request("jpeg"));
+    for (let at = 0; at < 7; at += 1) {
+      t.mock.timers.tick(100);
+      page.progress(2);
+    }
+    t.mock.timers.tick(99);
+    assert.equal(await waiting(many), null);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await waiting(many), {
+      unavailable:
+        "the window was still drawing after 0.8 s: ask for fewer frames or fewer pixels",
+    });
   });
 
   it("knows each kind of file by how it starts", () => {
