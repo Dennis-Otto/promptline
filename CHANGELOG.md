@@ -7,6 +7,31 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.51.0](https://github.com/Dennis-Otto/promptline/compare/v1.50.0...v1.51.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** fold the steps of a finished answer, so that the question stays in sight ([#752](https://github.com/Dennis-Otto/promptline/issues/752)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **chat:** install Claude Code from the welcome, and say what an agent that can't answer needs ([#751](https://github.com/Dennis-Otto/promptline/issues/751)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **check:** name slots too narrow for the board, and give each box in 3D its own hinge ([#744](https://github.com/Dennis-Otto/promptline/issues/744)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **guide:** say where the design changed since, and keep every guide editable and its map whole ([#741](https://github.com/Dennis-Otto/promptline/issues/741)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **nesting:** keep together what belongs together, nest tighter, and read every object of a PDF ([#745](https://github.com/Dennis-Otto/promptline/issues/745)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **tracing:** show the drawing before it is made, and trace logos, scans and sketches cleanly ([#749](https://github.com/Dennis-Otto/promptline/issues/749)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **window:** go round the window with F6, hear what happens, and see what a picture costs ([#753](https://github.com/Dennis-Otto/promptline/issues/753)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **window:** say what each button, panel and value is, and give every sheet one look ([#740](https://github.com/Dennis-Otto/promptline/issues/740)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+
+
+### Bug fixes
+
+* **app:** take no free port that browsers refuse, and run every branch in a test ([#748](https://github.com/Dennis-Otto/promptline/issues/748)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **camera:** find coasters side by side, holes and corners of blanks, and large sheets in uneven light ([#747](https://github.com/Dennis-Otto/promptline/issues/747)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **chat:** end the word of silence with the turn, and let the walk wait for what it asks ([#743](https://github.com/Dennis-Otto/promptline/issues/743)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **chat:** go on only with a session that has the form of one ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **materials:** hinges that bend, presets that stay with their laser, and tests that keep their values ([#742](https://github.com/Dennis-Otto/promptline/issues/742)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **phone:** end the live video in picture in picture, and show a jig where the scan finds it ([#758](https://github.com/Dennis-Otto/promptline/issues/758)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+* **solidcraft:** read back leaning parts, view the model as saved, and tests that can fail ([#759](https://github.com/Dennis-Otto/promptline/issues/759)) ([ca9c26b](https://github.com/Dennis-Otto/promptline/commit/ca9c26bc48cb7b60361d71cfff4191c1039c4ba6))
+
 ## [1.50.0](https://github.com/Dennis-Otto/promptline/compare/v1.49.0...v1.50.0) (2026-12-23)
 
 ### Features
