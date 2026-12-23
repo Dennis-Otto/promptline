@@ -598,6 +598,8 @@ export interface AppPaths {
   models?: string;
 }
 
+/** How far the buttons of macOS stand from the corner of the window, in pixels. */
+const TRAFFIC_LIGHTS = 18;
 /** The height of the title bar that the page draws, in pixels. */
 export const TITLE_BAR = 52;
 
@@ -609,7 +611,10 @@ export function windowChrome(
   platform: NodeJS.Platform,
 ): Electron.BrowserWindowConstructorOptions {
   return platform === "darwin"
-    ? { titleBarStyle: "hidden", trafficLightPosition: { x: 18, y: 18 } }
+    ? {
+        titleBarStyle: "hidden",
+        trafficLightPosition: { x: TRAFFIC_LIGHTS, y: TRAFFIC_LIGHTS },
+      }
     : {
         titleBarStyle: "hidden",
         titleBarOverlay: {
@@ -1138,6 +1143,22 @@ export function startApp(
     );
   /** The window of the drawing, null while there is none. */
   const appWindow = () => appWindows()[0] ?? null;
+  /** How large the words and the buttons of the window are, in percent, by the settings. */
+  let uiScale = DEFAULT_SETTINGS.uiScale;
+  const scaleNow = () => uiScale / 100;
+  /** Shows a window at the size of the settings, its title bar with the buttons of the system too. */
+  const scaleWindow = (window: Electron.BrowserWindow) => {
+    const scale = scaleNow();
+    window.webContents.setZoomFactor(scale);
+    if (platform === "darwin") {
+      window.setWindowButtonPosition({
+        x: Math.round(TRAFFIC_LIGHTS * scale),
+        y: Math.round(TRAFFIC_LIGHTS * scale),
+      });
+    } else {
+      window.setTitleBarOverlay({ height: Math.round(TITLE_BAR * scale) });
+    }
+  };
   // Each build in SolidCraft shows in the chat of each window how far it has come.
   const solid =
     solidcraft &&
@@ -1331,6 +1352,8 @@ export function startApp(
       });
     });
     window.webContents.once("did-finish-load", () => pageShows());
+    // Each time the page loads, as it does again after it went away.
+    window.webContents.on("dom-ready", () => scaleWindow(window));
     void window.loadURL(START_URL);
   };
 
@@ -1416,6 +1439,7 @@ export function startApp(
       ? readSettings(paths.settings)
       : DEFAULT_SETTINGS;
     nativeTheme.themeSource = settings.theme;
+    uiScale = settings.uiScale;
     // The language of the texts of the main process, as the settings or the system say.
     const localeOf = (chosen: Settings): Locale =>
       resolveLocale(chosen.language, app.getLocale());
@@ -1452,6 +1476,7 @@ export function startApp(
       const checked = checkSettings(settings, changes);
       const before = startOf(settings);
       settings = checked.settings;
+      uiScale = settings.uiScale;
       nativeTheme.themeSource = settings.theme;
       // The welcome document, still untouched, takes a new language or machine too.
       const after = startOf(settings);
@@ -1470,6 +1495,7 @@ export function startApp(
         kept(() => writeSettings(file, settings));
       }
       for (const window of appWindows()) {
+        scaleWindow(window);
         window.webContents.send("settings-changed", settings);
       }
       return checked;
@@ -5289,10 +5315,11 @@ export function startApp(
         ? windowConfirms({
             ipc: ipcMain,
             accent: () => accentColor(systemPreferences),
+            scale: scaleNow,
             locale: () => locale,
             open: (owner) =>
               new BrowserWindow({
-                ...confirmBounds(owner.getBounds()),
+                ...confirmBounds(owner.getBounds(), scaleNow()),
                 parent: owner,
                 modal: true,
                 show: false,
@@ -5820,8 +5847,8 @@ export function startApp(
         ),
       ).popup({
         ...(window ? { window } : {}),
-        x: Math.round(Number(x)) || 0,
-        y: Math.round(Number(y)) || 0,
+        x: Math.round(Number(x) * scaleNow()) || 0,
+        y: Math.round(Number(y) * scaleNow()) || 0,
       });
     });
     // The context menu of the canvas, whose items the page chooses.

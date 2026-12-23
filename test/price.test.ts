@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
-import { euros, priceHtml } from "../src/renderer/price-view.ts";
+import { amount, currencySign, priceHtml } from "../src/renderer/price-view.ts";
 import { settingsHtml } from "../src/renderer/settings-form.ts";
 import { History } from "../src/shared/document/history.ts";
 import { jobTime } from "../src/shared/document/job.ts";
@@ -166,8 +166,12 @@ describe("the price of a job", () => {
   it("shows in the inspector, the total under a line", () => {
     const price = priceOf(sheet(), DEFAULT_RATES, 4);
     assert.ok(price);
-    assert.equal(euros(12.5, "de"), "12,50 €");
-    assert.equal(euros(3), "3.00 €");
+    assert.equal(amount(12.5, "EUR", "de"), "12,50 €");
+    assert.equal(amount(3, "EUR"), "3.00 €");
+    // In the currency of the settings, by its sign or its code.
+    assert.equal(amount(3, "USD"), "3.00 $");
+    assert.equal(amount(12.5, "CHF", "de"), "12,50 CHF");
+    assert.equal(currencySign("EUR"), "€");
     const html = priceHtml(price, "de");
     assert.match(html, /<span class="title">Preis<\/span>/);
     assert.match(html, /name="quantity" value="4"/);

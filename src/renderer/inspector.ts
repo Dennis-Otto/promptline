@@ -527,6 +527,8 @@ export interface Inspection {
   readonly warning?:
     | { readonly text: string }
     | { readonly text: string; readonly act: string; readonly label: string };
+  /** The list of the materials as options, which the artboard chooses from as the layers do. */
+  readonly materials?: string;
   /** The font of a text, which its button shows and its list changes. */
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
@@ -574,6 +576,8 @@ export interface Inspection {
   readonly dimensioned?: boolean;
   /** The price of the job, with nothing selected, as the window reckons it from the settings. */
   readonly price?: Price;
+  /** The currency of the price, as the settings name it; EUR without one. */
+  readonly currency?: string;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -2570,6 +2574,10 @@ export function inspectorHtml(
   // a checkbox where it qualifies the action before it; a picture chooses how it is
   // engraved with one pop-up button.
   const actions = inspection.actions ?? [];
+  // The machines are a list, whose names stay whole; the buttons beside it change the sheet.
+  const machines = actions.filter((each) =>
+    /^(?:plate-)?machine:/.test(each.act),
+  );
   const withIcons = actions.filter((each) => each.icon && !each.labelled);
   const engraving = actions.filter(
     (each) =>
@@ -2583,7 +2591,8 @@ export function inspectorHtml(
     if (
       withIcons.includes(action) ||
       engraving.includes(action) ||
-      toggles.includes(action)
+      toggles.includes(action) ||
+      machines.includes(action)
     ) {
       return [];
     }
@@ -2631,6 +2640,25 @@ export function inspectorHtml(
           .join("")}</select></label>` +
         (toggles.length > 0
           ? `<div class="actions">${toggles.map(actionHtml).join("")}</div>`
+          : "") +
+        "</div>"
+      : "";
+  const machineRow =
+    machines.length > 0
+      ? '<div class="sheet-rows">' +
+        `<label class="field field-select"><span class="label">${escapeHtml(text("inspector.machine"))}</span><select name="machine">` +
+        (machines.some((each) => each.pressed)
+          ? ""
+          : `<option value="" selected disabled>${escapeHtml(text("inspector.ownSize"))}</option>`) +
+        machines
+          .map(
+            (each) =>
+              `<option value="${escapeHtml(each.act)}" data-act="${escapeHtml(each.act)}"${each.hint ? ` title="${escapeHtml(each.hint)}"` : ""}${each.pressed ? " selected" : ""}>${escapeHtml(each.label)}</option>`,
+          )
+          .join("") +
+        "</select></label>" +
+        (inspection.materials
+          ? `<label class="field field-select"><span class="label">${escapeHtml(text("inspector.material"))}</span><select name="sheet-material" data-picker title="${escapeHtml(text("layers.materialHint"))}">${inspection.materials}</select></label>`
           : "") +
         "</div>"
       : "";
@@ -2861,6 +2889,7 @@ export function inspectorHtml(
       : `<div class="font-choice"><button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
+    machineRow +
     `<form class="fields">${fields}</form>` +
     ppi +
     warning +
@@ -2873,7 +2902,10 @@ export function inspectorHtml(
       : "") +
     `${engraveRow}${align}${icons}${row}${moreArea}` +
     (inspection.helper === undefined
-      ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
+      ? lengths +
+        (inspection.price
+          ? priceHtml(inspection.price, locale, inspection.currency)
+          : "")
       : "") +
     `${constraintList(inspection, text)}${hint}${parameters}`
   );

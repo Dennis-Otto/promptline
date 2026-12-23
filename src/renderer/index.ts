@@ -962,6 +962,10 @@ import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import {
+  openGroups as openSettingsGroups,
+  showGroups,
+} from "./settings-groups/index.ts";
+import {
   type AgentReadiness,
   type AgentSetupStep,
   type AgentSetups,
@@ -3476,7 +3480,12 @@ function showInspector(shown: Document, selected: readonly string[]) {
       withPassUi({
         ...inspection,
         spread: spreadCount,
-        ...(price ? { price } : fits ? { fits } : {}),
+        ...(price
+          ? { price, currency: settings.currency }
+          : fits
+            ? { fits }
+            : {}),
+        ...(selected.length === 0 ? { materials: shownPicker } : {}),
       }),
       locale,
       selectedStop,
@@ -10358,6 +10367,19 @@ inspector.addEventListener("change", (event) => {
     void setWork(input.value as Process);
     return;
   }
+  // The machine of the artboard, or of the plate shown, and the material that lies on it.
+  if (input.name === "machine") {
+    void commit(
+      input.value.startsWith("plate-")
+        ? plateActionEdit(current, plateShown, input.value)
+        : actionEdit(current, input.value, measure, settings.machines),
+    );
+    return;
+  }
+  if (input.name === "sheet-material") {
+    chooseMaterial(input.value);
+    return;
+  }
   // The way of engraving a picture, chosen in its pop-up button.
   if (input.name === "raster-mode") {
     engraveMode(current, input.value);
@@ -12911,6 +12933,7 @@ function applySettings(next: Settings) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
       showKeysSection();
+      showGroups();
     }
     if (testsShown()) {
       showTests();
@@ -13032,6 +13055,10 @@ const styleReferenceButton = document.querySelector(
   "#style-reference",
 ) as HTMLButtonElement;
 const styleMenu = document.querySelector("#style-menu") as HTMLElement;
+const chatOptionsButton = document.querySelector(
+  "#chat-options-open",
+) as HTMLButtonElement;
+const chatOptions = document.querySelector("#chat-options") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
 // What is left of the limits of the plan of the agent chosen, under the models, as the
 // agents told them last: anew after each turn, and from the files of Codex as it opens.
@@ -13058,7 +13085,13 @@ window.app.onAgentLimits((limits) => {
 readLimits();
 // A window that starts anew shows all of it left, once its time came.
 setInterval(showLimits, 60_000);
+/** Whose words a message is, which a screen reader says before it and the page doesn't show. */
+function nameSpeakers() {
+  messages.style.setProperty("--you", JSON.stringify(text("chat.you")));
+  messages.style.setProperty("--agent", JSON.stringify(text("chat.answer")));
+}
 function showChatModels() {
+  nameSpeakers();
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
   chatEffortSelect.innerHTML = chatEffortOptions(settings, locale);
@@ -13072,6 +13105,15 @@ function showChatModels() {
     String(settings.pictureClear),
   );
   showStyleReference();
+  // The one button says what is chosen behind it.
+  const chosen = (list: HTMLSelectElement) =>
+    list.selectedOptions[0]?.textContent ?? "";
+  const words = chatOptionsButton.querySelectorAll("span");
+  (words[0] as HTMLElement).textContent =
+    `${chosen(chatModelSelect)} · ${chosen(chatEffortSelect)}`;
+  (words[1] as HTMLElement).textContent = pictures
+    ? chosen(pictureStyleSelect)
+    : text("chat.noPictures");
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
   ) as HTMLElement | null;
@@ -13122,7 +13164,24 @@ styleReferenceButton.addEventListener("click", () => {
   const box = styleReferenceButton.getBoundingClientRect();
   styleMenu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 268))}px`;
   styleMenu.style.bottom = `${Math.max(8, innerHeight - box.top + 6)}px`;
-  styleMenu.showPopover();
+  // From its button within the options, which stay open behind it.
+  styleMenu.showPopover({ source: styleReferenceButton });
+});
+// The options of the chat over their button, as wide as the chat.
+chatOptions.addEventListener("beforetoggle", (event) => {
+  if ((event as ToggleEvent).newState === "open") {
+    const box = chatOptionsButton.getBoundingClientRect();
+    chatOptions.style.left = `${box.left}px`;
+    chatOptions.style.width = `${box.width}px`;
+    chatOptions.style.bottom = `${innerHeight - box.top + 6}px`;
+  }
+});
+chatOptions.addEventListener("toggle", () => {
+  const open = chatOptions.matches(":popover-open");
+  chatOptionsButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    chatModelSelect.focus();
+  }
 });
 styleMenu.addEventListener("toggle", () => {
   styleReferenceButton.setAttribute(
@@ -13154,10 +13213,10 @@ void window.app.chatModels().then((listed) => {
 });
 function openSettings() {
   settingsForm.innerHTML = settingsHtml(settings, locale);
-  void showMcpClients();
-  void showProviderKeys();
+  void Promise.all([showMcpClients(), showProviderKeys()]).then(showGroups);
   if (!settingsSheet.open) {
     settingsSheet.showModal();
+    openSettingsGroups();
   }
 }
 /** Lists the MCP clients again, with the one just allowed or the name refused. */
@@ -14292,7 +14351,7 @@ function orderNow(): Order | string {
 const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
   const order = orderNow();
   orderSummary.innerHTML = current
-    ? orderSummaryHtml(order, current, locale)
+    ? orderSummaryHtml(order, current, locale, settings.currency)
     : "";
   // The note of what was saved stays: a preview drawn anew, as when the field gives
   // its focus to the button or the document changes, says nothing of new files.

@@ -652,17 +652,27 @@ describe("a value typed into the inspector", () => {
       ],
     );
     const html = inspectorHtml(inspection, "de");
+    // A list, in which none of them is chosen yet.
     assert.match(
       html,
-      /<div class="actions"><button type="button" data-act="machine:x1" title="Die Arbeitsfläche zum Arbeitsbereich des xTool X1 machen: 615 × 320 mm[^"]*" aria-pressed="false">X1<\/button>/,
+      /<select name="machine"><option value="" selected disabled>Keine: eigene Größe<\/option><option value="machine:x1" data-act="machine:x1" title="Die Arbeitsfläche zum Arbeitsbereich des xTool X1 machen: 615 × 320 mm[^"]*">X1<\/option>/,
     );
-    assert.match(html, /data-act="machine:c1"[^>]*>C1<\/button>/);
+    assert.match(html, /data-act="machine:c1"[^>]*>C1<\/option>/);
     // The O1 by its board, in the language of the window.
     assert.match(
       html,
-      /data-act="machine:o1-small" title="Die Arbeitsfläche zum Arbeitsbereich des xTool O1 · kleine Platte machen: 330 × 122 mm[^"]*" aria-pressed="false">O1 · kleine Platte<\/button>/,
+      /data-act="machine:o1-small" title="Die Arbeitsfläche zum Arbeitsbereich des xTool O1 · kleine Platte machen: 330 × 122 mm[^"]*">O1 · kleine Platte<\/option>/,
     );
     assert.match(html, /data-act="machine:o1-rotary"[^>]*>O1 · Drehaufsatz</);
+    // With the materials beside it, as the window gives them.
+    assert.doesNotMatch(html, /name="sheet-material"/);
+    assert.match(
+      inspectorHtml(
+        { ...inspection, materials: '<option value="birch-3">Birke</option>' },
+        "de",
+      ),
+      /<select name="sheet-material" data-picker title="[^"]+"><option value="birch-3">Birke</,
+    );
     assert.doesNotMatch(html, /preset:|>A4<|>A3</);
     assert.match(
       html,

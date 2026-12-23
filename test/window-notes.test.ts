@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { NOTE_GAP, notePlace } from "../src/renderer/field-note.ts";
 import { lockedAt, openLayerEdit, unlockEdit } from "../src/renderer/locked.ts";
 import { refusedStep } from "../src/renderer/refused-step.ts";
+import { hasWords } from "../src/renderer/settings-find.ts";
 import { wordsToReplace } from "../src/renderer/start-page.ts";
 import { pastedEdit } from "../src/renderer/tools/edit.ts";
 import { handleAt, handlesOf } from "../src/renderer/tools/transform.ts";
@@ -169,6 +170,17 @@ describe("the handles of something small", () => {
     const box = { x: 0, y: 0, width: 60, height: 12 };
     assert.equal(handleAt(box, [30, 0], 1, 24, 36), null);
     assert.equal(handleAt(box, [30, 0], 1, 24), "n");
+  });
+});
+
+describe("the search of the settings", () => {
+  it("finds each word wherever it stands, without accents and case", () => {
+    const setting = "Preise Flasche weiße Tinte, fest Zu 290 ml Größe";
+    assert.ok(hasWords(setting, ""));
+    assert.ok(hasWords(setting, "TINTE preis"));
+    assert.ok(hasWords(setting, "grosse, tinte") === false);
+    assert.ok(hasWords(setting, "große"));
+    assert.ok(!hasWords(setting, "tinte lack"));
   });
 });
 

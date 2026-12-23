@@ -466,6 +466,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
       "page:name=files",
       "page:type=submit",
       "page:class=stop",
+      "page:id=chat-options-open",
       "page:id=chat-model",
       "page:id=chat-effort",
       "page:id=picture-model",

@@ -68,7 +68,7 @@ export function jobHtml(document: Document, locale: Locale = "en"): string {
           ? `<span class="job-values">${escapeHtml(own.join(" · "))}</span>`
           : "";
       return (
-        `<li class="process-${process}"><span class="job-name">${escapeHtml(processName(process, document, locale))}</span>` +
+        `<li class="job-line process-${process}"><span class="job-name">${escapeHtml(processName(process, document, locale))}</span>` +
         `<span class="job-count">${escapeHtml(text("layers.objects", { count: counts.get(process) as number }))}</span>${said}</li>`
       );
     },
@@ -77,5 +77,5 @@ export function jobHtml(document: Document, locale: Locale = "en"): string {
     missing && document.material === undefined
       ? `<p class="job-missing">${escapeHtml(text("job.noMaterial"))} <button type="button" class="job-material" data-material>${escapeHtml(text("job.choose"))}</button></p>`
       : "";
-  return `<section class="job"><h3>${escapeHtml(text("job.title"))}</h3><ul>${lines.join("")}</ul>${material}</section>`;
+  return `<section class="job"><h3 class="job-title">${escapeHtml(text("job.title"))}</h3><ul class="job-lines">${lines.join("")}</ul>${material}</section>`;
 }

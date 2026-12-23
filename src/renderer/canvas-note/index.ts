@@ -42,15 +42,18 @@ export function showNote(words: string, action?: NoteAction): void {
   said.textContent = words;
   const close = document.createElement("button");
   close.type = "button";
-  close.className = "canvas-note-close";
+  close.className = "canvas-note-button canvas-note-close";
   close.setAttribute("aria-label", text("note.close"));
   close.title = text("note.close");
-  close.innerHTML = iconSvg(X);
+  close.innerHTML = iconSvg(X).replace(
+    'width="24" height="24"',
+    'width="14" height="14"',
+  );
   close.addEventListener("click", hideNote);
   const helps = document.createElement("button");
   if (action) {
     helps.type = "button";
-    helps.className = "canvas-note-action";
+    helps.className = "canvas-note-button canvas-note-action";
     helps.textContent = action.label;
     helps.addEventListener("click", () => {
       hideNote();

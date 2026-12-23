@@ -86,7 +86,10 @@ export async function rotarySteps(page, app, { expect }) {
       await blank.click();
     }
     await page.click('[data-panel="inspector"]');
-    await page.click('#panel-inspector [data-act="machine:x1-rotary"]');
+    await page.selectOption(
+      '#panel-inspector select[name="machine"]',
+      "machine:x1-rotary",
+    );
     await detail("251.33 × 150 mm · xTool X1 · rotary");
     const tag = await page.textContent("#panel-inspector .experimental");
     expect(tag === "Experimental", `The rotary attachment is marked "${tag}".`);
