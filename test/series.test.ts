@@ -130,6 +130,26 @@ describe("a series of a design", () => {
     assert.equal(made.left, 0);
   });
 
+  it("keeps a series of one line in one piece, as its group is all there is then", () => {
+    const document = plate();
+    const made = seriesEdit(
+      document,
+      ["frame", "star", "title"],
+      [{ Name: "Anna", Ort: "Köln" }],
+      outline,
+    );
+    const series = applyAll(document, made.operations).document;
+    const moved = ["frame", "title"].map((id) => {
+      const of = (each: Document) =>
+        (each.objects[id] as DrawObject).transform.slice(4);
+      const from = of(document);
+      return of(series).map((value, at) =>
+        Math.round((value - (from[at] as number)) * 1000),
+      );
+    });
+    assert.deepEqual(moved[1], moved[0]);
+  });
+
   it("keeps the ids of copies of one kind apart, and names a line without values by its number", () => {
     const document = applyAll(plate(), [
       {

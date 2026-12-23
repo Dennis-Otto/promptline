@@ -37,6 +37,7 @@ import {
 import { running } from "../src/shared/document/running.ts";
 import { inside, objectLines } from "../src/shared/document/weeding.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import { cpuTime } from "./cpu-time.ts";
 
 /** A closed square of a side from its top left corner, drawn as the screen turns clockwise. */
 const square = (x: number, y: number, side = 20): Point[] => [
@@ -570,12 +571,13 @@ describe("the step that adds peel tabs", () => {
     );
     // A sheet of 2,000 took the window 10 s, and takes some 0.3 s.
     const large = sheet(2000, 50);
-    const started = performance.now();
-    peelEdit(large, large.layers[0]?.objects as string[], {
-      kind: "tab",
-      tab: DEFAULT_TAB,
+    const took = cpuTime(() => {
+      peelEdit(large, large.layers[0]?.objects as string[], {
+        kind: "tab",
+        tab: DEFAULT_TAB,
+      });
     });
-    assert.ok(performance.now() - started < 4000, "It took too long.");
+    assert.ok(took < 4000, `It took ${took} ms.`);
   });
 
   it("refuses pictures, helpers and numbers out of bounds", () => {

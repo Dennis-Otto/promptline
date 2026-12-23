@@ -435,7 +435,7 @@ describe("the drawing of a page", () => {
     assert.equal(drawing.hidden, 2);
   });
 
-  it("clips to the box of a form and of a group, and moves them by their matrices", () => {
+  it("clips to the box of a form and of a group, which only the form in it moves", () => {
     const drawing = draw([
       [
         O.paintFormXObjectBegin,
@@ -449,8 +449,11 @@ describe("the drawing of a page", () => {
       [O.paintFormXObjectBegin, [null, null]],
       path(O.stroke, [D.moveTo, -5, 5, D.lineTo, 5, 5]),
       [O.paintFormXObjectEnd],
+      // pdf.js names the matrix twice: with the group, for its box, and with its form.
       [O.beginGroup, [{ matrix: [1, 0, 0, 1, 0, 50], bbox: [0, 0, 10, 10] }]],
+      [O.paintFormXObjectBegin, [[1, 0, 0, 1, 0, 50], null]],
       path(O.stroke, [D.moveTo, -5, 5, D.lineTo, 5, 5]),
+      [O.paintFormXObjectEnd],
       [O.endGroup],
       [O.beginGroup, [{ matrix: null, bbox: null }]],
       path(O.stroke, [D.moveTo, -5, 5, D.lineTo, 5, 5]),
@@ -502,6 +505,53 @@ const glyph = (character: string, more: Partial<PdfGlyph> = {}): PdfGlyph => ({
   unicode: character,
   width: 1000,
   ...more,
+});
+
+describe("the soft masks of a page", () => {
+  it("draw nothing themselves, and what they cover comes in whole, noted once", () => {
+    const pixel: PdfImage = {
+      width: 1,
+      height: 1,
+      kind: PDF_IMAGE.rgb,
+      data: Uint8Array.from([1, 2, 3]),
+    };
+    const drawing = draw([
+      [O.beginGroup, [{ smask: { subtype: "Luminosity" } }]],
+      path(O.fill, box(0, 0, 5, 5)),
+      // A group in the mask is of the mask too.
+      [O.beginGroup, [{}]],
+      path(O.fill, box(0, 0, 5, 5)),
+      [O.shadingFill, ["shading"]],
+      [O.endGroup],
+      [O.endGroup],
+      path(O.fill, box(0, 0, 1, 1)),
+      [O.save],
+      [O.setGState, [[["SMask", true]]]],
+      path(O.fill, box(0, 0, 2, 2)),
+      [O.paintInlineImageXObject, [pixel]],
+      [O.restore],
+      path(O.fill, box(0, 0, 3, 3)),
+    ]);
+    assert.deepEqual(
+      shapes(drawing).map((shape) => ends(shape.subpaths)[0]?.[2]),
+      [
+        [1, 1],
+        [2, 2],
+        [3, 3],
+      ],
+    );
+    assert.equal(pictures(drawing).length, 1);
+    assert.deepEqual(drawing.leftOut, ["mask"]);
+    // Taken off again, nothing is noted.
+    assert.deepEqual(
+      draw([
+        [O.setGState, [[["SMask", true]]]],
+        [O.setGState, [[["SMask", false]]]],
+        path(O.fill, box(0, 0, 2, 2)),
+      ]).leftOut,
+      [],
+    );
+  });
 });
 
 describe("the text of a page", () => {

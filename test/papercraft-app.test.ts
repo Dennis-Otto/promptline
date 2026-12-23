@@ -419,7 +419,8 @@ describe("the paper made as one step", () => {
       ),
     );
     assert.equal(Object.keys(document.objects).length, 3);
-    assert.deepEqual([...places], ["[1,0,0,1,4,4]"]);
+    // In the corner of the mat, just its margin of 3 mm in.
+    assert.deepEqual([...places], ["[1,0,0,1,3,3]"]);
     assert.ok(host.shown.some((look) => look?.kind === "unfolding"));
     assert.equal(host.shown.at(-1), null);
     // Once more: the same sheet, the next name, and printed in colours.

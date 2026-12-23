@@ -2064,7 +2064,7 @@ const EN = {
   "hint.removeBackground":
     "Cut the subject of the picture out and make the rest clear, here on the computer: a plain background from the edges inwards, any other with ISNet",
   "hint.nest":
-    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
+    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is wasted; what lies on a part, such as its holes and its text, goes with it",
   "hint.nestTurn":
     "Let the parts turn by the degree, so that they lie as tightly as they can; without it they turn only half round, which keeps the grain of wood",
   "hint.fitText":
@@ -3323,6 +3323,7 @@ const EN = {
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   "file.pastedPdf": "Pasted PDF",
   "file.pdfPictures": "pictures",
+  "file.pdfDashed": "dashed",
   "file.pdfChanged": "{file} came in with some changes.",
   "file.pdfLocked":
     "The PDF is locked by a password: open it in a PDF viewer and save it without one.",
@@ -3337,7 +3338,10 @@ const EN = {
     "Pages {pages} stayed out: a drawing has {max} plates at most, and no further ones beside variants.",
   "file.pdf.gradient": "Gradients stayed out.",
   "file.pdf.pattern": "Patterns came in as black.",
-  "file.pdf.dash": "Dashed lines came in solid.",
+  "file.pdf.dash":
+    "Dashed lines came in solid, on a layer of their own: score them where they are folds.",
+  "file.pdf.mask":
+    "Shadows and fades came in whole, without their transparency.",
   "file.pdf.vertical-text": "Vertical text stayed out.",
   "file.pdf.large-picture": "Pictures over 40 megapixels stayed out.",
   "file.pdf.unreadable-picture": "Pictures that couldn't be read stayed out.",
@@ -6811,7 +6815,7 @@ const DE: Record<MessageKey, string> = {
   "hint.removeBackground":
     "Das Motiv des Bildes freistellen und den Rest durchsichtig machen, hier auf dem Computer: einen einfarbigen Hintergrund von den Rändern her, jeden anderen mit ISNet",
   "hint.nest":
-    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
+    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Verschnitt entsteht; was auf einem Teil liegt, etwa Löcher und Text, geht mit",
   "hint.nestTurn":
     "Die Teile dürfen sich gradweise drehen, damit sie so eng wie möglich liegen; ohne nur um 180°, was die Maserung des Holzes erhält",
   "hint.fitText":
@@ -8087,6 +8091,7 @@ const DE: Record<MessageKey, string> = {
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "file.pastedPdf": "Eingefügtes PDF",
   "file.pdfPictures": "Bilder",
+  "file.pdfDashed": "gestrichelt",
   "file.pdfChanged": "„{file}“ kam mit einigen Änderungen.",
   "file.pdfLocked":
     "Das PDF ist mit einem Passwort geschützt: Öffne es in einem PDF-Programm und speichere es ohne Passwort.",
@@ -8101,7 +8106,9 @@ const DE: Record<MessageKey, string> = {
     "Die Seiten {pages} blieben draußen: Eine Zeichnung hat höchstens {max} Platten, und neben Varianten keine weiteren.",
   "file.pdf.gradient": "Verläufe blieben draußen.",
   "file.pdf.pattern": "Muster kamen schwarz.",
-  "file.pdf.dash": "Gestrichelte Linien kamen durchgezogen.",
+  "file.pdf.dash":
+    "Gestrichelte Linien kamen durchgezogen, auf eine eigene Ebene: Falze werden geritzt.",
+  "file.pdf.mask": "Schatten und Verblassendes kamen ganz, ohne Transparenz.",
   "file.pdf.vertical-text": "Senkrechter Text blieb draußen.",
   "file.pdf.large-picture": "Bilder über 40 Megapixel blieben draußen.",
   "file.pdf.unreadable-picture":

@@ -334,6 +334,77 @@ export function clippedPdf(): Uint8Array {
 }
 
 /**
+ * A page 100 × 100 mm whose form is a transparency group, as Illustrator, Affinity and
+ * Canva write one for each object with an effect: it moves its own blue path by 50 mm
+ * and clips it to 20 mm, and a line that reaches out of that box with it.
+ */
+export function groupPdf(): Uint8Array {
+  return pagesPdf(
+    [
+      {
+        width: 100,
+        height: 100,
+        content: "/Fm1 Do",
+        resources: `/XObject << /Fm1 ${ref(0)} >>`,
+      },
+    ],
+    [
+      {
+        dict: `/Type /XObject /Subtype /Form /Group << /S /Transparency /I true >> /BBox [0 0 ${n(20)} ${n(20)}] /Matrix [1 0 0 1 ${n(50)} ${n(10)}]`,
+        stream: `0 0 1 RG 0 0 ${n(10)} ${n(10)} re S 1 0 0 RG ${n(-10)} ${n(15)} m ${n(30)} ${n(15)} l S`,
+      },
+    ],
+  );
+}
+
+/**
+ * A page 100 × 100 mm with a soft mask, as a drop shadow or a fading picture has: a black
+ * square of 40 mm painted through a mask of a white square and a grey one, then a red
+ * outline of 10 mm without it.
+ */
+export function maskPdf(): Uint8Array {
+  return pagesPdf(
+    [
+      {
+        width: 100,
+        height: 100,
+        content: [
+          `q /Soft gs 0 g ${re(100, 10, 10, 40, 40)} f Q`,
+          `q /Soft gs /None gs 1 0 0 RG ${re(100, 70, 70, 10, 10)} S Q`,
+        ].join("\n"),
+        resources: `/ExtGState << /Soft ${ref(0)} /None << /SMask /None >> >>`,
+      },
+    ],
+    [
+      `<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G ${ref(1)} >> >>`,
+      {
+        dict: `/Type /XObject /Subtype /Form /Group << /S /Transparency /CS /DeviceGray >> /BBox [0 0 ${n(100)} ${n(100)}]`,
+        stream: `1 g ${re(100, 10, 10, 20, 40)} f 0.5 g ${re(100, 30, 10, 20, 40)} f`,
+      },
+    ],
+  );
+}
+
+/**
+ * A page of a plan as a drawing programme writes one: turned a quarter by /Rotate, its
+ * units of 2 pt by /UserUnit, and cropped 10 mm in from its left and its bottom edge,
+ * 80 × 40 mm as it lies in the file. A solid outline of 20 × 10 mm lies in its corner,
+ * and a dashed line of the same black crosses it, to fold along.
+ */
+export function planPdf(): Uint8Array {
+  const u = (mm: number) => String(Math.round(pt(mm) * 5e3) / 1e4);
+  return pdfFile([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Page /Parent 2 0 R /Rotate 90 /UserUnit 2 /MediaBox [0 0 ${u(100)} ${u(60)}] /CropBox [${u(10)} ${u(10)} ${u(90)} ${u(50)}] /Contents 4 0 R /Resources << >> >>`,
+    {
+      dict: "",
+      stream: `0 G ${u(10)} ${u(10)} ${u(20)} ${u(10)} re S [${u(2)} ${u(1)}] 0 d ${u(20)} ${u(10)} m ${u(20)} ${u(20)} l S`,
+    },
+  ]);
+}
+
+/**
  * A page 100 × 100 mm with two layers of the PDF: "Cut", which shows, with a red
  * rectangle, and "Notes", hidden, with a blue one.
  */

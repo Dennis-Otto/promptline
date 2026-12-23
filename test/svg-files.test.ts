@@ -533,14 +533,15 @@ describe("the largest size at which the drawings fit", () => {
   });
 
   it("is tried a little smaller where the full nesting doesn't fit them all", () => {
-    const made = fillEdit(board, squares(4), 45, {
+    // Two of 46 mm and their gap are as wide as the artboard less its margins.
+    const made = fillEdit(board, squares(4), 47, {
       layer: "layer-1",
       gap: 2,
       margin: 3,
       turn: false,
     });
-    assert.ok(made.size < 45, `size ${made.size}`);
-    assert.ok(made.size >= 45 - (FILL_TRIES - 1) * SIZE_STEP);
+    assert.ok(made.size < 47, `size ${made.size}`);
+    assert.ok(made.size >= 47 - (FILL_TRIES - 1) * SIZE_STEP);
     assert.ok(
       made.operations.every(
         (operation) =>

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { contextMenu } from "../src/renderer/menu.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import { followPoint } from "../src/shared/document/follow.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -291,6 +292,37 @@ describe("smoothing paths in a document", () => {
     assert.deepEqual(update.patch.transform, [1, 0, 0, 1, 0, 0]);
     const smooth = parts(update.patch.d as string)[0] as Draft;
     assert.ok(offCircle(smooth, 50, 50, 10) < 0.1);
+  });
+
+  it("keeps a hole that follows an edge in its place, on the edge that is one line then", () => {
+    // Stairs of 1 mm up a slope, whose sides are each a step, and a hole on one of them.
+    const steps = Array.from(
+      { length: 30 },
+      (_, at) => `L${at + 1} ${at} L${at + 1} ${at + 1}`,
+    );
+    const document = drawn(path("slope", `M0 0 ${steps.join(" ")} L0 30 Z`), {
+      ...path("hole", ""),
+      kind: "ellipse",
+      radiusX: 1,
+      radiusY: 1,
+      transform: [1, 0, 0, 1, 15, 14.5],
+      follows: { id: "slope", side: 29, at: 0.5 },
+    } as DrawObject);
+    const made = smoothEdit(document, ["slope"], 1);
+    const after = applyAll(document, made?.operations ?? []).document;
+    const place = followPoint(
+      after,
+      after.objects.hole?.follows as NonNullable<DrawObject["follows"]>,
+    ) as Point;
+    const before = followPoint(document, {
+      id: "slope",
+      side: 29,
+      at: 0.5,
+    }) as Point;
+    assert.ok(
+      Math.hypot(place[0] - before[0], place[1] - before[1]) < 1,
+      `${place} for ${before}`,
+    );
   });
 
   it("takes a tolerance where given, and has nothing to smooth without a path", () => {

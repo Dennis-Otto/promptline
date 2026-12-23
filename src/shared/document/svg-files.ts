@@ -25,6 +25,7 @@ import {
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { nestParts } from "./nest-parts.ts";
 import { newIds } from "./new-ids.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
@@ -366,10 +367,11 @@ function nestedAt(
             top,
           ),
         ];
-  // Every drawing has a size, so that there is always a nesting.
+  // Every drawing has a size, so that there is always a nesting. Each moves as one, the
+  // drawing of a single file too, whose group is all there is.
   const nest = shapeNestEdit(
     after,
-    placed.members,
+    nestParts(after, placed.members, new Set(placed.groups)),
     boxOf,
     gap,
     options.turn ?? false,

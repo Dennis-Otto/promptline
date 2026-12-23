@@ -3,7 +3,8 @@
  * where it is one, in mm true to the page, with its colours and the width of its line;
  * each run of text whose font the PDF holds as its outline; each picture where it
  * lies. The import of the window puts them onto a layer for each colour, as xTool
- * Studio tells its layers by colour, and the pictures onto a layer that engraves them;
+ * Studio tells its layers by colour, the dashed lines of a colour onto one of their own,
+ * as a plan folds along them, and the pictures onto a layer that engraves them;
  * the first page onto the plate that the window shows, each further page onto a plate
  * of its own. Plain functions, so that the main process and the tests share them.
  */
@@ -71,6 +72,8 @@ export interface ImportedPicture {
 /** The objects of a page, in mm on the page. */
 export interface PageObjects {
   readonly shapes: readonly ImportedShape[];
+  /** Whether the PDF draws each of the shapes in dashes. */
+  readonly dashed: readonly boolean[];
   readonly pictures: readonly ImportedPicture[];
 }
 
@@ -214,15 +217,17 @@ export function pageObjects(page: PdfPage): PageObjects {
     );
   }
   const shapes: ImportedShape[] = [];
+  const dashed: boolean[] = [];
   const pictures: ImportedPicture[] = [];
   for (const each of drawn) {
     if (each.kind === "picture") {
       pictures.push(pictureOf(each, pictures.length + 1));
     } else {
       shapes.push(shapeOf(each, shapes.length + 1));
+      dashed.push(each.dashed === true);
     }
   }
-  return { shapes, pictures };
+  return { shapes, dashed, pictures };
 }
 
 /** The colour that sorts a shape onto its layer: of its line where it has one, else of its fill. */
@@ -341,7 +346,8 @@ export function pageList(numbers: readonly number[]): string {
 export const PDF_LEFT_OUT: Record<PdfLeftOut, string> = {
   gradient: "gradients, left out",
   pattern: "patterns, filled in black",
-  dash: "dashed lines, drawn solid",
+  dash: "dashed lines, drawn solid, on a layer of their own where the call names none: mostly folds to score, not cuts",
+  mask: "transparency by soft masks, such as of shadows and of pictures that fade out: what they cover comes in whole",
   "vertical-text": "vertical text, left out",
   "large-picture": "pictures over 40 megapixels, left out",
   "unreadable-picture": "pictures that couldn't be read, left out",
@@ -351,9 +357,11 @@ export const PDF_LEFT_OUT: Record<PdfLeftOut, string> = {
 export interface PdfNames {
   /** The layer of the pictures of a PDF, after its title. */
   readonly pictures: string;
+  /** A layer of lines that the PDF draws in dashes, after its title and its colour. */
+  readonly dashed: string;
 }
 
-export const PDF_NAMES: PdfNames = { pictures: "pictures" };
+export const PDF_NAMES: PdfNames = { pictures: "pictures", dashed: "dashed" };
 
 /** How the pages come in, where the agent says: as the window imports them unless given. */
 export interface PdfPlacing {
@@ -373,7 +381,7 @@ export interface PdfPlacing {
 export interface PdfImportEdit {
   readonly label: string;
   readonly operations: readonly Operation[];
-  /** The layers that it adds: of each colour, in the order they come, then of the pictures. */
+  /** The layers that it adds: of each colour, in the order they come, its dashed lines apart, then of the pictures. */
   readonly layers: readonly {
     readonly id: Id;
     readonly name: string;
@@ -394,8 +402,8 @@ export interface PdfImportEdit {
 /**
  * The step that puts the pages of a PDF into the document, as one: its paths onto a
  * new layer for each colour, named after the title and the colour (the title alone
- * for one colour), which do nothing until the user gives them a process, as an
- * imported SVG; its pictures onto a layer that engraves them; the first page onto the
+ * for one colour), and those that it draws in dashes onto one of their own, which do
+ * nothing until the user gives them a process, as an imported SVG; its pictures onto a layer that engraves them; the first page onto the
  * plate `shown`, counted from 0, each further page onto a new plate after the last,
  * as far as the plates go. Refuses a PDF whose pages draw nothing.
  */
@@ -465,21 +473,33 @@ export function pdfImportEdit(
     };
     return {
       shapes: read.shapes.map(moved),
+      dashed: read.dashed,
       pictures: read.pictures.map(moved),
     };
   });
   const shapes = objects.flatMap((each) => each.shapes);
+  const dashed = objects.flatMap((each) => each.dashed);
   const pictures = objects.flatMap((each) => each.pictures);
   if (shapes.length + pictures.length === 0) {
     throw new Error("It has no shapes that Promptline can draw.");
   }
   const { next: fresh } = newIds(document);
-  const colors = given
-    ? []
-    : [...new Set(shapes.map((shape) => colorKey(shape.style)))];
-  const layers: Layer[] = colors.map((color) => ({
+  // The kinds of lines, a layer for each: a colour, and the dashed lines of a colour.
+  const kinds = shapes.map(
+    (shape, at) => `${colorKey(shape.style)}${dashed[at] ? " dashed" : ""}`,
+  );
+  const lines = [...new Set(given ? [] : kinds)].map((kind) => {
+    const [color = "", dash] = kind.split(" ");
+    return { kind, color, dash: dash !== undefined };
+  });
+  const colors = new Set(lines.map(({ color }) => color));
+  const layers: Layer[] = lines.map(({ color, dash }) => ({
     id: fresh("layer"),
-    name: colors.length === 1 ? title : `${title} ${color}`,
+    name: [
+      title,
+      ...(colors.size === 1 ? [] : [color]),
+      ...(dash ? [names.dashed] : []),
+    ].join(" "),
     visible: true,
     locked: false,
     process: "none",
@@ -517,9 +537,11 @@ export function pdfImportEdit(
     counts.set(layer, index + 1);
     operations.push({ type: "add-object", layer, index, object });
   };
-  for (const shape of shapes) {
-    const layer =
-      given ?? (layers[colors.indexOf(colorKey(shape.style))] as Layer);
+  const layerOf = new Map(
+    lines.map(({ kind }, at) => [kind, layers[at] as Layer]),
+  );
+  for (const [at, shape] of shapes.entries()) {
+    const layer = given ?? (layerOf.get(kinds[at] as string) as Layer);
     put(layer.id, {
       ...shape,
       id: fresh(shape.kind),
@@ -548,7 +570,7 @@ export function pdfImportEdit(
       : all.map((layer, at) => ({
           id: layer.id,
           name: layer.name,
-          color: at < colors.length ? (colors[at] as string) : null,
+          color: lines[at]?.color ?? null,
           objects: counts.get(layer.id) as number,
         })),
     plates: fitted.map(({ page, plate, scale }) => {

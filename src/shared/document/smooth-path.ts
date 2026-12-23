@@ -7,6 +7,7 @@
  * bends that turn one way and back the other, as stairs do, which a smooth line has
  * none of. Plain functions, for the window and the chat alike.
  */
+import { followedAnew } from "./follow.ts";
 import { worldParts } from "./join.ts";
 import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
@@ -502,16 +503,16 @@ export function smoothEdit(
     // Only where the data changes: a square stays a square, in its place.
     const d = toPathData(next);
     if (d !== toPathData(parts)) {
-      operations.push({
-        type: "update-object",
-        id: path.id,
-        patch: {
-          d,
-          transform: IDENTITY,
-          generator: undefined,
-          constraints: undefined,
+      const changed = { d, transform: IDENTITY };
+      operations.push(
+        {
+          type: "update-object",
+          id: path.id,
+          patch: { ...changed, generator: undefined, constraints: undefined },
         },
-      });
+        // The sides between its new points are others: each that follows one keeps its place.
+        ...followedAnew(document, path.id, changed, 2 * chosen),
+      );
     }
     return next;
   });

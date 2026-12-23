@@ -12,6 +12,7 @@
  * and the chat do it alike, and the tests run them without a page.
  */
 import { polylines } from "./dxf.ts";
+import { followedAnew } from "./follow.ts";
 import {
   type Document,
   type DrawObject,
@@ -367,6 +368,9 @@ export function partOf(object: DrawObject, d: string): Path {
 }
 
 /** A step of the history, as the window and the chat commit it. */
+/** How far in mm a side may lie from where it lay and still be the same, as the numbers of a path round. */
+const SAME_SIDE = 0.01;
+
 interface Edit {
   readonly label: string;
   readonly operations: Operation[];
@@ -412,6 +416,13 @@ function partsEdit(
         id,
         patch: { d, generator: undefined, constraints: undefined },
       });
+      // What follows a side of a part that stays keeps to it by its new number.
+      followedAnew(
+        document,
+        id,
+        { d, transform: object.transform },
+        SAME_SIDE,
+      ).forEach(steps.run);
       changed.push(id);
       continue;
     }

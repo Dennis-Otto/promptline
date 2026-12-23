@@ -29,6 +29,6 @@ Option 1, with the build of pdf.js for Node.
 
 ## Consequences
 
-- Gradients and vertical text stay out, patterns come in black and dashes solid; the import names each.
+- Gradients and vertical text stay out, patterns come in black and dashes solid, on a layer of their own since they are mostly folds; what a soft mask covers comes in whole. The import names each.
 - Glyphs of bitmaps, as in old TeX fonts, come in as the outlines of their pixels.
 - A PDF of more than 20,000 paths and pictures on one page is refused, as one of more than that would make the window slow.

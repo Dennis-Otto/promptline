@@ -41,8 +41,6 @@ export interface NestRequest {
   readonly parts: readonly (readonly Id[])[];
   readonly gap?: number | undefined;
   readonly margin?: number | undefined;
-  /** Whether a single group nests its parts apart, as the panels of a box, unless false. */
-  readonly apart?: boolean | undefined;
   /** Whether a part may turn by the degree rather than only half round. */
   readonly turn?: boolean | undefined;
   /** How many plates it may lay onto; all of them unless given. */
@@ -159,13 +157,21 @@ function partBox(document: Document, part: readonly Id[]) {
 
 const tidy = (value: number) => Math.round(value * 100) / 100 + 0;
 
-/** Where each part that a nesting moved went, in the order of the parts. */
+/** Where each part that a nesting moved went, in the order of the parts, a whole group by its own id. */
 export function placedOf(
   before: Document,
   after: Document,
   parts: readonly (readonly Id[])[],
   moved: ReadonlySet<Id>,
 ): NestPlaced[] {
+  // How many of each group the nesting was given: a part that is all of it is the group.
+  const members = new Map<Id, number>();
+  for (const id of parts.flat()) {
+    const group = after.objects[id]?.group;
+    if (group) {
+      members.set(group, (members.get(group) ?? 0) + 1);
+    }
+  }
   return parts.flatMap((part) => {
     const first = part[0] as Id;
     if (!moved.has(first)) {
@@ -178,12 +184,20 @@ export function placedOf(
       (box.y + box.bottom) / 2,
     );
     const group = after.objects[first]?.group;
+    // All of a group that the nesting was given, rather than one part of a kit.
+    const whole =
+      group &&
+      part.length > 1 &&
+      part.filter((id) => after.objects[id]?.group === group).length ===
+        members.get(group)
+        ? group
+        : null;
     const turned =
       angleOf(after.objects[first] as DrawObject) -
       angleOf(before.objects[first] as DrawObject);
     return [
       {
-        id: part.length > 1 && group ? group : first,
+        id: whole ?? first,
         plate,
         x: tidy(box.x - plateLeft(after, plate)),
         y: tidy(box.y - plateTop(after, plate)),
@@ -210,10 +224,10 @@ export function* nestJob(
   const steps = plateNestSteps<NestTry>(
     document,
     parts,
-    (view, ids, at, around, onward) =>
+    (view, _ids, at, around, onward, left) =>
       shapeNestSteps(
         onSheet(view, request.sheet),
-        ids,
+        left,
         boxOf,
         gap,
         request.turn ?? false,
@@ -223,7 +237,6 @@ export function* nestJob(
         around,
         stop,
         onward,
-        request.apart,
       ),
     request.limit,
     request.from,
