@@ -7,6 +7,125 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.51.0](https://github.com/Dennis-Otto/promptline/compare/v1.50.0...v1.51.0) (2026-12-23)
+
+### Features
+
+- **The setup installs Claude Code for you.** Where it is missing, *Install…* in the welcome opens a terminal that runs the installer of Anthropic and then the sign-in in your browser; *Sign In…* and *Update…* do the same for one that is signed out or old, and for Codex. The sheet turns to *Ready* by itself.
+- **Codex is found as a command-line tool too,** as npm, Homebrew or its own installer puts it on the computer, so that ChatGPT works in the chat on Linux as well.
+- **F6 goes from part to part of the window:** from the canvas to the sidebar, the status bar, the title bar and the tools, Shift+F6 the other way round, and each part gives the keyboard back to the button that had it. With Tab alone, the way from a drawing of 300 parts to the chat was 300 keys.
+- **A screen reader hears what happens:** that the agent begins and is done, each of its messages also where two come at once, the pictures and files that it made, and each stage of a download or a depth map. The names of links are read without their addresses, a tab of a project says its name once and whether it has changes, and every sheet says why it refuses a value.
+- ***Remake with Picture Model* says what it costs** before you click it, in the bar over the canvas, in the inspector and in the menu: the price of a picture where your picture model has one, or that it is charged to your key.
+- **The steps of a finished answer fold.** Four or more steps in a row that went well become one row in the chat, such as *28 steps*, so that your question and the answer stay in sight. A click shows them, a step that failed stays in sight, and the search of the chat finds them all the same.
+- **A guide says where the design changed since:** the editor of an assembly guide names the parts that have another size or shape now, lie elsewhere on their plate or are gone, and the chat hears it with every edit of the guide, where an old guide went on showing the old parts without a word.
+- **Engraved pictures in a guide in the greys of their burn:** the list of the parts shows a photo that the laser engraves as it comes out, and only a printed one in its colours.
+- **More 3D files open:** a 3MF whose objects lie in files of their own, as slicers for 3D printers write it, and a GLB with shortened numbers. A GLB that is compressed says so, and how to export it.
+- **The window says what its buttons do.** *Open in xTool Studio* stands in the title bar by its name, each panel of the sidebar has its name under its icon, and the check in the status bar says *Ready* or how much there is to check, to a screen reader as well.
+- **Layers at a glance:** each layer is a card with a bar in the colour of its process, and power, speed, passes and kerf stand under their names instead of as numbers alone.
+- **A welcome that shows the way:** the sheet of the first start says how you work with Promptline, *Describe it*, *Check it*, *Make it*, with the icons that you find in the window. The start page has a new idea, a drawer organizer of boards with joints.
+- **For the contrast themes of Windows:** what is chosen, pressed or selected has a frame there, where it couldn't be told apart before, and *more contrast* in the settings of the system makes grey words and faint lines clear.
+- **Nesting keeps together what belongs together:** what lies on a part goes with it, grouped or not: the holes of a panel, the text on a tag, the print of a sticker inside its cut contour. A kit from the web, one group of loose outlines, keeps its slots, and a sign its words, where nesting laid each outline somewhere else before.
+- **Folds of a PDF on a layer of their own:** the dashed lines of a plan come in apart from the solid ones of the same colour, so that you score them rather than cut them.
+- **Names from most of Europe in the single-line fonts:** Łukasz, Jiří, Gergő, Ștefan and Yıldız are engraved as lines too, each letter in the hand of its font, where there was a gap before.
+- **The check names slots that are too narrow for your material.** Boards that cross in half a slot each went together in 3D even where their slots were up to 0.7 mm too narrow, as in a design drawn for a thinner sheet, and nothing said so. Now the check names them with by how much, as it did for holes, before you cut a kit that doesn't go together.
+- **You see what you vectorize.** *Vectorize for the Laser* shows the drawing over the picture as it will be, follows each change and says how many shapes the laser gets to make. A slider sets how dark is dark, and *Automatic* finds it from the picture itself, so that a faint pencil sketch or a photo of a sheet comes out at once.
+- **Leave out the specks of a scan** below an area that you choose, in the sheet and in the chat, which also warns of a drawing of more than 2,000 shapes.
+- **SVG files with symbols and clones** come in whole: what Illustrator and Inkscape draw again with `use` was left out before.
+
+### Bug fixes
+
+- A project older than a month, or from another computer, can chat again. Claude Code had thrown its session away, and every message ended with *The agent stopped before it was done*; now it reads the messages of the chat again and goes on.
+- Claude Code is found where its installer or Homebrew put it, also when macOS opens Promptline from the Dock, and right after the installation.
+- An agent that is missing, signed out or too old says so in the chat, with a button that opens the setup, not with *Please run /login* or an error of the system.
+- Codex on a shaky network no longer fills the chat with red errors while it goes on working. The chat shows quietly which try runs, for Claude Code too, and says when a long chat is summed up.
+- An error of the service shows once, not twice, and one of Codex no longer names Claude Code.
+- A 3D model sent while Claude Code works reaches it as a file, not as 100,000 letters of broken text that used up your plan.
+- The models of ChatGPT come into the list once you signed in to Codex, without a new start of Promptline.
+- **Aligning to marks** lays the cut onto the print also where you moved the design while the camera looked. It lay beside the print before, without a word.
+- **Coasters side by side on the O1's board:** blanks that cover most of the board, such as three round coasters of slate or clear acrylic in a row, are each found by themselves. Before, the scan made one outline of the whole board of them.
+- **Holes in blanks:** the round hole of a keychain, a ring or a tag of clear acrylic, glass, mirror acrylic or brushed metal is found and stays free of print. Before, it was filled, and the scan said that it was sure of the outline.
+- **Rounded corners of blanks:** a corner no longer comes out sharp, up to 2 mm beyond the blank, where the side beside it took a little of its rounding.
+- **Large sheets in the X1:** the far side of a sheet, where the camera's light is weaker, is no longer taken for burnt. The sheet keeps its true edges and has no false holes in its zone, and *Cut around print* on the photo follows the print there, where it could cut along the shade and miss the print.
+- **Small blanks in the X1:** pieces from about 22 mm across are found on the photo of the bed, such as wooden coins and tags, where they had to be about 27 mm.
+- **Sign-in and agents on every free port:** on a computer that gives out free ports from a low number on, as some with Windows do, Promptline no longer waits for the sign-in at OpenRouter, or for an agent, at a port that browsers refuse to open.
+- A screen reader no longer reads out the position of the pointer with each move of the mouse, nor each megabyte and second of a download.
+- The question before the laser head moves is read in the language of the app, not always as English.
+- The view buttons of the crystal in 3D keep the keyboard and say which one is chosen, and the note where its export was saved comes also where the drawing changed meanwhile.
+- *fit* of the chat makes a 3D model no larger than the crystal is deep: its front and back were left out before. Several layers of a flat picture count to how deep it reaches, and a plate that the drawing doesn't have is refused, not shown as an empty crystal.
+- An API key of OpenAI that may only make pictures can be saved. It was refused as wrong, as it may not list the models.
+- The Gemini API no longer sends you to check your key where it was the picture that it couldn't read.
+- After a depth map that failed, as with too little memory, the next one starts afresh. Before, each further try failed too until you had waited two minutes.
+- A font that a project brings along no longer counts as missing where another project without it was open a moment before.
+- A material whose file couldn't be written, as on a full disk, no longer comes twice once you try again.
+- The programs that you allowed to use Promptline stay allowed after a crash or on a full disk: their file is written whole, and a broken one is put aside.
+- An animated GIF that you sent to the chat is no longer offered as a picture for a guide, which can't show it.
+- A project opens by a double click also on desktops of Linux that give its address in place of its path.
+- The spacing of the grid is written as the language writes numbers: 0,5 mm in German.
+- The search of commands finds *außen* also as *aussen*, for keyboards without ß.
+- *Draw lines* in the chat draws lines. With one picture in the drawing, it turned that picture into a line drawing.
+- **Engraved pictures burnt in, in 3D as well:** the 3D view, on the phone too, and the pictures of an assembly guide show a photo that the laser engraves in the colour of the burn, its light the wood, where it lay on the part in its own colours. What the O1 or the ink of the C1 prints keeps its colours.
+- **Every guide can be edited and opens on the phone:** a guide made with an empty tip, subtitle or time, or with a very long name of a part, came as a PDF, but *Edit* said that its files were gone, and the phone didn't show it. Guides of before with such texts open again. A guide of more parts or steps than fit says so before it is made.
+- **The map of the plates shows round and rectangular parts with holding tabs whole:** they had a grey hole in their middle, and SolidCraft got their outline in pieces.
+- **The list of the parts keeps its three columns** beside a part with a long name, and a photo on a part no longer covers its lines.
+- **A step that you move in a guide comes into the chapter where it lies then,** where it cut that chapter in two; a chapter with a new title keeps its picture on the cover; and *Hold* goes once the part that it waits for is on already, and speaks the language of the guide.
+- **The selection rectangle takes what it touches,** not every shape whose box it meets: a drag inside a frame leaves the frame, and one beside a slanted line leaves the line.
+- **Parts on the second plate line up with that plate:** its edges and its middle catch a part that you drag, and the distance beside it runs to the edge of its own plate, not to the parts of the plate before.
+- **Bridges and connectors of letters are as wide as you say,** also in a text that you dragged larger or smaller.
+- **Alignment marks, the outlines of pieces and the areas round holders** no longer go onto a hidden layer, nor the marks onto a layer that you set to cut.
+- **A living hinge bends instead of breaking:** its slits now run out over both edges of the part. Before, a strip along each edge stayed whole over the bend, and that strip broke. The columns of slits also never lie closer together than the material holds, a part that is narrower where it bends takes slits of that width, and the sheet starts with a radius for which the slits leave room. A hinge that is already in a drawing stays as it is: delete its slits and make them again.
+- **A preset stays with its laser module:** values that you kept from a layer of the diode, such as a cut at full power in three passes, are no longer offered to a layer of the 55 W CO₂ laser, which they would set on fire, nor the other way round. Each module can have its own *Dark*. A preset that you kept before says no module and is offered as before; keep it once more to tie it to the module of its layer.
+- **A material test keeps its values:** choosing the material of the drawing after *Material Test…* set every cell of the grid to the same power and speed, so that all of them came out alike, and gave the comb of a kerf test a kerf, so that it told a wrong one. The cells and the comb now stay as they are, and so do the layers of an inlay, of which one is of another material.
+- **New layers have the power of your material:** the layers that a puzzle, a jig, a folding, a layered picture and other tools bring went to xTool Studio without power, speed and kerf. They now take those of the material of the drawing, and an iron-on template of plywood or acrylic takes its own.
+- **A box fits your sheet:** *Box with Finger Joints* starts with the thickness and the kerf of the drawing's material, no longer always with 3 mm and 0.1 mm.
+- **Gears of 106 teeth and more** no longer get a small cut into the root of each tooth.
+- A kerf as wide as the slots of a box or the holes of a hinge, such as 1.5 typed for 0.15 on thin card, is refused instead of turning them inside out.
+- *Join* closes an outline where another line begins at its seam, such as a leaf with its stem, so that you can fill it.
+- The time of a job counts the lines per cm that a layer sets, and the sheets of a layered picture on the second plate stay side by side.
+- The live video of the X1 in picture in picture on an iPhone ends after its 30 minutes, with its last pictures played. Before, the player got no word that it was over, and the last picture of the laser stood still on the home screen.
+- A jig on the O1's board shows where the newest scan finds it. Before, its outline and its blanks stayed where the corner stop had put them, while the prints went where the jig really lay.
+- Selecting everything on the board before **Print into the jig** no longer takes the outlines of the jig for a part of the design, which made every print tiny.
+- **Several objects at once in the layers panel:** a drag of one of the selected objects onto another layer takes all of them along, where only the one under the pointer moved.
+- **Cut in Vinyl and Iron-on Template:** both sheets have the look of all others now. They were as wide as their longest line and lay over the drawing, and their buttons were bare words.
+- **Names in the inspector are no longer cut off** in German, such as *Materialstärke* and *Zinkenbreite*.
+- **Sheets are solid,** so that no dark drawing shines through their words, and words on the sidebar stay readable over a black engraving.
+- **The start page** covers no tools in a small window and stands in the middle once the sidebar is hidden.
+- **The title bar** begins at the edge on Windows and Linux, where a gap stood, and the bars that scroll are slim.
+- **Make Sharp** goes on by itself where the computer can't start its helpers any more, where it could wait for ever.
+- **The last group onto a plate stays whole:** nesting several signs, tags or a series of names onto plates took the last one apart where it came alone onto its plate, and left its text on the plate before. The same happened to a group that the chat was told to move as one, to the drawing of a single SVG file that fills the material, and to a series of one line.
+- **Tighter nesting:** parts lie just as far apart as the gap says, not up to half a millimetre more, and a part as large as the room for it fits. A board often takes one more part, and the rest for the next job is larger.
+- **Quick nesting of large jobs:** panels with hundreds of holes take seconds rather than most of a minute, and hundreds of parts that may turn try twice as many layouts in the same time.
+- **Locked parts stay:** the button *Nest on the artboard* leaves them where they are, as the chat does.
+- **PDFs with transparency:** objects in a transparency group, as Illustrator, Affinity and Canva write them, came in at the wrong place or not at all, and the shades of a drop shadow came in as extra black and white shapes.
+- **Holes stay at their edge:** a hole or a slot that follows a side of a panel keeps its place when you round the corners of the panel, smooth it or remove a part of its path. It jumped to another side before.
+- **The chat of a project** goes on with the session that the project names only where it has the form of one of Claude Code or Codex. Otherwise it starts a new one, with the messages so far.
+- On Windows, Claude Code and Codex get each folder and file by its whole name, also one with `%` in it.
+- **Stop ends the word that the agent says nothing:** a task that you stopped, or tried again, while the agent said nothing for a while could show *No answer for … s* once more as its program ended, with buttons that did nothing and stayed in the chat.
+- Where SolidCraft is closed just as Promptline opens your saved model in it to read your changes back, the chat says so and can ask again. Before, it said that SolidCraft has no build of this design.
+- A part that you add in SolidCraft at a slant, such as a brace, comes into the plates. Its thickness was read far too large, so that it always stayed out.
+- A new part from SolidCraft goes onto the layer of the other parts, also where you changed the first of those as well. It could land on another layer that cuts, a hidden one too, where the laser would have left it out.
+- The pictures of the model in SolidCraft look at it as it is after you changed it there and saved it. They kept the camera and the places of the parts from before the change.
+- **Two boxes with a hinge, latch or lock each** get one each in 3D. All of them went onto the first box, inside each other. A second latch for the same box now lies beside it, and the answer in the chat says why.
+- **Papercraft tells you in your language why it made no paper**, and what helps: a face larger than the sheet, a damaged file, a model that is flat, or parts that aren't put together yet. It said so in English only, partly in the words for the agent.
+- **Why no picture came** the chat says in your language and to you, with what helps, such as a missing key, used up credit or a limit of the provider. It showed the English words for the agent, "The user adds one in the settings".
+- **Models of 3D open more reliably:** a binary STL that has more after its triangles, as some programs write it, is no longer refused, and a side with a dent in an OBJ or PLY, such as the front of a letter, comes in whole instead of with faces across the dent. That holds for papercraft, flat parts and crystals.
+- **Papercraft is as large as you ask,** also where the file holds a stray point or the model is simplified, and a model of painted faces and faces with a picture prints both.
+- **A quote in another currency than the euro** no longer names the German law on small businesses where you charge no VAT.
+- **German texts:** the kerf is the *Schnittfuge* everywhere, *Zerlegen* is the same in the menu and the chat, the phone names the menu entry that you really see, and the note on a quote about the price of the material can be understood.
+- **Small ones:** a suggested answer with two quoted words keeps its quotation marks, a link with a question mark no longer makes the phone say that the agent asks you, and a task that goes on the next morning after a limit starts at the right time on the nights when the clocks change.
+- **Trace in colours finds the colours of a logo.** Red and blue could come out as one purple, the soft edges of each shape as thin rings of their own, which were cut or engraved a second time, and the paper of a photo as thousands of specks.
+- **Middle lines are drawn as the pen went:** straight to their ends, sharp at their corners, true circles, and without the hairs that a rough edge left on them.
+- **Traced shapes have the corners of the picture.** A rectangle came out with its corners cut and its sides a little slanted, by half a pixel, and a corner whose edges were soft came out round.
+- **Selecting the drawing of a traced photo no longer freezes the window.** With 32,000 shapes it stood still for 40 seconds, now for less than half of one.
+- A second click on *Vectorize* with *Keep the picture* laid two drawings on each other, which the laser burnt twice.
+- The drawing of a picture in a group stays in the group.
+- **Part letters never go on a layer that cuts,** where the laser would have cut them through the parts, nor on one that is hidden or locked. The letter of a door cut out of a wall is no longer taken for one of the wall, which lost the door its letter when the wall was lettered again.
+- New parts from SolidCraft that don't fit side by side lie in rows; they ran onto the plate beside theirs.
+- SVG files that the chat places beside each other on a second plate lie in rows there rather than one below the other, and never on a hidden layer.
+
+### Performance
+
+- A grainy scan is traced into outlines or middle lines in less than half the time, with about half the memory.
+
 ## [1.50.0](https://github.com/Dennis-Otto/promptline/compare/v1.49.0...v1.50.0) (2026-12-23)
 
 ### Features
