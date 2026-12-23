@@ -266,7 +266,37 @@ compareSheet.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     event.stopPropagation();
   }
+  // The arrows move the part that all of them show, as a drag does, with Shift farther.
+  const by = ARROWS[event.key];
+  const tile = (event.target as Element).closest(".compare-tile");
+  if (by && tile && comparing && comparing.view !== "fit") {
+    event.preventDefault();
+    const step = event.shiftKey ? 120 : 30;
+    panTiles([by[0] * step, by[1] * step]);
+  }
 });
+
+/** Where the picture goes under its frame by each arrow, as its part goes the other way. */
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [1, 0],
+  ArrowRight: [-1, 0],
+  ArrowUp: [0, 1],
+  ArrowDown: [0, -1],
+};
+
+/** Moves the picture under the frame of each method by so many pixels. */
+function panTiles(by: [number, number]) {
+  const first = comparing?.tiles.values().next().value;
+  if (!(comparing && first)) {
+    return;
+  }
+  comparing.centre = panned(
+    comparing.centre,
+    by,
+    tilePlace(comparing.view, first, comparing.area, comparing.centre, 1),
+  );
+  placeTiles();
+}
 
 compareForm.addEventListener("pointerdown", (event) => {
   const tile = (event.target as Element).closest<HTMLElement>(".compare-tile");
@@ -278,8 +308,7 @@ compareForm.addEventListener("pointerdown", (event) => {
 });
 
 compareForm.addEventListener("pointermove", (event) => {
-  const first = comparing?.tiles.values().next().value;
-  if (!(comparePan && comparing && first)) {
+  if (!comparePan) {
     return;
   }
   const by: [number, number] = [
@@ -291,12 +320,7 @@ compareForm.addEventListener("pointermove", (event) => {
     return;
   }
   comparePan = { x: event.clientX, y: event.clientY, moved: true };
-  comparing.centre = panned(
-    comparing.centre,
-    by,
-    tilePlace(comparing.view, first, comparing.area, comparing.centre, 1),
-  );
-  placeTiles();
+  panTiles(by);
 });
 
 compareForm.addEventListener("click", (event) => {

@@ -617,28 +617,28 @@ export async function answerUndoSteps(page, app) {
         made.history.done === before.done + 3,
       `The answer of three steps shows ${JSON.stringify(made)}.`,
     );
-    // Before, held down, shows the drawing without the answer, and lets go of it after.
+    // Before, held down, shows the drawing without the answer, and lets go of it after,
+    // by the pointer as by Space on the button.
+    const shows = (pressed, objects) =>
+      page.waitForFunction(
+        ([pressed, objects]) =>
+          document
+            .querySelector("#messages .turn-row:last-child .before")
+            ?.getAttribute("aria-pressed") === pressed &&
+          document.querySelector("#canvas").dataset.objects === objects,
+        [pressed, objects],
+        { timeout: 5_000 },
+      );
     await page.hover("#messages .turn-row:last-child .before");
     await page.mouse.down();
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector("#messages .turn-row:last-child .before")
-          ?.getAttribute("aria-pressed") === "true" &&
-        document.querySelector("#canvas").dataset.objects === "0",
-      null,
-      { timeout: 5_000 },
-    );
+    await shows("true", "0");
     await page.mouse.up();
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector("#messages .turn-row:last-child .before")
-          ?.getAttribute("aria-pressed") === "false" &&
-        document.querySelector("#canvas").dataset.objects === "3",
-      null,
-      { timeout: 5_000 },
-    );
+    await shows("false", "3");
+    await page.focus("#messages .turn-row:last-child .before");
+    await page.keyboard.down("Space");
+    await shows("true", "0");
+    await page.keyboard.up("Space");
+    await shows("false", "3");
     // The whole answer back in one step; the canvas follows at once.
     const undoStarted = performance.now();
     await page.click("#messages .turn-row:last-child .undo-answer");

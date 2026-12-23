@@ -753,6 +753,15 @@ export async function photoSteps(page) {
       (await raster())?.mode === "floyd-steinberg",
     "The drag over the methods took one, or moved nothing.",
   );
+  // The arrows look at another part too, from the method that has the keyboard.
+  const dragged = await left();
+  await page.focus('#compare-sheet .compare-tile[data-mode="stucki"]');
+  await page.keyboard.press("Shift+ArrowRight");
+  expect(
+    (await left()) !== dragged &&
+      (await page.isVisible("#compare-sheet[open]")),
+    "The arrow over the methods moved nothing.",
+  );
   // A click takes the halftone, the contrast kept.
   await page.click('#compare-sheet [data-view="fit"]');
   await page.click('#compare-sheet .compare-tile[data-mode="halftone"]');

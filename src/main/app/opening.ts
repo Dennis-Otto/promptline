@@ -116,6 +116,7 @@ export function startWindow(
       );
     }
   };
+  current.keepCopy = () => void keep();
   current.pageShows = () =>
     void (async () => {
       if (recovery && left && current.copyWaits) {

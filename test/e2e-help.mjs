@@ -374,7 +374,11 @@ export async function fullScreenSettled(page) {
 
 /** What a tool of the MCP server answers, as JSON, or why it failed. */
 export async function callTool(client, name, input = {}) {
-  const answer = await client.callTool({ name, arguments: input });
+  // Three minutes, as the app itself allows: a download of a model over a slow line, such
+  // as the language data of read_text, took longer than the minute of the client.
+  const answer = await client.callTool({ name, arguments: input }, undefined, {
+    timeout: 180_000,
+  });
   const text = answer.content.find((each) => each.type === "text")?.text;
   expect(!answer.isError, `${name} failed: ${text}`);
   return text?.startsWith("{") ? JSON.parse(text) : answer;
