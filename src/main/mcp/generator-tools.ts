@@ -258,7 +258,12 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       x: mm(`The left edge of the row of panels, ${unlessGiven()}`).optional(),
       y: mm(`The top edge of the row of panels, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { x, y, name, layer: chosen, ...given }) => {
@@ -272,7 +277,7 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       try {
         made = boxEdit(document, size, {
           ...newPlace(workspace, { x, y }),
-          layer: targetLayer(document, chosen),
+          layer: targetLayer(document, chosen, true),
           ...(name === undefined ? {} : { name }),
         });
       } catch (error) {
@@ -343,7 +348,12 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       x: mm(`The left edge of the rows of parts, ${unlessGiven()}`).optional(),
       y: mm(`The top edge of the rows of parts, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { kind, thickness, x, y, name, layer, ...given }) => {
@@ -359,7 +369,7 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       try {
         made = mechanismEdit(document, m, {
           ...newPlace(workspace, { x, y }),
-          layer: targetLayer(document, layer),
+          layer: targetLayer(document, layer, true),
           ...(name === undefined ? {} : { name }),
         });
       } catch (error) {

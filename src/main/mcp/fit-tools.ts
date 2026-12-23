@@ -309,7 +309,12 @@ export const FIT_TOOLS: readonly Tool[] = [
       ...topperInput,
       x: mm(`The left edge, ${unlessGiven()}`).optional(),
       y: mm(`The top edge, ${unlessGiven()}`).optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { x, y, layer, ...wanted }) => {
@@ -321,7 +326,7 @@ export const FIT_TOOLS: readonly Tool[] = [
       });
       const place = {
         ...newPlace(workspace, { x, y }),
-        layer: targetLayer(document, layer),
+        layer: targetLayer(document, layer, true),
       };
       return then(fontFor(workspace, document, topper.fontFamily), (font) =>
         topperStep(workspace, topper, topperText(font, topper), place),

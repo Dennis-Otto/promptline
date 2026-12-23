@@ -471,15 +471,20 @@ export const OBJECT_TOOLS: readonly Tool[] = [
           radiusY: args.radiusY,
         };
       } else if (args.kind === "hinge") {
-        // A living hinge fills its area from x, y with columns of slits, to cut.
-        object = drawnFrom({
-          type: "hinge",
-          width: args.width ?? 50,
-          height: args.height ?? 40,
-          slit: args.slit ?? 15,
-          bridge: args.bridge ?? 3,
-          spacing: args.spacing ?? 2,
-        });
+        // A living hinge fills its area from x, y with columns of slits, which are cut
+        // whatever their layer does, in the red of cutting, as from the + menu.
+        object = {
+          ...drawnFrom({
+            type: "hinge",
+            width: args.width ?? 50,
+            height: args.height ?? 40,
+            slit: args.slit ?? 15,
+            bridge: args.bridge ?? 3,
+            spacing: args.spacing ?? 2,
+          }),
+          style: painted({ ...DEFAULT_STYLE, stroke: "#e03131" }, args),
+          process: "cut",
+        };
       } else if (args.kind === "polygon" || args.kind === "star") {
         // A parametric shape keeps the numbers it is drawn from, centred on x, y.
         object = drawnFrom(
@@ -502,7 +507,7 @@ export const OBJECT_TOOLS: readonly Tool[] = [
         }
         object = { ...common, kind: "path", d: args.d };
       }
-      const layer = targetLayer(document, args.layer);
+      const layer = targetLayer(document, args.layer, args.kind === "hinge");
       const index = layerNamed(document, layer).objects.length;
       const after = step(workspace, `Add ${object.name}`, [
         { type: "add-object", object, layer, index },

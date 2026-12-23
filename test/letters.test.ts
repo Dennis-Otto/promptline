@@ -1162,6 +1162,31 @@ describe("the tools of the letters for the chat", () => {
     );
   });
 
+  it("adds a cake topper onto the layer that cuts, below one that engraves", async () => {
+    const drawn = board([]);
+    const [first] = drawn.layers;
+    assert.ok(first);
+    const workspace = space(
+      applyAll(drawn, [
+        { type: "update-layer", id: first.id, patch: { process: "cut" } },
+        {
+          type: "add-layer",
+          index: 1,
+          layer: {
+            ...first,
+            id: "engrave",
+            process: "engrave-vector",
+            objects: [],
+          },
+        },
+      ]).document,
+    );
+    const { path } = (await run(workspace, "add_cake_topper", {
+      text: "Mia",
+    })) as { path: string };
+    assert.deepEqual(workspace.history.document.layers[0]?.objects, [path]);
+  });
+
   it("adds a cake topper and changes its numbers", async () => {
     const workspace = space(board([]));
     const made = (await run(workspace, "add_cake_topper", {
