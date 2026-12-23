@@ -16976,6 +16976,28 @@ async function crystalSteps(page) {
     await page.keyboard.press("ArrowLeft");
     await page.waitForTimeout(200);
     expect(!(await shot()).equals(first), "An arrow key turns the crystal.");
+    // A view chosen by the keyboard keeps it, also where a change draws the buttons anew.
+    const held = () =>
+      page.evaluate(() => [
+        document.activeElement?.dataset.crystalView,
+        document.activeElement?.getAttribute("aria-pressed"),
+      ]);
+    await page.focus('#crystal-sheet [data-crystal-view="side"]');
+    await page.keyboard.press("Enter");
+    const pressed = await held();
+    await call("set_crystal", { pitch: 0.5 });
+    await page.waitForFunction(
+      (was) =>
+        document.querySelector("#crystal-sheet .crystal3d-facts")
+          ?.textContent !== was,
+      facts,
+      { timeout: 30_000 },
+    );
+    const kept = await held();
+    expect(
+      pressed.join() === "side,true" && kept.join() === "side,true",
+      `The keyboard on the view of the side came to ${pressed}, and after a change to ${kept}.`,
+    );
     // The file for xTool Studio holds the points that the sheet shows.
     const file = await call("export_crystal", {});
     expect(

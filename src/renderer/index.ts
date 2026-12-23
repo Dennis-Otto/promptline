@@ -3783,6 +3783,11 @@ for (const button of document.querySelectorAll<HTMLElement>(
 function localizePage() {
   document.documentElement.lang = locale;
   localize(document, text);
+  for (const option of document.querySelectorAll<HTMLOptionElement>(
+    "#grid-spacing option:not([data-i18n])",
+  )) {
+    option.textContent = `${formatNumber(locale, option.value)} mm`;
+  }
   showDeviceButton();
   const mac = appearance.platform === "darwin";
   document

@@ -18,4 +18,6 @@
 - The programs that you allowed to use Promptline stay allowed after a crash or on a full disk: their file is written whole, and a broken one is put aside.
 - An animated GIF that you sent to the chat is no longer offered as a picture for a guide, which can't show it.
 - A project opens by a double click also on desktops of Linux that give its address in place of its path.
+- The spacing of the grid is written as the language writes numbers: 0,5 mm in German.
+- The search of commands finds *außen* also as *aussen*, for keyboards without ß.
 - *Draw lines* in the chat draws lines. With one picture in the drawing, it turned that picture into a line drawing.

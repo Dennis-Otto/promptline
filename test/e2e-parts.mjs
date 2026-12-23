@@ -23,16 +23,22 @@ export async function partsSteps(page, app, { expect }) {
     });
   await page.keyboard.press("Escape");
   await page.focus("#canvas");
+  // An empty drawing shows the start page over the canvas, a part as well.
+  const started = await page.isVisible("#start-page");
+  const parts = [
+    "sidebar",
+    "statusbar",
+    "titlebar",
+    "tools",
+    ...(started ? ["start-page"] : []),
+    "canvas",
+  ];
   const round = [];
-  for (let step = 0; step < 5; step += 1) {
+  for (const _part of parts) {
     await page.keyboard.press("F6");
     round.push((await at()).part);
   }
-  expect(
-    JSON.stringify(round) ===
-      JSON.stringify(["sidebar", "statusbar", "titlebar", "tools", "canvas"]),
-    `F6 went to ${round.join(", ")}.`,
-  );
+  expect(round.join() === parts.join(), `F6 went to ${round.join(", ")}.`);
   // The status bar keeps the control that had the keyboard there.
   await page.focus("#toggle-snap");
   await page.keyboard.press("Shift+F6");
@@ -42,6 +48,15 @@ export async function partsSteps(page, app, { expect }) {
   expect(
     back.part === "sidebar" && again.control === "toggle-snap",
     `Shift+F6 went to ${JSON.stringify(back)}, and F6 back to ${JSON.stringify(again)}.`,
+  );
+  // The spacing of the grid as the language writes it.
+  const spacings = await page.evaluate(() => ({
+    german: document.documentElement.lang === "de",
+    half: document.querySelector('#grid-spacing [value="0.5"]')?.textContent,
+  }));
+  expect(
+    spacings.half === (spacings.german ? "0,5 mm" : "0.5 mm"),
+    `The grid is offered at ${spacings.half}.`,
   );
   // An open sheet keeps the keyboard.
   await page.keyboard.press("F1");
