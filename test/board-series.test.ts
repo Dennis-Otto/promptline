@@ -414,7 +414,7 @@ describe("what the drawing keeps of a series", () => {
             applyAll(history.document, [
               { type: "set-series", series: series as never },
             ]),
-          /^DocumentError: The series is wrong|The series is wrong/,
+          /^DocumentError: The series is wrong: /,
         );
       }
     }
