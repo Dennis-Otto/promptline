@@ -53,13 +53,14 @@ export interface KerfChange {
 /**
  * A part of the design that keeps its kerf: its paths were changed since its numbers
  * drew them (changed), its numbers don't take the new kerf (refused), or it is the pocket
- * of an inlay, which keeps no numbers to draw it from (inlay), with why.
+ * of an inlay (inlay) or the pieces of a part that was split (piece), which keep no numbers
+ * to draw them from, with why.
  */
 export interface KerfLeft {
-  readonly kind: Exclude<KerfKind, "layer"> | "inlay";
+  readonly kind: Exclude<KerfKind, "layer"> | "inlay" | "piece";
   readonly id: string;
   readonly name: string;
-  readonly reason: "changed" | "refused" | "inlay";
+  readonly reason: "changed" | "refused" | "inlay" | "piece";
   readonly why: string;
 }
 
@@ -182,6 +183,13 @@ export function kerfPlan(document: Document, given: number | KerfOf): KerfPlan {
     });
     changes.push({ kind, id: group.id, name: group.name, from, to: kerf });
   };
+  /** The kerf of the layer that the first object of a group lies on; null for an empty group. */
+  const kerfWithin = (group: Group) => {
+    const first = Object.values(document.objects).find(
+      (object) => object.group === group.id,
+    );
+    return first ? kerfOf(layerOf.get(first.id) as Layer) : null;
+  };
   for (const group of Object.values(document.groups ?? {})) {
     const box = group.box;
     const kit = group.mechanism;
@@ -198,11 +206,21 @@ export function kerfPlan(document: Document, given: number | KerfOf): KerfPlan {
         const refusal = mechanismRefusal(m);
         return refusal ?? { patch: { mechanism: m }, paths: kitPaths(m) };
       });
+    } else if (group.piece?.number === 1 && group.piece.kerf > 0) {
+      // The first piece stands for all of them.
+      const { of, count, kerf: own } = group.piece;
+      const kerf = kerfWithin(group);
+      if (kerf !== null && kerf !== own) {
+        left.push({
+          kind: "piece",
+          id: group.id,
+          name: of,
+          reason: "piece",
+          why: `the seams of its ${count} pieces make up for ${own} mm and keep no numbers to draw them from again; undo the split and split it anew with the kerf of now where they have to fit`,
+        });
+      }
     } else if (group.inlay?.part === "pocket" && group.inlay.kerf > 0) {
-      const pocket = Object.values(document.objects).find(
-        (object) => object.group === group.id,
-      );
-      const kerf = pocket ? kerfOf(layerOf.get(pocket.id) as Layer) : null;
+      const kerf = kerfWithin(group);
       if (kerf !== null && kerf !== group.inlay.kerf) {
         left.push({
           kind: "inlay",
@@ -291,8 +309,8 @@ export function kerfPlan(document: Document, given: number | KerfOf): KerfPlan {
 
 /**
  * The groups and the objects of a design whose fit the kerf decides, each once by its
- * group where it has one: boxes, kits of add_mechanism and inlays, dovetails and
- * T-slots, and the parts of its 3D assembly, which slots, tabs and pins join.
+ * group where it has one: boxes, kits of add_mechanism and inlays, the pieces of a part
+ * that was split, dovetails and T-slots, and the parts of its 3D assembly, which slots, tabs and pins join.
  */
 export function kerfFits(document: Document): Id[] {
   const ids = new Set<Id>();
@@ -304,6 +322,7 @@ export function kerfFits(document: Document): Id[] {
       group?.box ||
       group?.mechanism ||
       group?.inlay ||
+      (group?.piece && group.piece.joint !== "straight") ||
       type === "dovetail" ||
       type === "tslot"
     ) {

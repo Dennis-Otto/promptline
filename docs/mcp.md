@@ -152,6 +152,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `update_mechanism` | Changes the numbers of such a kit |
 | `add_living_hinge` | Cuts a living hinge across a part, so that it bends |
 | `add_puzzle` | Adds or changes a jigsaw puzzle over an area or a picture |
+| `split_part` | Splits a part larger than the machine into numbered pieces that join, or plans them, with where each seam runs and may run ([a part larger than the machine](xtool-devices.md#a-part-larger-than-the-machine)) |
 | `add_folding` | Adds a folding box, a greeting card or an envelope, its folds to score, with words on its front where asked |
 | `update_folding` | Changes the numbers of such a box, card or envelope |
 | `unfold_model` | Unfolds a 3D model or the subject of a picture into paper to cut, fold and glue ([papercraft](xtool-devices.md#papercraft-from-3d)) |
@@ -372,7 +373,7 @@ The agent can do what the user does in the window, and the user watches it there
 
 `check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1, O1 or C1 or one of the user's own, as `list_machines` lists them.
 
-- **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1; vinyl on a plate that a laser cuts, as it is PVC, which gives off chlorine; and a material of the drawing that no laser may burn (`unsafe-material`), such as PVC, ABS or polycarbonate, by its name.
+- **Errors:** a part to cut that is larger than the machine takes, whichever way it lies (`too-large`), which `split_part` cuts into pieces that join, and for which what lies on it isn't named besides; objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1; vinyl on a plate that a laser cuts, as it is PVC, which gives off chlorine; and a material of the drawing that no laser may burn (`unsafe-material`), such as PVC, ABS or polycarbonate, by its name.
 - **Warnings of the lines:** open paths to cut, but for straight slits in a part, as between the tabs of a paper model; shapes that lie on each other or share a line, or a path that holds a line twice, which the machine would follow twice, and shapes that one layer engraves twice; parts to cut whose outlines cross, also within one object, such as the letters of a script; parts under 0.5 mm; text that stays out of the export.
 - **Warnings of the material:** details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; and webs between the cuts of a part too narrow to hold (`thin-web`), with the least web that holds as `size`: 80 % of the thickness of the material or of the part's own, at least 1.5 mm, and the kerf besides. And parts of [another thickness](3d.md#parts-of-several-thicknesses) that a layer cuts by the same values as the others (`other-sheet`), with that thickness as `size`.
 - **Warnings of the marks:** a text or a small closed shape that the laser burns mostly onto one part and that reaches more than 0.3 mm over its edge, into a slot of a finger joint or over a hole (`mark-on-cut`, with the mark and the part or the hole as its ids). What crosses a cut on purpose stays out:

@@ -21,7 +21,7 @@ import {
 import { namedUnits } from "../../tools/groups.ts";
 import { stillThere } from "../../tools/select.ts";
 import { composer } from "../elements/index.ts";
-import { current, quickBox, selection } from "../state/index.ts";
+import { current, quickBox, selection, settings } from "../state/index.ts";
 
 let quickShown = "";
 
@@ -111,7 +111,9 @@ export function showQuickActions(shown: Document, selected: readonly string[]) {
   const html =
     chatReplies.length > 0
       ? repliesHtml(chatReplies)
-      : quickActionsHtml(quickActions(shown, selected, locale));
+      : quickActionsHtml(
+          quickActions(shown, selected, locale, settings.machines),
+        );
   if (html !== quickShown) {
     quickShown = html;
     quickBox.innerHTML = html;

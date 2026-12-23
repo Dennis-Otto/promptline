@@ -8397,6 +8397,121 @@ svg.setup-step-icon {
   max-height: 240px;
 }
 
+/* A part split into pieces: each piece in a tint of its own with its number, and the
+   seams, which the pointer drags and the arrows move. */
+#split-sheet {
+  width: min(680px, calc(100vw - 48px));
+}
+
+#split-sheet .setting select {
+  width: auto;
+}
+
+#split-sheet .split-preview {
+  margin: 12px 0;
+  touch-action: none;
+}
+
+#split-sheet .split-picture {
+  display: block;
+  width: 100%;
+  max-height: min(340px, 44vh);
+}
+
+#split-sheet .split-piece path {
+  stroke: var(--text);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  fill-rule: evenodd;
+}
+
+#split-sheet .split-piece .split-mark {
+  stroke: none;
+  opacity: 0.45;
+}
+
+#split-sheet .split-piece .split-mark.filled {
+  fill: var(--text);
+}
+
+#split-sheet .split-piece .split-mark.lined {
+  fill: none;
+  stroke: var(--text);
+}
+
+#split-sheet .tint-0 > path:first-child {
+  fill: color-mix(in srgb, #0a64d8 22%, transparent);
+}
+
+#split-sheet .tint-1 > path:first-child {
+  fill: color-mix(in srgb, #f59e0b 24%, transparent);
+}
+
+#split-sheet .tint-2 > path:first-child {
+  fill: color-mix(in srgb, #16a34a 22%, transparent);
+}
+
+#split-sheet .tint-3 > path:first-child {
+  fill: color-mix(in srgb, #9333ea 20%, transparent);
+}
+
+#split-sheet .tint-4 > path:first-child {
+  fill: color-mix(in srgb, #e11d48 18%, transparent);
+}
+
+#split-sheet .tint-5 > path:first-child {
+  fill: color-mix(in srgb, #0891b2 24%, transparent);
+}
+
+#split-sheet .split-numbers text {
+  fill: var(--text);
+  font-weight: 600;
+  stroke: Canvas;
+  stroke-width: 6;
+  paint-order: stroke;
+  vector-effect: non-scaling-stroke;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+#split-sheet .split-seam {
+  cursor: ew-resize;
+  outline: none;
+}
+
+#split-sheet .split-seam.across {
+  cursor: ns-resize;
+}
+
+#split-sheet .split-seam line {
+  vector-effect: non-scaling-stroke;
+}
+
+#split-sheet .split-seam .grip {
+  stroke: transparent;
+  stroke-width: 24;
+}
+
+#split-sheet .split-seam .line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+#split-sheet .split-seam:hover .line {
+  stroke-width: 3;
+}
+
+#split-sheet .split-seam:focus-visible .line {
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+
+#split-sheet .split-summary {
+  margin: 12px 0 0;
+}
+
 /* The sheet Compare: the methods side by side in tiles, four in a row where the window
    is wide enough, each with its name below and a ring until it is ready. */
 #compare-sheet {

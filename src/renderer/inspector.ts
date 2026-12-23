@@ -201,6 +201,7 @@ import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
 } from "../shared/document/single-line.ts";
+import { largeParts } from "../shared/document/split-ask.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
@@ -1566,7 +1567,17 @@ export function inspect(
   const lacking = alone ? lackingIn(alone, fontOf) : null;
   const lettered = lacking
     ? { ...capped, warning: { text: lackingText(text, lacking) } }
-    : capped;
+    : largeParts(document, ids, own).length > 0
+      ? {
+          // A part that no place on the bed takes, and the sheet that splits it.
+          ...capped,
+          warning: {
+            text: text("split.warning"),
+            act: "menu:split",
+            label: text("menu.split"),
+          },
+        }
+      : capped;
   // Any selection lines up, alone on the artboard; three or more also spread out.
   const aligned =
     ids.length === 0

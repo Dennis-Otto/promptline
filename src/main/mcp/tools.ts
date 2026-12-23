@@ -50,6 +50,7 @@ import { SCAN_TOOLS } from "./scan-tools.ts";
 import { SERIES_TOOLS } from "./series-tools.ts";
 import { SHEET_TOOLS } from "./sheet-tools.ts";
 import { SOLID_TOOLS } from "./solid-tools.ts";
+import { SPLIT_TOOLS } from "./split-tools.ts";
 import { STICKER_TOOLS } from "./sticker-tools.ts";
 import { TEXT_TOOLS } from "./text-tools.ts";
 import { WEB_TOOLS } from "./web-tools.ts";
@@ -66,6 +67,7 @@ export const TOOLS: readonly Tool[] = [
   ...STICKER_TOOLS,
   ...PRICE_TOOLS,
   ...PART_TOOLS,
+  ...SPLIT_TOOLS,
   ...KERF_TOOLS,
   ...ARRANGE_TOOLS,
   ...PLATE_TOOLS,

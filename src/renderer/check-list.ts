@@ -89,7 +89,7 @@ export function checkListHtml(
             ? finding.places.length
             : finding.ids.length,
       layer: layer?.name ?? "",
-      machine: finding.machine ?? "",
+      machine: finding.machine ?? text("check.artboard"),
       process: finding.process
         ? text(`process.${finding.process as Exclude<Process, "none">}`)
         : "",
@@ -104,10 +104,12 @@ export function checkListHtml(
       state.shown?.finding === index && finding.places.length > 1
         ? `<span class="place">${escapeHtml(text("check.place", { at: state.shown.place + 1, of: finding.places.length }))}</span>`
         : "";
-    // What a click fixes at once, on a button that says what it does.
-    const fix = fixEdit(document, finding)
-      ? `<button type="button" class="fix" data-fix="${index}">${escapeHtml(finding.slots ? text("check.fix.slots", { size: formatNumber(locale, finding.slots.to) }) : text(`check.fix.${finding.kind as "duplicate"}`, { count: PLACE_COUNTED.includes(finding.kind) ? finding.places.length : finding.ids.length }))}</button>`
-      : "";
+    // What a click fixes at once, on a button that says what it does: a part larger than
+    // the bed by the window, which cuts the pictures on it as well.
+    const fix =
+      finding.kind === "too-large" || fixEdit(document, finding)
+        ? `<button type="button" class="fix" data-fix="${index}">${escapeHtml(finding.slots ? text("check.fix.slots", { size: formatNumber(locale, finding.slots.to) }) : text(`check.fix.${finding.kind as "duplicate"}`, { count: PLACE_COUNTED.includes(finding.kind) ? finding.places.length : finding.ids.length }))}</button>`
+        : "";
     // A note of a layer stays until the layer changes; the others may stand.
     const accept =
       finding.severity === "info"

@@ -435,6 +435,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],
   [/^Weed (.+) with (.+)$/, (a, b) => `${a} entgittern, ${b}`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
+  [
+    /^Split (.+) into (\d+) pieces$/,
+    (name, count) => `${name} in ${count} Stücke teilen`,
+  ],
   [/^Make a layered picture of (.+)$/, (a) => `Schichtbild aus ${a} erstellen`],
   [/^Make a depth map of (.+)$/, (a) => `Tiefenkarte von ${a} erstellen`],
   [

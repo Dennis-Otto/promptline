@@ -895,6 +895,7 @@ export function wireChat(): void {
       current,
       stillThere(current, selection),
       locale,
+      settings.machines,
     ).find((each) => each.id === chosen.dataset.quick);
     if (action) {
       void send(action.prompt, action.withSelection ? selectionItems() : []);

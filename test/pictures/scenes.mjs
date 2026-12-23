@@ -1630,6 +1630,81 @@ async function ready({ call, say }) {
   );
 }
 
+/** A sign for a garden gate, twice as long as the bed of the X1. */
+async function gardenSign({ call, say }) {
+  await call("set_material", { material: "plywood-3" });
+  await call("set_artboard", { machine: "x1" });
+  const add = async (shape) => (await call("add_shape", shape)).id;
+  const [x, y, width, height] = [20, 20, 1100, 270];
+  const board = await add({
+    kind: "rect",
+    name: "Garden sign",
+    x,
+    y,
+    width,
+    height,
+    cornerRadius: 34,
+    ...CUT,
+  });
+  for (const at of [45, width - 45]) {
+    await add({
+      kind: "ellipse",
+      name: "Screw hole",
+      x: x + at,
+      y: y + 45,
+      radiusX: 4,
+      radiusY: 4,
+      ...CUT,
+    });
+  }
+  await add({
+    kind: "rect",
+    name: "Border",
+    x: x + 14,
+    y: y + 14,
+    width: width - 28,
+    height: height - 28,
+    cornerRadius: 22,
+    ...ENGRAVED,
+  });
+  for (const [text, fontSize, dy] of [
+    ["Strawberry Garden", 112, -22],
+    ["open from May to September", 44, 78],
+  ]) {
+    const words = await call("add_text", {
+      text,
+      x: 0,
+      y: 0,
+      fontSize,
+      layer: "engrave",
+    });
+    await call("centre_on", { id: words.id, on: board, dy });
+  }
+  const { findings } = await call("check_document");
+  sure(
+    findings.length === 1 && findings[0].kind === "too-large",
+    JSON.stringify(findings).slice(0, 900),
+  );
+  await say(
+    "The sign is drawn, 1100 × 270 mm. Your X1 takes 615 mm across, so it has to be split into two pieces that join. Shall I, with the seam between two letters?",
+  );
+}
+
+/** The sign in pieces, as the chat makes them. */
+async function gardenPieces({ call, say }) {
+  const { pieces, seams, notes } = await call("split_part", {
+    part: "Garden sign",
+  });
+  sure(
+    pieces.length === 2 && seams.length === 1 && notes.length === 0,
+    JSON.stringify({ pieces, seams, notes }).slice(0, 900),
+  );
+  await clean(call);
+  await say(
+    `Two pieces, *${pieces[0].name}* and *${pieces[1].name}*, each on a plate of its own. The seam runs ${Math.round(seams[0].at)} mm from the left edge, between two letters, with ${seams[0].tabs} knobs that hold without glue.`,
+  );
+}
+
 const LANTERN = "Lantern";
 
 /** A lantern whose walls are a lattice of stars, and its picture for a shop. */
@@ -1721,6 +1796,12 @@ export const SCENES = {
     draw: gearbox,
   },
   ready: { prompt: "Is it ready to cut?", draw: ready },
+  "garden-sign": {
+    prompt:
+      "A sign for the garden gate from 3 mm birch, 110 cm long: Strawberry Garden, open from May to September.",
+    draw: gardenSign,
+  },
+  "garden-pieces": { prompt: "Yes, split it.", draw: gardenPieces },
   compare: {
     prompt:
       "Engrave this photo on 3 mm birch, 110 mm wide. Show me first how each method looks.",

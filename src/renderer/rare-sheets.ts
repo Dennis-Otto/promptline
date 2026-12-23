@@ -3,7 +3,7 @@
  * that the page loads the first time one of them opens (later.ts): the codes, the box,
  * the comparison of the looks of a picture, the series, the stamp, the inlay, the
  * material test and the kerf test, the folded boxes, the layered picture, the weeding,
- * the cake topper, the stickers and the puzzle. One module, so that the page starts
+ * the cake topper, the stickers, the puzzle and the split of a large part. One module, so that the page starts
  * with few files.
  */
 
@@ -90,6 +90,16 @@ export {
   sheetTable,
   widthHint,
 } from "./series-sheet.ts";
+export {
+  heldWithin,
+  readSplitSheet,
+  seamMoved,
+  seamPlace,
+  splitNotes,
+  splitPreviewSvg,
+  splitSheetHtml,
+  splitSummary,
+} from "./split-sheet.ts";
 export {
   readStampSheet,
   stampMaterial,

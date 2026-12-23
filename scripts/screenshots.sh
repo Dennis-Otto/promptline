@@ -34,7 +34,8 @@
 #     of a series on the board of the O1);
 #   - the pictures start, import (a lamp shade that came in as an SVG), clock-look, look,
 #     features, price, palette, devices, quote, acrylic (the chest in 3D, see-through),
-#     check, slots (a crate whose slots are too wide), small-parts (tokens that fall
+#     check, slots (a crate whose slots are too wide), split and split-pieces (a sign
+#     longer than the bed, its sheet and its two pieces), small-parts (tokens that fall
 #     through the honeycomb), kerf-test, compare, trace-colours, stickers, vinyl, blanks,
 #     unsure-edge (a board in a shadow on the bed of the X1), variants, live, phone (three
 #     pages of a paired phone), phone-live (its live video with the time left), guide (two

@@ -105,6 +105,7 @@ import { pointer } from "../rulers/index.ts";
 import { openSeriesSheet } from "../series/index.ts";
 import { openShortcuts } from "../settings/index.ts";
 import { openSlotsSheet } from "../slots/index.ts";
+import { openSplitSheet } from "../split/index.ts";
 import { openStampSheet } from "../stamp/index.ts";
 import {
   current,
@@ -603,6 +604,10 @@ export async function run(command: MenuCommand) {
     case "save-cell-preset":
       // The cell of a material test that was clicked, its values kept as a preset.
       openCellPresetSheet();
+      return;
+    case "split":
+      // A sheet shows the seams, the joint and the pieces.
+      void openSplitSheet();
       return;
     case "inlay":
       // A sheet asks for the materials, their kerfs and the fit.

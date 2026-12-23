@@ -39,6 +39,8 @@ export interface CutPart {
   readonly holes: readonly (readonly Point[])[];
   /** The objects of its outline and its holes, the outline first. */
   readonly objects: readonly Id[];
+  /** The place of each of them among the closed outlines of its object; null for a rectangle or an ellipse. */
+  readonly places: readonly (number | null)[];
 }
 
 /** The processes whose closed outlines cut a part out of the plate, as solidParts takes them. */
@@ -139,7 +141,7 @@ function outlineData(object: DrawObject, draft: Draft): string {
 }
 
 /** Whether a part of a path closes: by its Z, or by ending where it starts. */
-function closes(draft: Draft): boolean {
+export function closes(draft: Draft): boolean {
   const first = draft.anchors[0]?.at;
   const last = draft.anchors[draft.anchors.length - 1]?.at;
   return (
@@ -441,5 +443,6 @@ export function cutPart(document: Document, ref: string): CutPart | null {
     outline: outline.points,
     holes: holes.map((hole) => hole.points),
     objects: [outline, ...holes].map((loop) => loop.object.id),
+    places: [outline, ...holes].map((loop) => loop.index),
   };
 }
