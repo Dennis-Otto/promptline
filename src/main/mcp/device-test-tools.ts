@@ -17,7 +17,7 @@ import {
   testCount,
 } from "../../shared/device-tests.ts";
 import { DocumentError } from "../../shared/document/model.ts";
-import type { Tool, ToolImage, Workspace } from "./tools.ts";
+import type { Tool, ToolImage, Workspace } from "./workspace.ts";
 
 /** What the tool reads of the tests, which the main process keeps. */
 export interface DeviceTestReader {

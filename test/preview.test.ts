@@ -3,14 +3,10 @@ import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { claudeArgs } from "../src/main/agents/claude.ts";
+import { contentBox, PREVIEW_PIXELS } from "../src/main/mcp/picture-help.ts";
 import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
-import {
-  contentBox,
-  isToolImage,
-  PREVIEW_PIXELS,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import { isToolImage, type Workspace } from "../src/main/mcp/workspace.ts";
 import { LATE } from "../src/main/page.ts";
 import type { BedPhoto } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";

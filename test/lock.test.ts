@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { treeOf } from "../src/renderer/layers.ts";
 import { selectAll } from "../src/renderer/tools/edit.ts";
 import { marqueeSelection } from "../src/renderer/tools/marquee.ts";

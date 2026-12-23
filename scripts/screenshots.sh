@@ -16,7 +16,8 @@
 # the social preview, whose picture of the clock comes from its scenes.
 #
 # It photographs in docs/images/screenshots/, each as <name>.png or <name>.gif in the
-# light theme and <name>.dark.png or <name>.dark.gif in the dark one:
+# light theme and <name>.dark.png or <name>.dark.gif in the dark one; beside each GIF, it
+# puts <name>.mp4, which the website plays in its place, and <name>.webp, its first frame:
 #
 # - website: the home page of the website, which it builds with the tools in
 #   .venv-docs, as CONTRIBUTING.md sets them up;
@@ -33,7 +34,8 @@
 #     of a series on the board of the O1);
 #   - the pictures start, import (a lamp shade that came in as an SVG), clock-look, look,
 #     features, price, palette, devices, quote, acrylic (the chest in 3D, see-through),
-#     check, slots (a crate whose slots are too wide), small-parts (tokens that fall
+#     check, slots (a crate whose slots are too wide), split and split-pieces (a sign
+#     longer than the bed, its sheet and its two pieces), small-parts (tokens that fall
 #     through the honeycomb), kerf-test, compare, trace-colours, stickers, vinyl, blanks,
 #     unsure-edge (a board in a shadow on the bed of the X1), variants, live, phone (three
 #     pages of a paired phone), phone-live (its live video with the time left), guide (two

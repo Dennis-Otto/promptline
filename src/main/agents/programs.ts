@@ -108,21 +108,28 @@ export function programFile(
 }
 
 /**
- * The command that starts Claude Code: that of the settings where the user chose one or
- * the PATH has it, else its file where an installer put it.
+ * The command that starts Claude Code: that of the settings where the user chose one that
+ * is there, else the one that the PATH has, else its file where an installer put it.
  */
 export function claudeProgram(
   command: string,
   system: ProgramSystem,
   names?: (folder: string) => string[],
 ): string {
-  if (
-    command !== DEFAULT_SETTINGS.claudeCommand ||
-    programIn(command, pathFolders(system), system)
-  ) {
+  const known = DEFAULT_SETTINGS.claudeCommand;
+  // A file of the settings that is gone, as after an update put it elsewhere, leaves the
+  // one that is found by itself, such as that which Install… just put there.
+  const gone =
+    command !== known &&
+    pathOf(system.platform).isAbsolute(command) &&
+    !system.exists(command);
+  if (command !== known && !gone) {
     return command;
   }
-  return programIn(command, installFolders(system, names), system) ?? command;
+  if (programIn(known, pathFolders(system), system)) {
+    return known;
+  }
+  return programIn(known, installFolders(system, names), system) ?? command;
 }
 
 /**

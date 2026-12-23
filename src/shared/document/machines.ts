@@ -93,6 +93,14 @@ export function takesModules(machine: string | undefined): boolean {
   return machine === "x1" || machine === "x1-rotary";
 }
 
+/**
+ * Whether the time of a laser tells how long a plate takes: for every machine but the O1,
+ * which prints, and the C1, whose blade cuts, also for one of the user's own or none.
+ */
+export function runsLaser(machine: string | undefined): boolean {
+  return machine !== "c1" && !isO1(machine);
+}
+
 /** Whether a machine of xTool works with a laser: the X1, round a cup and inside a crystal too. */
 export function isLaserMachine(machine: string | undefined): boolean {
   return takesModules(machine) || machine === "x1-crystal";

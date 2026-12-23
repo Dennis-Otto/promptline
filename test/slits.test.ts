@@ -71,6 +71,8 @@ describe("the slits of a part", () => {
       [open([20, 20], [40, 20], [40, 40])],
       [open([120, 20], [140, 20])],
       [open([70, 70], [80, 70])],
+      // A lone point, as a pen left it.
+      [open([20, 20])],
       // The sides of a hole that never got joined, and one that lacks a side.
       [
         open([20, 20], [40, 20]),

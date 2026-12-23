@@ -5,7 +5,7 @@
  * nothing with every start.
  */
 import path from "node:path";
-import type { AppPaths } from "./app.ts";
+import type { AppPaths } from "./app/host.ts";
 
 /** The paths of startApp that lie in the app's data, not in the app itself. */
 export type DataPaths = Required<

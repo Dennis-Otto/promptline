@@ -13,7 +13,8 @@ import {
   readable,
   SUMMARY_OBJECTS,
 } from "../src/main/mcp/reading.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,

@@ -36,10 +36,14 @@ function leaveSoon() {
   leaving = setTimeout(hideNote, SHOWN);
 }
 
-/** Shows a note in place of the last one, for a while. */
-export function showNote(words: string, action?: NoteAction): void {
+/** The words that the note shows now, by an object of their own, so that who said them can take them back. */
+let shown: object = {};
+
+/** Shows a note in place of the last one, for a while; what it returns takes this one away again, and no later one. */
+export function showNote(words: string, action?: NoteAction): () => void {
   const said = document.createElement("span");
   said.textContent = words;
+  shown = said;
   const close = document.createElement("button");
   close.type = "button";
   close.className = "canvas-note-button canvas-note-close";
@@ -63,6 +67,11 @@ export function showNote(words: string, action?: NoteAction): void {
   note.replaceChildren(said, ...(action ? [helps] : []), close);
   note.hidden = false;
   leaveSoon();
+  return () => {
+    if (shown === said) {
+      hideNote();
+    }
+  };
 }
 
 // Whoever is on it reads or is about to press its button: it stays that long.

@@ -145,23 +145,32 @@ async function picturesOf(page, size, out) {
   return benchPictures(size, looks);
 }
 
-/** Where a point of the canvas in mm is on the screen, in the page's pixels. */
-async function screenOf(page, [x, y]) {
-  return page.evaluate(
-    ([mmX, mmY]) => {
-      const canvas = document.querySelector("#canvas");
-      const [scale, offsetX, offsetY] = canvas.dataset.view
-        .split(",")
-        .map(Number);
-      const ratio = window.devicePixelRatio;
-      const box = canvas.getBoundingClientRect();
-      return [
-        box.left + (mmX * scale + offsetX) / ratio,
-        box.top + (mmY * scale + offsetY) / ratio,
-      ];
-    },
-    [x, y],
-  );
+/**
+ * Where the middles of the pictures of a drawing lie on the screen, those alone that the
+ * canvas shows, in their order: on a large drawing the first lies under the bar of the
+ * tools, and a drag from there moved nothing.
+ */
+async function picturesOnScreen(page, drawing) {
+  const middles = Object.values(drawing.objects)
+    .filter((object) => object.kind === "image")
+    .map(({ transform: [, , , , x, y], width, height }) => [
+      x + width / 2,
+      y + height / 2,
+    ]);
+  return page.evaluate((middles) => {
+    const canvas = document.querySelector("#canvas");
+    const [scale, offsetX, offsetY] = canvas.dataset.view
+      .split(",")
+      .map(Number);
+    const ratio = window.devicePixelRatio;
+    const box = canvas.getBoundingClientRect();
+    return middles
+      .map(([x, y]) => [
+        box.left + (x * scale + offsetX) / ratio,
+        box.top + (y * scale + offsetY) / ratio,
+      ])
+      .filter((spot) => document.elementFromPoint(...spot) === canvas);
+  }, middles);
 }
 
 /** Drags with the mouse from a point to another in steps, noting the frames. */
@@ -188,13 +197,6 @@ const frame = (page) =>
   page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
   );
-
-/** The middle of a picture of the document on the canvas, in mm. */
-function middleOf(drawing, id) {
-  const picture = drawing.objects[id];
-  const [, , , , x, y] = picture.transform;
-  return [x + picture.width / 2, y + picture.height / 2];
-}
 
 /** Runs the operations on a size, each measured on its own. */
 async function bench(args, size) {
@@ -485,12 +487,12 @@ async function bench(args, size) {
         };
       },
       drag_selection: async () => {
-        const from = await screenOf(page, middleOf(drawing, "picture-1"));
+        const [from] = await picturesOnScreen(page, drawing);
         return dragFrames(page, from, [60, 40], 30);
       },
       drag: async () => {
         await page.keyboard.press("Escape");
-        const from = await screenOf(page, middleOf(drawing, "picture-2"));
+        const [, from] = await picturesOnScreen(page, drawing);
         await page.mouse.click(...from);
         return dragFrames(page, from, [80, 30], 30);
       },

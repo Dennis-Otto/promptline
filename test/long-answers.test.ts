@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { LISTED_PLACED } from "../src/main/mcp/assembly-tools.ts";
 import {
   ANSWER_CHARS,
   LISTED_IDS,
   LISTED_SELECTED,
   selectedObjects,
 } from "../src/main/mcp/reading.ts";
-import { LISTED_PLACED, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,

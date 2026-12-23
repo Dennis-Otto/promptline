@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import { timeOf } from "../src/main/work/jobs.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { orderSummaryHtml } from "../src/renderer/order-sheet.ts";
+import { plateWhat } from "../src/renderer/plate-bar.ts";
 import { priceHtml } from "../src/renderer/price-view.ts";
 import {
   BOTTLES,
@@ -37,6 +41,8 @@ import {
   pairOf,
   secondOf,
 } from "../src/shared/document/device-offset.ts";
+import { History } from "../src/shared/document/history.ts";
+import { spokenTime } from "../src/shared/document/job.ts";
 import {
   createDocument,
   type Document,
@@ -46,6 +52,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { orderPlan } from "../src/shared/document/order.ts";
+import { plateSummaries } from "../src/shared/document/plates.ts";
 import {
   DEFAULT_RATES,
   inkPrices,
@@ -592,6 +599,55 @@ describe("the time and the cost of each device", () => {
 });
 
 describe("the price of a project on several devices", () => {
+  it("has the only time that is told: neither the check nor the panels say that of a laser", () => {
+    const document = printThenCut();
+    const price = priceOf(document, DEFAULT_RATES, 1);
+    assert.ok(price);
+    const time = timeOf(document, []);
+    assert.ok("devices" in time);
+    assert.equal(time.seconds, Math.round(price.seconds));
+    assert.deepEqual(
+      time.devices.map((each) => each.device),
+      ["O1", "X1"],
+    );
+    assert.doesNotMatch(
+      JSON.stringify(inspect(document, [], () => null).lengths),
+      /Time of the job/,
+    );
+    // The time of the job comes with the price: that of all devices together.
+    const told = inspectorHtml({
+      ...inspect(document, [], () => null),
+      price,
+    });
+    assert.ok(
+      told.includes(
+        `<dt>Time of the job</dt><dd>≈ ${spokenTime(price.seconds)}</dd>`,
+      ),
+    );
+    const { lengths: _none, ...bare } = inspect(document, [], () => null);
+    assert.match(inspectorHtml({ ...bare, price }), /Time of the job/);
+    // Its plate is the O1's: how much lies on it, and no time.
+    const [plate] = plateSummaries(document);
+    assert.ok(plate);
+    assert.equal(plate.seconds, null);
+    assert.equal(plateWhat(plate, "en"), "2 parts");
+    assert.equal(
+      plateWhat({ ...plate, seconds: 90 }, "en"),
+      "2 parts · 1 min 30 s",
+    );
+    const list = TOOLS.find((each) => each.name === "list_plates");
+    assert.ok(list);
+    const { plates } = list.run(
+      {
+        history: new History(document),
+        client: "Test agent",
+        changed: () => {},
+      },
+      {} as never,
+    ) as { plates: object[] };
+    assert.equal("seconds" in (plates[0] as object), false);
+  });
+
   it("adds the time of each device and the ink of the O1 to a piece", () => {
     const document = printThenCut();
     const price = priceOf(document, DEFAULT_RATES, 10);

@@ -37,7 +37,7 @@ Claude Code or Codex runs with your own plan and with the tools of Promptline. T
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
-  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1160">
+  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1094">
 </picture>
 
 - **Send it anything that helps:** words, photos, PDFs, drawings, or a sketch by hand. The link of a project of Atomm, xTool's community, works too: the chat reads it with its pictures, settings and comments, and imports it with your own sign-in.
@@ -145,9 +145,10 @@ More: [The tools of the C1](xtool-devices.md#the-tools-of-the-c1), [prints on to
 - **Orders.** *Prepare an Order* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
 - **Nesting** packs the parts by their real outlines, turned by the degree where they may, and keeps the largest rest of the sheet for the next job. You watch it try each layout.
 - **Plates** lie in rows on the canvas, each with its number and a name of your own, such as *Oak*. The bar of the plates says what lies on each and how long it takes.
+- **Larger than the bed.** A sign of 110 cm splits into numbered pieces that join by knobs or dovetails, their seams beside the letters, and the engraving goes on across them.
 - **Quotes.** *Quote…* reckons what to charge for one piece and for the count you type, from your own rates, as a PDF.
 
-More: [Several plates](xtool-devices.md#several-plates), [a quote for a job](xtool-devices.md#a-quote-for-a-job).
+More: [Several plates](xtool-devices.md#several-plates), [a part larger than the machine](xtool-devices.md#a-part-larger-than-the-machine), [a quote for a job](xtool-devices.md#a-quote-for-a-job).
 
 ## Pictures that engrave well
 

@@ -21,7 +21,8 @@ import {
   guidePdf,
   keptGuide,
 } from "../src/main/guide-pdf.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   chatEventHtml,
   fileLine,
@@ -46,6 +47,7 @@ import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   type Document,
+  type DrawObject,
   plateLeft,
 } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -158,6 +160,36 @@ describe("the parts of an assembly guide", () => {
     assert.match(
       cut[0]?.picture ?? "",
       /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="5\.2 5\.2 129\.6 89\.6" fill-rule="evenodd"[^>]*><rect[^>]* fill="#ffffff" stroke="none"[^>]*\/><rect[^>]* fill="none" stroke="#4a4a52" stroke-width="0\.75"/,
+    );
+    // A comb to try the fit is cut beside the piece, by itself, as a group or as a test.
+    const comb = {
+      ...(design.objects.c as DrawObject),
+      kind: "path",
+      d: "M20 20H50V30H20Z",
+      transform: [1, 0, 0, 1, 0, 0],
+      generator: { type: "comb" },
+    };
+    assert.deepEqual(
+      guideParts({
+        ...design,
+        objects: { ...design.objects, b: { ...comb, id: "b" } },
+      } as unknown as Document).map((part) => part.name),
+      ["Part a"],
+    );
+    assert.deepEqual(
+      guideParts({
+        ...grouped,
+        groups: {
+          ...grouped.groups,
+          tries: { id: "tries", name: "Test comb" },
+          test: { id: "test", name: "Test", test: { material: "plywood-3" } },
+        },
+        objects: {
+          ...grouped.objects,
+          b: { ...comb, id: "b", group: "tries" },
+        },
+      } as unknown as Document).map((part) => part.name),
+      ["Base"],
     );
     // A group is a part; an empty one draws nothing and is none, and takes no letter.
     assert.deepEqual(

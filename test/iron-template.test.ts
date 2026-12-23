@@ -1124,3 +1124,14 @@ describe("the edges of the templates", () => {
     assert.match(ironGuideHtml("Badge", steps, "en"), /repeat\(2,1fr\)/);
   });
 });
+
+describe("the names of the colours of every colour picker", () => {
+  it("are their own, though their numbers lie nearer to another", () => {
+    assert.deepEqual(
+      ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff"].map(
+        colorName,
+      ),
+      ["red", "yellow", "green", "turquoise", "blue", "pink"],
+    );
+  });
+});

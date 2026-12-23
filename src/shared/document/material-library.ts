@@ -43,6 +43,7 @@ import {
 import {
   type Document,
   DocumentError,
+  type Id,
   type Layer,
   MAX_KERF,
   noSuchLayer,
@@ -1011,6 +1012,48 @@ export function withMaterialValues(
   });
 }
 
+/** The values of objects that do other work than their layer, by ownWorkKey. */
+export type OwnWork = Readonly<Record<string, Laser>>;
+
+/** The key of the values that the objects of a layer take which have a process of their own. */
+export const ownWorkKey = (layer: Id, process: Process): string =>
+  `${layer} ${process}`;
+
+/**
+ * What the laser does on the objects of a drawing that have a process of their own for
+ * other work than their layer, as an engraving on a layer that cuts: the values of the
+ * drawing's material for that process on the module that runs it. Those of the layer are
+ * for its own work, and with none xTool Studio took its own, which nobody chose. Nothing
+ * where the drawing names no material that the library has.
+ */
+export function ownWork(
+  document: Document,
+  modules: ProcessModules,
+  library: readonly Material[],
+): OwnWork {
+  const material = chosenMaterial(document, library)?.material;
+  const values: Record<string, Laser> = {};
+  for (const layer of material ? document.layers : []) {
+    const processes = new Set(
+      layer.objects.map((id) => document.objects[id]?.process),
+    );
+    for (const process of processes) {
+      const laser =
+        process && moduleKind(process) !== moduleKind(layer.process)
+          ? materialLaser(
+              material as Material,
+              process,
+              moduleOf({ process, module: layer.module }, modules),
+            )
+          : undefined;
+      if (laser) {
+        values[ownWorkKey(layer.id, process as Process)] = laser;
+      }
+    }
+  }
+  return values;
+}
+
 /**
  * The step that has the layers of some kinds of work run on the modules that the
  * settings choose for them, as the settings or the chat change them: a layer with a
@@ -1079,6 +1122,17 @@ export function modulesEdit(
   };
 }
 
+/** The values of the drawing's material for the work of a layer on a module; none where it has none. */
+export function laserOnModule(
+  document: Document,
+  layer: Pick<Layer, "process">,
+  module: LaserModule,
+  library: readonly Material[] = MATERIALS,
+): Laser | undefined {
+  const material = chosenMaterial(document, library)?.material;
+  return material ? materialLaser(material, layer.process, module) : undefined;
+}
+
 /**
  * The step that has a layer run on a module, as its select in the layers panel or the
  * chat chooses it: its own where it differs from the settings, else as the settings
@@ -1100,9 +1154,7 @@ export function layerModuleEdit(
   }
   const own = module === modules[kind] ? undefined : module;
   const material = chosenMaterial(document, library)?.material ?? null;
-  const values = material
-    ? materialLaser(material, layer.process, module)
-    : undefined;
+  const values = laserOnModule(document, layer, module, library);
   const patch: Record<string, unknown> =
     material && !ownLayers(document).has(id)
       ? kerfOnModule(material, layer, module)

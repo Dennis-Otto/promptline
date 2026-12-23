@@ -26,7 +26,12 @@ import { BOARD_SCALE } from "../../shared/camera/stitch.ts";
 import type { ScanProgress } from "../../shared/device-scan.ts";
 import type { BedPhoto } from "../../shared/document/bed.ts";
 import { type BlankSearch, inlineWork, type StripsAsk } from "../work/jobs.ts";
-import { discover, type FoundLaser, type Udp } from "../x1/discovery.ts";
+import {
+  discover,
+  type FoundLaser,
+  newAddresses,
+  type Udp,
+} from "../x1/discovery.ts";
 import type { Capture, Codec, LaserStatus } from "../x1/laser.ts";
 import { type Clock, FILE_TYPE, LaserError, type X1Link } from "../x1/link.ts";
 import {
@@ -161,9 +166,11 @@ export class Printer {
   #studio: { readonly taken: number; readonly scan: BoardScan } | null = null;
 
   private readonly deps: PrinterDeps;
+  readonly #newAddress: ReturnType<typeof newAddresses>;
 
   constructor(deps: PrinterDeps) {
     this.deps = deps;
+    this.#newAddress = newAddresses(deps.udp, deps.clock);
   }
 
   status(): LaserStatus {
@@ -236,16 +243,36 @@ export class Printer {
     return record;
   }
 
-  /** A link to the paired O1 for some work, by the token of its pairing, closed afterwards. */
+  /**
+   * A link to the paired O1 for some work, by the token of its pairing, closed afterwards.
+   * Where the O1 itself doesn't answer at its address, it is looked for in the network,
+   * as the router may have given it another, which is kept once the O1 answered there.
+   */
   #linked<T>(work: (link: PrinterLink) => Promise<T>): Promise<T> {
     const record = this.#record();
     return this.#alone(async () => {
-      const { link } = this.deps.link(record.ip, record.fingerprint);
+      const known = this.deps.link(record.ip, record.fingerprint);
+      let { link } = known;
+      let { ip } = record;
       try {
-        const token = await link.connect(record.token);
+        const token = await link.connect(record.token).catch(async (error) => {
+          const moved =
+            known.fingerprint() === null
+              ? await this.#newAddress(record)
+              : null;
+          if (!moved) {
+            throw error;
+          }
+          ip = moved;
+          link = this.deps.link(ip, record.fingerprint).link;
+          return link.connect(record.token);
+        });
         // Kept, unless the user forgot the O1 meanwhile.
-        if (token !== record.token && this.deps.store.read()) {
-          this.deps.store.write({ ...record, token });
+        if (
+          (token !== record.token || ip !== record.ip) &&
+          this.deps.store.read()
+        ) {
+          this.deps.store.write({ ...record, ip, token });
         }
         return await work(link);
       } finally {

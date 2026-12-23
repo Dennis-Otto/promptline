@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   type Machine,
@@ -838,6 +839,88 @@ describe("a file for the user to download", () => {
     // Objects named go as they are, wherever they lie.
     await call("export_file", { format: "svg", ids: ["a"] });
     assert.match(offered[2] as string, /<rect id="a"/);
+  });
+
+  it("makes up for the kerf of the cuts in an SVG and a DXF, as File > Export does", async () => {
+    const asked: { request: unknown; objects: string[] }[] = [];
+    const answers: unknown[] = [];
+    const offered: string[] = [];
+    const { call, space } = workspace({
+      offerFile: async (bytes, name) => {
+        offered.push(new TextDecoder().decode(bytes));
+        return `/chat/${name}`;
+      },
+      picture: async () => new Uint8Array([137, 80, 78, 71]),
+      geometry: (async (request, document) => {
+        asked.push({ request, objects: Object.keys(document.objects) });
+        return answers.shift() ?? null;
+      }) as Workspace["geometry"],
+    });
+    const cuts = (kerf: number) =>
+      space.history.commit({
+        label: "Kerf",
+        author: { kind: "user" },
+        operations: [
+          { type: "update-layer", id: "front", patch: { kerf } } as Operation,
+        ],
+      });
+    // Without a kerf the window isn't asked.
+    await call("export_file", { format: "svg" });
+    assert.equal(asked.length, 0);
+    cuts(0.2);
+    const wider = {
+      label: "Kerf",
+      operations: [{ type: "update-object", id: "a", patch: { width: 10.2 } }],
+    };
+    answers.push(wider, wider);
+    await call("export_file", { format: "svg" });
+    assert.match(offered[1] as string, /<rect id="a"[^>]* width="10\.2"/);
+    await call("export_file", { format: "dxf", ids: ["a"] });
+    assert.match(offered[2] as string, /SECTION/);
+    // Of the objects named alone, the window sees what lies round them, which tells holes.
+    assert.deepEqual(asked, [
+      {
+        request: { kind: "kerf", ids: [] },
+        objects: ["a", "b", "c", "h", "l"],
+      },
+      {
+        request: { kind: "kerf", ids: ["a"] },
+        objects: ["a", "b", "c", "h", "l"],
+      },
+    ]);
+    // Nothing to make up for leaves the lines as they are; the drawing always keeps its own.
+    await call("export_file", { format: "svg", ids: ["b"] });
+    assert.match(offered[3] as string, /<rect id="b"[^>]* width="10"/);
+    assert.doesNotMatch(offered[3] as string, /id="a"/);
+    assert.equal(
+      (space.history.document.objects.a as { width: number }).width,
+      10,
+    );
+    // No file with parts that would come out too small.
+    answers.push({ unavailable: "the window didn't answer in time" });
+    await assert.rejects(
+      async () => call("export_file", { format: "svg" }),
+      /kerf of the cuts wasn't made up for.*no file was made: the window didn't answer in time/,
+    );
+    assert.equal(offered.length, 4);
+    // A picture draws the design as it is.
+    await call("export_file", { format: "png" });
+    const { call: alone, space: other } = offering();
+    other.history.commit({
+      label: "Kerf",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-layer",
+          id: "front",
+          patch: { kerf: 0.2 },
+        } as Operation,
+      ],
+    });
+    await assert.rejects(
+      async () => alone("export_file", { format: "dxf" }),
+      /the window of Promptline, which does it, isn't there/,
+    );
   });
 
   it("says what it leaves out, and refuses what it can't export", async () => {

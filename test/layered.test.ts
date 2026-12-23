@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import {
   layeredSheetHtml,
@@ -174,6 +175,8 @@ describe("a layered picture", () => {
     );
     assert.ok(number.d && number.d.length > 10);
     assert.deepEqual(number.transform, [1, 0, 0, 1, 20 + 1.6, 70 + 1]);
+    // The next sheet covers it; the one on top has none, as it would stay in sight.
+    assert.equal(after.objects["text-2"], undefined);
     // The picture stays.
     assert.ok(after.objects.photo);
     assert.throws(

@@ -79,6 +79,7 @@ import {
   ROTARY,
   X1_ROTARY,
 } from "../shared/document/cup.ts";
+import { bySteps } from "../shared/document/device-cost.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import {
   HALFTONE_CELL,
@@ -201,6 +202,7 @@ import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
 } from "../shared/document/single-line.ts";
+import { largeParts } from "../shared/document/split-ask.ts";
 import { type Tabs, tabsProblem } from "../shared/document/tabs.ts";
 import {
   FONT_FAMILY,
@@ -997,6 +999,43 @@ function styleFields(
   ];
 }
 
+/**
+ * What several objects of one kind have beside their look: the size of the font of texts,
+ * and the corners of rectangles, empty and said so where they differ.
+ */
+function sharedFields(
+  document: Document,
+  ids: readonly Id[],
+  text: Text,
+  mm: (value: number) => string,
+): Field[] {
+  const objects = ids.map((id) => document.objects[id] as DrawObject);
+  const shared = (key: FieldKey, values: readonly (number | null)[]) => {
+    const [first] = values;
+    if (first === undefined || values.includes(null)) {
+      return [];
+    }
+    return values.every((value) => value === first)
+      ? [field(key, mm(first as number), "mm", text)]
+      : [
+          {
+            ...field(key, "", "mm", text),
+            placeholder: text("inspector.mixed"),
+          },
+        ];
+  };
+  return [
+    ...shared(
+      "fontSize",
+      objects.map((each) => (each.kind === "text" ? each.fontSize : null)),
+    ),
+    ...shared(
+      "cornerRadius",
+      objects.map((each) => (each.kind === "rect" ? each.cornerRadius : null)),
+    ),
+  ];
+}
+
 function field(
   key: FieldKey,
   value: string,
@@ -1403,7 +1442,10 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  const seconds = whole ? jobTime(document, own).seconds : 0;
+  // Not where the O1 prints or the C1 cuts any of it: that of a laser was another number
+  // than the price below has for the same job, whose devices tell it (inspectorHtml).
+  const seconds =
+    whole && !bySteps(document) ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
       ? [
@@ -1529,7 +1571,17 @@ export function inspect(
   const lacking = alone ? lackingIn(alone, fontOf) : null;
   const lettered = lacking
     ? { ...capped, warning: { text: lackingText(text, lacking) } }
-    : capped;
+    : largeParts(document, ids, own).length > 0
+      ? {
+          // A part that no place on the bed takes, and the sheet that splits it.
+          ...capped,
+          warning: {
+            text: text("split.warning"),
+            act: "menu:split",
+            label: text("menu.split"),
+          },
+        }
+      : capped;
   // Any selection lines up, alone on the artboard; three or more also spread out.
   const aligned =
     ids.length === 0
@@ -2173,6 +2225,7 @@ function inspectPlain(
         ...position,
         ...boxSize,
         ...diameter,
+        ...sharedFields(document, ids, text, mm),
         ...styleFields(document, ids, text, mm),
       ],
       iconsTitle: text("boolean.title"),
@@ -2863,8 +2916,18 @@ export function inspectorHtml(
         "</div>",
     );
   }
-  const lengths = inspection.lengths
-    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${inspection.lengths
+  // The time of a job of several devices comes with its price: that of all of them.
+  const ways = inspection.price?.devices
+    ? [
+        ...(inspection.lengths ?? []),
+        {
+          label: text("inspector.time"),
+          value: `≈ ${spokenTime(inspection.price.seconds)}`,
+        },
+      ]
+    : inspection.lengths;
+  const lengths = ways
+    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${ways
         .map(
           (each) =>
             `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,
@@ -3999,12 +4062,25 @@ export function fieldEdit(
   if (key === "pointX" || key === "pointY") {
     return null;
   }
-  return sizeEdit(
-    document,
-    ids[0] as Id,
-    key as "width" | "height" | "cornerRadius",
-    value,
-    text,
+  const edits = (key === "cornerRadius" ? ids : ids.slice(0, 1)).map((id) =>
+    sizeEdit(
+      document,
+      id,
+      key as "width" | "height" | "cornerRadius",
+      value,
+      text,
+    ),
+  );
+  const refused = edits.find((edit) => typeof edit === "string");
+  const made = edits.filter((edit) => edit !== null) as Edit[];
+  return (
+    refused ??
+    (made.length < 2
+      ? (made[0] ?? null)
+      : {
+          label: "Change the corners",
+          operations: made.flatMap((edit) => edit.operations),
+        })
   );
 }
 

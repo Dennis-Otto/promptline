@@ -8,7 +8,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { TemplateLibrary } from "../src/main/templates.ts";
 import {
   svgSource,
@@ -984,5 +985,30 @@ describe("the sheet of templates", () => {
       ]),
       { Name: "Probe" },
     );
+  });
+});
+
+describe("a template whose text names one of its parameters", () => {
+  const document = applyAll(sign(), [
+    {
+      type: "update-object",
+      id: "title",
+      patch: { text: "{Name}: {Breite} mm" },
+    },
+  ]).document;
+
+  it("has one field for both, and the text says the value of the parameter", () => {
+    const { texts, parameters } = templateFields(document);
+    assert.deepEqual(texts, ["Name"]);
+    assert.ok(parameters.some(({ name }) => name === "Breite"));
+    const words = (values: Record<string, string>) => {
+      const target = createDocument();
+      const { operations } = inserted(target, document, values);
+      return Object.values(applyAll(target, operations).document.objects)
+        .filter((object) => object.kind === "text")
+        .map((object) => object.text);
+    };
+    assert.ok(words({ Name: "Ada" }).includes("Ada: 80 mm"));
+    assert.ok(words({ Name: "Ada", Breite: "=95" }).includes("Ada: 95 mm"));
   });
 });

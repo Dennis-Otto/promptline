@@ -3,6 +3,7 @@
 
 const PLATE = "fields-plate";
 const LID = "fields-lid";
+const STAR = "fields-star";
 
 /**
  * A width and a height typed one after the other with Tab between them, each over all of
@@ -12,7 +13,7 @@ const LID = "fields-lid";
  * parameters changed one after the other, each its own; and the power and the speed of a
  * layer typed with Tab between them, the speed while a step of somebody else comes.
  * Also a width refused, with why below it, and typed as a sum and in cm, and the stroke
- * of both plates at once.
+ * of both plates at once; and that no field cuts off its number, in both languages.
  */
 export async function panelFieldSteps(page, layers, { expect }) {
   const read = () => page.evaluate(() => window.app.document());
@@ -409,6 +410,85 @@ export async function panelFieldSteps(page, layers, { expect }) {
     "the layer at 60 % and 120 mm/s, typed while a step came.",
   );
   await page.evaluate(() => document.activeElement?.blur());
+
+  // Every number of the inspector shows whole, beside its name or below it, in both
+  // languages: a radius of 20,25 mm stood there as 20,2.
+  await page.evaluate(
+    ({ layer, id }) =>
+      window.app.edit("A star of 20.25 mm inside", [
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id,
+            kind: "path",
+            name: "Star",
+            transform: [1, 0, 0, 1, 340.55, 80.25],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.25 },
+            process: null,
+            d: "M0 -40.55 L20.25 0 L0 40.55 L-20.25 0 Z",
+            generator: { type: "star", points: 5, outer: 40.55, inner: 20.25 },
+          },
+        },
+      ]),
+    { layer: layers.cut, id: STAR },
+  );
+  await page.click(`#layers .node[data-object="${STAR}"]`);
+  await page.click('[data-panel="inspector"]');
+  const { language, sidebarWidth } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  for (const [spoken, point] of [
+    ["de", ","],
+    ["en", "."],
+  ]) {
+    await page.evaluate(
+      (language) => window.app.setSettings({ language }),
+      spoken,
+    );
+    await page.waitForFunction(
+      (value) =>
+        document.querySelector('#panel-inspector input[name="inner"]')
+          ?.value === value,
+      `20${point}25`,
+      { timeout: 5_000 },
+    );
+    // Side by side while there is room for both: the widths where a name just fits.
+    for (let wide = 300; wide <= 360; wide += 10) {
+      await page.evaluate(
+        (sidebarWidth) => window.app.setSettings({ sidebarWidth }),
+        wide,
+      );
+      await page.waitForFunction(
+        (wide) => document.querySelector("#sidebar").offsetWidth === wide,
+        wide,
+        { timeout: 5_000 },
+      );
+      const cutOff = await page.$$eval("#panel-inspector .field input", (all) =>
+        all
+          .filter(
+            (input) =>
+              input.checkVisibility() &&
+              input.scrollWidth > input.clientWidth + 1,
+          )
+          .map((input) => `${input.name} ${input.value}`),
+      );
+      expect(
+        cutOff.length === 0,
+        `At ${wide} pixels, fields of the inspector cut off their number: ${cutOff.join(", ")}.`,
+      );
+    }
+  }
+  await page.evaluate(
+    ({ language, sidebarWidth, id }) =>
+      Promise.all([
+        window.app.setSettings({ language, sidebarWidth }),
+        window.app.edit("Without the star", [{ type: "remove-object", id }]),
+      ]),
+    { language, sidebarWidth, id: STAR },
+  );
+
   await page.evaluate(
     ({ id, laser, artboard }) =>
       window.app.edit("Without the plates' laser and parameters", [

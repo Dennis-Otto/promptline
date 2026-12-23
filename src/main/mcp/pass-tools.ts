@@ -55,7 +55,7 @@ import { nextOfPlate } from "../device-steps.ts";
 import { alignedToScan, pictureDecoder, stepOfPrint } from "../print-passes.ts";
 import { inlineWork, type PassSource } from "../work/jobs.ts";
 import { stillAsked, stillAsRead } from "./asked.ts";
-import type { Tool, ToolImage, Workspace } from "./tools.ts";
+import type { Tool, ToolImage, Workspace } from "./workspace.ts";
 
 /** What the tools say of the passes: that no O1 printed them yet. */
 const EXPERIMENTAL =

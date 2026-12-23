@@ -6,11 +6,8 @@ import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
 import { savedGuide } from "../src/main/guide-edit.ts";
 import { guidePictureName, type KeptGuide } from "../src/main/guide-pdf.ts";
-import {
-  TOOLS,
-  type ToolImage,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { ToolImage, Workspace } from "../src/main/mcp/workspace.ts";
 import type { StillsRequest } from "../src/main/stills.ts";
 import { updatedText } from "../src/renderer/guide-editor.ts";
 import {

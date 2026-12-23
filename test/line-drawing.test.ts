@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { REFUSED } from "../src/main/mcp/run-tools.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { History } from "../src/shared/document/history.ts";
 import { linesEdit } from "../src/shared/document/image.ts";

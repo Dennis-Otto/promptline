@@ -30,7 +30,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 
 ## The machine
 
-- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, as your router lists it.
+- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, as your router lists it. The search goes out of every network adapter of the computer, so a VPN, WSL, Hyper-V or Docker beside the Wi-Fi doesn't hide the devices.
 - **Pairing ends without a link.** Press the button on the device while the window waits for it.
 - **The certificate of the device changed.** Remove the device with the bin in its row and pair it again.
 - **The camera of the X1 is busy.** Its live video goes to one program at a time. Close it in xTool Studio or Home Assistant, then *Try again*.
@@ -72,7 +72,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 
 - **After a crash,** the next start offers the changes that weren't saved, from a copy that is at most two minutes old.
 - **The file was changed elsewhere,** such as on another computer through a synced folder: *Save* asks before it writes over it. *Save As…* keeps both.
-- **A project doesn't open, or not all of it came in:** Promptline says why. Where a newer Promptline saved it, update the one on this computer. Where the file is damaged, as after a copy that broke off, open the earlier version that it offers, or take another copy of it. *Save As…* keeps the file as it is; *Save* would take what is missing out of it for good.
+- **A project doesn't open, or not all of it came in:** Promptline says why. Where a newer Promptline saved it, update the one on this computer. Where the file is damaged, as after a copy that broke off, open the earlier version that it offers, or take another copy of it. Where neither is at hand, *Open What Is Left* opens every object that can still be read as a new drawing and names those that can't; the damaged file stays as it is. *Save As…* keeps the file as it is; *Save* would take what is missing out of it for good.
 - **You saved something that you didn't want:** *Earlier Versions* in the menu *File* has [what you saved before](editor.md#projects-tabs-and-files).
 - **After a wrong step,** undo takes it back, and the panel *History* goes to any step since you opened the project.
 

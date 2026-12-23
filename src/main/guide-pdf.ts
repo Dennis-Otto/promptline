@@ -16,7 +16,7 @@ import {
   guideSourceFrom,
 } from "../shared/assembly-guide.ts";
 import { textOf } from "../shared/i18n.ts";
-import type { ElectronApi } from "./app.ts";
+import type { ElectronApi } from "./app/host.ts";
 
 /** What printing and saving a guide needs of Electron. */
 export type GuideElectron = Pick<ElectronApi, "BrowserWindow">;

@@ -200,12 +200,66 @@ describe("the check for the machine", () => {
   it("finds what reaches beyond the artboard, the errors first", () => {
     const document = plate("cut", [
       path("open", "M0 0 L5 5"),
-      rect("wide", 200, 10),
+      rect("over", 20, 10, 90),
     ]);
     assert.deepEqual(kinds(document), [
-      ["outside", ["wide"]],
+      ["outside", ["over"]],
       ["open-cut", ["open"]],
     ]);
+  });
+
+  it("names a part that no place on the bed takes, and not what lies on it", () => {
+    const sign = plate("cut", [
+      rect("sign", 200, 40),
+      // The holes of the sign, one of them beyond the artboard.
+      path("near", "M10 10 H20 V20 H10 Z"),
+      path("far", "M170 10 H180 V20 H170 Z"),
+      // A part of its own that reaches beyond it as well.
+      path("other", "M80 60 H100 V80 H80 Z"),
+    ]);
+    assert.deepEqual(kinds(sign), [
+      ["too-large", ["sign"]],
+      ["outside", ["other"]],
+    ]);
+    // A strip fits once it is turned, and so does each part of a kit in one path.
+    assert.deepEqual(
+      kinds(
+        plate("cut", [
+          rect("strip", 5, 100),
+          path("kit", "M10 0 H50 V50 H10 Z M85 60 H120 V80 H85 Z"),
+        ]),
+      ),
+      [["outside", ["strip", "kit"]]],
+    );
+    // What is only engraved cuts out no part.
+    assert.deepEqual(kinds(plate("engrave-vector", [rect("wide", 200, 10)])), [
+      ["outside", ["wide"]],
+    ]);
+  });
+
+  it("offers to split a part that is larger than the machine, in words with its name", () => {
+    const wide = plate("cut", [rect("wide", 200, 10)]);
+    const html = checkListHtml(checkDocument(wide), wide, textOf("de"), "de");
+    assert.match(
+      html,
+      /1 Teil ist größer als der Arbeitsbereich \(Arbeitsfläche\)/,
+    );
+    assert.match(html, /data-fix="0">In Stücke teilen<\/button>/);
+    const on = applyAll(wide, [
+      {
+        type: "set-artboard",
+        artboard: { width: 700, height: 400, machine: "c1" },
+      },
+      {
+        type: "update-object",
+        id: "wide",
+        patch: { width: 400 } as never,
+      },
+    ]).document;
+    assert.match(
+      checkListHtml(checkDocument(on), on, textOf("en"), "en"),
+      /1 part is larger than the working area \(xTool C1\)/,
+    );
   });
 
   it("finds shapes that lie on each other, and parts too small to cut", () => {
@@ -533,6 +587,17 @@ describe("the check for the machine", () => {
       checkListHtml(tooFine, fine, textOf("de"), "de"),
       /unter 2 mm/,
     );
+    // Not on the C1, whose blade is no finer for the kerf that a laser has in the material.
+    const carded = applyAll(
+      on(plate("cut", [rect("slim", 30, 0.3)]), { ...board, machine: "c1" }),
+      [{ type: "update-layer", id: "layer-1", patch: { kerf: 0.1 } }],
+    ).document;
+    assert.deepEqual(
+      checkDocument(carded)
+        .filter(({ kind }) => kind === "too-fine")
+        .map(({ ids, size }) => [ids, size]),
+      [[["slim"], 0.5]],
+    );
     // A process that the machine doesn't offer.
     const scored = on(plate("score", [rect("part", 10, 10)]), {
       width: 100,
@@ -692,7 +757,7 @@ describe("the check for the machine", () => {
     const welcome = welcomeDocument();
     assert.equal(worstOf([]), "ok");
     assert.match(checkListHtml([], welcome, text), /Bereit für xTool Studio/);
-    const document = applyAll(plate("cut", [rect("wide", 200, 10)]), [
+    const document = applyAll(plate("cut", [rect("over", 20, 10, 90)]), [
       {
         type: "add-layer",
         layer: {

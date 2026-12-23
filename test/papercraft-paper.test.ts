@@ -139,6 +139,11 @@ describe("the options of the paper", () => {
       height: 297,
       machine: "o1",
     });
+    assert.deepEqual(sheetArtboard("o1", "letter"), {
+      width: 215.9,
+      height: 279.4,
+      machine: "o1",
+    });
     assert.deepEqual(sheetArtboard("x1", "a3"), {
       width: 420,
       height: 297,

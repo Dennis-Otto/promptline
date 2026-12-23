@@ -23,21 +23,21 @@ import {
   CLAUDE_ENVIRONMENT,
 } from "../src/main/agents/claude.ts";
 import { CODEX_RULES_FILE } from "../src/main/agents/codex-chat.ts";
+import { mcpClients } from "../src/main/app/asks.ts";
 import {
-  type AgentHost,
   accentColor,
-  appMenu,
-  type ElectronApi,
-  MCP_PORT,
-  mcpClients,
-  menuBar,
-  NO_KEYCHAIN,
-  nativeItems,
-  startApp,
-  type TextClick,
   TITLE_BAR,
   windowChrome,
-} from "../src/main/app.ts";
+} from "../src/main/app/chrome.ts";
+import type { AgentHost, ElectronApi } from "../src/main/app/host.ts";
+import {
+  appMenu,
+  menuBar,
+  nativeItems,
+  type TextClick,
+} from "../src/main/app/menu-items.ts";
+import { MCP_PORT } from "../src/main/app/server.ts";
+import { NO_KEYCHAIN, startApp } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { YES_WAIT } from "../src/main/confirm.ts";
 import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
@@ -8276,6 +8276,44 @@ describe("the project of the app", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.throws(() => readFileSync(file), /ENOENT/);
+  });
+
+  it("keeps the copy at once as Windows ends the session, and none without changes", async () => {
+    const folder = tempFolder("promptline-session-");
+    const file = path.join(folder, "recovery.promptline");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "win32",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      () => {},
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    const ends = window.listeners.get("query-session-end") as () => void;
+    ends();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(existsSync(file), false);
+    fake.served[0]?.history.commit({
+      label: "Hide",
+      author: { kind: "user" },
+      operations: hide as never,
+    });
+    ends();
+    for (let at = 0; at < 1000 && !existsSync(file); at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      unpackProjectFile(readFileSync(file)).document.layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible,
+      false,
+    );
   });
 
   it("brings a tab of a crash back beside the one that an agent works in by then, never in its place", async () => {

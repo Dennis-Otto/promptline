@@ -65,7 +65,13 @@ import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import type { Material } from "../../shared/document/materials.ts";
 import type { LivePlace } from "../../shared/live.ts";
 import type { Work } from "../work/jobs.ts";
-import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
+import {
+  discover,
+  type FoundLaser,
+  newAddresses,
+  type Udp,
+  X1_CODE,
+} from "./discovery.ts";
 import {
   type Clock,
   FILE_TYPE,
@@ -765,9 +771,11 @@ export class Laser {
 
   private readonly deps: LaserDeps;
   readonly #vision: Vision;
+  readonly #newAddress: ReturnType<typeof newAddresses>;
 
   constructor(deps: LaserDeps) {
     this.deps = deps;
+    this.#newAddress = newAddresses(deps.udp, deps.clock);
     this.#vision = deps.vision ?? VISION;
   }
 
@@ -875,10 +883,36 @@ export class Laser {
     }
   }
 
-  /** A link with the paired laser, its session open, the token it issued kept. */
+  /**
+   * A link with the paired laser, its session open, the token it issued kept. Where the
+   * laser itself doesn't answer at its address, it is looked for in the network, as the
+   * router may have given it another, which is kept once the laser answered there.
+   */
   async #connected(): Promise<{ link: X1Link; record: LaserRecord }> {
     const record = this.#record();
-    const { link } = this.deps.link(record.ip, record.fingerprint);
+    const { link, fingerprint } = this.deps.link(record.ip, record.fingerprint);
+    try {
+      return await this.#open(link, record);
+    } catch (error) {
+      const ip = fingerprint() === null ? await this.#newAddress(record) : null;
+      if (!ip || !this.deps.store.read()) {
+        throw error;
+      }
+      const moved = { ...record, ip };
+      const made = await this.#open(
+        this.deps.link(ip, record.fingerprint).link,
+        moved,
+      );
+      this.#keep({ ip });
+      return made;
+    }
+  }
+
+  /** Opens the session of a link by the token of a record. */
+  async #open(
+    link: X1Link,
+    record: LaserRecord,
+  ): Promise<{ link: X1Link; record: LaserRecord }> {
     const token = await link.connect(record.token);
     if (token !== record.token) {
       this.#keep({ token });

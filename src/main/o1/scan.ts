@@ -370,7 +370,7 @@ export async function scanStrips(
       homeRefused,
     );
     // Several places: each measured first, the scanner raised between them, and the
-    // height where the board stands highest counts, as Studio takes it.
+    // least of the heights measured counts, as Studio takes it.
     const several = positions.length > 1;
     let lift = 0;
     if (several) {

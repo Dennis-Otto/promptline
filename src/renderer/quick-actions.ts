@@ -5,7 +5,9 @@
  * chat. After an answer of the agent, the answers that it offered take their place
  * (src/shared/replies.ts). Plain functions, so that the tests run them without a page.
  */
+import type { Machine } from "../shared/document/machines.ts";
 import type { Document, Id } from "../shared/document/model.ts";
+import { largeParts } from "../shared/document/split-ask.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
@@ -31,6 +33,7 @@ export function quickActions(
   document: Document,
   selection: readonly Id[],
   locale: Locale = "en",
+  own: readonly Machine[] = [],
 ): QuickAction[] {
   const text = textOf(locale);
   const objects = selection.flatMap((id) => {
@@ -52,12 +55,20 @@ export function quickActions(
   if (kind === null) {
     return [];
   }
-  return ACTIONS[kind].map((id) => ({
-    id,
-    label: text(`quick.${id}` as MessageKey),
-    prompt: text(`quick.${id}.prompt` as MessageKey),
-    withSelection: kind !== "drawing",
-  }));
+  // A part larger than the machine takes comes first: nothing of it can be made as it is.
+  const large = largeParts(
+    document,
+    kind === "drawing" ? Object.keys(document.objects) : selection,
+    own,
+  );
+  return [...(large.length > 0 ? ["split"] : []), ...ACTIONS[kind]].map(
+    (id) => ({
+      id,
+      label: text(`quick.${id}` as MessageKey),
+      prompt: text(`quick.${id}.prompt` as MessageKey),
+      withSelection: kind !== "drawing",
+    }),
+  );
 }
 
 /** The answers that the agent offered to its last message, as chips like those of the quick actions. */

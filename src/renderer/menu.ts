@@ -107,6 +107,7 @@ export const MENU_COMMANDS = [
   "intersect",
   "exclude",
   "inlay",
+  "split",
   "zoom-fit",
   "layer-select",
   "layer-duplicate",
@@ -200,6 +201,8 @@ export interface MenuState {
   readonly testCell?: boolean;
   /** Whether the selection has shapes that an inlay can be made of. */
   readonly inlay?: boolean;
+  /** Whether the selection cuts out a part that is larger than the machine takes, which splits into pieces. */
+  readonly large?: boolean;
   /** Whether the selection holds a text, which a series of names can fill. */
   readonly texts?: boolean;
   /** Whether the right click was on a piece of material that the photo of the bed found, whose outline can become a path. */
@@ -309,6 +312,8 @@ export function contextMenu(
         : []),
       // The shapes as pockets of a base plate and the inserts that fill them.
       ...(state.inlay ? [item("inlay"), SEPARATOR] : []),
+      // A part larger than the bed, as pieces that join.
+      ...(state.large ? [item("split"), SEPARATOR] : []),
       ...history,
     ];
   }

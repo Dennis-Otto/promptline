@@ -95,7 +95,7 @@ import {
   MIN_GAP,
   sourceKeys,
 } from "../../shared/document/check.ts";
-import type { InkPrices } from "../../shared/document/device-cost.ts";
+import { bySteps, type InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { importDxf } from "../../shared/document/dxf-import.ts";
 import {
@@ -110,7 +110,8 @@ import {
 } from "../../shared/document/fits.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
-import { isO1, type Machine } from "../../shared/document/machines.ts";
+import { type Machine, runsLaser } from "../../shared/document/machines.ts";
+import type { OwnWork } from "../../shared/document/material-library.ts";
 import type {
   Material,
   ProcessModules,
@@ -156,17 +157,23 @@ import {
   plateDocument,
   workedAhead,
 } from "../../shared/document/plates.ts";
-import { priceOf, type Rates } from "../../shared/document/price.ts";
+import {
+  devicePrices,
+  priceOf,
+  type Rates,
+} from "../../shared/document/price.ts";
 import type {
   Finish,
   PassInk,
   PassMask,
 } from "../../shared/document/print-passes.ts";
 import { quoteJob } from "../../shared/document/quote.ts";
+import { type Rescued, rescueProject } from "../../shared/document/rescue.ts";
 import {
   drawingStairs,
   smoothEdit,
 } from "../../shared/document/smooth-path.ts";
+import { deviceSaid } from "../../shared/document/steps.ts";
 import {
   type SvgFile,
   type SvgFilesOptions,
@@ -190,6 +197,7 @@ import {
 } from "../../shared/papercraft/model.ts";
 import type { PhoneJobTime } from "../../shared/phone.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
+import { DEFAULT_SETTINGS } from "../../shared/settings.ts";
 import {
   type AssembleRequest,
   assembleParts,
@@ -262,21 +270,40 @@ export interface CheckReport {
   readonly findings: ListedFinding[];
   readonly accepted: ListedFinding[] | number;
   readonly lengths: { process: string; mm: number }[];
-  readonly time: {
-    seconds: number;
-    processes: { process: string; seconds: number }[];
-    travelMm: number;
-  };
+  readonly time: WorkTime;
 }
 
+/** How long a drawing takes, in whole seconds: a laser by its processes and the way of its head, several devices each. */
+export type WorkTime =
+  | {
+      readonly seconds: number;
+      readonly processes: { process: string; seconds: number }[];
+      readonly travelMm: number;
+    }
+  | {
+      readonly seconds: number;
+      readonly devices: { device: string; seconds: number }[];
+    };
+
 /**
- * How long the laser runs a document, in whole seconds, as the tools say it, with the
- * lines per mm of its machine, one of xTool's or of the user's own.
+ * How long a document takes, in whole seconds, as the tools say it: the laser with the
+ * lines per mm of its machine, one of xTool's or of the user's own; where the O1 prints or
+ * the C1 cuts any of it, each device, as the price reckons them.
  */
 export function timeOf(
   document: Document,
   machines: readonly Machine[],
-): CheckReport["time"] {
+): WorkTime {
+  if (bySteps(document)) {
+    const devices = devicePrices(document, DEFAULT_SETTINGS);
+    return {
+      seconds: Math.round(devices.reduce((sum, each) => sum + each.seconds, 0)),
+      devices: devices.map(({ device, seconds }) => ({
+        device: deviceSaid(device),
+        seconds: Math.round(seconds),
+      })),
+    };
+  }
   const time = jobTime(document, machines);
   return {
     seconds: Math.round(time.seconds),
@@ -300,7 +327,7 @@ export function plateTime(
 ): PhoneJobTime | null {
   const plate = plateDocument(document, at);
   const { machine } = plate.artboard;
-  if (machine === "c1" || isO1(machine)) {
+  if (!runsLaser(machine)) {
     return null;
   }
   return {
@@ -372,6 +399,8 @@ export interface XsAsk {
   readonly now: number;
   readonly modules: ProcessModules;
   readonly inks?: PassInks | undefined;
+  /** What the laser does on objects with a process of their own; nothing where none has one. */
+  readonly own?: OwnWork | undefined;
 }
 
 /** A project of xTool Studio before it is zipped: its design, its files and what it left out. */
@@ -390,14 +419,16 @@ const XS_EXPORT = 2;
 
 /**
  * The digest of a design for xTool Studio: of the document, of the modules of the X1 that
- * run the layers which name none, and of the inks of its print where it prints passes, as
- * Promptline notes it beside each file it wrote.
+ * run the layers which name none, of the inks of its print where it prints passes, and of
+ * the values of objects with work of their own, as Promptline notes it beside each file
+ * it wrote.
  */
 export function designOf({
   document,
   modules,
   inks,
-}: Pick<XsAsk, "document" | "modules" | "inks">): string {
+  own = {},
+}: Pick<XsAsk, "document" | "modules" | "inks" | "own">): string {
   return digestOf(
     new TextEncoder().encode(
       JSON.stringify([
@@ -405,16 +436,25 @@ export function designOf({
         document,
         modules,
         inks ? [...inks.passes, ...inks.depths] : [],
+        // Only where an object has such work, so that the files of before stay known.
+        ...(Object.keys(own).length > 0 ? [own] : []),
       ]),
     ),
   );
 }
 
 /** The design and the files of a project of xTool Studio, each id new. */
-export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
+export function xsMade({
+  document,
+  name,
+  now,
+  modules,
+  inks,
+  own,
+}: XsAsk): XsMade {
   return {
-    design: designOf({ document, modules, inks }),
-    ...xsFiles(document, name, now, randomUUID, modules, inks),
+    design: designOf({ document, modules, inks, own }),
+    ...xsFiles(document, name, now, randomUUID, modules, inks, own),
   };
 }
 
@@ -586,6 +626,15 @@ export const JOBS = {
       ...(left ? { left } : {}),
     };
   },
+  /** What is left of a project that doesn't open; null where nothing of it can be read. */
+  rescue: ({
+    file,
+    layer,
+  }: {
+    readonly file: string;
+    /** The name of the layer for objects that no layer holds any more. */
+    readonly layer: string;
+  }): Rescued | null => rescueProject(readFileSync(file), layer),
   /**
    * What is asked first of the project opened last (workedAhead), which the main process
    * and the window take rather than work out themselves, the boxes of its objects on the

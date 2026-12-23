@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { AGENT_PIXELS } from "../src/main/chat-pictures.ts";
 import {
   INSTRUCTIONS,
   PICTURE_INSTRUCTIONS,
   startMcp,
 } from "../src/main/mcp/server.ts";
-import { AGENT_PIXELS, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { actionOf } from "../src/main/phone/server.ts";
 import { PictureJobs } from "../src/main/picture-jobs.ts";
 import { slideshowHtml } from "../src/renderer/page.ts";

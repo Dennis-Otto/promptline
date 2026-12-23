@@ -30,6 +30,7 @@ const EXACT: Record<string, string> = {
   "Draw a puzzle": "Puzzle zeichnen",
   "Change the text": "Text ändern",
   "Change the size of the text": "Schriftgröße ändern",
+  "Change the size of the texts": "Schriftgröße der Texte ändern",
   "Change the font of the text": "Schrift ändern",
   "Change the layout of the text": "Textlayout ändern",
   "Change the gradient": "Farbverlauf ändern",
@@ -434,6 +435,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Add (\d) registration marks$/, (a) => `${a} Passermarken hinzufügen`],
   [/^Weed (.+) with (.+)$/, (a, b) => `${a} entgittern, ${b}`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
+  [
+    /^Split (.+) into (\d+) pieces$/,
+    (name, count) => `${name} in ${count} Stücke teilen`,
+  ],
   [/^Make a layered picture of (.+)$/, (a) => `Schichtbild aus ${a} erstellen`],
   [/^Make a depth map of (.+)$/, (a) => `Tiefenkarte von ${a} erstellen`],
   [

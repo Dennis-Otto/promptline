@@ -906,7 +906,7 @@ export class ClaudeChat {
     steering: Steering | undefined,
     blocks: readonly MessageBlock[],
   ): AsyncGenerator<ChatEvent> {
-    let live = await this.#ready(turn);
+    let live = await this.#ready(turn, signal);
     // The messages of the user that Claude Code has on its input and didn't read yet.
     const unread: Steer[] = [];
     for (;;) {
@@ -1081,7 +1081,7 @@ export class ClaudeChat {
   }
 
   /** The process for a message: the one that waits, where it fits, or a new one. */
-  async #ready(turn: ClaudeTurn): Promise<Live> {
+  async #ready(turn: ClaudeTurn, signal?: AbortSignal): Promise<Live> {
     const key = keyOf(turn);
     let live = this.#live;
     if (live && !fits(live, key, turn)) {
@@ -1089,7 +1089,7 @@ export class ClaudeChat {
       live = null;
     }
     if (live && live.model !== turn.model) {
-      if (await this.#model(live, turn.model)) {
+      if (await this.#model(live, turn.model, signal)) {
         live.model = turn.model;
       } else {
         this.close();
@@ -1099,8 +1099,15 @@ export class ClaudeChat {
     return live ?? this.#start(turn, key);
   }
 
-  /** Asks the process for another model; whether it answered that it took it. */
-  async #model(live: Live, model: string): Promise<boolean> {
+  /**
+   * Asks the process for another model; whether it answered that it took it. A stop of the
+   * turn doesn't wait for the answer, which may be ten seconds away.
+   */
+  async #model(
+    live: Live,
+    model: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     this.#requests += 1;
     const id = `model-${this.#requests}`;
     live.child.stdin.write(
@@ -1126,7 +1133,15 @@ export class ClaudeChat {
         }
       }
     })();
-    const taken = await Promise.race([answered, late]);
+    const over = new AbortController();
+    const stopped = new Promise<false>((resolve) => {
+      signal?.addEventListener("abort", () => resolve(false), {
+        once: true,
+        signal: over.signal,
+      });
+    });
+    const taken = await Promise.race([answered, late, stopped]);
+    over.abort();
     clearTimeout(timer);
     return taken;
   }

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  LISTED_PLATE_OBJECTS,
-  plateNamed,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { LISTED_PLATE_OBJECTS } from "../src/main/mcp/plate-tools.ts";
+import { plateNamed } from "../src/main/mcp/tool-help.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   Nesting,
   type NestJob,
@@ -534,6 +532,36 @@ describe("plates from the chat", () => {
       { opened: true, plate: 1, plates: 2, objects: 2, tab: "Plate 1" },
     );
     assert.deepEqual(parts.slice(2), [["s4"], ["s0", "s1"]]);
+    // What the check calls an error is said with it: of the plate, or of what opens alone.
+    space.history.commit({
+      label: "Move beyond the edge",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "s0",
+          patch: { transform: [1, 0, 0, 1, -40, 5] },
+        },
+      ],
+    });
+    const wrong = {
+      errors: [{ kind: "outside", objects: "s0" }],
+      say: "The check calls this an error on what just opened. Tell the user before they start the machine, fix it, or have them say that it is meant so, and open it again: check_document gives the places.",
+    };
+    assert.deepEqual((await call("open_in_xtool")).beforeStart, wrong);
+    assert.deepEqual(
+      (await call("open_in_xtool", { ids: ["s0"] })).beforeStart,
+      wrong,
+    );
+    // By the machines and the bed of the settings too, as check_document.
+    Object.assign(space, { machines: () => [], bedCell: () => 8 });
+    assert.deepEqual((await call("open_in_xtool")).beforeStart, wrong);
+    for (const right of [{ ids: ["s1"] }, { plate: 2 }]) {
+      assert.equal(
+        "beforeStart" in (await call("open_in_xtool", right)),
+        false,
+      );
+    }
     await assert.rejects(
       async () => call("open_in_xtool", { ids: ["s0", "s4"] }),
       /lie on plate\(s\) 1, 2: each plate is a job of its own/,

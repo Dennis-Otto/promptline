@@ -135,6 +135,11 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:series": ["make_series"],
   "command:stamp": ["make_stamp"],
   "command:inlay": ["make_inlay"],
+  // Its sheet, its seams and its button of the inspector do the same.
+  ...same(
+    ["command:split", "act:menu:split", "click:data-split", "click:data-seam"],
+    ["split_part"],
+  ),
   "command:act:sticker": ["make_sticker", "sticker_from_picture"],
   "command:act:weeding": ["add_weeding"],
   "command:act:vinyl": ["make_vinyl"],
@@ -553,6 +558,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:compare-sheet": ["compare_engraving"],
   "sheet:layered-sheet": ["make_layered_picture"],
   "sheet:inlay-sheet": ["make_inlay"],
+  "sheet:split-sheet": ["split_part"],
   "sheet:order-sheet": ORDER,
   "sheet:quote-sheet": ["quote_price"],
   "sheet:series-sheet": ["make_series"],

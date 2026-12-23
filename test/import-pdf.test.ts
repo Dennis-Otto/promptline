@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { MAX_PICTURE } from "../src/main/mcp/picture-help.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,

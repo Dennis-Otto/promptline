@@ -87,3 +87,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0716](0716-the-chat-describes-boards-in-space-and-promptline-makes-their-joints.md) | The chat describes boards in space, and Promptline makes their joints | accepted |
 | [0717](0717-a-part-says-how-thick-it-is-where-its-sheet-is-another.md) | A part says how thick it is where its sheet is another | accepted |
 | [0751](0751-the-setup-installs-claude-code-in-a-terminal-that-the-user-sees.md) | The setup installs Claude Code in a terminal that the user sees | accepted |
+| [0769](0769-an-import-is-cut-scored-and-engraved-as-its-file-says-it.md) | An import is cut, scored and engraved as its file says it | accepted |

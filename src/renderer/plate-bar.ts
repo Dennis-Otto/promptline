@@ -27,11 +27,14 @@ import {
 } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
-/** What lies on a plate, in words: how many parts and how long, or that it is empty. */
+/** What lies on a plate, in words: how many parts and how long a laser runs them, or that it is empty. */
 export function plateWhat(plate: PlateSummary, locale: Locale): string {
   const text = textOf(locale);
-  return plate.objects === 0
-    ? text("plates.empty")
+  if (plate.objects === 0) {
+    return text("plates.empty");
+  }
+  return plate.seconds === null
+    ? text("plates.parts", { count: plate.objects })
     : text("plates.summary", {
         count: plate.objects,
         time: spokenTime(plate.seconds),

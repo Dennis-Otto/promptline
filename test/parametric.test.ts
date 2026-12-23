@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { formulaRefusal } from "../src/renderer/formula-refusals.ts";
 import {
   fieldEdit,
@@ -760,6 +761,14 @@ describe("parameters and formulas for the chat", () => {
     };
     return { space, call };
   }
+
+  it("rename no parameter of a drawing that has none", () => {
+    const { call } = workspace();
+    assert.throws(
+      () => call("set_parameter", { name: "t", rename: "thickness" }),
+      /The document has no parameter t\./,
+    );
+  });
 
   it("set parameters and formulas, and change every field with one parameter", () => {
     const { space, call } = workspace();

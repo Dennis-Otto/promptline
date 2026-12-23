@@ -270,6 +270,11 @@ export function deviceName(device: string | undefined): string {
         : "";
 }
 
+/** The name of a device as a tool of the chat says it: that of deviceName, else its id. */
+export function deviceSaid(device: string): string {
+  return deviceName(device) || device;
+}
+
 /** The step that comes next: the first that isn't done; null where all are. */
 export function nextStep(all: readonly DeviceStep[]): DeviceStep | null {
   return all.find((step) => step.state !== "done") ?? null;

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { pageKerf } from "../src/main/geometry.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { type Dialogs, Project } from "../src/main/project.ts";
 import { outlinesHere } from "../src/renderer/combiner.ts";
 import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
@@ -205,6 +206,29 @@ describe("the kerf of a layer that cuts", () => {
       (await kerfEdit(own, here))?.operations ?? [],
     ).document;
     assert.deepEqual(twice.objects.square, own.objects.square);
+    // Neither is a piece of a part that was split, whose seams make up for it.
+    const { groups: _groups, ...drawn } = own;
+    const pieced = applyAll(drawn, [
+      {
+        type: "add-group",
+        group: {
+          id: "g",
+          name: "Sign 1/2",
+          piece: {
+            of: "Sign",
+            number: 1,
+            count: 2,
+            joint: "puzzle",
+            kerf: 0.1,
+          },
+        },
+      },
+    ]).document;
+    assert.deepEqual(
+      applyAll(pieced, (await kerfEdit(pieced, here))?.operations ?? [])
+        .document.objects.square,
+      own.objects.square,
+    );
     const none = boxed(0);
     const once = applyAll(
       none,
@@ -254,6 +278,26 @@ describe("the kerf of a layer that cuts", () => {
       applyAll(grid, (await kerfEdit(grid, here))?.operations ?? []).document
         .objects.square,
       grid.objects.square,
+    );
+  });
+
+  it("leaves what the blade of the C1 cuts as it is drawn, on its own plate and after the O1", async () => {
+    const [width, height] = [304.8, 304.8];
+    const onC1 = applyAll(plate(), [
+      { type: "set-artboard", artboard: { width, height, machine: "c1" } },
+    ]).document;
+    assert.equal(await kerfEdit(onC1, here), null);
+    const printed = applyAll(plate(), [
+      {
+        type: "set-artboard",
+        artboard: { width: 330, height: 420, machine: "o1" },
+      },
+    ]).document;
+    // What the O1 printed the X1 cuts, unless the drawing says that the C1 does.
+    assert.ok(await kerfEdit(printed, here));
+    assert.equal(
+      await kerfEdit({ ...printed, workflow: { cutters: ["c1"] } }, here),
+      null,
     );
   });
 

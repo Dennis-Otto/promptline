@@ -21,6 +21,7 @@ import {
 
 /** The problems that the agent is told of: those that spoil a part, not the notes. */
 const REVIEWED: readonly FindingKind[] = [
+  "too-large",
   "outside",
   "beyond-machine",
   "not-offered",
@@ -101,6 +102,8 @@ const MEANING: Record<
   string,
   (problem: Finding, ids: readonly string[]) => string
 > = {
+  "too-large": (problem) =>
+    `is a part larger than the ${problem.machine ?? "artboard"} takes: split_part cuts it into pieces that join, where the user wants it as large`,
   outside: () => "lies beyond the artboard",
   "beyond-machine": (problem) =>
     `reaches beyond the working area of the ${problem.machine}`,

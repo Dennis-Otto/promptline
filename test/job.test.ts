@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import fc from "fast-check";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import type { Box } from "../src/shared/document/align.ts";
@@ -252,6 +253,31 @@ describe("the job of the laser", () => {
         time.seconds - (cut + area + line + raster + travel / TRAVEL_SPEED),
       ) < 1e-9,
     );
+  });
+
+  it("engraves a picture by dots as long as its dots burn, whatever its speed says", () => {
+    const by = (laser: object) =>
+      jobTime(
+        made([
+          {
+            layer: {
+              process: "engrave-raster",
+              laser: { power: 30, speed: 10, passes: 2, ...laser },
+            },
+            objects: [
+              {
+                ...rect("dots", 0, 0, 10, 4),
+                kind: "image",
+              } as unknown as DrawObject,
+            ],
+          },
+        ]),
+      ).processes[0]?.seconds as number;
+    const dots = (10 * 4 * (254 / 25.4) ** 2 * 500 * 2) / 1e6;
+    for (const speed of [10, 400]) {
+      assert.ok(Math.abs(by({ speed, dpi: 254, dot: 500 }) - dots) < 1e-9);
+    }
+    assert.notEqual(by({ speed: 10, dpi: 254 }), by({ speed: 400, dpi: 254 }));
   });
 
   it("engraves a picture at its own lines per mm, else at those of the machine", () => {

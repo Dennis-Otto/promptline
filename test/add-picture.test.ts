@@ -3,12 +3,10 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
-import {
-  MAX_PICTURE,
-  PLACEHOLDER_URL,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { MAX_PICTURE } from "../src/main/mcp/picture-help.ts";
+import { PLACEHOLDER_URL } from "../src/main/mcp/picture-maker-tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   type JobEvent,
   type Made,

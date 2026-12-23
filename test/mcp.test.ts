@@ -3,9 +3,11 @@ import { get, request } from "node:http";
 import { after, before, describe, it, mock } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { summary } from "../src/main/mcp/document-tools.ts";
 import { lateMcp } from "../src/main/mcp/later.ts";
 import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
-import { type summary, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   type Bounds,
@@ -332,6 +334,10 @@ describe("the tools", () => {
       position: 1,
     });
     assert.deepEqual(ids(), ["layer-1", "engrave"]);
+    // Where it lies already no step, as an undo of it would change nothing.
+    const { revision } = space.history;
+    call("move_layer", { id: "layer-1", position: 1 });
+    assert.equal(space.history.revision, revision);
     assert.throws(
       () => call("move_layer", { id: "nowhere", position: 0 }),
       DocumentError,

@@ -26,6 +26,27 @@ export function withRecent(
   ].slice(0, MAX_RECENT);
 }
 
+/** The folder of a disk or a share that a system puts beside the others, such as a stick. */
+const MOUNTED =
+  /^\/(?:Volumes\/[^/]+|media\/[^/]+\/[^/]+|run\/media\/[^/]+\/[^/]+|mnt\/[^/]+)(?=\/)/;
+
+/**
+ * Whether the disk or the share that a file lies on is there. A stick that isn't plugged
+ * in, or a server that is off, comes back with its projects: they stay on the list, where
+ * a file that is gone from its disk leaves it.
+ */
+export function placeIsThere(
+  file: string,
+  platform: string,
+  exists: (path: string) => boolean,
+): boolean {
+  const place =
+    platform === "win32"
+      ? path.win32.parse(file).root
+      : MOUNTED.exec(file)?.[0];
+  return !place || exists(place);
+}
+
 /** The list without a file, such as one that is gone. */
 export function withoutRecent(
   files: readonly string[],

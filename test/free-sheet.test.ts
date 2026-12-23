@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Cutter } from "../src/main/c1/cutter.ts";
 import { cutterHandlers } from "../src/main/c1/ipc.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import type { LaserIpc } from "../src/main/x1/ipc.ts";
 import {
   freedText,

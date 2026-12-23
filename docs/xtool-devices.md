@@ -9,7 +9,7 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 This page is long. What are you looking for?
 
 - **Start:** [pair a device](#the-sheet-xtool-devices), [find the values of a material and your kerf](#material-tests)
-- **Lay it out:** [several plates and both sides](#several-plates), [O1, X1 and C1 in one project](#a-project-on-several-devices), [what to charge for it](#a-quote-for-a-job)
+- **Lay it out:** [several plates and both sides](#several-plates), [a part larger than the machine](#a-part-larger-than-the-machine), [O1, X1 and C1 in one project](#a-project-on-several-devices), [what to charge for it](#a-quote-for-a-job)
 - **X1:** [photo, height and modules](#x1), [live video](#live-video), [inside a crystal](#inside-a-crystal), [round a cup](#round-a-cup-on-the-x1)
 - **O1:** [the board and the ink](#o1), [prints on top of each other](#prints-on-top-of-each-other), [a series on loose blanks](#series-on-the-board), [round a cup](#round-a-cup)
 - **C1:** [its scan](#c1), [stickers](#sticker-sheets), [vinyl](#vinyl-in-colours), [cards and boxes](#folding-boxes-cards-and-envelopes), [papercraft](#papercraft-from-3d), [iron-on](#iron-on-templates), [its tools](#the-tools-of-the-c1)
@@ -46,7 +46,7 @@ Where the parts don't fit onto one sheet of material, the drawing takes several 
 
   Each plate takes as much of the parts by area as it can, from all of them still to lay, whichever plate they lay on before: the large parts fill the first plates, and the small ones that they leave fill the gaps of the next, so that the last plate keeps as much material as it can. Plates at the end that the nesting emptied go; plates that were empty before stay. Of the layouts that take the fewest plates, nesting keeps the one that leaves the largest free rectangle on the last plate, the rest for the next job, and the same parts always give the same layout.
 - **Watching it.** Nesting runs beside the app, which stays responsive however many parts it lays. The canvas, and the phone, show each layout as it is tried, and the bar above the canvas says how far it is, such as *12 of 40 ways · best rest 38 %*. Escape, or the × in the bar, ends it, and the parts stay where they were; the layout found is one step, which undo takes back.
-- **The bar of the plates.** In the status bar, each plate says how many parts lie on it and how long the laser runs it. A click shows the plate; **+** adds an empty one, and **×** beside an empty plate takes it away, the plates after it moving up. An object belongs to the plate that the middle of its box lies on, so a drag moves it from one plate to another. The agent of the chat shows a plate as a click does, by its number or name (`show_plate`), before it works there, so you watch it: the view glides to the plate, and the phone follows.
+- **The bar of the plates.** In the status bar, each plate says how many parts lie on it and how long the laser runs it; the time of the O1 and the C1 is in the price of the inspector. A click shows the plate; **+** adds an empty one, and **×** beside an empty plate takes it away, the plates after it moving up. An object belongs to the plate that the middle of its box lies on, so a drag moves it from one plate to another. The agent of the chat shows a plate as a click does, by its number or name (`show_plate`), before it works there, so you watch it: the view glides to the plate, and the phone follows.
 - **The photo of the bed under any plate.** A photo of the bed, a detail photo, a measurement of the red dot and a scan of the C1 lie under the plate that the window shows, so the plates go to the laser in any order: show the plate, lay its material in the machine, photograph it. Choosing another plate, by its button, its name over the canvas, the arrow keys or *Next Plate*, lays the photo or the scan under it at once, as one step that undo takes back, as the live video follows it by itself.
 
   What the camera found goes with the photo, its zone, pieces, holders and heights, and so do the check of what lies off the material, nesting into the zone, *Place on material*, which lays the design of the plate shown, and *Open in xTool Studio*, which takes the photo with its plate only. The live video lies under the plate shown too. Where the photo lies under another plate, the sheet of the laser says so, and **Move It Under Plate N** lays it, with what it found, under the plate shown; the chat's `set_bed_photo` takes a plate as well. Places on the photo stay those of the laser on its plate.
@@ -76,6 +76,32 @@ Where the parts don't fit onto one sheet of material, the drawing takes several 
 
 The project file keeps how many plates the drawing takes, their names, their own machines and their backs; a project of before opens with one machine for every plate. A project whose plates lay side by side in one row, from Promptline 1.16 and before, opens with them in rows, each part moved with its plate; Promptline 1.16 doesn't open a project saved since.
 
+## A part larger than the machine
+
+A sign of 110 cm doesn't fit the 61 cm of the X1, however you turn it. Promptline says so as soon as such a part is drawn: in a note on the canvas, in the check, in the inspector, and in the chat after an answer. *Split into Pieces…* cuts it into as few pieces as the bed takes, which go together like a jigsaw puzzle and lie flush:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/split.dark.png">
+  <img src="images/screenshots/split.png" alt="The sheet Split into Pieces over a garden sign of 1100 mm: the sign in two tinted pieces with a seam between two letters and its round knobs beside them, and below it the joint and the largest piece." width="1280">
+</picture>
+
+- **Where the seam runs.** Beside letters, holes, slits and small engravings where a line there does as well, straight through the material, and never along an edge, where it would leave a sliver. Drag a seam to where you want it, or focus it and press the arrow keys, ten times as far with Shift. It stays within the range in which every piece fits the bed.
+- **The joint.** *Round knobs*, the start from 1 mm of material on, and *dovetails* hold without glue. The knobs have no sharp corner where plywood tears or acrylic cracks. *Fingers*, from 3 mm on, are a comb to glue, and a *straight* seam is for paper, foil and whatever gets a strip across the back. Tabs are as large as the material and the seam allow. Where there is no room for one, the sheet says which seam to glue.
+- **The fit.** Each edge of a seam lies half a kerf beyond it, so that the pieces sit tight, as the fingers of a box do. The kerf is that of your material on the laser module that cuts it, and you can change it. [A kerf test](#material-tests) tells it. Where the layer has a kerf, the export makes up for it, and the seams don't as well.
+- **The largest piece** is what the bed takes less a margin of 3 mm. Type a smaller one to send the pieces by post.
+- **What goes along.** Engravings, scores, prints and pictures that cross a seam go on across it. Holes, layers, processes, the values of the laser and tabs stay as they are. What no seam passes stays the object that it was, so a text stays a text.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/split-pieces.dark.png">
+  <img src="images/screenshots/split-pieces.png" alt="The garden sign in two pieces on two plates, joined by round knobs, and the answer of the chat that names them and says where the seam runs." width="1280">
+</picture>
+
+Each piece is a group with a number, such as *Garden sign 1/2*, counted as you read the part: from the left, then down. The list of the parts and the [assembly guide](3d.md#assembly-guides) name them so. The pieces lie on the plate of the part and on new plates after it. In a design put together in 3D, they take the place of the part. The other parts of a kit that came as one path stay where they are, on the plate and in 3D. All of it is one step, which undo takes back.
+
+A part that can't be split sensibly stays whole, and the sheet says why: its outline is open or crosses itself, it reaches over another plate whose parts would pass for its holes, it has an engraving on its back, or nowhere is there enough material to hold a seam. One that only lies at an angle, and fits once it is turned, says by how much.
+
+The chat does it with `split_part`: *Split the sign so that it fits my laser, with dovetails, and not through the logo*.
+
 ## The sheet *xTool devices*
 
 <picture>
@@ -86,7 +112,7 @@ The project file keeps how many plates the drawing takes, their names, their own
 The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1, the C1 and the O1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
 
 - **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 unless the drawing is round a cup or inside a crystal on it already, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
-- **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it. The pairing stays, its key encrypted by the keychain of the system; on a Linux without a keyring, Promptline writes no key to a file, and the device asks for its button again after the next start.
+- **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it. The pairing stays, its key encrypted by the keychain of the system; on a Linux without a keyring, Promptline writes no key to a file, and the device asks for its button again after the next start. Where a paired device no longer answers at its address, as after the router gave it another, Promptline looks for it once by its serial number and goes on at the new address without the button: its certificate says that it is the same device.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
 - **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, where the drawing has alignment marks *Align to marks*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print*, where the drawing has alignment marks *Align to marks*, and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Place on blanks*, *Print onto cut parts*, *Make a jig*, *Print into the jig*, *Cut around print* and, once paired, *Take the board in the O1*.
@@ -526,7 +552,7 @@ xTool Studio's multi-device mode prints a design on the O1 with three marks besi
 
 ### Kiss cuts and die cuts
 
-On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser:
+On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser, which nothing makes up for there, as a blade burns nothing away:
 
 - **Kiss cut** cuts through a sticker only and leaves its backing whole: xTool Studio's half cut (`halfCut`).
 - **Die cut** cuts through the sticker and its backing: xTool Studio's full cut (`fullCut`).
@@ -595,7 +621,7 @@ The pen and the foil follow a line once, so only the single-line fonts are offer
 - **The net.** The triangles of one flat side of the model make one face. The faces are laid flat beside each other, fold by fold, and a face that would overlap one laid before goes into another piece: as few pieces as fit the sheet, as large as can be, with the cuts as short as can be. Promptline tries twelve ways and keeps the best. Where a cut would end in a corner where the model curves too little to leave room for a tab, it folds there instead.
 - **Tabs.** Each cut edge gets one glue tab, on the side where it fits: a trapezoid that keeps inside the face it is glued under and clear of the other parts of its piece, smaller where it has to be, or a wedge with a slit where two cut edges meet in a corner. A tab that finds no room anywhere comes small, and the window says how many to cut shorter by hand.
 - **Folds and numbers.** Mountain folds are orange and valley folds blue, so the canvas tells them apart. On the C1 the folds go on a layer that scores with the embossing tool, which presses them (`DQ_PRESS_LINE`), never on a layer of the pen or of the foil; on the X1 they are engraved lightly, or perforated with *Perforate*: dashes for a valley, a dash and a dot for a mountain, on the layer that cuts. The same small number stands on both sides of each cut edge, on the tab where it fits, in the single-line font, on a layer that engraves, which the C1 prints in ink (`INK_PRINT`).
-- **Size and sheets.** The model keeps its size, takes the size asked for its longest side, or with *As large as the sheet* grows as large as its pieces fit. The sheet is the C1's 12-inch mat, A4 or A3, upright on the C1 and the O1, across on the X1. The pieces are nested onto as many sheets as they take, around what the drawing has on them already, and the window shows the first of them.
+- **Size and sheets.** The model keeps its size, takes the size asked for its longest side, or with *As large as the sheet* grows as large as its pieces fit. The sheet is the C1's 12-inch mat, A4, A3 or US Letter, upright on the C1 and the O1, across on the X1. The pieces are nested onto as many sheets as they take, around what the drawing has on them already, and the window shows the first of them.
 - **Printed faces.** *Print* colours each face, in the model's colour or the colour asked, shaded by where it faces, or prints the pictures of an OBJ on its faces, on a layer that prints, a little past the edges so that no white shows where the knife strays. The C1 prints and cuts; the O1, which only prints, gets everything as lines to cut out by hand.
 - **Live.** The canvas shows each piece as it is laid, and then each way the nesting tries; *Esc* ends the nesting and leaves the pieces in a row. The paper is one step, which undo takes back, and each piece is a group.
 

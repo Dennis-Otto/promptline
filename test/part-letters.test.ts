@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
 import type { Placement } from "../src/shared/document/assembly.ts";
 import { FreeGrid } from "../src/shared/document/free-place.ts";

@@ -11,7 +11,10 @@ import {
 } from "../src/main/xtool.ts";
 import { markGroups } from "../src/shared/document/align-marks.ts";
 import { History } from "../src/shared/document/history.ts";
-import { DEFAULT_MODULES } from "../src/shared/document/materials.ts";
+import {
+  DEFAULT_MODULES,
+  MATERIALS,
+} from "../src/shared/document/materials.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -1733,6 +1736,49 @@ describe("the button Open in xTool Studio", () => {
     );
     into = null;
     assert.equal(await project.run("save-xtool"), false);
+  });
+
+  it("engraves on a layer that cuts with the values of the material for that, on the X1 and for its diode", async () => {
+    const { fake } = dialogs();
+    const opened: string[] = [];
+    const start = onX1();
+    const layer = start.layers.find((each) => each.id === "engrave");
+    assert.ok(layer);
+    const history = new History(
+      applyAll(start, [
+        { type: "set-material", material: { id: "plywood-3", name: "Birch" } },
+        {
+          type: "update-layer",
+          id: layer.id,
+          patch: {
+            process: "cut",
+            laser: { power: 60, speed: 12, passes: 1 },
+          },
+        },
+        { type: "update-object", id: "star", patch: { process: "score" } },
+      ]).document,
+    );
+    const project = opening(history, fake, opened);
+    /** The power and the speed of each object that the newest file has for xTool Studio. */
+    const values = async () => {
+      await project.openInXtool();
+      const file = unpack(readFileSync(opened.at(-1) as string));
+      return JSON.stringify(file);
+    };
+    const material = MATERIALS.find((each) => each.id === "plywood-3");
+    assert.ok(material);
+    const { score } = material.laser;
+    assert.match(
+      await values(),
+      new RegExp(`"power":${score?.power},"speed":${score?.speed}`),
+    );
+    // Values that the user changed in the library make another job, and a new file.
+    const own = { ...score, power: 17, speed: 111, passes: 1 };
+    project.library = () => [
+      { ...material, laser: { ...material.laser, score: own } },
+    ];
+    assert.match(await values(), /"power":17,"speed":111/);
+    assert.equal(new Set(opened).size, 2);
   });
 
   it("names the files of the plates after the names of the plates", async () => {
