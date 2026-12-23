@@ -373,6 +373,11 @@ describe("the changes from SolidCraft taken into the plates", () => {
       stroke: "#000000",
       strokeWidth: 0.1,
     });
+    // As large as it is, and only what is as thick as the material within a tenth of a mm.
+    for (const id of ["path-1", "path-2"]) {
+      assert.deepEqual(document.objects[id]?.transform, [1, 0, 0, 1, 0, 0]);
+    }
+    assert.equal(THICKNESS_TOLERANCE, 0.1);
   });
 
   it("lays the new parts on the layer of the others, also where the first of those changed, never on a hidden one that cuts", () => {

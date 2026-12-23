@@ -379,21 +379,29 @@ describe("a measurement of the height by the red dot", () => {
       problem("lid-open"),
     );
     assert.deepEqual(moves, []);
-    // A camera 400 mm right of the head: the head stops at the bed's left edge, and
-    // the frame misses the point; the light of the laser can't be read.
-    const far = bench({ record: { ...PAIRED, near: [400, 0] } });
-    far.x1.answers.set("/v1/project/peripheral/fill-light", {
-      code: 0,
-      data: {},
-    });
-    const missed = await far.laser.captureMarks(
-      [[150, 100]],
-      3,
-      async () => true,
-      undefined,
-      2.5,
-    );
-    assert.deepEqual(missed, { result: "taken", shots: [null] });
+    // A camera far right of the head, left of it, below or above it: the head stops at
+    // the edge of the bed, and the frame misses the point; the light of the laser can't
+    // be read.
+    for (const near of [
+      [400, 0],
+      [-700, 0],
+      [0, 400],
+      [0, -500],
+    ] as Point[]) {
+      const far = bench({ record: { ...PAIRED, near } });
+      far.x1.answers.set("/v1/project/peripheral/fill-light", {
+        code: 0,
+        data: {},
+      });
+      const missed = await far.laser.captureMarks(
+        [[150, 100]],
+        3,
+        async () => true,
+        undefined,
+        2.5,
+      );
+      assert.deepEqual(missed, { result: "taken", shots: [null] }, `${near}`);
+    }
     // The camera fails: the head goes home all the same.
     const failing = bench();
     failing.x1.answers.set("/v1/platform/camera/snap", {

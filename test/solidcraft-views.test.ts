@@ -759,6 +759,7 @@ describe("a view of the model in SolidCraft's window", () => {
       { ...STILL, orbit: true, seconds: 8 },
       PARTS,
     );
+    assert.equal(taken.orbit, true);
     // 64 frames, every fourth with the window without the model.
     assert.equal(taken.shots.empty.size, 16);
     let turns = 0;

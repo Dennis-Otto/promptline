@@ -229,6 +229,8 @@ describe("the design read back from SolidCraft", () => {
         // A wall of 40 × 60 mm that stands across y, and one across x.
         name: "Wall",
         bbox: { min: [0, 10, 0], max: [40, 13, 60] },
+        // Less than its box, as of a pocket in it: it is as thick as before.
+        volume_mm3: 6000,
         faces: [plane([0, -1, 0], [20, 10, 30], 2400)],
         svg: rectSvg(40, 60),
       },
