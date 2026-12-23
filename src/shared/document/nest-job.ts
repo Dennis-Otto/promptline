@@ -17,6 +17,7 @@ import {
   plateTop,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { leastGap } from "./nest-gap.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { type PlatesNest, plateNestSteps } from "./plates.ts";
 import { type NestTry, shapeNestSteps } from "./shape-nest.ts";
@@ -39,6 +40,7 @@ export interface NestRequest {
   readonly document: Document;
   /** The parts, each the ids that move together (nestParts). */
   readonly parts: readonly (readonly Id[])[];
+  /** The space between the parts, in mm; no less than their kerf leaves (leastGap). */
   readonly gap?: number | undefined;
   readonly margin?: number | undefined;
   /** Whether a part may turn by the degree rather than only half round. */
@@ -131,6 +133,8 @@ export interface NestPlaced {
 /** What a nesting gives: its step, and where each part went. */
 export interface NestResult extends PlatesNest {
   readonly placed: NestPlaced[];
+  /** The space that it kept between the parts, in mm: what it was asked, or more where their kerf needs it. */
+  readonly gap: number;
 }
 
 /** The angle of a transform, in degrees. */
@@ -217,7 +221,10 @@ export function* nestJob(
   now: () => number = () => performance.now(),
 ): Generator<NestProgress, NestResult | null> {
   const { document, parts } = request;
-  const gap = request.gap ?? NEST_GAP;
+  const gap = Math.max(
+    request.gap ?? NEST_GAP,
+    leastGap(document, parts.flat()),
+  );
   const margin = request.margin ?? NEST_MARGIN;
   const ends = now() + (request.budget ?? NEST_BUDGET);
   const stop = () => now() > ends;
@@ -254,7 +261,7 @@ export function* nestJob(
         ),
       );
       const after = applyAll(document, made.operations).document;
-      return { ...made, placed: placedOf(document, after, parts, moved) };
+      return { ...made, gap, placed: placedOf(document, after, parts, moved) };
     }
     const { at, nested, operations } = next.value;
     yield {

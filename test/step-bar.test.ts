@@ -84,9 +84,9 @@ describe("the bar of the steps", () => {
     const html = stepBarHtml(document, {}, "de");
     assert.match(
       html,
-      /<span class="device-step-chip state-open" data-step="0:o1"><input type="checkbox" class="device-step-done" data-step-done="0:o1" title="Abhaken, sobald der O1 ihn gemacht hat" aria-label="Erledigt: 1 · O1 drucken"><button type="button" class="device-step-open" data-step-open="0:o1" title="In xTool Studio öffnen: nur der Job des O1">1 · O1 drucken<svg/,
+      /<span class="device-step-chip state-open" data-step="0:o1"><input type="checkbox" class="device-step-done" data-step-done="0:o1" title="Abhaken, sobald der O1 ihn gemacht hat" aria-label="Erledigt: 1 · O1 druckt"><button type="button" class="device-step-open" data-step-open="0:o1" title="In xTool Studio öffnen: nur der Job des O1">1 · O1 druckt<svg/,
     );
-    assert.match(html, /data-step-open="0:x1"[^>]*>2 · X1 schneiden/);
+    assert.match(html, /data-step-open="0:x1"[^>]*>2 · X1 schneidet/);
     assert.match(html, /class="device-step-arrow"/);
     assert.match(html, /<span class="device-step-state">offen<\/span>/);
     // The device that cuts the print on the O1's plate, which the user may change.
@@ -244,7 +244,7 @@ describe("the bar of the steps", () => {
     const mixedHtml = stepBarHtml(mixed, {}, "de");
     assert.match(
       mixedHtml,
-      /data-step-open="0:none" title="In xTool Studio öffnen: nur der Job des kein Gerät">1 · kein Gerät schneiden/,
+      /data-step-open="0:none" title="In xTool Studio öffnen: nur der Job des kein Gerät">1 · kein Gerät schneidet/,
     );
     assert.match(mixedHtml, /Als Nächstes: kein Gerät/);
   });

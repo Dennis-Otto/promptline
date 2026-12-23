@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   controlValue,
-  currencySign,
   SETTINGS_GROUPS,
   settingsHtml,
 } from "../src/renderer/settings-form.ts";
@@ -100,7 +99,7 @@ describe("the sheet of the settings", () => {
       html.match(
         /class="refusal" id="setting-\w+-refusal" role="alert" hidden/g,
       )?.length,
-      36,
+      38,
     );
   });
 
@@ -133,8 +132,9 @@ describe("the sheet of the settings", () => {
       /name="labourRate" id="setting-labourRate" aria-describedby="setting-labourRate-hint setting-labourRate-refusal" inputmode="decimal" placeholder="–" value="22,5"><span class="unit">CHF\/h<\/span>/,
     );
     assert.match(given, /name="vatRate" id="setting-vatRate"[^>]*value="0">/);
-    assert.equal(currencySign("EUR"), "€");
-    assert.equal(currencySign("USD"), "$");
+    // So are the rates of the estimate, which said € whatever was set.
+    assert.match(given, /name="hourlyRate"[^>]*><span class="unit">CHF\/h</);
+    assert.doesNotMatch(given, /€/);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

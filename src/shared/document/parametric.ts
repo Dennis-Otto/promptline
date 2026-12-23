@@ -11,8 +11,10 @@ import {
   checkWritten,
   evaluate,
   type FormulaError,
+  isConstant,
   NAME,
   parameterValues,
+  renamedFormula,
 } from "./formula.ts";
 import {
   GENERATOR_KEYS,
@@ -330,6 +332,73 @@ export function parameterEdit(
       ...refreshed,
     ],
   };
+}
+
+/**
+ * The step that gives a parameter another name, in every formula that reads it as well:
+ * of the other parameters and of the fields of the objects, whose values stay as they
+ * are. Why not where the name isn't one, is taken, or is a number of its own, such as pi,
+ * which another formula may mean; null where the name stays, or no parameter has it.
+ */
+export function renameParameterEdit(
+  document: Document,
+  from: string,
+  to: string,
+): { label: string; operations: Operation[] } | string | null {
+  const parameters = document.parameters ?? {};
+  const before = own(parameters, from);
+  if (!before || from === to) {
+    return null;
+  }
+  if (!NAME.test(to)) {
+    return `A name of a parameter is letters, digits and underscores, a letter first: ${to}`;
+  }
+  if (own(parameters, to)) {
+    return `The document has a parameter ${to} already.`;
+  }
+  if (isConstant(to)) {
+    return `${to} is a number that formulas know: give the parameter another name.`;
+  }
+  const names = new Map([[from, to]]);
+  const operations: Operation[] = [
+    {
+      type: "set-parameter",
+      name: to,
+      parameter: {
+        ...before,
+        name: to,
+        expression: renamedFormula(before.expression, names),
+      },
+    },
+  ];
+  for (const parameter of Object.values(parameters)) {
+    const expression = renamedFormula(parameter.expression, names);
+    if (parameter.name !== from && expression !== parameter.expression) {
+      operations.push({
+        type: "set-parameter",
+        name: parameter.name,
+        parameter: { ...parameter, expression },
+      });
+    }
+  }
+  for (const { id, formulas } of Object.values(document.objects)) {
+    const next = Object.fromEntries(
+      Object.entries(formulas ?? {}).map(([key, formula]) => [
+        key,
+        renamedFormula(formula, names),
+      ]),
+    );
+    if (Object.entries(next).some(([key, each]) => each !== formulas?.[key])) {
+      operations.push({
+        type: "update-object",
+        id,
+        patch: { formulas: next } as ObjectPatch,
+      });
+    }
+  }
+  // Gone once nothing names it.
+  operations.push({ type: "set-parameter", name: from, parameter: null });
+  return { label: `Rename the parameter ${from} to ${to}`, operations };
 }
 
 /**

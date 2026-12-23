@@ -72,7 +72,11 @@ import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { needsWindow } from "../shared/document/image.ts";
 import { machineOf } from "../shared/document/machines.ts";
-import { withMaterialValues } from "../shared/document/material-library.ts";
+import {
+  startOfMaterial,
+  withMaterialValues,
+} from "../shared/document/material-library.ts";
+import { chooseMaterialEdit } from "../shared/document/materials.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -83,6 +87,8 @@ import {
   MAX_PLATES,
   type StyleReference,
 } from "../shared/document/model.ts";
+import { MAX_NEST_SPACE } from "../shared/document/nest.ts";
+import { applyAll } from "../shared/document/operations.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
 import {
@@ -97,7 +103,7 @@ import {
   sheetMarksAfter,
 } from "../shared/document/shared-sheet.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
-import { startDocument } from "../shared/document/start.ts";
+import { startDocument, startsWithLaser } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
 import {
   type ReadText,
@@ -598,6 +604,8 @@ export interface AppPaths {
   models?: string;
 }
 
+/** How far the buttons of macOS stand from the corner of the window, in pixels. */
+const TRAFFIC_LIGHTS = 18;
 /** The height of the title bar that the page draws, in pixels. */
 export const TITLE_BAR = 52;
 
@@ -609,7 +617,10 @@ export function windowChrome(
   platform: NodeJS.Platform,
 ): Electron.BrowserWindowConstructorOptions {
   return platform === "darwin"
-    ? { titleBarStyle: "hidden", trafficLightPosition: { x: 18, y: 18 } }
+    ? {
+        titleBarStyle: "hidden",
+        trafficLightPosition: { x: TRAFFIC_LIGHTS, y: TRAFFIC_LIGHTS },
+      }
     : {
         titleBarStyle: "hidden",
         titleBarOverlay: {
@@ -1138,6 +1149,36 @@ export function startApp(
     );
   /** The window of the drawing, null while there is none. */
   const appWindow = () => appWindows()[0] ?? null;
+  /** How large the words and the buttons of the window are, in percent, by the settings. */
+  let uiScale = DEFAULT_SETTINGS.uiScale;
+  /**
+   * How large they are now, 1 for their own size: no larger than leaves the page the room
+   * of the smallest window, as everything else would lie on top of each other.
+   */
+  const scaleNow = () => {
+    const window = appWindow();
+    const { width, height } = window?.getBounds() ?? {
+      width: MIN_WIDTH,
+      height: MIN_HEIGHT,
+    };
+    return Math.min(
+      uiScale / 100,
+      Math.max(1, Math.min(width / MIN_WIDTH, height / MIN_HEIGHT)),
+    );
+  };
+  /** Shows a window at the size of the settings, its title bar with the buttons of the system too. */
+  const scaleWindow = (window: Electron.BrowserWindow) => {
+    const scale = scaleNow();
+    window.webContents.setZoomFactor(scale);
+    if (platform === "darwin") {
+      window.setWindowButtonPosition({
+        x: Math.round(TRAFFIC_LIGHTS * scale),
+        y: Math.round(TRAFFIC_LIGHTS * scale),
+      });
+    } else {
+      window.setTitleBarOverlay({ height: Math.round(TITLE_BAR * scale) });
+    }
+  };
   // Each build in SolidCraft shows in the chat of each window how far it has come.
   const solid =
     solidcraft &&
@@ -1331,6 +1372,13 @@ export function startApp(
       });
     });
     window.webContents.once("did-finish-load", () => pageShows());
+    // Each time the page loads, as it does again after it went away.
+    window.webContents.on("dom-ready", () => scaleWindow(window));
+    window.on("resize", () => {
+      if (uiScale > 100) {
+        scaleWindow(window);
+      }
+    });
     void window.loadURL(START_URL);
   };
 
@@ -1416,6 +1464,7 @@ export function startApp(
       ? readSettings(paths.settings)
       : DEFAULT_SETTINGS;
     nativeTheme.themeSource = settings.theme;
+    uiScale = settings.uiScale;
     // The language of the texts of the main process, as the settings or the system say.
     const localeOf = (chosen: Settings): Locale =>
       resolveLocale(chosen.language, app.getLocale());
@@ -1423,6 +1472,25 @@ export function startApp(
     /** A new document as the settings make it: in their language, on the working area of their machine. */
     const startOf = (chosen: Settings): Document =>
       startDocument(localeOf(chosen), startMachineOf(chosen));
+    /** A new document with a material of the library in the laser; as it is for none, or where no laser works. */
+    const withStartMaterial = (
+      document: Document,
+      id: string | undefined,
+      chosen: Settings = settings,
+    ): Document => {
+      const material = materials.list().find((each) => each.id === id);
+      return material && startsWithLaser(document)
+        ? applyAll(
+            document,
+            chooseMaterialEdit(
+              document,
+              material,
+              localeOf(chosen),
+              modulesOn(document.artboard, modulesOf(chosen)),
+            ).operations,
+          ).document
+        : document;
+    };
     // The welcome document, untouched, in the language of the window.
     if (
       history.revision === 0 &&
@@ -1450,11 +1518,13 @@ export function startApp(
     /** The settings with the changes that pass their checks, kept and sent to each window. */
     function changeSettings(changes: unknown) {
       const checked = checkSettings(settings, changes);
-      const before = startOf(settings);
+      const { material } = history.document;
+      const before = withStartMaterial(startOf(settings), material?.id);
       settings = checked.settings;
+      uiScale = settings.uiScale;
       nativeTheme.themeSource = settings.theme;
       // The welcome document, still untouched, takes a new language or machine too.
-      const after = startOf(settings);
+      const after = withStartMaterial(startOf(settings), material?.id);
       if (JSON.stringify(before) !== JSON.stringify(after)) {
         project?.translate(before, after);
         changed(history.document);
@@ -1470,6 +1540,7 @@ export function startApp(
         kept(() => writeSettings(file, settings));
       }
       for (const window of appWindows()) {
+        scaleWindow(window);
         window.webContents.send("settings-changed", settings);
       }
       return checked;
@@ -2799,6 +2870,7 @@ export function startApp(
       quoteRates: () => settings,
       offerQuote: quoteInChat,
       machines: () => settings.machines,
+      bedCell: () => settings.bedCell,
       // The user's own machines, kept in the settings as the inspector keeps them.
       keepMachines: (machines) => {
         changeSettings({ machines });
@@ -3547,6 +3619,50 @@ export function startApp(
           guideFileName(saved.kept.source.title),
           saved.kept,
         ),
+      };
+    });
+    // The guide of the editor, with what was changed there, brought to the design of now as
+    // a new version in the chat: its file with what the update couldn't mend, or why not.
+    ipcMain.handle("guide-update", async (_event, raw: unknown) => {
+      const draft = guideDraftFrom(raw);
+      const read = draft && chatGuide(draft.from);
+      if (!read) {
+        return { refused: [{ kind: "gone" }] };
+      }
+      const saved = savedGuide(read, draft, (file) =>
+        guidePictureFile(file, attached.read),
+      );
+      if ("refused" in saved) {
+        return saved;
+      }
+      const { updatedGuide } = await import("./mcp/tools.ts");
+      const updated = await updatedGuide(
+        {
+          ...workHere(),
+          materials,
+          stills: pageStills(ipcMain, pageWindow),
+          keep: attached.keep,
+        },
+        {
+          source: saved.kept.source,
+          picture: (name) => saved.kept.pictures.get(name) as Uint8Array,
+        },
+        // The model lacks parts, or the window drew none.
+      ).catch(() => null);
+      if (!updated) {
+        return { refused: [{ kind: "model" }] };
+      }
+      const { source, pictures, gone, kept, added } = updated;
+      const made = { source, pictures };
+      return {
+        file: await guideInChat(
+          guidePage(made),
+          guideFileName(source.title),
+          made,
+        ),
+        gone,
+        kept,
+        added,
       };
     });
     // The models of Codex that the chat offers, read from its catalog once it has any.
@@ -4464,6 +4580,7 @@ export function startApp(
                   after: leanDocument(after),
                   machines: settings.machines,
                   told: [...told],
+                  cell: settings.bedCell,
                 })
               : [];
           checked = true;
@@ -4731,7 +4848,15 @@ export function startApp(
     // The nesting of the window's button, beside the main process: each way that it
     // tries shows, its result is one step of the user, and Escape ends it.
     ipcMain.handle("nest", async (_event, request: unknown) => {
-      const { ids, turn, sheet } = (request ?? {}) as Record<string, unknown>;
+      const { ids, turn, sheet, gap, margin } = (request ?? {}) as Record<
+        string,
+        unknown
+      >;
+      // The space between the parts and to the edges, as the fields of the window say it.
+      const space = (value: unknown) =>
+        typeof value === "number" && value >= 0 && value <= MAX_NEST_SPACE
+          ? value
+          : undefined;
       const document = history.document;
       // A locked object stays where it is, as for the chat, and keeps its room.
       const found = (Array.isArray(ids) ? ids : []).filter(
@@ -4744,7 +4869,7 @@ export function startApp(
       const shared = sheet === true ? drawingSheet(document) : undefined;
       const { parts, kept } = looseParts(
         document,
-        withWhatLiesOn(document, nestParts(document, found)),
+        withWhatLiesOn(document, nestParts(document, found), space(margin)),
       );
       if (parts.length === 0) {
         return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
@@ -4756,6 +4881,8 @@ export function startApp(
         {
           parts,
           turn: turn === true,
+          gap: space(gap),
+          margin: space(margin),
           ...(shared ? { sheet: shared } : {}),
         },
         (look) =>
@@ -5195,6 +5322,13 @@ export function startApp(
           });
           return picture instanceof Uint8Array ? picture : null;
         },
+        // Reckoned beside the app, as a large plate takes a moment.
+        time: () =>
+          work.run("plateTime", {
+            document: leanDocument(history.document),
+            at: opened.plate,
+            machines: settings.machines,
+          }),
         // The design as a 3D model, as the window's 3D view takes it.
         model: () => solidModel(history.document, materials.list()),
       },
@@ -5289,10 +5423,11 @@ export function startApp(
         ? windowConfirms({
             ipc: ipcMain,
             accent: () => accentColor(systemPreferences),
+            scale: scaleNow,
             locale: () => locale,
             open: (owner) =>
               new BrowserWindow({
-                ...confirmBounds(owner.getBounds()),
+                ...confirmBounds(owner.getBounds(), scaleNow()),
                 parent: owner,
                 modal: true,
                 show: false,
@@ -5354,6 +5489,12 @@ export function startApp(
     project.ahead = (worked) => {
       for (const window of appWindows()) {
         window.webContents.send("opened-ahead", worked);
+      }
+    };
+    // What the machine does with a file that came in shows over the canvas.
+    project.imported = (file) => {
+      for (const window of appWindows()) {
+        window.webContents.send("imported", file);
       }
     };
     // An export waits for the pictures that are being brought to 500 pixels per inch.
@@ -5572,7 +5713,15 @@ export function startApp(
       }
       return opened.run(command as ProjectCommand);
     };
-    const run = (command: AppCommand) => void runCommand(command);
+    const run = (command: AppCommand) => {
+      // The page asks for an import itself, so that it selects what came in.
+      const window = command === "import" ? appWindow() : null;
+      if (window) {
+        window.webContents.send("menu-command", "import");
+        return;
+      }
+      void runCommand(command);
+    };
     // The projects opened or saved last, for the menu Open Recent; one that is gone
     // leaves it when it can't be opened.
     const remember = (files: string[]) => {
@@ -5674,6 +5823,17 @@ export function startApp(
       }
     };
     ipcMain.handle("materials", () => materials.view());
+    // The material of a drawing that nobody changed yet: a part of the empty drawing, so
+    // that it asks about no changes as it closes. False for any other drawing.
+    ipcMain.handle("start-material", (_event, id: unknown) => {
+      const { document } = history;
+      const chosen = withStartMaterial(document, id as string);
+      const taken = chosen !== document && opened.translate(document, chosen);
+      if (taken) {
+        changed(history.document);
+      }
+      return taken;
+    });
     ipcMain.handle("material-save", (_event, raw: unknown) =>
       changingMaterials(() => materials.save(raw)),
     );
@@ -5686,7 +5846,7 @@ export function startApp(
           thickness: 3,
           laser: {},
         };
-        added = materials.add(String(name), base).id;
+        added = materials.add(String(name), startOfMaterial(base)).id;
       });
       return "refused" in view ? view : { ...view, added };
     });
@@ -5812,8 +5972,8 @@ export function startApp(
         ),
       ).popup({
         ...(window ? { window } : {}),
-        x: Math.round(Number(x)) || 0,
-        y: Math.round(Number(y)) || 0,
+        x: Math.round(Number(x) * scaleNow()) || 0,
+        y: Math.round(Number(y) * scaleNow()) || 0,
       });
     });
     // The context menu of the canvas, whose items the page chooses.

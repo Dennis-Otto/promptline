@@ -764,7 +764,7 @@ describe("the window's offer of the measured kerf", () => {
       },
     ]);
     // A measured kerf of none takes them all to none; at the kerf, nothing is offered.
-    assert.equal(kerfOffer(made.document, measured())?.plan.kerf, 0);
+    assert.deepEqual(kerfOffer(made.document, measured())?.plan.kerfs, [0]);
     const there = applyAll(
       made.document,
       kerfPlan(made.document, 0.2).operations,

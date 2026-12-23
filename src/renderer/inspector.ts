@@ -163,6 +163,11 @@ import {
   type Style,
 } from "../shared/document/model.ts";
 import {
+  MAX_NEST_SPACE,
+  NEST_GAP,
+  NEST_MARGIN,
+} from "../shared/document/nest.ts";
+import {
   applyAll,
   type ObjectPatch,
   type Operation,
@@ -221,6 +226,7 @@ import { formulaRefusal } from "./formula-refusals.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { boxWords, shownName } from "./object-name.ts";
 import { type PassStack, passStackHtml, passStackOf } from "./pass-stack.ts";
 import { priceHtml } from "./price-view.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
@@ -238,6 +244,8 @@ import {
   type TransformPath,
   transformEdit,
 } from "./tools/transform.ts";
+import { workOf } from "./tools/work.ts";
+import { type WorkRow, workRow, workRowHtml } from "./work-row.ts";
 
 /** The fields of the inspector, by what they change. */
 export const FIELD_KEYS = [
@@ -500,6 +508,8 @@ export interface Inspection {
   };
   readonly title: string;
   readonly detail: string;
+  /** What the machine does with the selection, the first row, which changes it. */
+  readonly work?: WorkRow;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
   /**
@@ -522,6 +532,8 @@ export interface Inspection {
   readonly warning?:
     | { readonly text: string }
     | { readonly text: string; readonly act: string; readonly label: string };
+  /** The list of the materials as options, which the artboard chooses from as the layers do. */
+  readonly materials?: string;
   /** The font of a text, which its button shows and its list changes. */
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
@@ -542,6 +554,8 @@ export interface Inspection {
   readonly parameters?: readonly ParameterRow[];
   /** The gap that the selection of two or more is spaced by, as its field shows it. */
   readonly spacing?: string;
+  /** The space that a nesting of the selection keeps, as its fields show it, and the least gap that its kerf needs. */
+  readonly nest?: { readonly space: NestSpace; readonly least: number };
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
   /** What the buttons that align line up on, as their title says. */
@@ -569,6 +583,8 @@ export interface Inspection {
   readonly dimensioned?: boolean;
   /** The price of the job, with nothing selected, as the window reckons it from the settings. */
   readonly price?: Price;
+  /** The currency of the price, as the settings name it; EUR without one. */
+  readonly currency?: string;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -634,6 +650,49 @@ export const DEFAULT_REPEAT: RepeatFields = {
   count: "6",
   radius: "30",
 };
+
+/** The space of a nesting as its fields show it, before it is read: between the parts, and to the edges of the artboard. */
+export interface NestSpace {
+  readonly gap: string;
+  readonly margin: string;
+}
+
+/** The space that a nesting keeps unless the user types another, in mm. */
+export const DEFAULT_NEST_SPACE: NestSpace = {
+  gap: String(NEST_GAP),
+  margin: String(NEST_MARGIN),
+};
+
+/** The space of a nesting in mm from its fields, or the field that is wrong. */
+export function readNestSpace(
+  fields: NestSpace,
+): { readonly gap: number; readonly margin: number } | keyof NestSpace {
+  const read = (typed: string) => {
+    const value = parseMm(typed);
+    return value !== null && value >= 0 && value <= MAX_NEST_SPACE
+      ? value
+      : null;
+  };
+  const [gap, margin] = [read(fields.gap), read(fields.margin)];
+  return gap === null ? "gap" : margin === null ? "margin" : { gap, margin };
+}
+
+/** The fields of the space of a nesting, and below them the gap that the kerf needs where the one typed is less. */
+function nestSpaceHtml(
+  { space, least }: NonNullable<Inspection["nest"]>,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  const read = readNestSpace(space);
+  const field = (key: keyof NestSpace) =>
+    `<label class="field field-mm" title="${escapeHtml(text(`hint.nest.${key}`))}"><span class="label">${escapeHtml(text(`field.nest.${key}`))}</span>` +
+    `<input name="nest-${key}" value="${escapeHtml(space[key])}"${read === key ? ' aria-invalid="true"' : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>`;
+  const near = typeof read !== "string" && read.gap < least;
+  return (
+    `<div class="nest-space">${field("gap")}${field("margin")}` +
+    `<p class="nest-least" role="status"${near ? "" : " hidden"}>${escapeHtml(text("inspector.nestLeast", { gap: formatNumber(locale, least), kerf: formatNumber(locale, least / 2) }))}</p></div>`
+  );
+}
 
 /** A repeat from its fields, as a grid or around a circle; why not where a field is wrong. */
 export function readRepeat(
@@ -1324,9 +1383,12 @@ export function inspect(
     ? { ...plain, corners, ...(joinable(document, ids) ? { join: true } : {}) }
     : plain;
   const placed = thicknessField(document, ids, locale);
-  const inspection = placed
-    ? { ...pathed, fields: [...pathed.fields, placed] }
-    : pathed;
+  const work = workOf(document, ids);
+  const inspection = {
+    ...pathed,
+    ...(work ? { work: workRow(document, work, locale) } : {}),
+    ...(placed ? { fields: [...pathed.fields, placed] } : {}),
+  };
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a
   // better order: not while the inspector is hidden, which reckons them as it shows.
   // The lengths it reckons all the same: they keep the length of each path, which a
@@ -1354,7 +1416,8 @@ export function inspect(
       ? { ...inspection, cutOrder: true }
       : inspection;
   const cutting =
-    document.artboard.machine === "c1" && inspection.contour !== undefined
+    machineOf(document.artboard)?.id === "c1" &&
+    inspection.contour !== undefined
       ? { ...ordered, cutter: true }
       : ordered;
   // Shapes that make the pockets of a base plate and the inserts that fill them.
@@ -2268,7 +2331,7 @@ function inspectPlain(
       : [];
     return {
       kind: "image",
-      title: object.name,
+      title: shownName(object, text),
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation, ...engraving],
       ...(raster ? { adjust: adjustOf(raster) } : {}),
@@ -2381,7 +2444,7 @@ function inspectPlain(
   }
   return {
     kind: object.kind === "text" ? "text" : "shape",
-    title: object.name,
+    title: shownName(object, text),
     detail: text(generator ? `kind.${generator.type}` : `kind.${object.kind}`),
     fields: [
       ...shapeFields,
@@ -2561,6 +2624,10 @@ export function inspectorHtml(
   // a checkbox where it qualifies the action before it; a picture chooses how it is
   // engraved with one pop-up button.
   const actions = inspection.actions ?? [];
+  // The machines are a list, whose names stay whole; the buttons beside it change the sheet.
+  const machines = actions.filter((each) =>
+    /^(?:plate-)?machine:/.test(each.act),
+  );
   const withIcons = actions.filter((each) => each.icon && !each.labelled);
   const engraving = actions.filter(
     (each) =>
@@ -2574,7 +2641,8 @@ export function inspectorHtml(
     if (
       withIcons.includes(action) ||
       engraving.includes(action) ||
-      toggles.includes(action)
+      toggles.includes(action) ||
+      machines.includes(action)
     ) {
       return [];
     }
@@ -2583,7 +2651,13 @@ export function inspectorHtml(
       more[task].buttons.push(actionHtml(action));
       return [];
     }
-    return [actionHtml(action)];
+    // The space of a nesting stands under its button and its switch, over the whole row.
+    return [
+      actionHtml(action) +
+        (action.act === "nest:turn" && inspection.nest
+          ? nestSpaceHtml(inspection.nest, locale)
+          : ""),
+    ];
   });
   // A series of names of the design, where it holds a text that takes them: in sight
   // for a text, else under Make.
@@ -2622,6 +2696,25 @@ export function inspectorHtml(
           .join("")}</select></label>` +
         (toggles.length > 0
           ? `<div class="actions">${toggles.map(actionHtml).join("")}</div>`
+          : "") +
+        "</div>"
+      : "";
+  const machineRow =
+    machines.length > 0
+      ? '<div class="sheet-rows">' +
+        `<label class="field field-select"><span class="label">${escapeHtml(text("inspector.machine"))}</span><select name="machine">` +
+        (machines.some((each) => each.pressed)
+          ? ""
+          : `<option value="" selected disabled>${escapeHtml(text("inspector.ownSize"))}</option>`) +
+        machines
+          .map(
+            (each) =>
+              `<option value="${escapeHtml(each.act)}" data-act="${escapeHtml(each.act)}" title="${escapeHtml(each.hint as string)}"${each.pressed ? " selected" : ""}>${escapeHtml(each.label)}</option>`,
+          )
+          .join("") +
+        "</select></label>" +
+        (inspection.materials
+          ? `<label class="field field-select"><span class="label">${escapeHtml(text("inspector.material"))}</span><select name="sheet-material" data-picker title="${escapeHtml(text("layers.materialHint"))}">${inspection.materials}</select></label>`
           : "") +
         "</div>"
       : "";
@@ -2846,11 +2939,13 @@ export function inspectorHtml(
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
+    (inspection.work ? workRowHtml(inspection.work, locale) : "") +
     (inspection.font === undefined
       ? ""
       : `<div class="font-choice"><button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
+    machineRow +
     `<form class="fields">${fields}</form>` +
     ppi +
     warning +
@@ -2863,7 +2958,10 @@ export function inspectorHtml(
       : "") +
     `${engraveRow}${align}${icons}${row}${moreArea}` +
     (inspection.helper === undefined
-      ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
+      ? lengths +
+        (inspection.price
+          ? priceHtml(inspection.price, locale, inspection.currency)
+          : "")
       : "") +
     `${constraintList(inspection, text)}${hint}${parameters}`
   );
@@ -3294,7 +3392,7 @@ export function boxActionEdit(
   if (boxRefusal(changed)) {
     return textOf(locale)("refused.box");
   }
-  return boxRebuild(document, group, changed);
+  return boxRebuild(document, group, changed, boxWords(locale));
 }
 
 /** The step of a button of the inspector, by what it does; null where nothing changes. */
@@ -3617,7 +3715,7 @@ export function fieldEdit(
     if (!changed || boxRefusal(changed)) {
       return text("refused.box");
     }
-    return boxRebuild(document, group, changed);
+    return boxRebuild(document, group, changed, boxWords(locale));
   }
   // The numbers of a folding box, card or envelope, whose outline and folds they draw again.
   if (Object.hasOwn(FOLDING_KEYS, key)) {
@@ -4269,7 +4367,7 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
   const items = rows
     .map(
       (row) =>
-        `<li data-parameter="${escapeHtml(row.name)}"><span class="name">${escapeHtml(row.name)}</span>` +
+        `<li data-parameter="${escapeHtml(row.name)}"><input name="parameter-rename" class="name" value="${escapeHtml(row.name)}" title="${escapeHtml(text("parameters.renameHint"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.rename", { name: row.name }))}">` +
         `<input name="parameter-expression" value="${escapeHtml(row.expression)}" spellcheck="false" autocomplete="off" data-formula="parameter" aria-label="${escapeHtml(text("parameters.expression"))}">` +
         `<output>${escapeHtml(row.value)}</output>` +
         `<button type="button" data-act="parameter:remove" aria-label="${escapeHtml(text("parameters.remove", { name: row.name }))}">×</button></li>`,

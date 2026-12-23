@@ -28,6 +28,8 @@ export async function launchBenchApp({ mcpPort, phonePort }, folder) {
     PROMPTLINE_MCP_PORT: String(mcpPort),
     PROMPTLINE_PHONE_PORT: String(phonePort),
     PROMPTLINE_PHONE_HOST: "127.0.0.1",
+    // Never a search for the devices of whoever runs it.
+    PROMPTLINE_NO_DEVICE_SEARCH: "1",
     // A file that gets the paths xTool Studio would open, which never starts.
     PROMPTLINE_XTOOL_STAND_IN: xtool,
     // Never the real model that makes pictures sharp, nor its download.

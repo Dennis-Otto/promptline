@@ -150,7 +150,17 @@ export function pastedEdit(
   },
 ): { edit: Edit; ids: Id[] } | null {
   const layer = topOpenLayer(document);
-  const objects: Omit<DrawObject, "id">[] = pasted.picture
+  const { picture } = pasted;
+  // No larger than the artboard.
+  const shrink = picture
+    ? Math.min(
+        1,
+        document.artboard.width / picture.width,
+        document.artboard.height / picture.height,
+      )
+    : 1;
+  const mm = (value: number) => Math.round(value * shrink * 100) / 100;
+  const objects: Omit<DrawObject, "id">[] = picture
     ? [
         {
           kind: "image",
@@ -158,7 +168,8 @@ export function pastedEdit(
           transform: [1, 0, 0, 1, 0, 0],
           style: { fill: null, stroke: null, strokeWidth: 0 },
           process: null,
-          ...pasted.picture,
+          ...picture,
+          ...{ width: mm(picture.width), height: mm(picture.height) },
         },
       ]
     : pasted.shapes.map((shape) => ({ ...shape, process: null }));

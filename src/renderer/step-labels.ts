@@ -278,6 +278,11 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
       `${a} ${a === "1" ? "doppeltes Objekt" : "doppelte Objekte"} entfernen`,
   ],
   [
+    /^Hold (\d+) small part\(s\) with tabs$/,
+    (a) =>
+      `${a} ${a === "1" ? "kleines Teil" : "kleine Teile"} mit Haltestegen halten`,
+  ],
+  [
     /^Close (\d+) outline\(s\)$/,
     (a) => `${count(a, "Kontur", "en")} schließen`,
   ],
@@ -366,6 +371,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   ],
   [/^Make (.+) sharp at 500 PPI$/, (a) => `${a} auf 500 PPI scharf machen`],
   [/^Bring (.+) to 500 PPI$/, (a) => `${a} auf 500 PPI bringen`],
+  [/^Bring the slots to (.+) mm$/, (a) => `Schlitze auf ${a} mm bringen`],
   [/^Stretch (.+)$/, (a) => `${a} strecken`],
   [/^Add a living hinge to (.+)$/, (a) => `Biegescharnier in ${a} schneiden`],
   [/^Set the laser modules$/, () => "Lasermodule festlegen"],
@@ -452,6 +458,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Take the laser of (.+) away$/, (a) => `Laserwerte von ${a} entfernen`],
   [/^Set the process of (.+) to none$/, (a) => `Prozess von ${a} entfernen`],
   [
+    /^Set the process of (\d+) Objekte to (cut|score|engrave|engrave in raster|print and cut)$/,
+    (a, b) => `Prozess von ${a} Objekten auf ${PROCESSES[b]} setzen`,
+  ],
+  [
     /^Set the process of (.+) to (cut|score|engrave|engrave in raster|print and cut)$/,
     (a, b) => `Prozess von ${a} auf ${PROCESSES[b]} setzen`,
   ],
@@ -536,6 +546,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
   [/^Change the (.+)$/, (a) => `${field(a)} ändern`],
   [/^Change (.+)$/, (a) => `${a} ändern`],
+  [
+    /^Rename the parameter (\S+) to (\S+)$/,
+    (a, b) => `Parameter ${a} in ${b} umbenennen`,
+  ],
   [/^Remove the parameter (.+)$/, (a) => `Parameter ${a} entfernen`],
   [
     /^Remove (\d+) subpath\(s\)$/,

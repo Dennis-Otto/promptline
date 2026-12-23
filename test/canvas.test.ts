@@ -38,6 +38,7 @@ import {
   RESERVED_TINT,
   ROTATE_GAP,
   TURNED,
+  UNSURE_COLOR,
   ZONE_COLOR,
   zonePath,
 } from "../src/renderer/canvas/draw.ts";
@@ -246,6 +247,9 @@ function fakeKit(
     setColorFilter(filter: string) {
       this.color = `${this.color}&${filter}`;
     }
+    setPathEffect(effect: { dash: string }) {
+      this.color = `${this.color}&${effect.dash}`;
+    }
     delete() {
       deleted += 1;
     }
@@ -253,6 +257,14 @@ function fakeKit(
   const kit = {
     Paint,
     PaintStyle: { Fill: "fill", Stroke: "stroke" },
+    PathEffect: {
+      MakeDash: (intervals: number[]) => ({
+        dash: `dash ${intervals.join(" ")}`,
+        delete() {
+          deleted += 1;
+        },
+      }),
+    },
     // A filter that burns a picture into a material, by its colour.
     ColorFilter: {
       MakeMatrix: (rows: number[]) =>
@@ -850,6 +862,42 @@ describe("drawDocument", () => {
     );
     assert.ok(!bare.calls.some((call) => call.startsWith("image")));
     assert.ok(bare.calls.some((call) => call.includes(ZONE_COLOR)));
+    // An edge that the photo only guesses is dashed, on what is found alone.
+    const guessed = {
+      ...document,
+      bed: {
+        shown: true,
+        kept: false,
+        zone,
+        unsure: [
+          [
+            [1, 2],
+            [3, 4],
+            [5, 6],
+          ] as const,
+        ],
+      },
+    };
+    const dashed = fakeKit();
+    drawDocument(
+      dashed.kit,
+      dashed.canvas,
+      guessed,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+    );
+    assert.ok(
+      dashed.calls.some(
+        (call) =>
+          call.includes("M1 2 L3 4 L5 6") &&
+          call.includes(`${UNSURE_COLOR}&dash 3 2`),
+      ),
+      dashed.calls.join("\n"),
+    );
     // The holders, such as clamps, in their own colour.
     assert.ok(
       bare.calls.some((call) => call.endsWith(`stroke:${HOLDER_COLOR}:0.75`)),
@@ -2680,13 +2728,13 @@ describe("the selection on the canvas", () => {
   it("outlines each box, and frames them all with eight squares and a circle that turns them", () => {
     const fake = fakeKit();
     const view = { scale: 2, offsetX: 1, offsetY: 3 };
-    const box = { x: 10, y: 20, width: 30, height: 5 };
+    const box = { x: 10, y: 20, width: 40, height: 40 };
     drawSelection(fake.kit, fake.canvas, [box], view, "#0a84ff", 2, box);
     // One object: only the frame, its stem, its circle and its eight squares.
-    assert.equal(fake.calls[0], "rect [21,43,60,10] stroke:#0a84ff:2");
+    assert.equal(fake.calls[0], "rect [21,43,80,80] stroke:#0a84ff:2");
     assert.equal(
       fake.calls[1],
-      `line 51 43 51 ${43 - ROTATE_GAP * 2} stroke:#0a84ff:2`,
+      `line 61 43 61 ${43 - ROTATE_GAP * 2} stroke:#0a84ff:2`,
     );
     assert.equal(fake.calls.length, 2 + 2 + 8 * 2);
     assert.ok(
@@ -2704,11 +2752,22 @@ describe("the selection on the canvas", () => {
       width: 50,
       height: 10,
     });
-    assert.equal(two.calls.length, 2 + 1 + 1 + 2 + 8 * 2);
+    // As low as it is on the screen, 20 pixels, it has none in the middle of its sides at
+    // the left and the right.
+    assert.equal(two.calls.length, 2 + 1 + 1 + 2 + 6 * 2);
+    // A line of small text has those at its corners alone, which leave the words free.
+    const line = fakeKit();
+    drawSelection(line.kit, line.canvas, [box], view, "#0a84ff", 1, {
+      x: 10,
+      y: 20,
+      width: 50,
+      height: 5,
+    });
+    assert.equal(line.calls.length, 1 + 1 + 2 + 4 * 2);
     // Without a frame, as with another tool than the selection: outlines only.
     const bare = fakeKit();
     drawSelection(bare.kit, bare.canvas, [box], view, "#0a84ff");
-    assert.deepEqual(bare.calls, ["rect [21,43,60,10] stroke:#0a84ff:1"]);
+    assert.deepEqual(bare.calls, ["rect [21,43,80,80] stroke:#0a84ff:1"]);
     const none = fakeKit();
     drawSelection(
       none.kit,
@@ -2863,6 +2922,8 @@ describe("mount", () => {
     quotePdf: async () => null,
     plate: async () => 0,
     onPlateShown: () => {},
+    onImported: () => {},
+    startMaterial: async () => true,
     crystalScene: async () => null,
     exportCrystal: async () => null,
     onCrystalShown: () => {},
@@ -3188,6 +3249,7 @@ describe("mount", () => {
     guideRead: async () => null,
     guidePictures: async () => [],
     guideSave: async () => ({ refused: [] }),
+    guideUpdate: async () => ({ refused: [] }),
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => ({ undone: 0, later: 0 }),

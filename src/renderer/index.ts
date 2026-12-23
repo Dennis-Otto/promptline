@@ -56,7 +56,6 @@ import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
 import type { KnownLimits } from "../shared/agent-usage.ts";
 import {
-  type Attachment,
   admitted,
   leftOutLine,
   type ObjectReference,
@@ -229,6 +228,7 @@ import {
 } from "../shared/document/inlay.ts";
 import { cutOrderEdit } from "../shared/document/job.ts";
 import { joinable, joinEdit } from "../shared/document/join.ts";
+import { kerfTestModule } from "../shared/document/kerf-test.ts";
 import type { LayeredOptions } from "../shared/document/layered.ts";
 import {
   selectedTopper,
@@ -253,12 +253,15 @@ import {
 } from "../shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
+  kerfToStart,
   type LaserModule,
   MATERIALS,
   type Material,
+  MODULE_NAMES,
   type ModuleKind,
   materialOf,
   moduleOf,
+  withMaterialKerf,
 } from "../shared/document/materials.ts";
 import type { Mechanism, MechanismKind } from "../shared/document/mechanism.ts";
 import type {
@@ -279,6 +282,8 @@ import {
   canvasBed,
   isReserved,
   MAX_KERF,
+  openCutLayer,
+  plateArtboard,
   plateCornerOf,
   plateNameOf,
   plateSlot,
@@ -286,12 +291,16 @@ import {
   platesSize,
   topOpenLayer,
 } from "../shared/document/model.ts";
+import { leastGap } from "../shared/document/nest-gap.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
 import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { documentLook } from "../shared/document/own-look.ts";
-import { parameterEdit } from "../shared/document/parametric.ts";
+import {
+  parameterEdit,
+  renameParameterEdit,
+} from "../shared/document/parametric.ts";
 import {
   greyBoard,
   materialLook,
@@ -359,6 +368,7 @@ import {
   type Stamp,
   type StampNames,
 } from "../shared/document/stamp.ts";
+import { startsWithLaser } from "../shared/document/start.ts";
 import {
   cutterEdit,
   matEdit,
@@ -573,6 +583,7 @@ import {
   zoomTyped,
 } from "./canvas/zooming.ts";
 import { canvasFile } from "./canvas-file/index.ts";
+import { type NoteAction, showNote } from "./canvas-note/index.ts";
 import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
@@ -646,6 +657,7 @@ import {
   showLaterFailure,
 } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
+import { watchRefusals } from "./field-note/index.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
 import { FontCache } from "./font-cache.ts";
@@ -676,11 +688,13 @@ import {
   segmentOf,
   type WorkerLike,
 } from "./image3d.ts";
+import { ImportCard } from "./import-card/index.ts";
 import {
   actionEdit,
   boxActionEdit,
   colorPickerHtml,
   crystalActEdit,
+  DEFAULT_NEST_SPACE,
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
@@ -692,12 +706,14 @@ import {
   inspect,
   inspectorHtml,
   matchingVariables,
+  type NestSpace,
   ownMachineChange,
   ownMachineField,
   parseMm,
   plateActionEdit,
   pointHtml,
   type RepeatFields,
+  readNestSpace,
   readRepeat,
   steppedNumber,
   topperChange,
@@ -706,6 +722,7 @@ import {
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
+import { jobHtml } from "./job-view.ts";
 import { KeptLast } from "./kept-last.ts";
 import {
   canvasTakes,
@@ -797,6 +814,7 @@ import {
 } from "./live-view.ts";
 import { containBox, zoomed, zoomText } from "./live-zoom.ts";
 import { localize } from "./localize.ts";
+import { type Locked, lockedAt, openLayerEdit, unlockEdit } from "./locked.ts";
 import {
   type ConstraintMark,
   constraintMarks,
@@ -806,6 +824,7 @@ import {
 import {
   EDIT_MATERIALS,
   materialOptionsHtml,
+  materialPickerHtml,
   pickerChoiceOf,
 } from "./material-picker.ts";
 import {
@@ -838,6 +857,7 @@ import { endsBadly, sendInTurn } from "./message-run.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
 import type { ModelProbe, ModelView } from "./model3d/index.ts";
 import type { MeshWorker } from "./model3d/mesher.ts";
+import { boxWords, shownName } from "./object-name.ts";
 // A project made on several devices: the bar of its steps and the sheet of the offset.
 import {
   type OffsetSheetState,
@@ -948,12 +968,18 @@ import {
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { languagesOf, readTextIn } from "./read-text.ts";
 import { redrawn, relisted, rewritten } from "./redraw-form.ts";
+import { refusedStep } from "./refused-step.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
 import { segmentedBy } from "./segment.ts";
+import { readFiles, wordsBack } from "./sent-files.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
+import {
+  openGroups as openSettingsGroups,
+  showGroups,
+} from "./settings-groups/index.ts";
 import {
   type AgentReadiness,
   type AgentSetupStep,
@@ -974,7 +1000,7 @@ import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { SliderHold } from "./slider-hold.ts";
 import { MOVED_TRIES, sliderSteps } from "./slider-steps.ts";
 import { type SmoothWorker, smoothOffPage, stillAsked } from "./smoother.ts";
-import { startPageHtml } from "./start-page.ts";
+import { startPageHtml, wordsToReplace } from "./start-page.ts";
 import {
   nextSheetDevice,
   type StepSaid,
@@ -1101,6 +1127,7 @@ import {
 import { snapPointAt } from "./tools/snap-points.ts";
 import {
   newTextEdit,
+  newTextSize,
   type TypedAhead,
   textEdit,
   typeAhead,
@@ -1113,14 +1140,23 @@ import {
   type Handle,
   handleAt,
   rotateEdit,
+  SIDE_WITH_HANDLE,
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
+import { workEdit } from "./tools/work.ts";
+import { followTreeKeys, tendTrees } from "./tree-keys/index.ts";
 import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
+  type ColorsChoice,
+  colorsPreviewSvg,
+  colorsSizeText,
   oneAtATime,
   readVectorizeSheet,
+  rowShows,
+  swatchesHtml,
+  type VectorResult,
   vectorizeAsk,
   vectorizeSheetHtml,
   vectorPreviewSvg,
@@ -1128,6 +1164,7 @@ import {
 } from "./vectorize-sheet.ts";
 import { type PicturePage, webpAs } from "./webp.ts";
 import { entryOf, nextPart, TABBABLE, WINDOW_PARTS } from "./window-parts.ts";
+import { processName } from "./work-row.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1690,6 +1727,8 @@ let currentTab: number | undefined;
 // Whose the next key is (keys.ts): the canvas's, or that of a control that the keyboard
 // brought the focus to, by Tab or by the arrows of its bar.
 const heldFocus = new HeldFocus();
+/** The options of the materials, as the layers and the artboard show them last. */
+let shownPicker = "";
 /** What a screen reader says of the chat and of the bars over the canvas, line by line. */
 const announcer = new Announcer<HTMLElement>(
   document.querySelector("#chat-status") as HTMLElement,
@@ -3427,7 +3466,14 @@ function showInspector(shown: Document, selected: readonly string[]) {
       settings.pictureModel,
       text,
     ),
-    testView(shown, selected, pickedCell, library.materials, locale),
+    testView(
+      shown,
+      selected,
+      pickedCell,
+      library.materials,
+      locale,
+      modulesHere(),
+    ),
   );
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
@@ -3466,7 +3512,24 @@ function showInspector(shown: Document, selected: readonly string[]) {
       withPassUi({
         ...inspection,
         spread: spreadCount,
-        ...(price ? { price } : fits ? { fits } : {}),
+        ...(price
+          ? { price, currency: settings.currency }
+          : fits
+            ? { fits }
+            : {}),
+        ...(selected.length === 0
+          ? {
+              // Beside its name, the line without a material says to choose one.
+              materials: shownPicker.replace(
+                `>${escapeHtml(text("layers.material"))}<`,
+                `>${escapeHtml(text("inspector.chooseMaterial"))}<`,
+              ),
+            }
+          : {}),
+        // Beside the button that nests, the space that it keeps.
+        ...(inspection.actions?.some((action) => action.act === "nest")
+          ? { nest: { space: nestSpace, least: leastGap(shown, selected) } }
+          : {}),
       }),
       locale,
       selectedStop,
@@ -3646,9 +3709,66 @@ function fitOnPage(job: NonNullable<typeof fitting>) {
   })();
 }
 
+watchRefusals();
+/** The tools that put something new onto a layer. */
+const DRAWS: ReadonlySet<string> = new Set([
+  "pen",
+  "rectangle",
+  "ellipse",
+  "text",
+]);
+/** Says at the lower edge of the canvas why something didn't happen, to a screen reader too. */
+function note(words: string, action?: NoteAction) {
+  showNote(words, action);
+  announcer.say(words);
+}
+/** What the machine does with the files that came in, over the canvas until the drawing goes on. */
+const importCard = new ImportCard(
+  document.querySelector("#import-card") as HTMLElement,
+  {
+    select: (layer) => {
+      const lies = current?.layers.find(({ id }) => id === layer);
+      selection = [...(lies?.objects ?? [])];
+      repaint();
+    },
+    process: setLayerProcess,
+    material: () => showWorkLayer(true),
+    say: (words) => announcer.say(words),
+  },
+);
+window.app.onImported((file) => importCard.add(file, current));
+canvas.addEventListener("pointerdown", () => importCard.close());
+/** Says that every layer is locked, so that nothing new has a place, with a button that opens one. */
+function noteLockedLayers() {
+  note(text("note.allLocked"), {
+    label: text("note.unlockLayer"),
+    run: () => {
+      if (current) {
+        void commit(openLayerEdit(current));
+      }
+    },
+  });
+}
+/** Says that what was clicked is locked, or its layer, with a button that unlocks it. */
+function noteLocked(locked: Locked) {
+  note(
+    locked.layer
+      ? text("note.layerLocked", { name: locked.layer.name })
+      : text("note.locked", { name: shownName(locked.object, text) }),
+    {
+      label: text("note.unlock"),
+      run: () => {
+        if (current) {
+          void commit(unlockEdit(current, locked));
+        }
+      },
+    },
+  );
+}
+
 /**
- * Commits a step by hand; a step that the document refuses leaves it as it was.
- * Whether the document took it.
+ * Commits a step by hand; a step that the document refuses leaves it as it was, and the
+ * window says why. Whether the document took it.
  */
 async function commit(edit: Edit | null): Promise<boolean> {
   if (!edit || edit.operations.length === 0) {
@@ -3664,6 +3784,7 @@ async function commit(edit: Edit | null): Promise<boolean> {
   );
   if (refused) {
     console.warn(`The document refused "${edit.label}":`, refused);
+    note(text(refusedStep(refused)));
     repaint();
   }
   return !refused;
@@ -3930,6 +4051,7 @@ function enterTab(id: number, shown: Document | undefined) {
   }
   shownTab = id;
   pictureTab = id;
+  importCard.close();
   const kept = tabViews.get(id);
   selection = kept?.selection ?? [];
   // A tab with a view of its own keeps it; a new one shows all its variants.
@@ -4178,6 +4300,14 @@ async function nestLive(turn: boolean, sheet = false) {
   if (nesting || !current) {
     return;
   }
+  // A space that is no number has its field marked, and nothing moves.
+  const space = readNestSpace(nestSpace);
+  if (typeof space === "string") {
+    inspector
+      .querySelector<HTMLInputElement>(`input[name="nest-${space}"]`)
+      ?.focus();
+    return;
+  }
   nesting = true;
   nested = null;
   const start = current;
@@ -4187,6 +4317,7 @@ async function nestLive(turn: boolean, sheet = false) {
       stillThere(start, selection),
       turn,
       sheet,
+      space,
     );
     const stayed = made
       ? [
@@ -4454,8 +4585,18 @@ const documents = new DocumentStream(
     ) {
       view = undefined;
     }
+    // What the user brought in is what the next step is about: its size, how a picture is
+    // engraved.
+    if (filesComing > 0 && current && !switched && !project) {
+      const { objects } = current;
+      const fresh = Object.keys(changed.objects).filter((id) => !objects[id]);
+      if (fresh.length > 0) {
+        selection = fresh;
+      }
+    }
     // The lists first, so that they show the document whether the canvas can draw or not.
     showLayers(changed, true);
+    importCard.show(changed);
     void showHistory();
     showFeatures(changed);
     // A large drawing of a tab chosen again shows as its picture at once, and is drawn
@@ -4714,6 +4855,10 @@ function chooseTool(tool: Tool) {
   const edited = tool !== "select" && points !== null;
   if (tool !== "select") {
     points = null;
+    // Whoever takes a tool begins to draw: the start page would lie over the sheet.
+    if (!startPage.hidden) {
+      leaveStart();
+    }
   }
   for (const button of document.querySelectorAll<HTMLElement>(
     "button[data-tool]",
@@ -6075,6 +6220,10 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const tool = canvas.dataset.activeTool;
+  if (tool && DRAWS.has(tool) && !topOpenLayer(current)) {
+    noteLockedLayers();
+    return;
+  }
   if (tool === "pen") {
     penDown(event);
     return;
@@ -6504,6 +6653,19 @@ const finish = async (event: PointerEvent) => {
   }
   if (done?.kind === "marquee") {
     repaint();
+    // A click that finds nothing to select says so where something lies there, locked.
+    const [x, y] = done.from;
+    if (current && view && done.to[0] === x && done.to[1] === y) {
+      const locked = lockedAt(
+        current,
+        done.from,
+        (4 * window.devicePixelRatio) / view.scale,
+        measure,
+      );
+      if (locked) {
+        noteLocked(locked);
+      }
+    }
     return;
   }
   if (done?.kind === "pan" || done?.kind === "measure" || !done) {
@@ -6526,6 +6688,18 @@ const finish = async (event: PointerEvent) => {
     await commit(done.edit);
   } else {
     repaint();
+    // Dragged or scaled, what is locked stays where it is, and says why.
+    const [first] = current ? stillThere(current, selection) : [];
+    const held = first ? current?.objects[first] : undefined;
+    if (
+      held?.locked &&
+      event.type === "pointerup" &&
+      (done.kind === "scale" ||
+        done.kind === "rotate" ||
+        (done.kind === "move" && done.dragged.some((by) => by !== 0)))
+    ) {
+      noteLocked({ object: held, layer: null });
+    }
   }
 };
 canvas.addEventListener("pointerup", (event) => {
@@ -8650,12 +8824,23 @@ window.addEventListener("drop", (event) => {
   event.preventDefault();
   void takeFiles(files.map((file) => () => window.app.dropFile(file)));
 });
+/** How many files of the user are on their way into the drawing. */
+let filesComing = 0;
+/** Waits for a file of the user that comes into the drawing, whose objects are then selected. */
+async function comingIn<T>(file: () => Promise<T>): Promise<T> {
+  filesComing += 1;
+  try {
+    return await file();
+  } finally {
+    filesComing -= 1;
+  }
+}
 /** Takes files dropped onto the window or pasted into it, one after the other. */
 async function takeFiles(
   files: readonly (() => ReturnType<typeof window.app.dropFile>)[],
 ) {
   for (const take of files) {
-    const taken = await take();
+    const taken = await comingIn(take);
     // A model of 3D waits in its sheet for how it comes apart.
     if (typeof taken === "object") {
       await openFlatSheet(taken.model);
@@ -9570,8 +9755,6 @@ async function send(
   const items = waiting.filter(
     (item) => "file" in item || referenceOf(item.object.id),
   );
-  // The message goes on with a task that a limit stopped, which no longer waits.
-  closeLimit();
   turnFailed = false;
   lastMessage = { prompt, items, choice };
   // The agent likely works on a picture of the drawing, or on one it is sent: the
@@ -9597,6 +9780,7 @@ async function send(
       text,
     ),
   );
+  const shown = messages.lastElementChild;
   // The answers offered to the message before are answered now.
   offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
@@ -9604,12 +9788,15 @@ async function send(
   announcer.say(workingText(settings, locale));
   let unreadIds: readonly string[] | undefined;
   try {
-    unreadIds = await window.app.chat(
-      prompt,
-      await sentFiles(items),
-      references,
-      choice,
-    );
+    const { files, gone } = await sentFiles(items);
+    if (gone.length > 0) {
+      shown?.remove();
+      giveBack(prompt, items, gone);
+      return;
+    }
+    // The message goes on with a task that a limit stopped, which no longer waits.
+    closeLimit();
+    unreadIds = await window.app.chat(prompt, files, references, choice);
   } finally {
     document.body.classList.remove("thinking");
     showWorking(false);
@@ -9630,7 +9817,7 @@ async function send(
     steerList.replaceChildren();
     steerItems.clear();
     if (unread.length > 0) {
-      input.value = [...unread, input.value.trim()].filter(Boolean).join("\n");
+      input.value = wordsBack(unread.filter(Boolean).join("\n"), input.value);
     }
     if (back.length > 0) {
       pending = [...back, ...pending];
@@ -9644,21 +9831,24 @@ async function send(
 let steers = 0;
 /** What goes with the messages written meanwhile by their ids, until the agent read them. */
 const steerItems = new Map<string, Pending[]>();
-/** The files of the items, as a message takes them, a sketch with its note. */
-function sentFiles(items: readonly Pending[]): Promise<Attachment[]> {
-  return Promise.all(
-    items.flatMap((item) =>
-      "file" in item
-        ? [
-            (async () => ({
-              name: item.file.name,
-              data: new Uint8Array(await item.file.arrayBuffer()),
-              thumb: item.thumb,
-              ...(item.sketch ? { sketch: item.sketch } : {}),
-            }))(),
-          ]
-        : [],
-    ),
+/** The files of the items, as a message takes them, a sketch with its note, and those that are gone. */
+function sentFiles(items: readonly Pending[]) {
+  return readFiles(items.flatMap((item) => ("file" in item ? [item] : [])));
+}
+/** Puts a message back into the field, without the files that are gone, and says so. */
+function giveBack(
+  prompt: string,
+  items: readonly Pending[],
+  gone: readonly Pending[],
+) {
+  input.value = wordsBack(prompt, input.value);
+  pending = [...items.filter((item) => !gone.includes(item)), ...pending];
+  showPending();
+  input.focus();
+  note(
+    text("chat.fileGone", {
+      files: gone.map((item) => chipOf(item).name).join(", "),
+    }),
   );
 }
 /** The field while the agent works, which says that a message now steers it, or as it was. */
@@ -9685,24 +9875,26 @@ async function steer(
   const references = kept.flatMap((item) =>
     "object" in item ? [{ ...item.object, name: chipOf(item).name }] : [],
   );
-  const files = kept.filter((item) => "file" in item);
   steerList.insertAdjacentHTML(
     "beforeend",
     steerHtml(id, prompt, text, kept.map(chipOf)),
   );
   steerItems.set(id, kept);
-  const taken = await window.app.steerChat(
-    id,
-    prompt,
-    references,
-    choice,
-    await sentFiles(files),
-  );
+  const { files, gone } = await sentFiles(kept);
+  // The turn that ended meanwhile gave the message back itself, with its files.
+  if (gone.length > 0 && !steerItems.has(id)) {
+    return;
+  }
+  const taken =
+    gone.length === 0 &&
+    (await window.app.steerChat(id, prompt, references, choice, files));
   if (!taken) {
     steerItems.delete(id);
     steerList.querySelector(`[data-steer="${id}"]`)?.remove();
-    if (document.body.classList.contains("thinking")) {
-      input.value = [prompt, input.value.trim()].filter(Boolean).join("\n");
+    if (gone.length > 0) {
+      giveBack(prompt, kept, gone);
+    } else if (document.body.classList.contains("thinking")) {
+      input.value = wordsBack(prompt, input.value);
       pending = [...kept, ...pending];
       showPending();
     } else {
@@ -9901,10 +10093,12 @@ valuesForm.addEventListener("submit", () => {
 
 // The start page of an empty tab: the question, with a button into the chat, ideas
 // that start a chat, parts that come at once, the recipes, the projects opened last and
-// the sample; the first object drawn or "Start empty" puts it aside.
+// the sample; the first object drawn, a photo of the bed or "Start empty" puts it aside.
 function showStartPage(shown: Document) {
   const wanted =
     Object.keys(shown.objects).length === 0 &&
+    // It would lie over the photo that the user just took of the bed.
+    !shown.bed &&
     shownTab !== null &&
     !startDismissed.has(shownTab) &&
     // An empty drawing of the tests waits for the photo of a device, not for an idea.
@@ -9915,10 +10109,56 @@ function showStartPage(shown: Document) {
   if (comes || (wanted && !startShown)) {
     startShown = true;
     void window.app.recentFiles().then((recent) => {
-      startPage.innerHTML = startPageHtml(recent, recipes, locale);
+      startPage.innerHTML = startPageHtml(
+        recent,
+        recipes,
+        locale,
+        startMaterialHtml(),
+      );
     });
+  } else if (wanted) {
+    showStartMaterial(shown);
   }
 }
+/** The list of the materials for the start page and the welcome; empty where no laser works. */
+function startMaterialHtml(): string {
+  return current && startsWithLaser(current)
+    ? materialPickerHtml("start-material", library.materials, locale, {
+        chosen: current.material?.id ?? null,
+        ...(current.material ? { missing: current.material.name } : {}),
+        none: text("start.materialNone"),
+      })
+    : "";
+}
+/** The list of the start page after a step, such as another machine, or a material chosen elsewhere. */
+function showStartMaterial(shown: Document) {
+  const row = startPage.querySelector<HTMLElement>(".start-material");
+  const list = row?.querySelector("select");
+  if (
+    row &&
+    (row.hidden === startsWithLaser(shown) ||
+      (list && list.value !== (shown.material?.id ?? "")))
+  ) {
+    list?.remove();
+    row.insertAdjacentHTML("beforeend", startMaterialHtml());
+    row.hidden = !startsWithLaser(shown);
+  }
+}
+/**
+ * The material of a drawing that begins: a part of the empty drawing, which stays without
+ * changes to save; a step like any other once something was drawn.
+ */
+async function chooseStartMaterial(id: string) {
+  if (id && !(await window.app.startMaterial(id))) {
+    chooseMaterial(id);
+  }
+}
+startPage.addEventListener("change", (event) => {
+  const list = event.target as HTMLSelectElement;
+  if (list.name === "start-material") {
+    void chooseStartMaterial(list.value);
+  }
+});
 function leaveStart() {
   if (shownTab !== null) {
     startDismissed.add(shownTab);
@@ -9962,6 +10202,16 @@ startPage.addEventListener("click", (event) => {
     if (idea === "sticker") {
       input.value = prompt;
       fileInput.click();
+      return;
+    }
+    // The words of an example are the user's to write: they are chosen in the field, so
+    // that no paid answer draws a name that nobody has.
+    const words = wordsToReplace(prompt);
+    if (words) {
+      input.value = prompt;
+      input.dispatchEvent(new Event("input"));
+      input.focus();
+      input.setSelectionRange(words.from, words.to);
       return;
     }
     void send(prompt, []);
@@ -10184,6 +10434,42 @@ addEventListener(
   true,
 );
 
+/** Has the machine cut, score or engrave the selection, on a layer that does so. */
+async function setWork(process: Process) {
+  if (current) {
+    await commit(
+      workEdit(
+        current,
+        stillThere(current, selection),
+        process,
+        freeName(current, processName(process, current, locale)),
+        valuesOfProcess(
+          current,
+          null,
+          process,
+          modulesHere(),
+          library.materials,
+        ),
+      ),
+    );
+  }
+}
+/** Shows where the power and speed of the selection come from: its layer, or the list of the materials. */
+function showWorkLayer(material: boolean) {
+  const layer = current && selectedLayer(current);
+  showPanel("layers");
+  const row = material
+    ? materialSelect
+    : [...layerList.querySelectorAll<HTMLElement>(".layer")].find(
+        (each) => each.dataset.layer === layer,
+      );
+  row?.scrollIntoView({ block: "nearest" });
+  (material
+    ? materialSelect
+    : row?.querySelector<HTMLElement>("select.process")
+  )?.focus();
+}
+
 // A value typed into the inspector: Enter or leaving the field commits it as a step,
 // and a value that the field doesn't take says why.
 inspector.addEventListener("change", (event) => {
@@ -10201,6 +10487,24 @@ inspector.addEventListener("change", (event) => {
     passChange(passInput);
     return;
   }
+  // What the machine does with the selection, which goes onto the layer that does it.
+  if (input.name === "work") {
+    void setWork(input.value as Process);
+    return;
+  }
+  // The machine of the artboard, or of the plate shown, and the material that lies on it.
+  if (input.name === "machine") {
+    void commit(
+      input.value.startsWith("plate-")
+        ? plateActionEdit(current, plateShown, input.value)
+        : actionEdit(current, input.value, measure, settings.machines),
+    );
+    return;
+  }
+  if (input.name === "sheet-material") {
+    chooseMaterial(input.value);
+    return;
+  }
   // The way of engraving a picture, chosen in its pop-up button.
   if (input.name === "raster-mode") {
     engraveMode(current, input.value);
@@ -10212,6 +10516,20 @@ inspector.addEventListener("change", (event) => {
       input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
     if (name) {
       commitParameter(input, parameterEdit(current, name, input.value));
+    }
+    return;
+  }
+  // Its name, which every formula with it takes over.
+  if (input.name === "parameter-rename") {
+    const name =
+      input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
+    const to = input.value.trim();
+    if (name) {
+      const edit = renameParameterEdit(current, name, to);
+      if (edit && typeof edit !== "string") {
+        inspectorRedraw.renamed(name, to);
+      }
+      commitParameter(input, edit);
     }
     return;
   }
@@ -10260,6 +10578,15 @@ inspector.addEventListener("change", (event) => {
   }
   if (input.name === "round-radius") {
     roundRadius = input.value;
+    return;
+  }
+  // So does the space of a nesting, which says at once where the kerf needs more.
+  if (input.name.startsWith("nest-")) {
+    nestSpace = {
+      ...nestSpace,
+      [input.name.slice("nest-".length)]: input.value,
+    };
+    repaint();
     return;
   }
   // So do the numbers of a repeat.
@@ -10996,7 +11323,7 @@ async function run(command: MenuCommand) {
       void window.app.project("reopen-tab");
       return;
     case "import":
-      void window.app.project("import");
+      await comingIn(() => window.app.project("import"));
       return;
     case "shortcuts":
       openShortcuts();
@@ -11600,7 +11927,7 @@ function canvasMenuState(
         : undefined,
     texts: selected.some((id) => shown.objects[id]?.kind === "text"),
     peelable:
-      shown.artboard.machine === "c1" &&
+      machineOf(shown.artboard)?.id === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
     inlay: inlayShapes(shown, selected).length > 0,
     editable:
@@ -11907,7 +12234,9 @@ inspector.addEventListener("click", (event) => {
   );
   if (act && current) {
     const what = act.dataset.act as string;
-    if (what.startsWith("pass:")) {
+    if (what === "work:layer" || what === "work:material") {
+      showWorkLayer(what === "work:material");
+    } else if (what.startsWith("pass:")) {
       void passClick(what);
     } else if (what.startsWith("parameter:")) {
       changeParameter(what, act);
@@ -12312,24 +12641,12 @@ inspector.addEventListener("click", (event) => {
         repaint();
       }
     } else if (what === "trace:colors") {
-      // The picture in six colours, each a drawing above it, as a color cutter takes them.
-      const id = stillThere(current, selection)[0] as string;
-      void pictureStep(
-        id,
-        async (shown, picture) =>
-          colorTracedEdit(
-            shown,
-            id,
-            await pictureJobs({ kind: "colors", picture, count: 6 }),
-            text("inspector.tracedOf", { name: picture.name }),
-          ),
-        (made) => {
-          selection = made.ids;
-        },
-        () => {
-          act.title = text("inspector.traceColorsNothing");
-          act.setAttribute("aria-invalid", "true");
-        },
+      // The picture in its colours, each a drawing above it, as a color cutter takes them:
+      // the sheet shows them first, and how many there are.
+      openVectorSheet(
+        stillThere(current, selection)[0] as string,
+        null,
+        "colors",
       );
     } else if (what === "depth" || what === "depth:local") {
       void makeDepth("local");
@@ -12729,7 +13046,12 @@ async function keepOwnMachines(
 function applySettings(next: Settings) {
   // Other modules show in the layers panel at once, as the chat or the sheet chose them.
   const modulesBefore = JSON.stringify(modulesOf(settings));
+  const cellBefore = settings.bedCell;
   settings = next;
+  // The check looks for the parts that fall through a cell as wide as it is now.
+  if (current && next.bedCell !== cellBefore) {
+    showCheck(current);
+  }
   if (current && JSON.stringify(modulesOf(next)) !== modulesBefore) {
     showLayers(current);
   }
@@ -12752,6 +13074,7 @@ function applySettings(next: Settings) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
       showKeysSection();
+      showGroups();
     }
     if (testsShown()) {
       showTests();
@@ -12873,6 +13196,10 @@ const styleReferenceButton = document.querySelector(
   "#style-reference",
 ) as HTMLButtonElement;
 const styleMenu = document.querySelector("#style-menu") as HTMLElement;
+const chatOptionsButton = document.querySelector(
+  "#chat-options-open",
+) as HTMLButtonElement;
+const chatOptions = document.querySelector("#chat-options") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
 // What is left of the limits of the plan of the agent chosen, under the models, as the
 // agents told them last: anew after each turn, and from the files of Codex as it opens.
@@ -12899,7 +13226,13 @@ window.app.onAgentLimits((limits) => {
 readLimits();
 // A window that starts anew shows all of it left, once its time came.
 setInterval(showLimits, 60_000);
+/** Whose words a message is, which a screen reader says before it and the page doesn't show. */
+function nameSpeakers() {
+  messages.style.setProperty("--you", JSON.stringify(text("chat.you")));
+  messages.style.setProperty("--agent", JSON.stringify(text("chat.answer")));
+}
 function showChatModels() {
+  nameSpeakers();
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
   chatEffortSelect.innerHTML = chatEffortOptions(settings, locale);
@@ -12913,6 +13246,15 @@ function showChatModels() {
     String(settings.pictureClear),
   );
   showStyleReference();
+  // The one button says what is chosen behind it.
+  const chosen = (list: HTMLSelectElement) =>
+    list.selectedOptions[0]?.textContent ?? "";
+  const words = chatOptionsButton.querySelectorAll("span");
+  (words[0] as HTMLElement).textContent =
+    `${chosen(chatModelSelect)} · ${chosen(chatEffortSelect)}`;
+  (words[1] as HTMLElement).textContent = pictures
+    ? chosen(pictureStyleSelect)
+    : text("chat.noPictures");
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
   ) as HTMLElement | null;
@@ -12963,7 +13305,24 @@ styleReferenceButton.addEventListener("click", () => {
   const box = styleReferenceButton.getBoundingClientRect();
   styleMenu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 268))}px`;
   styleMenu.style.bottom = `${Math.max(8, innerHeight - box.top + 6)}px`;
-  styleMenu.showPopover();
+  // From its button within the options, which stay open behind it.
+  styleMenu.showPopover({ source: styleReferenceButton });
+});
+// The options of the chat over their button, as wide as the chat.
+chatOptions.addEventListener("beforetoggle", (event) => {
+  if ((event as ToggleEvent).newState === "open") {
+    const box = chatOptionsButton.getBoundingClientRect();
+    chatOptions.style.left = `${box.left}px`;
+    chatOptions.style.width = `${box.width}px`;
+    chatOptions.style.bottom = `${innerHeight - box.top + 6}px`;
+  }
+});
+chatOptions.addEventListener("toggle", () => {
+  const open = chatOptions.matches(":popover-open");
+  chatOptionsButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    chatModelSelect.focus();
+  }
 });
 styleMenu.addEventListener("toggle", () => {
   styleReferenceButton.setAttribute(
@@ -12995,10 +13354,10 @@ void window.app.chatModels().then((listed) => {
 });
 function openSettings() {
   settingsForm.innerHTML = settingsHtml(settings, locale);
-  void showMcpClients();
-  void showProviderKeys();
+  void Promise.all([showMcpClients(), showProviderKeys()]).then(showGroups);
   if (!settingsSheet.open) {
     settingsSheet.showModal();
+    openSettingsGroups();
   }
 }
 /** Lists the MCP clients again, with the one just allowed or the name refused. */
@@ -13140,7 +13499,13 @@ function showSetup() {
   );
   const step =
     document.activeElement?.closest<HTMLElement>("[data-agent]")?.dataset.agent;
-  form.innerHTML = setupSheetHtml(settings, setupAgents, locale, setups);
+  form.innerHTML = setupSheetHtml(
+    settings,
+    setupAgents,
+    locale,
+    setups,
+    startMaterialHtml(),
+  );
   // The field or the button that had the focus has it again; the one that starts where
   // an agent got ready meanwhile, whose button went.
   if (focused) {
@@ -13219,6 +13584,10 @@ function finishSetup() {
 }
 setupForm.addEventListener("change", (event) => {
   const field = event.target as HTMLSelectElement;
+  if (field.name === "start-material") {
+    void chooseStartMaterial(field.value);
+    return;
+  }
   void window.app.setSettings({ [field.name]: field.value });
 });
 setupForm.addEventListener("click", (event) => {
@@ -13309,6 +13678,9 @@ settingsForm.addEventListener("change", async (event) => {
     );
     if (made.operations.length > 0) {
       await commit(made);
+    }
+    if (kind === "cut") {
+      await offerKerf();
     }
   }
   control.setAttribute("aria-invalid", String(refused.length > 0));
@@ -13491,10 +13863,9 @@ function showLayers(shown: Document, stepped = false) {
   }
 }
 /**
- * What the material picker and the list of the layers show, as written last; the rows
+ * What the list of the layers shows, as written last; the rows
  * null since a part of a tree opened or closed, until a step asks for them.
  */
-let shownPicker = "";
 let shownRows: string | null = "";
 /** The document whose rows the list of the layers shows. */
 let rowsDocument: Document | undefined;
@@ -13659,6 +14030,13 @@ layersPanel.addEventListener("scroll", () => {
   cancelAnimationFrame(treeScrolled);
   treeScrolled = requestAnimationFrame(closeFarTreeParts);
 });
+followTreeKeys(layerList, {
+  open: (rest) => {
+    if (openTreePart(rest)) {
+      treeWrittenAgain();
+    }
+  },
+});
 /** Marks the selection in the tree of the objects, without drawing it again. */
 function markTree(selected: readonly string[]) {
   // The same selection in the same rows is marked already.
@@ -13669,6 +14047,7 @@ function markTree(selected: readonly string[]) {
   ) {
     return;
   }
+  const written = marked.written !== treeMarked.written;
   treeMarked = marked;
   // The first drawing comes before the panel's constant, so it asks the page.
   const tree = document.querySelector("#layers") as HTMLElement;
@@ -13690,6 +14069,7 @@ function markTree(selected: readonly string[]) {
       mark(node, whole.has(node.dataset.group as string));
     }
   }
+  tendTrees(tree, written);
 }
 function layerIdOf(target: EventTarget | null): string | null {
   return (
@@ -13777,6 +14157,7 @@ layerList.addEventListener("change", (event) => {
     );
     if (!patch) {
       select.setAttribute("aria-invalid", "true");
+      select.title = text("refused.c1");
       return;
     }
     void commit(layerPatchEdit(current, id, patch));
@@ -13819,7 +14200,7 @@ layerList.addEventListener("change", (event) => {
         modulesHere(),
         library.materials,
       ),
-    );
+    ).then(offerKerf);
     return;
   }
   // How the knife of the C1 cuts the layer: empty, as the material says.
@@ -13836,6 +14217,9 @@ layerList.addEventListener("change", (event) => {
     const typed = select.value.trim() === "" ? 0 : parseMm(select.value);
     if (typed === null || typed < 0 || typed > MAX_KERF) {
       select.setAttribute("aria-invalid", "true");
+      select.title = text("refused.kerf", {
+        most: formatNumber(locale, String(MAX_KERF)),
+      });
       return;
     }
     void commit(
@@ -13850,22 +14234,28 @@ layerList.addEventListener("change", (event) => {
     return;
   }
   // With what the drawing's material says for the process, never the values of the one before.
-  if (current && id && select.dataset.act === "process") {
-    const process = select.value as Document["layers"][number]["process"];
-    void commit(
-      layerPatchEdit(current, id, {
-        process,
-        ...valuesOfProcess(
-          current,
-          current.layers.find((layer) => layer.id === id) ?? null,
-          process,
-          modulesHere(),
-          library.materials,
-        ),
-      }),
-    );
+  if (id && select.dataset.act === "process") {
+    setLayerProcess(id, select.value as Process);
   }
 });
+/** Has the machine do something else with a layer, with the values of the material for it. */
+function setLayerProcess(id: Id, process: Process) {
+  if (!current) {
+    return;
+  }
+  void commit(
+    layerPatchEdit(current, id, {
+      process,
+      ...valuesOfProcess(
+        current,
+        current.layers.find((layer) => layer.id === id) ?? null,
+        process,
+        modulesHere(),
+        library.materials,
+      ),
+    }),
+  );
+}
 // A series of names of the selection: a sheet takes the names, or a table such as a
 // CSV, the text of the design that each column goes into, and how a name fits; what
 // becomes of the names shows before anything is made. Each name then makes a copy,
@@ -14129,7 +14519,7 @@ function orderNow(): Order | string {
 const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
   const order = orderNow();
   orderSummary.innerHTML = current
-    ? orderSummaryHtml(order, current, locale)
+    ? orderSummaryHtml(order, current, locale, settings.currency)
     : "";
   // The note of what was saved stays: a preview drawn anew, as when the field gives
   // its focus to the button or the document changes, says nothing of new files.
@@ -14542,7 +14932,7 @@ document.addEventListener(
  */
 function showMaterialPickers() {
   for (const picker of document.querySelectorAll<HTMLSelectElement>(
-    "dialog[open] select[data-picker]:not(#laser-form select)",
+    ":is(dialog[open], #start-page) select[data-picker]:not(#laser-form select)",
   )) {
     const before = picker.value;
     picker.innerHTML = materialOptionsHtml(
@@ -14768,7 +15158,8 @@ function openCellPresetSheet() {
 }
 /**
  * Keeps the kerf of the slot that holds the tab tight as the kerf of the material that
- * the selected kerf test tests, in the library, for every project.
+ * the selected kerf test tests, on the module of the X1 that cut it, in the library, for
+ * every project.
  */
 async function keepTestKerf(kerf: number) {
   const selected = current
@@ -14778,22 +15169,19 @@ async function keepTestKerf(kerf: number) {
     current && selected
       ? testMaterial(current, selected.test, library.materials, locale).material
       : null;
-  if (!material) {
+  if (!(current && selected && material)) {
     return;
   }
   // Where the slot of no kerf fits, the cut is too fine to make up for: the material
-  // keeps none. Either way the kerf is measured now.
-  const { kerf: _before, ...rest } = material;
+  // keeps none. Either way the kerf is measured now, for the module that cut the test.
+  const module = kerfTestModule(current, selected.group, modulesHere());
   const kept = await keepMaterial(
-    window.app.saveMaterial({
-      ...rest,
-      ...(kerf > 0 ? { kerf } : {}),
-      kerfMeasured: true,
-    }),
+    window.app.saveMaterial(withMaterialKerf(material, kerf, module)),
   );
   if (kept) {
     canvasStatus.textContent = text("test.kerfKept", {
       material: material.name[locale],
+      module: MODULE_NAMES[module],
       kerf: `${formatNumber(locale, kerf)} mm`,
     });
     repaint();
@@ -14810,7 +15198,9 @@ async function keepTestKerf(kerf: number) {
  * where `ask`; whether it did.
  */
 async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
-  const offer = current ? kerfOffer(current, material, locale) : null;
+  const offer = current
+    ? kerfOffer(current, material, locale, modulesHere())
+    : null;
   if (
     !offer ||
     (ask &&
@@ -14832,6 +15222,19 @@ async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
   return done;
 }
 /**
+ * Asks to bring the boxes and the kits to the kerf that the user measured for the module
+ * that cuts them now, as after another module was chosen: their joints made up for that
+ * of the one before.
+ */
+async function offerKerf() {
+  const material = current
+    ? chosenMaterial(current, library.materials, locale)?.material
+    : null;
+  if (material) {
+    await applyKerf(material, true);
+  }
+}
+/**
  * Apply to the design: the measured kerf of the material that the selected kerf test
  * tests, at once as its button says it; or, from the commands, that of the drawing's
  * material after the question, and why nothing changes where nothing does.
@@ -14851,7 +15254,10 @@ async function applyMaterialKerf(from: "test" | "drawing") {
         ? testMaterial(current, selected.test, library.materials, locale)
             .material
         : null;
-  if (from === "drawing" && !(material && kerfOffer(current, material))) {
+  if (
+    from === "drawing" &&
+    !(material && kerfOffer(current, material, locale, modulesHere()))
+  ) {
     tell(text("kerfApply.none"), text("kerfApply.noneDetail"));
     return;
   }
@@ -15283,10 +15689,14 @@ function frameOf(boxes: readonly Box[]): Box | null {
   if (boxes.length === 0) {
     return null;
   }
-  const x = Math.min(...boxes.map((box) => box.x));
-  const y = Math.min(...boxes.map((box) => box.y));
-  const right = Math.max(...boxes.map((box) => box.x + box.width));
-  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  // Not spread into Math.min, which throws from some 120,000 boxes on.
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const box of boxes) {
+    x = Math.min(x, box.x);
+    y = Math.min(y, box.y);
+    right = Math.max(right, box.x + box.width);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
   return { x, y, width: right - x, height: bottom - y };
 }
 /** The frame of the selection as worked out last, for the document and the selection it is of. */
@@ -15324,6 +15734,7 @@ function handleOf(frame: Box, point: [number, number], shown: View) {
     point,
     (5 * ratio) / shown.scale,
     (ROTATE_GAP * ratio) / shown.scale,
+    (SIDE_WITH_HANDLE * ratio) / shown.scale,
   );
 }
 /** CanvasKit moves the points of a path, so that a scale goes into the path itself. */
@@ -15501,6 +15912,8 @@ async function showAdjusted(id: string, raster: Raster) {
   adjustBusy = false;
 }
 let repeatFields: RepeatFields = DEFAULT_REPEAT;
+/** The space that the nestings of the window keep, as typed last. */
+let nestSpace: NestSpace = DEFAULT_NEST_SPACE;
 /** The geometry that CanvasKit does, its results with their holes kept as holes. */
 const geometry: Geometry = kitGeometry(kit);
 
@@ -15711,11 +16124,16 @@ async function combine(op: BooleanOp) {
 function showCheck(shown: Document) {
   checked = shown;
   checkButton.dataset.checking = "";
-  checkSoon(shown, settings.machines, (found, accepted) => {
-    if (checked === shown) {
-      showFindings(shown, found, accepted);
-    }
-  });
+  checkSoon(
+    shown,
+    settings.machines,
+    (found, accepted) => {
+      if (checked === shown) {
+        showFindings(shown, found, accepted);
+      }
+    },
+    settings.bedCell,
+  );
 }
 function showFindings(shown: Document, found: Finding[], accepted = 0) {
   findings = found;
@@ -15749,7 +16167,7 @@ function drawCheckList(shown: Document) {
     text,
     locale,
     checkState,
-  );
+  ).concat(jobHtml(shown, locale));
   if (held >= 0) {
     (
       buttons()
@@ -15812,6 +16230,11 @@ checkList.addEventListener("click", (event) => {
   // What stood shows again; a finding stands, which the check lists no more.
   if (target.closest("[data-restore]")) {
     void commit(restoreEdit(shown));
+    return;
+  }
+  if (target.closest("[data-material]")) {
+    closeCheck();
+    showWorkLayer(true);
     return;
   }
   const accept = target.closest<HTMLElement>("[data-accept]");
@@ -16063,7 +16486,8 @@ layerList.addEventListener("dblclick", (event) => {
   const field = document.createElement("input");
   field.type = "text";
   field.className = "rename";
-  field.value = name.textContent ?? "";
+  const was = name.textContent ?? "";
+  field.value = was;
   field.setAttribute("aria-label", text("tree.rename"));
   name.replaceWith(field);
   field.focus();
@@ -16076,11 +16500,13 @@ layerList.addEventListener("dblclick", (event) => {
     if (done || !current || currentTab !== tab) {
       return;
     }
-    const edit = keep
-      ? renameEdit(current, id, field.value, (taken) =>
-          text("tree.taken", { name: taken }),
-        )
-      : null;
+    // What the row shows of an object without a name of its own is no name yet.
+    const edit =
+      keep && field.value !== was
+        ? renameEdit(current, id, field.value, (taken) =>
+            text("tree.taken", { name: taken }),
+          )
+        : null;
     if (typeof edit === "string") {
       field.setAttribute("aria-invalid", "true");
       field.title = edit;
@@ -17654,12 +18080,45 @@ document.addEventListener(
   },
   true,
 );
+/** How much of the plate shown the canvas shows, in mm; the whole plate where it shows none of it. */
+function visibleSheet(shown: Document): { width: number; height: number } {
+  const [left, top] = plateShownCorner();
+  const { width, height } = plateArtboard(shown, plateShown);
+  if (!view) {
+    return { width, height };
+  }
+  const room = insets();
+  const along = (from: number, to: number, start: number, size: number) =>
+    Math.min(to, start + size) - Math.max(from, start);
+  const { scale, offsetX, offsetY } = view;
+  const across = along(
+    (room.left - offsetX) / scale,
+    (canvas.width - room.right - offsetX) / scale,
+    left,
+    width,
+  );
+  const down = along(
+    (room.top - offsetY) / scale,
+    (canvas.height - room.bottom - offsetY) / scale,
+    top,
+    height,
+  );
+  return across > 0 && down > 0
+    ? { width: across, height: down }
+    : { width, height };
+}
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {
   if (!current) {
     return;
   }
-  const edit = newTextEdit(current, at, text("textTool.default"), outline);
+  const edit = newTextEdit(
+    current,
+    at,
+    text("textTool.default"),
+    outline,
+    newTextSize(current, at, visibleSheet(current)),
+  );
   const added = edit?.operations[0];
   if (!(edit && added?.type === "add-object")) {
     return;
@@ -17774,7 +18233,12 @@ const kerfForm = document.querySelector("#kerf-form") as HTMLFormElement;
 function showKerfSummary() {
   (kerfForm.querySelector(".grid-summary") as HTMLElement).textContent =
     kerfTestSummary(
-      readKerfTestSheet(formValues(kerfForm), locale, library.materials),
+      readKerfTestSheet(
+        formValues(kerfForm),
+        locale,
+        library.materials,
+        modulesHere(),
+      ),
       locale,
     );
 }
@@ -17805,9 +18269,9 @@ const vectorAutomatic = () =>
 /** Whether the picture says itself what is dark. */
 const saysItself = () =>
   vectorAutomatic().getAttribute("aria-pressed") === "true";
-/** Shows a threshold on the slider and beside it. */
-function showVectorThreshold(value: number) {
-  const slider = vectorForm.elements.namedItem("threshold") as HTMLInputElement;
+/** Shows a value on a slider of the sheet and beside it: the threshold, or how many colours. */
+function showVectorThreshold(value: number, name = "threshold") {
+  const slider = vectorForm.elements.namedItem(name) as HTMLInputElement;
   slider.value = String(value);
   (slider.nextElementSibling as HTMLOutputElement).value = slider.value;
 }
@@ -17828,6 +18292,10 @@ const showVectorPreview = oneAtATime(async () => {
   refusal.hidden = !wrong;
   refusal.textContent = wrong ? choice : "";
   if (wrong) {
+    return;
+  }
+  if (choice.mode === "colors") {
+    await showVectorColors(picture, choice);
     return;
   }
   const prepared = choice.prepare !== "none";
@@ -17860,13 +18328,51 @@ const showVectorPreview = oneAtATime(async () => {
     ? vectorSizeText(made.d, locale)
     : text("vectorize.nothing");
 });
-function openVectorSheet(id: string, threshold: number | null) {
+/** The areas of each colour over the picture as the sheet asks for them, with their swatches. */
+async function showVectorColors(picture: Picture, choice: ColorsChoice) {
+  const size = vectorForm.querySelector(".vector-size") as HTMLElement;
+  const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
+  preview.hidden = false;
+  size.textContent = text("vectorize.previewing");
+  const made = await pictureJobs({
+    kind: "colors",
+    picture: { ...picture, transform: [1, 0, 0, 1, 0, 0] },
+    count: choice.colors,
+    speck: choice.speck,
+  });
+  if (!preview.isConnected || !vectorSheet.open) {
+    return;
+  }
+  (preview.lastElementChild as Element).outerHTML = colorsPreviewSvg(
+    made,
+    picture.width,
+    picture.height,
+  );
+  (vectorForm.querySelector(".vector-swatches") as HTMLElement).innerHTML =
+    swatchesHtml(made);
+  size.textContent =
+    made.length > 0
+      ? colorsSizeText(made, locale)
+      : text("inspector.traceColorsNothing");
+}
+/** Only the rows of the sheet that the result chosen takes. */
+function showVectorRows() {
+  const { value } = vectorForm.elements.namedItem("mode") as HTMLSelectElement;
+  for (const row of vectorForm.querySelectorAll<HTMLElement>("[data-row]")) {
+    row.hidden = !rowShows(row.dataset.row, value);
+  }
+}
+function openVectorSheet(
+  id: string,
+  threshold: number | null,
+  result: VectorResult = "outline",
+) {
   const picture = current?.objects[id];
   if (picture?.kind !== "image") {
     return;
   }
   vectorPicture = id;
-  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
+  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale, result);
   const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
   preview.style.aspectRatio = `${picture.width} / ${picture.height}`;
   preview.style.setProperty("--shape", `${picture.width / picture.height}`);
@@ -17880,6 +18386,10 @@ vectorForm.addEventListener("input", (event) => {
   if (field.name === "threshold") {
     showVectorThreshold(Number(field.value));
     vectorAutomatic().setAttribute("aria-pressed", "false");
+  } else if (field.name === "colors") {
+    showVectorThreshold(Number(field.value), "colors");
+  } else if (field.name === "mode") {
+    showVectorRows();
   }
   if (field.name !== "keepPicture" && field.name !== "svg") {
     void showVectorPreview();
@@ -17915,6 +18425,38 @@ vectorForm.addEventListener("submit", (event) => {
     return;
   }
   vectorBusy(true);
+  if (choice.mode === "colors") {
+    const id = vectorPicture;
+    void pictureStep(
+      id,
+      async (shown, picture) =>
+        colorTracedEdit(
+          shown,
+          id,
+          await pictureJobs({
+            kind: "colors",
+            picture,
+            count: choice.colors,
+            speck: choice.speck,
+          }),
+          text("inspector.tracedOf", { name: picture.name }),
+          choice.keepPicture,
+        ),
+      (made) => {
+        vectorSheet.close();
+        selection = made.ids;
+      },
+      () => {
+        refusal.textContent = text("inspector.traceColorsNothing");
+        refusal.hidden = false;
+      },
+    )
+      .finally(() => vectorBusy(false))
+      .then((made) =>
+        made && choice.svg ? window.app.exportSelection(made.ids) : undefined,
+      );
+    return;
+  }
   if (choice.prepare !== "none") {
     // ISNet makes the silhouette here, the model of line drawings the line drawing, and
     // the drawing follows in the same step; the chat's picture model makes them only
@@ -18594,6 +19136,7 @@ async function openKerfSheet() {
     locale,
     library.materials,
     drawingMaterial(),
+    modulesHere(),
   );
   showKerfSummary();
   if (!kerfSheet.open) {
@@ -18617,6 +19160,7 @@ function kerfMade(): TestMade {
     formValues(kerfForm),
     locale,
     library.materials,
+    modulesHere(),
   );
   return typeof read === "string"
     ? read
@@ -20809,6 +21353,7 @@ function inlayChoice(): Inlay | string {
     { round: inlaySwitch("round"), numbers: inlaySwitch("numbers") },
     inlayMaterials(library.materials),
     locale,
+    modulesHere(),
   );
 }
 /**
@@ -20922,6 +21467,7 @@ async function openInlaySheet() {
     { base: start?.base.id ?? "", insert: start?.insert.id ?? "" },
     inlayShapes(current, inlayIds).length,
     locale,
+    modulesHere().cut,
   );
   inlaySheet.showModal();
   inlayForm.querySelector<HTMLSelectElement>('select[name="insert"]')?.focus();
@@ -20940,6 +21486,7 @@ inlayForm.addEventListener("change", (event) => {
     ).value = kerfField(
       library.materials.find((each) => each.id === field.value),
       locale,
+      modulesHere().cut,
     );
   }
 });
@@ -21728,7 +22275,7 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
       input.type === "checkbox" ? input.checked : input.value;
   }
   const size = readBoxSheet(values, locale);
-  const layer = topOpenLayer(current);
+  const layer = openCutLayer(current);
   let made: ReturnType<typeof boxEdit> | string;
   try {
     made =
@@ -21740,6 +22287,7 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
               x: boxAt[0],
               y: boxAt[1],
               layer: layer.id,
+              words: boxWords(locale),
             });
   } catch {
     // Only its numbers make no box.
@@ -21827,7 +22375,7 @@ async function topperMade(): Promise<
   if (!current) {
     return null;
   }
-  const layer = topOpenLayer(current);
+  const layer = openCutLayer(current);
   if (!layer) {
     return text("icons.locked");
   }
@@ -21884,11 +22432,12 @@ function sheetThickness(document: Document): number {
     3
   );
 }
-/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet draws on, else its material's. */
+/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet cuts on, else its material's. */
 function sheetKerf(document: Document): number | undefined {
+  const material = chosenMaterial(document, library.materials)?.material;
   return (
-    topOpenLayer(document)?.kerf ??
-    chosenMaterial(document, library.materials)?.material?.kerf
+    openCutLayer(document)?.kerf ??
+    (material ? kerfToStart(material, modulesHere().cut) : undefined)
   );
 }
 /** The ids of the members of a group as a document has them. */
@@ -21998,7 +22547,7 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
         group: changing,
       };
     }
-    const layer = topOpenLayer(current);
+    const layer = openCutLayer(current);
     if (!layer) {
       return text("icons.locked");
     }
@@ -22141,8 +22690,10 @@ async function openSlotsSheet() {
     return;
   }
   slotsObjects = objects;
+  const thickness = sheetThickness(current);
   slotsForm.innerHTML = generators.slotsSheetHtml(locale, {
-    thickness: sheetThickness(current),
+    thickness,
+    from: generators.slotWidthOf(current, objects, thickness),
   });
   slotsSheet.showModal();
   slotsForm.querySelector<HTMLInputElement>('input[name="scale"]')?.focus();
@@ -22164,7 +22715,7 @@ function slotsMade(): Edit | string | null {
     return wanted;
   }
   try {
-    return generators.keepSlotsEdit(current, slotsObjects, wanted);
+    return generators.bringSlotsEdit(current, slotsObjects, wanted);
   } catch (error) {
     return refusalWords(error, locale);
   }

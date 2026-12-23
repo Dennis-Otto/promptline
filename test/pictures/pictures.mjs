@@ -31,6 +31,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
+import { tokens } from "../e2e-small-parts.mjs";
+import { shadowedBed } from "../e2e-sure-photo.mjs";
 import {
   bedPicture,
   birdhouseFile,
@@ -109,6 +111,7 @@ async function launch(
     env: {
       ...process.env,
       PROMPTLINE_USER_DATA: data,
+      PROMPTLINE_NO_DEVICE_SEARCH: "1",
       PROMPTLINE_DEMO_SYNC: sync,
       // The time under each answer, which the pictures would otherwise measure anew.
       PROMPTLINE_TASK_MS: "38000",
@@ -680,6 +683,18 @@ async function open3d({ page }) {
   await page.waitForTimeout(500);
 }
 
+/** The chest of clear acrylic in the 3D view: one sees through its front into it. */
+async function acrylic(stage) {
+  const { page } = stage;
+  await draw(stage, "box");
+  await draw(stage, "assembled");
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "acrylic-3");
+  await page.locator('[data-panel="chat"]').click();
+  await open3d(stage);
+  await still(stage, "acrylic", await sheetBox(page, "#model-sheet"));
+}
+
 /**
  * A hand on the 3D view: `turn` drags the model so many pixels to the right and down
  * from where the hand took it, which moves it with the right button, and `letGo`
@@ -904,6 +919,34 @@ async function guide(stage) {
   });
 }
 
+/** The editor of a guide whose design changed since, which says so and has the button that updates it. */
+async function guideUpdate(stage) {
+  const { page } = stage;
+  await draw(stage, "lock");
+  await draw(stage, "guide");
+  const card = page.locator("#messages .download-edit").last();
+  await page.evaluate(
+    async (file) => {
+      const { source } = await window.app.guideRead(file);
+      const [id] = source.parts[0].objects;
+      const { objects } = await window.app.document();
+      const [a, b, c, d, e, f] = objects[id].transform;
+      await window.app.edit("A larger part", [
+        {
+          type: "update-object",
+          id,
+          patch: { transform: [a * 1.05, b, c, d, e, f] },
+        },
+      ]);
+    },
+    await card.getAttribute("data-file"),
+  );
+  await card.click();
+  await page.locator("#guide-editor .guide-edit-outdated").waitFor();
+  await page.evaluate(() => document.activeElement.blur());
+  await still(stage, "guide-update");
+}
+
 /** The list of what the check found in a gearbox, with the ring round one place. */
 async function check(stage) {
   const { page } = stage;
@@ -915,6 +958,234 @@ async function check(stage) {
   // Back from the place that it shows, for more of both wheels.
   await wheel(page, [516, 330], 4);
   await still(stage, "check");
+}
+
+/** A crate of four boards drawn for a thicker one: the check names its slots, with the button that brings them to it. */
+async function slots(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "plywood-3");
+  await page.evaluate(async () => {
+    const { layers } = await window.app.document();
+    const cuts = layers.find((layer) => layer.process === "cut");
+    // Two slots of 3.7 mm in each board of 160 × 60 mm, half as deep as it is high.
+    const boards = [
+      ["Board A", 30, 30, false],
+      ["Board B", 30, 110, false],
+      ["Board C", 220, 30, true],
+      ["Board D", 220, 110, true],
+    ];
+    const notch = (x, open, bottom) =>
+      `H${x - 1.85} V${bottom} H${x + 1.85} V${open}`;
+    await window.app.edit("A crate for a thicker board", [
+      { type: "set-artboard", artboard: { width: 420, height: 210 } },
+      ...boards.map(([name, x, y, below], at) => ({
+        type: "add-object",
+        layer: cuts.id,
+        index: at,
+        object: {
+          id: `board-${at}`,
+          kind: "path",
+          name,
+          transform: below ? [1, 0, 0, -1, x, y + 60] : [1, 0, 0, 1, x, y],
+          style: { fill: null, stroke: "#e03131", strokeWidth: 0.4 },
+          process: null,
+          d: `M0 0 ${notch(40, 0, 30)} ${notch(120, 0, 30)} H160 V60 H0 Z`,
+        },
+      })),
+    ]);
+    await window.app.assemble();
+  });
+  await fit(page);
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "warning",
+  );
+  await page.locator("#check").click();
+  await page.locator("#check-list .fix").waitFor();
+  await page.mouse.move(2, 2);
+  await still(stage, "slots");
+}
+
+/** The sheet of a kerf test cut by the diode, its comb and its tab on the canvas before they are added. */
+async function kerfTest(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "plywood-3");
+  // A sheet little larger than the test, so that its numbers can be read.
+  await page.evaluate(() =>
+    window.app.edit("A rest of plywood", [
+      {
+        type: "set-artboard",
+        artboard: { width: 140, height: 80, machine: "x1" },
+      },
+    ]),
+  );
+  await fit(page);
+  await page.locator('#tools [data-command="add"]').click();
+  await page.locator('#add-menu [data-add="kerf-test"]').click();
+  await page.locator("#kerf-sheet[open]").waitFor();
+  await page.selectOption('#kerf-form [name="module"]', "20@blue");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.previewing === "true",
+  );
+  await page.waitForTimeout(700);
+  await still(stage, "kerf-test");
+}
+
+/** Tokens to cut, two of which fall through the honeycomb: the check names them, with its button that holds them. */
+async function smallParts(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.evaluate(() => window.app.setSettings({ bedCell: 8 }));
+  const layer = await page.evaluate(async () => {
+    await window.app.edit("The plate", [
+      {
+        type: "set-artboard",
+        artboard: { width: 135, height: 70, machine: "x1" },
+      },
+    ]);
+    const { layers } = await window.app.document();
+    return layers.find((each) => each.process === "cut").id;
+  });
+  await page.evaluate(
+    (operations) => window.app.edit("Tokens", operations),
+    tokens(layer),
+  );
+  await fit(page);
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "warning",
+  );
+  await page.locator("#check").click();
+  await page.locator("#check-list .fix").waitFor();
+  await page.mouse.move(2, 2);
+  await still(stage, "small-parts");
+}
+
+/** A picture traced in colours: the sheet with each colour over it before anything is drawn. */
+async function traceColours(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  // A badge drawn by the page: a sun behind two ridges, on paper.
+  const src = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [900, 600];
+    const context = canvas.getContext("2d");
+    const shape = (colour, points) => {
+      context.fillStyle = colour;
+      context.beginPath();
+      for (const [x, y] of points) {
+        context.lineTo(x, y);
+      }
+      context.fill();
+    };
+    context.fillStyle = "#fbfaf7";
+    context.fillRect(0, 0, 900, 600);
+    context.fillStyle = "#f2a541";
+    context.beginPath();
+    context.arc(470, 210, 110, 0, 2 * Math.PI);
+    context.fill();
+    shape("#6c8ebf", [
+      [90, 470],
+      [300, 150],
+      [420, 330],
+      [560, 190],
+      [810, 470],
+    ]);
+    shape("#ffffff", [
+      [300, 150],
+      [350, 225],
+      [318, 212],
+      [296, 238],
+      [262, 208],
+    ]);
+    shape("#2f4b7c", [
+      [90, 500],
+      [250, 330],
+      [400, 450],
+      [600, 300],
+      [810, 500],
+    ]);
+    shape("#2d6a4f", [
+      [90, 540],
+      [90, 480],
+      [330, 440],
+      [560, 480],
+      [810, 450],
+      [810, 540],
+    ]);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(async (src) => {
+    const { layers } = await window.app.document();
+    await window.app.edit("A badge", [
+      {
+        type: "add-object",
+        layer: layers[0].id,
+        index: 0,
+        object: {
+          id: "badge",
+          kind: "image",
+          name: "Badge",
+          transform: [1, 0, 0, 1, 40, 40],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 90,
+          height: 60,
+          src,
+        },
+      },
+    ]);
+  }, src);
+  await fit(page);
+  await page.locator('[data-panel="layers"]').click();
+  await page.locator('#layers .node[data-object="badge"]').click();
+  await page.locator('[data-panel="inspector"]').click();
+  await page.$eval('#panel-inspector [data-act="trace:colors"]', (button) =>
+    button.click(),
+  );
+  await page.locator("#vector-sheet .vector-swatches li").nth(3).waitFor();
+  await page.evaluate(() => document.activeElement.blur());
+  await still(stage, "trace-colours");
+}
+
+/** A side of a lamp shade as Illustrator would save it: red outlines, folds in dashes, a blue ring and a star. */
+const LAMP_SHADE = `<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="150mm" viewBox="0 0 340 150" fill="none" stroke-width="0.1">
+  <path d="M10 10 H330 V140 H10 Z" stroke="#ff0000"/>
+  ${[25, 315].map((x) => [30, 75, 120].map((y) => `<circle cx="${x}" cy="${y}" r="3" stroke="#ff0000"/>`).join("")).join("")}
+  <path d="M90 10 V140 M170 10 V140 M250 10 V140" stroke="#000000" stroke-dasharray="4 2"/>
+  ${[130, 210].map((x) => `<circle cx="${x}" cy="75" r="31" stroke="#0000ff"/><path transform="translate(${x} 77)" d="M0 -25 L6 -8 L24 -8 L9.5 3 L15 20 L0 9.5 L-15 20 L-9.5 3 L-24 -8 L-6 -8 Z" fill="#222222"/>`).join("")}
+</svg>`;
+
+/** A lamp shade that came in as an SVG: the card says what is cut, scored and engraved. */
+async function imported(stage) {
+  const { page, app } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.evaluate(() =>
+    window.app.edit("The sheet", [
+      {
+        type: "set-artboard",
+        artboard: { width: 400, height: 260, machine: "x1" },
+      },
+    ]),
+  );
+  const file = path.join(
+    mkdtempSync(path.join(tmpdir(), "import-")),
+    "Lamp shade.svg",
+  );
+  writeFileSync(file, LAMP_SHADE);
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, file);
+  await page.evaluate(() => window.app.project("import"));
+  await page.locator("#import-card .import-row").nth(3).waitFor();
+  await page.locator('[data-panel="layers"]').click();
+  await fit(page);
+  await still(stage, "import");
 }
 
 /** A photo in every raster method on birch, side by side. */
@@ -958,7 +1229,7 @@ async function variants(stage) {
 
 /** Where the O1's scans lie, as xTool Studio keeps them. */
 const STUDIO = mkdtempSync(path.join(tmpdir(), "studio-"));
-/** Key fobs on the board of the O1, each with the print where it lies. */
+/** Key fobs on the board of the O1, each with the print where it lies, then the next ones. */
 async function blanks(stage) {
   const folder = path.join(
     STUDIO,
@@ -975,15 +1246,48 @@ async function blanks(stage) {
   await stage.page.mouse.wheel(0, 158);
   await stage.page.mouse.move(2, 2);
   await still(stage, "blanks", CANVAS);
+  // The next round: six in a row, scanned, and the same step again.
+  await gif(stage, "next-blanks", { clip: CANVAS }, async (frame) => {
+    await frame(2.5);
+    writeFileSync(path.join(folder, "1.jpeg"), await boardScan(stage.page, 6));
+    const answer = await stage.page.evaluate(() =>
+      window.app.printer.blanks([]),
+    );
+    if (!(answer.ok && answer.value.removed > 0)) {
+      throw new Error(`The next round placed ${JSON.stringify(answer)}.`);
+    }
+    await stage.page.waitForTimeout(700);
+    await frame(3.5);
+  });
+}
+
+/** A board on the X1's bed in the shadow of the lid, whose guessed edges are dashed. */
+async function unsureEdge(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  const bed = await shadowedBed(page);
+  await page.evaluate(
+    (bed) =>
+      window.app.edit("A photo of a board in a shadow", [
+        {
+          type: "set-artboard",
+          artboard: { width: 300, height: 200, machine: "x1" },
+        },
+        { type: "set-bed", bed },
+      ]),
+    bed,
+  );
+  await fit(page);
+  await onlyCanvas(stage);
+  await still(stage, "unsure-edge", CANVAS);
 }
 
 /** The file of the live video that stands in for that of the X1. */
 const LIVE = path.join(mkdtempSync(path.join(tmpdir(), "live-")), "live.json");
 /** How many pictures of the video come in a second. */
 const LIVE_FPS = 20;
-/** The live video of the bed under the parts, as one lays them onto a rest of plywood. */
-async function live(stage) {
-  const { page } = stage;
+/** Writes the film of the bed that stands in for the live video of the X1. */
+async function film(page) {
   const bed = path.join(path.dirname(LIVE), "bed.png");
   writeFileSync(bed, await bedPicture(page));
   // The same picture over and over, each a unit of its own that needs no other.
@@ -1010,6 +1314,12 @@ async function live(stage) {
     video.subarray(at, starts[i + 1]).toString("base64"),
   );
   writeFileSync(LIVE, JSON.stringify({ fps: LIVE_FPS, far: { units, place } }));
+}
+
+/** The live video of the bed under the parts, as one lays them onto a rest of plywood. */
+async function live(stage) {
+  const { page } = stage;
+  await film(page);
   await pairedX1(stage);
   await draw(stage, "wheels");
   // The window learns of the pairing as the sheet of the devices opens.
@@ -1119,6 +1429,67 @@ async function phones(stage) {
   });
 }
 
+/** On the phone, the steps of an answer behind one row, and the time left of a job under the live video. */
+async function phoneLive(stage) {
+  const { page } = stage;
+  await film(page);
+  await pairedX1(stage);
+  await draw(stage, "wheels");
+  await page.locator(".device-button").click();
+  await page.locator('#laser-sheet [data-laser="close"]').click();
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "plywood-3");
+  const phone = await pairedPhone(stage);
+  const shots = [];
+  await phone.locator("#messages .step-fold").first().waitFor();
+  await phone.waitForTimeout(1500);
+  shots.push(await phone.screenshot(shot));
+  // The clock of the phone stands still, so that the picture is the same each time.
+  const noon = Date.UTC(2026, 0, 15, 12, 0);
+  await phone.evaluate((now) => {
+    window.nowIs = now;
+    Date.now = () => window.nowIs;
+  }, noon);
+  await phone.locator('[data-tab="live"]').click();
+  await phone.locator('.live-job [data-job="start"]').click();
+  await phone.locator(".live-job .job-bar").waitFor();
+  const seconds = await phone.evaluate(
+    () => JSON.parse(localStorage.getItem("promptline-job")).seconds,
+  );
+  await phone.evaluate(
+    (now) => {
+      window.nowIs = now;
+    },
+    noon + seconds * 400,
+  );
+  await phone.waitForFunction(
+    () => Number(document.querySelector(".live-job .job-bar").value) > 0.39,
+  );
+  await phone.locator(".live-badge:not([hidden])").waitFor();
+  await phone.evaluate((sent) => {
+    const fps = document.querySelector(".live-fps");
+    const say = () => {
+      const said = fps.textContent.replace(/\d+/, String(sent));
+      if (said !== fps.textContent) {
+        fps.textContent = said;
+      }
+    };
+    new MutationObserver(say).observe(fps, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    say();
+  }, LIVE_FPS);
+  await phone.waitForTimeout(1500);
+  shots.push(await phone.screenshot(shot));
+  await sideBySide(stage, "phone-live", { width: 1200, height: 800 }, shots, {
+    gap: 60,
+    width: 342,
+    radius: 26,
+  });
+}
+
 /** The code of the keepsake box. */
 const CODE = [2, 7, 1, 1];
 /** The number lock of a box set to its code, its bar dropped, and the lid opened. */
@@ -1205,27 +1576,38 @@ await session(["quote"], quote, {
   size: { width: 1280, height: 880 },
 });
 await session(["series"], series);
+await session(["acrylic"], acrylic);
 await session(["apart"], apart, { size: SHEET_SIZE });
 await session(["product"], product);
 await session(["lock"], lock);
 await session(["live"], live, { env: { PROMPTLINE_LIVE_STAND_IN: LIVE } });
 await session(["vinyl"], vinyl);
 await session(["variants"], variants);
-await session(["blanks"], blanks, {
+await session(["blanks", "next-blanks"], blanks, {
   env: { PROMPTLINE_STUDIO_STAND_IN: STUDIO },
   size: CANVAS_SIZE,
 });
 await session(["stickers"], stickers, { size: CANVAS_SIZE });
 await session(["guide"], guide);
+await session(["guide-update"], guideUpdate);
 await session(["check"], check);
 await session(["compare"], compare);
 await session(["phone"], phones, {
   env: { PROMPTLINE_PHONE_HOST: "127.0.0.1" },
+});
+await session(["phone-live"], phoneLive, {
+  env: { PROMPTLINE_LIVE_STAND_IN: LIVE, PROMPTLINE_PHONE_HOST: "127.0.0.1" },
 });
 await session(["papercraft"], papercraft);
 await session(["flat-parts"], flatParts);
 await session(["board-kit"], boardKit);
 // Its sheet has a row more below the view.
 await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
+await session(["slots"], slots);
+await session(["kerf-test"], kerfTest);
+await session(["unsure-edge"], unsureEdge, { size: CANVAS_SIZE });
+await session(["small-parts"], smallParts);
+await session(["trace-colours"], traceColours);
+await session(["import"], imported);
 // The connection to the app that was ended at once would keep Node waiting.
 process.exit(0);

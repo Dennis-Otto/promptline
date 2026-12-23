@@ -16,7 +16,9 @@ The object keeps the formula and follows every change of a parameter in the same
 
 The numbers of a parametric shape or part take formulas too: the sides and the radius of a polygon, the points of a star, the length and the width of a slot, the teeth of a gear, and every other number of a part of the + menu. The outline is drawn again from them; a count, such as the teeth, is rounded to a whole number, and a value that makes no shape is refused. The numbers that follow a parameter change together, such as the screw and the wider nut of a T-slot.
 
-Agents use `set_parameter`, and write formulas with `update_object`.
+The name of a parameter is a field as well: another name there, such as `thickness` in place of `t`, goes into every formula that has it, of the other parameters and of the objects, in one step, and no size changes.
+
+Agents use `set_parameter`, with `rename` for another name, and write formulas with `update_object`.
 
 ## Parametric shapes and parts
 
@@ -30,7 +32,7 @@ A **cake topper** from the + menu is a name to cut, in a font of its own, standi
 
 A **hinge, latch or lock** from the + menu is a kit of parts to cut that moves: a pin hinge for a lid, a sliding latch, or a number lock with its code. Its group keeps its numbers, sized by the thickness, the play and the kerf, and the inspector opens its sheet again to change them. *Lid on a hinge* gives a box with finger joints a lid that the hinge opens, and *Living Hinge for a Bend…* of the context menu cuts a living hinge across a part by its bend. Agents use `add_mechanism`, `update_mechanism` and `add_living_hinge` ([Hinges, latches and locks](3d.md#hinges-latches-and-locks)).
 
-*Scale Keeping the Slots…* of the context menu scales a kit of plates, such as a plane, while its slots stay as wide and its tabs as long as the material is thick. Agents use `scale_keeping_slots`, or `keep_slots` of `transform_objects`.
+*Fit the Slots or Scale…* of the context menu scales a kit of plates, such as a plane, while its slots stay as wide and its tabs as long as the material is thick, or brings the slots and tabs of a kit drawn for another thickness to yours. Agents use `scale_keeping_slots`, with `from` for the width that the slots have now, or `keep_slots` of `transform_objects`.
 
 The same welding joins the letters of any text or path, with *Join* under *Letters* in the inspector, in *More… → Make*, and *Bridges* holds the islands of letters, such as the middle of an O, as a stencil needs them. Agents use `weld_letters` and `add_stencil_bridges`.
 

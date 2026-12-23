@@ -203,7 +203,7 @@ describe("the clipboard of the system", () => {
     });
   });
 
-  it("gives a picture as PNG in its size in mm, unless it is too large", async () => {
+  it("gives a picture as PNG, as large as it engraves sharply, unless it is too large", async () => {
     const picture = await readClipboard(
       fakeClipboard({ "image/png": new Blob([PNG], { type: "image/png" }) })
         .clipboard,

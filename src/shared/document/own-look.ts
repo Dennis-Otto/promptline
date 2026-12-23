@@ -143,6 +143,26 @@ export const lookByName = keptBy(
   64,
 );
 
+/** The words of a name that say that light goes through it, and those that say it doesn't though it shines. */
+const CLEAR = /clear|transparent|klar|see-through|durchsichtig/;
+const DULL =
+  /mirror|spiegel|opal|milk|milch|frost|satin|matt|diffus|solid|deckend/;
+
+/**
+ * Whether one sees through the material of a design: glass, and an acrylic whose name
+ * says no colour, as the one that Promptline knows, or says that it is clear.
+ */
+export function seeThrough(document: Document): boolean {
+  const look = documentLook(document);
+  const name = (document.material?.name ?? "").toLowerCase();
+  return (
+    (look.material === "glass" || look.material === "acrylic-3") &&
+    !DULL.test(name) &&
+    // One of a colour has a look of its own, made from that of the kind.
+    (BY_NAME.some(([, base]) => base === look) || CLEAR.test(name))
+  );
+}
+
 /**
  * The look of the material of a design: as Promptline knows it, else as its name says,
  * and birch plywood where neither does.

@@ -498,7 +498,20 @@ const EN = {
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
   "guide.outdated":
-    "The design changed since this guide was made (parts {parts}): its sizes, its plates and its pictures show the parts as they were. Ask the chat to make the guide anew.",
+    "The design changed since this guide was made (parts {parts}): its sizes, its plates and its pictures show the parts as they were. Update to the Design shows them as they are now; your words stay.",
+  "guide.update": "Update to the Design",
+  "guide.updateHint":
+    "Draws the 3D pictures, the list of parts and the map of the plates as the design is now, in a new version. Your words, tips and photos stay.",
+  "guide.updating": "Drawing…",
+  "guide.updated": "The guide shows the design of now, as a new version.",
+  "guide.updatedGone":
+    "Step {list} puts on parts that are gone: delete it, or change its words and its picture.",
+  "guide.updatedKept":
+    "Step {list} keeps its picture of before, which only the chat can draw anew.",
+  "guide.updatedAdded":
+    "New in the design, without a step yet: {list}. Ask the chat to make the guide anew with it.",
+  "guide.refusedModel":
+    "The pictures couldn't be drawn, mostly as parts of the design have no place in 3D yet. Ask the chat to place them, then update again.",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.tool.web_search": "Search the web",
   "chat.web.search": "Searching the web: {query}",
@@ -836,6 +849,8 @@ const EN = {
     "{agent} doesn't reach its service. It goes on once the network is back…",
   "chat.compacting":
     "The chat got long: {agent} sums it up to go on, which takes a moment…",
+  "chat.fileGone":
+    "{files}: moved, deleted or changed since you added it. Your message waits in the field: send it without the file, or add it again.",
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
   "chat.tooManyFiles": "At most {count} files go with a message.",
@@ -919,6 +934,8 @@ const EN = {
   "layers.beam.vertical": "Straight down",
   "refused.laser":
     "Power 1 to 100 %, speed 0.1 to 1000 mm/s, 1 to 50 passes, 1 to 800 lines per cm, 1 to 1270 DPI, 40 to 3000 µs per dot.",
+  "refused.kerf": "A kerf is 0 to {most} mm wide.",
+  "refused.c1": "The C1 doesn't take that value.",
   "refused.material": "The material doesn't fit",
   "layers.add": "New layer",
   "layers.new": "Layer {number}",
@@ -1013,6 +1030,65 @@ const EN = {
   "inspector.cutOrder": "Order the Cuts",
   "inspector.cutOrderHint":
     "Cuts the holes of a part before the part, and goes from each to the nearest next",
+  "box.part.bottom": "bottom",
+  "box.part.lid": "lid",
+  "box.part.front": "front",
+  "box.part.back": "back",
+  "box.part.left": "left",
+  "box.part.right": "right",
+  "layers.ownProcess":
+    "The machine does this with the object, whatever its layer does",
+  "chat.you": "You:",
+  "chat.answer": "Answer:",
+  "chat.options": "Chat and pictures",
+  "chat.optionsHint": "Who answers in the chat, and how it makes pictures",
+  "chat.optionsChat": "Chat",
+  "chat.optionsPictures": "Pictures",
+  "chat.optionsModel": "Model",
+  "chat.optionsPace": "Pace",
+  "chat.optionsStyle": "Style",
+  "chat.noPictures": "No pictures",
+  "inspector.machine": "Machine",
+  "inspector.material": "Material",
+  "inspector.chooseMaterial": "Choose…",
+  "inspector.ownSize": "None: a size of your own",
+  "settings.groups": "Groups of settings",
+  "settings.find": "Find a setting",
+  "settings.none": "No setting has these words.",
+  "note.close": "Close the note",
+  "note.unlock": "Unlock",
+  "note.unlockLayer": "Unlock a Layer",
+  "note.allLocked": "Every layer is locked, so there is nowhere to draw.",
+  "note.layerLocked": "The layer {name} is locked, and all that lies on it.",
+  "note.locked": "{name} is locked.",
+  "refusedStep.tab":
+    "Another tab came to the front before the step was done, so it wasn't made.",
+  "refusedStep.gone":
+    "The object is gone by now, so the drawing stays as it is.",
+  "refusedStep.formula":
+    "A formula or a parameter doesn't allow that value, so the drawing stays as it is.",
+  "refusedStep.constraint":
+    "A relation holds the shape as it is. The inspector lists it, and can take it away.",
+  "refusedStep.other":
+    "That doesn't work with this drawing, so it stays as it is.",
+  "job.title": "What the machine does",
+  "job.values": "{power} %, {speed} mm/s",
+  "job.noMaterial":
+    "No material is chosen, so xTool Studio starts with values of its own.",
+  "job.choose": "Choose a material",
+  "work.laser": "Laser",
+  "work.cutter": "Cutter",
+  "work.printer": "Printer",
+  "work.machine": "Machine",
+  "work.nothing": "Nothing",
+  "work.hint":
+    "What the machine does with the selection, which goes onto the layer that does it",
+  "work.values": "{layer}: {power} %, {speed} mm/s",
+  "work.layer": "Layer {layer}",
+  "work.layerHint": "Shows the layer that has the power and the speed",
+  "work.noMaterial": "No power and speed yet: choose a material",
+  "work.materialHint":
+    "Shows the materials: the one that you choose sets the power and speed of each layer",
   "process.cut": "Cut",
   "process.score": "Score",
   "process.engrave-vector": "Engrave",
@@ -1113,6 +1189,8 @@ const EN = {
     "{count} objects lie on each other: the machine would work there twice. Keep one of each.",
   "check.tiny":
     "{count} {count:part to cut is|parts to cut are} smaller than 0.5 mm and {count:burns|burn} away: make {count:it|them} larger, or delete {count:it|them}.",
+  "check.falls-through":
+    "{count} {count:part|parts} to cut {count:falls|fall} through the cells of your bed of {size} mm, or {count:stands|stand} up in one, where the head runs into {count:it|them}: hold {count:it|them} with tabs, or lay a board below.",
   "check.text":
     "{count} {count:text without an outline stays|texts without an outline stay} out of the export, as {count:its|their} font isn't here: choose another font.",
   "check.no-process":
@@ -1147,6 +1225,8 @@ const EN = {
     "{count} {count:hole or slot is smaller than the part through it|holes or slots are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part. Make {count:it|them} larger.",
   "check.pin-loose":
     "{count} {count:hole is|holes are} only {size} % filled by the part through {count:it|them}: it turns loose or doesn't grip.",
+  "check.slot-loose":
+    "{count} {count:slot or gap is|slots or gaps are} {size} mm wider than the board or finger in {count:it|them}: the joint wobbles.",
   "check.mark-covered":
     "{count} {count:mark is|marks are} {size} % covered by another part once the piece is assembled: move the mark to a free place of its face, or the part.",
   "check.mark-facing-in":
@@ -1170,7 +1250,9 @@ const EN = {
     "Already like this in the file or template that was put in",
   "check.fix.duplicate": "Remove Doubles",
   "check.fix.double-line": "Remove Doubles",
+  "check.fix.falls-through": "Hold with Tabs",
   "check.fix.open-cut": "Close {count:Outline|Outlines}",
+  "check.fix.slots": "Bring Slots to {size} mm",
   "check.accept": "Leave as it is",
   "check.accepted":
     "{count} {count:finding left as it is|findings left as they are}.",
@@ -1203,7 +1285,7 @@ const EN = {
   "menu.mechanism": "Hinge, Latch or Lock…",
   "menu.livingHinge": "Living Hinge for a Bend…",
   "menu.stretch": "Stretch…",
-  "menu.keepSlots": "Scale Keeping the Slots…",
+  "menu.keepSlots": "Fit the Slots or Scale…",
   "menu.assemble": "Assemble in 3D",
   "menu.foldingBox": "Folding Box…",
   "menu.card": "Greeting Card…",
@@ -1555,6 +1637,11 @@ const EN = {
   "kerf.title": "Kerf test",
   "kerf.hint":
     "A comb of slots and a tab, cut without making up for the kerf. Each slot is narrower than the tab by twice the kerf that its number says. Cut it in xTool Studio and push the tab into the slots: the narrowest it still goes into, tight, tells the kerf.",
+  "kerf.module": "Laser module",
+  "kerf.moduleHint":
+    "The module of the X1 that cuts the test: each burns away another width, so the kerf is kept for this one alone",
+  "kerf.noValues":
+    "Promptline knows no power and speed for this material on this module: set them on the layer Kerf test before you cut, as a test grid to cut shows them",
   "kerf.range": "Kerf",
   "kerf.rangeHint": "From the widest to the narrowest slot, in mm",
   "kerf.step": "Step",
@@ -1574,10 +1661,10 @@ const EN = {
   "test.cellPicked":
     "Cell {power} %, {speed} mm/s, {passes}×. “Save as Preset…” keeps its values for {material}.",
   "test.kerfHint":
-    "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for {material}.",
+    "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for {material} cut by the {module}.",
   "test.kerfNow": "The kerf is {kerf} now.",
-  "test.kerfKeep": "Keep {kerf} as the kerf of {material}",
-  "test.kerfKept": "The kerf of {material} is {kerf} now.",
+  "test.kerfKeep": "Keep {kerf} as the kerf of {material} on the {module}",
+  "test.kerfKept": "The kerf of {material} on the {module} is {kerf} now.",
   "test.applyKerfLayers": "Apply to the design",
   "test.applyKerfOne": "Apply to the design: 1 part",
   "test.applyKerf": "Apply to the design: {count} {count:part|parts}",
@@ -1825,17 +1912,24 @@ const EN = {
     "Give how far it stretches in mm: more than 0 lengthens, less than 0 shortens.",
   "stretch.refusedAt":
     "Where it cuts takes a number of mm on the artboard, or stays empty.",
-  "slots.title": "Scale keeping the slots",
+  "slots.title": "Fit the slots or scale",
   "slots.scale": "Scale",
   "slots.width": "Width",
   "slots.height": "Height",
   "slots.thickness": "Thickness of the material",
+  "slots.from": "Width of the slots now",
+  "slots.none": "No slots",
   "slots.fit": "Fit",
   "slots.fitKeep": "As drawn",
   "slots.hint":
-    "Slots stay as wide as the material and tabs stand out as far; everything else scales. A fit makes every slot that much wider than the material.",
-  "slots.make": "Scale",
-  "slots.oneSize": "Give one size: a scale in %, a width or a height.",
+    "Slots stay as wide as the material and tabs stand out as far; everything else scales. For a kit drawn for another thickness, leave the size empty: only its slots and tabs come to the material. A fit makes every slot that much wider than the material.",
+  "slots.make": "Apply",
+  "slots.oneSize":
+    "Give one size, a scale in %, a width or a height, or a thickness of the material other than the width of the slots.",
+  "slots.byNumbers":
+    "A box or a kit draws its slots from its numbers: change its thickness in the inspector instead.",
+  "slots.noneSoWide":
+    "Nothing selected has a slot or a tab of about {size} mm that would change.",
   "slots.refused": "{field} takes a number more than 0.",
   "slots.refusedFit":
     "The fit takes a number of mm that leaves the slots wider than 0, or stays empty.",
@@ -2019,6 +2113,13 @@ const EN = {
   "inspector.repeat": "Repeat",
   "inspector.nest": "Nest on the artboard",
   "inspector.nestTurn": "Turn parts",
+  "field.nest.gap": "Gap",
+  "field.nest.margin": "Margin",
+  "hint.nest.gap":
+    "The space between the parts in mm, 0 to 100; the check warns of parts to cut nearer than 1 mm",
+  "hint.nest.margin": "The space to the edges of the artboard in mm, 0 to 100",
+  "inspector.nestLeast":
+    "The parts lie {gap} mm apart at least: the laser burns {kerf} mm away beside each.",
   "inspector.fitText": "Fit text",
   "inspector.fitTextLines": "Wrap",
   "fitText.none": "The text doesn't fit into the shape at any size",
@@ -2149,6 +2250,9 @@ const EN = {
   "parameters.hint":
     "Fields of numbers take formulas of them, such as =width/2 - kerf: typing = or a name lists them. A change of a parameter changes every field that names it.",
   "parameters.name": "Name",
+  "parameters.rename": "Name of {name}",
+  "parameters.renameHint":
+    "Another name here changes every formula that has it.",
   "parameters.expression": "Value or formula",
   "inspector.keepRatio": "Keep the proportions",
   "refused.gone": "The object is gone.",
@@ -2227,6 +2331,9 @@ const EN = {
     "{name} takes two values or more, parted with a semicolon: {name}(10; 5).",
   "formula.notFinite": "The formula has no finite value.",
   "formula.loop": "The parameters refer to each other in a loop: {chain}.",
+  "formula.nameTaken": "There is a parameter {name} already.",
+  "formula.nameIsNumber":
+    "{name} is a number of its own in formulas. Take another name.",
   "formula.name":
     "A name of a parameter is letters, digits and underscores, a letter first: {name}",
   "formula.shapeRefuses": "The shape takes no {key} of {value}.",
@@ -2420,10 +2527,16 @@ const EN = {
   "inlay.refused.material": "Choose materials that the laser cuts.",
   "vectorize.title": "Vectorize for the Laser",
   "vectorize.hint":
-    "The dark shapes of the picture become smooth curves on a layer that engraves them, or their middle lines on a layer that scores.",
+    "The dark shapes of the picture become smooth curves on a layer that engraves them, or their middle lines on a layer that scores. In colours, each colour becomes a drawing of its own.",
   "vectorize.mode": "Result",
   "vectorize.modeOutline": "Outlines (engrave, cut)",
   "vectorize.modeCenterline": "Middle lines (score)",
+  "vectorize.modeColors": "In colours (vinyl, layers)",
+  "vectorize.colors": "Colours",
+  "vectorize.colorsHint":
+    "At most so many colours, the paper among them, which stays out; the soft edges between two go to them",
+  "vectorize.colorsMade": "{count} {count:colour|colours} besides the paper.",
+  "vectorize.swatches": "The colours of the drawings",
   "vectorize.prepare": "Prepare with AI",
   "vectorize.prepareNone": "No, as it is",
   "vectorize.prepareLineArt": "As a line drawing",
@@ -2447,7 +2560,8 @@ const EN = {
   "vectorize.previewing": "Drawing…",
   "vectorize.noPreview":
     "With AI, the picture is prepared first, so the drawing shows once it is made.",
-  "vectorize.size": "{shapes} shapes, {points} points.",
+  "vectorize.size":
+    "{shapes} {shapes:shape|shapes}, {points} {points:point|points}.",
   "vectorize.manyShapes":
     "That is a lot for the laser: leave out more specks, smooth more, or engrave the picture as it is.",
   "vectorize.keep": "Keep the picture",
@@ -2919,11 +3033,14 @@ const EN = {
   "laser.tipO1Blanks":
     "Fetch the last scan and put the design onto each blank on the board",
   "laser.o1BlanksHint":
-    "Lay blanks such as keychains or coasters loose on the board, apart from each other, and scan it. This fetches the last scan and puts the selected design onto each blank, turned as the blank lies and made smaller where it doesn't fit, never larger. Placed on one blank first, the design goes onto every blank of the same outline the same way. You print in xTool Studio.",
+    "Lay blanks such as keychains or coasters loose on the board, apart from each other, and scan it. This fetches the last scan and puts the selected design onto each blank, turned as the blank lies and made smaller where it doesn't fit, never larger. Placed on one blank first, the design goes onto every blank of the same outline the same way. For the next round, lay new blanks down, scan and press it again: the prints of the last round go, and the design lies on the new blanks as it did on those. You print in xTool Studio.",
   "laser.o1Blanking": "Fetching the scan and finding the blanks …",
   "laser.o1BlanksDone":
     "The design lies on {count} {count:blank|blanks}, on plate {plate}.",
   "laser.o1BlanksSmaller": "{count} of them made smaller to fit.",
+  "laser.o1RoundGone": "The prints of the round before are gone.",
+  "laser.o1RoundStays":
+    "{count} {count:object|objects} of the round before that you changed {count:stays and prints|stay and print} again: delete {count:it|them} if {count:it is|they are} printed.",
   "laser.o1Parts": "Print onto cut parts",
   "laser.tipO1Parts":
     "Fetch the last scan and lay each part's print exactly onto that part",
@@ -3042,6 +3159,15 @@ const EN = {
   "laser.material": "Material",
   "laser.materialOther": "Other",
   "laser.thickness": "Thickness (mm)",
+  "phone.jobTakes": "Takes about {time}",
+  "phone.jobHint": "estimated; the laser doesn't tell its time",
+  "phone.jobGuessed": "a rough estimate, no material is chosen yet",
+  "phone.jobStart": "It Runs Now",
+  "phone.jobLeft": "About {time} left",
+  "phone.jobEnd": "done at about {time}",
+  "phone.jobOver": "The estimated time is up: look after the laser.",
+  "phone.jobStop": "Stop the Clock",
+  "phone.jobDone": "Done",
   "live.toggle": "Live video",
   "live.far": "Overview",
   "live.near": "Close-up",
@@ -3102,6 +3228,10 @@ const EN = {
   "laser.capturing": "Taking the photo …",
   "laser.shot":
     "Found {count} {count:piece|pieces} of material: {area} cm² to place parts on.",
+  "laser.gleams":
+    "{count} of the holders {count:is perhaps|are perhaps} only a gleam of light.",
+  "laser.unsureEdges":
+    "{count} {count:edge|edges} of the material, dashed on the canvas, {count:is|are} only a guess: a shadow across a board looks like an edge. Check {count:it|them} before you cut there, or take the photo again without the shadow.",
   "laser.shotNone":
     "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies.",
   "laser.holders":
@@ -3350,6 +3480,19 @@ const EN = {
     "Another tab was opened before Promptline was done. Go back to the tab of the drawing and start again.",
   "file.webpUnread":
     "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
+  "import.title": "{file} is in the drawing",
+  "import.titles": "{count} files are in the drawing",
+  "import.hint":
+    "What the machine does with it, by its colours, lines and layer names. Change here what is wrong; a click on a name selects those shapes.",
+  "import.select": "Select these shapes",
+  "import.reach": "F6 leads to the list, to change it.",
+  "import.lines": "{color} lines",
+  "import.dashed": "Dashed lines",
+  "import.centre": "Centre lines",
+  "import.area": "Filled areas",
+  "import.wide": "Wide lines",
+  "import.picture": "Drawing",
+  "import.clear": "Without a colour",
   "file.importLeft": "{file} came in without some of its elements.",
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   "file.pastedPdf": "Pasted PDF",
@@ -3400,6 +3543,10 @@ const EN = {
   "settings.nudge": "Arrow keys move by",
   "settings.bigNudge": "With Shift, by",
   "settings.copyOffset": "Copies lie beside by",
+  "settings.uiScale": "Size of words and buttons",
+  "settings.uiScale.hint":
+    "The drawing keeps its own zoom. A small window takes them only as large as everything has its place.",
+  "takes.uiScale": "Takes a size of the list, from 90 to 150 %.",
   "settings.sidebarWidth": "Width of the sidebar",
   "settings.copyOffset.hint":
     "Duplicates and pasted copies; 0 puts them in place.",
@@ -3485,9 +3632,9 @@ const EN = {
   "takes.nudge": "Takes a length from 0.01 to 1000 mm.",
   "takes.bigNudge": "Takes a length from 0.01 to 1000 mm.",
   "takes.copyOffset": "Takes a length from 0 to 1000 mm.",
-  "takes.hourlyRate": "Takes an amount from 0 to 10000 €.",
-  "takes.setupCost": "Takes an amount from 0 to 10000 €.",
-  "takes.materialPrice": "Takes an amount from 0 to 10000 €.",
+  "takes.hourlyRate": "Takes an amount from 0 to 10000.",
+  "takes.setupCost": "Takes an amount from 0 to 10000.",
+  "takes.materialPrice": "Takes an amount from 0 to 10000.",
   "takes.margin": "Takes a markup from 0 to 1000 %.",
   "settings.pricing": "Prices",
   "settings.hourlyRate": "An hour of the machine",
@@ -3510,7 +3657,8 @@ const EN = {
   "settings.vatRate.hint":
     "0 for a small business that charges none (§ 19 UStG), 19 for the standard rate in Germany.",
   "settings.currency": "Currency",
-  "settings.currency.hint": "As ISO 4217 names it, such as EUR, CHF or USD.",
+  "settings.currency.hint":
+    "Of all prices and quotes, as ISO 4217 names it, such as EUR, CHF or USD. No amount is converted.",
   "takes.machineRate": "Takes an amount from 0 to 10000, or nothing.",
   "takes.labourRate": "Takes an amount from 0 to 10000, or nothing.",
   "takes.jobMinutes": "Takes whole minutes from 0 to 1440, or nothing.",
@@ -3671,10 +3819,10 @@ const EN = {
     "Of 290 ml, as xTool Studio counts the ink of the O1.",
   "settings.flexibleWhiteInkPrice": "A bottle of flexible white ink",
   "settings.varnishInkPrice": "A bottle of varnish",
-  "takes.colorInkPrice": "Takes an amount from 0 to 10000 €.",
-  "takes.whiteInkPrice": "Takes an amount from 0 to 10000 €.",
-  "takes.flexibleWhiteInkPrice": "Takes an amount from 0 to 10000 €.",
-  "takes.varnishInkPrice": "Takes an amount from 0 to 10000 €.",
+  "takes.colorInkPrice": "Takes an amount from 0 to 10000.",
+  "takes.whiteInkPrice": "Takes an amount from 0 to 10000.",
+  "takes.flexibleWhiteInkPrice": "Takes an amount from 0 to 10000.",
+  "takes.varnishInkPrice": "Takes an amount from 0 to 10000.",
   "takes.deviceOffsets":
     "Takes offsets of at most 20 mm, by their pair of devices.",
   "settings.deviceOffsets": "Offsets between devices",
@@ -3770,6 +3918,8 @@ const EN = {
   "command.along": "Text Along a Curve",
   "command.arcFrom": "Take a Radius for the Text",
   "command.textAlign": "Lines of Text: {name}",
+  "command.work": "What the Machine Does: {name}",
+  "command.workLayer": "Show the Layer of the Selection",
   "command.engraveAs": "Engrave as {name}",
   "command.rasterReset": "Reset the Adjustments",
   "command.tool": "Tool: {name}",
@@ -3835,6 +3985,8 @@ const EN = {
   "words.background": "cut out, transparent",
   "words.depth": "depth map, relief, 3d",
   "words.crop": "trim, cut",
+  "words.work": "process, cut out, laser, operation",
+  "words.workValues": "power, speed, material, settings",
   "words.helper": "construction line, guide",
   "words.reserved": "keep free, clamp, avoid",
   "words.cut-order": "sequence, optimise",
@@ -3912,6 +4064,8 @@ const EN = {
   "start.title": "What do you want to make?",
   "start.chat": "Describe it in the chat, and it draws it on the artboard",
   "start.withChat": "With the chat",
+  "start.material": "What lies in the laser?",
+  "start.materialNone": "Choose later",
   "start.atOnce": "At once, without the chat",
   "start.recipes": "Your recipes",
   "start.recent": "Opened last",
@@ -3920,7 +4074,7 @@ const EN = {
   "start.idea.plate": "Name plate",
   "start.idea.plate.hint": "Engraved, with an ornament",
   "start.idea.plate.prompt":
-    "Draw a name plate of 200 × 80 mm with rounded corners, a frame of leaves and the name “Familie Muster” in the middle, to engrave, with the outline to cut.",
+    "Draw a name plate of 200 × 80 mm with rounded corners, a frame of leaves and the name “The Miller Family” in the middle, to engrave, with the outline to cut.",
   "start.idea.coaster": "Coasters",
   "start.idea.coaster.hint": "A set of four, patterned",
   "start.idea.coaster.prompt":
@@ -4036,6 +4190,10 @@ const EN = {
   "settings.engraveModule": "Engrave with",
   "settings.engraveModule.hint":
     "The open drawing takes a module at once, with the values of its material for it where Promptline knows them; a layer may choose another in the layers panel.",
+  "settings.bedCell": "Cell of the bed",
+  "settings.bedCell.hint":
+    "How wide a cell of your honeycomb is, or the space between two slats, measured with a ruler. The check then names parts that fall through it and holds them with tabs. Empty: it doesn't look for them.",
+  "takes.bedCell": "Takes 1 to 200 mm, or nothing.",
   "takes.cutModule": "Takes a module of the X1, such as 55@co2.",
   "takes.scoreModule": "Takes a module of the X1, such as 55@co2.",
   "takes.engraveModule": "Takes a module of the X1, such as 20@blue.",
@@ -4057,6 +4215,9 @@ const EN = {
   "setup.step.make.hint":
     "It opens in xTool Studio with the settings of each layer.",
   "setup.machine": "Your machine",
+  "setup.material": "Material in it",
+  "setup.material.hint":
+    "Gives every layer of this drawing its power and speed. Each new drawing asks again, as another sheet may lie there.",
   "setup.machine.x1": "laser",
   "setup.machine.c1": "cutter",
   "setup.machine.o1": "printer, large board",
@@ -4138,7 +4299,12 @@ const EN = {
   "materials.thickness": "Thickness",
   "materials.kerf": "Kerf",
   "materials.kerfHint":
-    "The width that the laser burns away where it cuts, which layers to cut take; empty for none",
+    "The width that the laser burns away where it cuts, which layers to cut take; empty for none. It counts for each laser module without a kerf of its own below",
+  "materials.kerfs": "Kerf of each laser module",
+  "materials.kerfsHint":
+    "Each module burns away another width: a kerf test cut with it tells it. An empty field takes the kerf above, and 0 makes up for none.",
+  "materials.kerfOf": "The kerf of the {module} in mm",
+  "materials.kerfAsAbove": "as above",
   "materials.origin.built-in": "From Promptline",
   "materials.origin.edited": "From Promptline, changed",
   "materials.origin.own": "Your own",
@@ -5271,7 +5437,21 @@ const DE: Record<MessageKey, string> = {
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "guide.outdated":
-    "Der Entwurf hat sich geändert, seit diese Anleitung entstand (Teile {parts}): Ihre Maße, Platten und Bilder zeigen die Teile, wie sie waren. Bitte den Chat, die Anleitung neu zu erstellen.",
+    "Der Entwurf hat sich geändert, seit diese Anleitung entstand (Teile {parts}): Ihre Maße, Platten und Bilder zeigen die Teile, wie sie waren. „An den Entwurf anpassen“ zeigt sie, wie sie jetzt sind; deine Texte bleiben.",
+  "guide.update": "An den Entwurf anpassen",
+  "guide.updateHint":
+    "Zeichnet die 3D-Bilder, die Teileliste und den Plan der Platten so, wie der Entwurf jetzt ist, in einer neuen Version. Deine Texte, Tipps und Fotos bleiben.",
+  "guide.updating": "Zeichnet …",
+  "guide.updated":
+    "Die Anleitung zeigt den Entwurf, wie er jetzt ist, in einer neuen Version.",
+  "guide.updatedGone":
+    "Schritt {list} setzt Teile ein, die es nicht mehr gibt: Lösche ihn, oder ändere Text und Bild.",
+  "guide.updatedKept":
+    "Schritt {list} behält sein Bild von vorher, das nur der Chat neu zeichnen kann.",
+  "guide.updatedAdded":
+    "Neu im Entwurf und noch ohne Schritt: {list}. Bitte den Chat, die Anleitung damit neu zu erstellen.",
+  "guide.refusedModel":
+    "Die Bilder ließen sich nicht zeichnen, meist weil Teile des Entwurfs noch keinen Platz in 3D haben. Bitte den Chat, sie zu platzieren, und versuche es dann noch einmal.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.tool.web_search": "Im Internet suchen",
   "chat.web.search": "Sucht im Internet: {query}",
@@ -5612,6 +5792,8 @@ const DE: Record<MessageKey, string> = {
     "{agent} erreicht seinen Dienst nicht. Es geht weiter, sobald das Netz wieder da ist …",
   "chat.compacting":
     "Der Chat ist lang geworden: {agent} fasst ihn zusammen, um weiterzumachen. Das dauert einen Moment …",
+  "chat.fileGone":
+    "{files}: verschoben, gelöscht oder geändert, seit du die Datei angehängt hast. Deine Nachricht wartet im Feld: Sende sie ohne die Datei, oder häng sie neu an.",
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
   "chat.tooManyFiles": "Höchstens {count} Dateien gehen mit einer Nachricht.",
@@ -5695,6 +5877,8 @@ const DE: Record<MessageKey, string> = {
   "layers.beam.vertical": "Vertikal",
   "refused.laser":
     "Leistung 1 bis 100 %, Geschwindigkeit 0,1 bis 1000 mm/s, 1 bis 50 Durchgänge, 1 bis 800 Linien pro cm, 1 bis 1270 DPI, 40 bis 3000 µs Punktdauer.",
+  "refused.kerf": "Eine Fuge ist 0 bis {most} mm breit.",
+  "refused.c1": "Diesen Wert nimmt der C1 nicht.",
   "refused.material": "Das Material passt nicht",
   "layers.add": "Neue Ebene",
   "layers.new": "Ebene {number}",
@@ -5788,6 +5972,67 @@ const DE: Record<MessageKey, string> = {
   "inspector.cutOrder": "Schnittreihenfolge optimieren",
   "inspector.cutOrderHint":
     "Schneidet die Löcher eines Teils vor dem Teil und fährt von jedem zum nächstgelegenen",
+  "box.part.bottom": "Boden",
+  "box.part.lid": "Deckel",
+  "box.part.front": "vorne",
+  "box.part.back": "hinten",
+  "box.part.left": "links",
+  "box.part.right": "rechts",
+  "layers.ownProcess":
+    "Das macht die Maschine mit dem Objekt, was auch immer seine Ebene macht",
+  "chat.you": "Du:",
+  "chat.answer": "Antwort:",
+  "chat.options": "Chat und Bilder",
+  "chat.optionsHint": "Wer im Chat antwortet und wie er Bilder macht",
+  "chat.optionsChat": "Chat",
+  "chat.optionsPictures": "Bilder",
+  "chat.optionsModel": "Modell",
+  "chat.optionsPace": "Tempo",
+  "chat.optionsStyle": "Stil",
+  "chat.noPictures": "Keine Bilder",
+  "inspector.machine": "Maschine",
+  "inspector.material": "Material",
+  "inspector.chooseMaterial": "Wählen …",
+  "inspector.ownSize": "Keine: eigene Größe",
+  "settings.groups": "Gruppen der Einstellungen",
+  "settings.find": "Einstellung suchen",
+  "settings.none": "Keine Einstellung hat diese Worte.",
+  "note.close": "Hinweis schließen",
+  "note.unlock": "Entsperren",
+  "note.unlockLayer": "Ebene entsperren",
+  "note.allLocked":
+    "Alle Ebenen sind gesperrt, deshalb lässt sich nirgends zeichnen.",
+  "note.layerLocked":
+    "Die Ebene {name} ist gesperrt, mit allem, was darauf liegt.",
+  "note.locked": "{name} ist gesperrt.",
+  "refusedStep.tab":
+    "Ein anderer Tab kam nach vorn, bevor der Schritt fertig war; er wurde nicht gemacht.",
+  "refusedStep.gone":
+    "Das Objekt gibt es nicht mehr, die Zeichnung bleibt, wie sie ist.",
+  "refusedStep.formula":
+    "Eine Formel oder ein Parameter lässt den Wert nicht zu, die Zeichnung bleibt, wie sie ist.",
+  "refusedStep.constraint":
+    "Eine Beziehung hält die Form, wie sie ist. Der Inspektor zeigt sie und kann sie lösen.",
+  "refusedStep.other":
+    "Das geht mit dieser Zeichnung nicht, sie bleibt, wie sie ist.",
+  "job.title": "Das macht die Maschine",
+  "job.values": "{power} %, {speed} mm/s",
+  "job.noMaterial":
+    "Es ist kein Material gewählt, also beginnt xTool Studio mit eigenen Werten.",
+  "job.choose": "Material wählen",
+  "work.laser": "Laser",
+  "work.cutter": "Plotter",
+  "work.printer": "Drucker",
+  "work.machine": "Maschine",
+  "work.nothing": "Nichts",
+  "work.hint":
+    "Was die Maschine mit der Auswahl macht; sie kommt dafür auf die passende Ebene",
+  "work.values": "{layer}: {power} %, {speed} mm/s",
+  "work.layer": "Ebene {layer}",
+  "work.layerHint": "Zeigt die Ebene, die Leistung und Tempo vorgibt",
+  "work.noMaterial": "Noch ohne Leistung und Tempo: Material wählen",
+  "work.materialHint":
+    "Zeigt die Materialien: Das gewählte setzt Leistung und Tempo jeder Ebene",
   "process.cut": "Schneiden",
   "process.score": "Ritzen",
   "process.engrave-vector": "Gravieren",
@@ -5886,6 +6131,8 @@ const DE: Record<MessageKey, string> = {
     "{count} Objekte liegen aufeinander: Die Maschine arbeitet dort doppelt. Behalte von jedem nur eins.",
   "check.tiny":
     "{count} {count:Teil zum Schneiden ist|Teile zum Schneiden sind} kleiner als 0,5 mm und {count:verbrennt|verbrennen}: Mach {count:es|sie} größer oder lösch {count:es|sie}.",
+  "check.falls-through":
+    "{count} {count:Teil|Teile} zum Schneiden {count:fällt|fallen} durch die Waben deines Betts von {size} mm oder {count:stellt|stellen} sich darin auf, wo der Kopf dagegenfährt: Halt {count:es|sie} mit Haltestegen oder leg eine Platte darunter.",
   "check.text":
     "{count} {count:Text ohne Kontur fehlt|Texte ohne Kontur fehlen} im Export, weil {count:seine|ihre} Schrift hier fehlt: Wähl eine andere Schrift.",
   "check.no-process":
@@ -5920,6 +6167,8 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Loch oder Schlitz ist|Löcher oder Schlitze sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil. Vergrößere {count:das Loch oder den Schlitz|die Löcher oder Schlitze}.",
   "check.pin-loose":
     "{count} {count:Loch|Löcher} füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+  "check.slot-loose":
+    "{count} {count:Schlitz oder Lücke ist|Schlitze oder Lücken sind} {size} mm breiter als die Platte oder der Finger darin: Die Verbindung wackelt.",
   "check.mark-covered":
     "{count} {count:Markierung ist|Markierungen sind} im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
   "check.mark-facing-in":
@@ -5943,7 +6192,9 @@ const DE: Record<MessageKey, string> = {
     "War schon so in der Datei oder Vorlage, die eingefügt wurde",
   "check.fix.duplicate": "Doppelte entfernen",
   "check.fix.double-line": "Doppelte entfernen",
+  "check.fix.falls-through": "Mit Haltestegen halten",
   "check.fix.open-cut": "{count:Kontur|Konturen} schließen",
+  "check.fix.slots": "Schlitze auf {size} mm bringen",
   "check.accept": "Passt so",
   "check.accepted": "{count} {count:Befund|Befunde} als in Ordnung markiert.",
   "check.restore": "Wieder zeigen",
@@ -5975,7 +6226,7 @@ const DE: Record<MessageKey, string> = {
   "menu.mechanism": "Scharnier, Riegel oder Schloss …",
   "menu.livingHinge": "Biegescharnier für eine Biegung …",
   "menu.stretch": "Strecken …",
-  "menu.keepSlots": "Skalieren, Schlitze behalten …",
+  "menu.keepSlots": "Schlitze anpassen oder skalieren …",
   "menu.assemble": "In 3D zusammensetzen",
   "menu.foldingBox": "Faltschachtel …",
   "menu.card": "Grußkarte …",
@@ -6339,6 +6590,11 @@ const DE: Record<MessageKey, string> = {
   "kerf.title": "Fugentest",
   "kerf.hint":
     "Ein Kamm mit Schlitzen und eine Lasche, ohne Fugenausgleich geschnitten. Jeder Schlitz ist um das Doppelte der Fuge, die seine Zahl nennt, schmaler als die Lasche. Schneide ihn in xTool Studio und stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge.",
+  "kerf.module": "Lasermodul",
+  "kerf.moduleHint":
+    "Das Modul des X1, das den Test schneidet: Jedes brennt eine andere Breite weg, deshalb wird die Fuge nur für dieses gespeichert",
+  "kerf.noValues":
+    "Promptline kennt für dieses Material keine Leistung und kein Tempo auf diesem Modul: Stelle sie vor dem Schneiden an der Ebene „Kerf test“ ein; ein Testraster zum Schneiden zeigt sie",
   "kerf.range": "Fuge",
   "kerf.rangeHint": "Vom weitesten bis zum engsten Schlitz, in mm",
   "kerf.step": "Schritt",
@@ -6358,10 +6614,10 @@ const DE: Record<MessageKey, string> = {
   "test.cellPicked":
     "Feld {power} %, {speed} mm/s, {passes}×. „Als Preset speichern …“ behält seine Werte für {material}.",
   "test.kerfHint":
-    "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für {material} zu speichern.",
+    "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für {material}, geschnitten mit {module}, zu speichern.",
   "test.kerfNow": "Die Fuge ist jetzt {kerf}.",
-  "test.kerfKeep": "{kerf} als Fuge von {material} speichern",
-  "test.kerfKept": "Die Fuge von {material} ist jetzt {kerf}.",
+  "test.kerfKeep": "{kerf} als Fuge von {material} mit {module} speichern",
+  "test.kerfKept": "Die Fuge von {material} mit {module} ist jetzt {kerf}.",
   "test.applyKerfLayers": "Auf den Entwurf anwenden",
   "test.applyKerfOne": "Auf den Entwurf anwenden: 1 Teil",
   "test.applyKerf": "Auf den Entwurf anwenden: {count} {count:Teil|Teile}",
@@ -6614,18 +6870,24 @@ const DE: Record<MessageKey, string> = {
     "Gib an, um wie viele mm gestreckt wird: mehr als 0 verlängert, weniger als 0 kürzt.",
   "stretch.refusedAt":
     "Der Schnitt nimmt eine Zahl in mm auf der Arbeitsfläche, oder er bleibt leer.",
-  "slots.title": "Skalieren, Schlitze behalten",
+  "slots.title": "Schlitze anpassen oder skalieren",
   "slots.scale": "Maßstab",
   "slots.width": "Breite",
   "slots.height": "Höhe",
   "slots.thickness": "Materialstärke",
+  "slots.from": "Breite der Schlitze jetzt",
+  "slots.none": "Keine Schlitze",
   "slots.fit": "Passung",
   "slots.fitKeep": "Wie gezeichnet",
   "slots.hint":
-    "Schlitze bleiben so breit wie das Material und Laschen stehen so weit vor; alles andere skaliert. Eine Passung macht jeden Schlitz um so viel breiter als das Material.",
-  "slots.make": "Skalieren",
+    "Schlitze bleiben so breit wie das Material und Laschen stehen so weit vor; alles andere skaliert. Bei einem Bausatz für eine andere Materialstärke lass die Größe leer: Nur seine Schlitze und Laschen richten sich dann nach dem Material. Eine Passung macht jeden Schlitz um so viel breiter als das Material.",
+  "slots.make": "Anwenden",
   "slots.oneSize":
-    "Gib eine Größe an: einen Maßstab in %, eine Breite oder eine Höhe.",
+    "Gib eine Größe an, einen Maßstab in %, eine Breite oder eine Höhe, oder eine andere Materialstärke, als die Schlitze breit sind.",
+  "slots.byNumbers":
+    "Eine Box oder ein Bausatz zeichnet seine Schlitze aus seinen Zahlen: Ändere dort die Materialstärke im Inspektor.",
+  "slots.noneSoWide":
+    "Nichts Ausgewähltes hat einen Schlitz oder eine Lasche von etwa {size} mm, die sich ändern würde.",
   "slots.refused": "{field} nimmt eine Zahl, mehr als 0.",
   "slots.refusedFit":
     "Die Passung nimmt eine Zahl in mm, bei der die Schlitze breiter als 0 bleiben, oder sie bleibt leer.",
@@ -6810,6 +7072,14 @@ const DE: Record<MessageKey, string> = {
   "inspector.repeat": "Wiederholen",
   "inspector.nest": "Auf der Arbeitsfläche verschachteln",
   "inspector.nestTurn": "Teile drehen",
+  "field.nest.gap": "Abstand",
+  "field.nest.margin": "Rand",
+  "hint.nest.gap":
+    "Der Platz zwischen den Teilen in mm, 0 bis 100; die Prüfung warnt vor Teilen zum Schneiden, die näher als 1 mm liegen",
+  "hint.nest.margin":
+    "Der Platz zu den Rändern der Arbeitsfläche in mm, 0 bis 100",
+  "inspector.nestLeast":
+    "Die Teile liegen mindestens {gap} mm auseinander: Der Laser brennt neben jedem {kerf} mm weg.",
   "inspector.fitText": "Text einpassen",
   "inspector.fitTextLines": "Umbrechen",
   "fitText.none": "Der Text passt in keiner Größe in die Form",
@@ -6946,6 +7216,9 @@ const DE: Record<MessageKey, string> = {
   "parameters.hint":
     "Zahlenfelder nehmen Formeln daraus, etwa =Breite/2 - Kerf: Wer = oder einen Namen tippt, bekommt sie zur Auswahl. Ändert sich ein Parameter, ändert sich jedes Feld, das ihn nennt.",
   "parameters.name": "Name",
+  "parameters.rename": "Name von {name}",
+  "parameters.renameHint":
+    "Ein anderer Name hier ändert jede Formel, die ihn enthält.",
   "parameters.expression": "Wert",
   "inspector.keepRatio": "Seitenverhältnis beibehalten",
   "refused.gone": "Das Objekt ist nicht mehr da.",
@@ -7025,6 +7298,9 @@ const DE: Record<MessageKey, string> = {
     "{name} nimmt zwei Werte oder mehr, getrennt mit einem Semikolon: {name}(10; 5).",
   "formula.notFinite": "Die Formel ergibt keine endliche Zahl.",
   "formula.loop": "Die Parameter verweisen im Kreis aufeinander: {chain}.",
+  "formula.nameTaken": "Es gibt schon einen Parameter {name}.",
+  "formula.nameIsNumber":
+    "{name} ist in Formeln selbst eine Zahl. Nimm einen anderen Namen.",
   "formula.name":
     "Ein Name eines Parameters besteht aus Buchstaben, Ziffern und Unterstrichen und beginnt mit einem Buchstaben: {name}",
   "formula.shapeRefuses": "Die Form nimmt {value} für {key} nicht an.",
@@ -7219,10 +7495,16 @@ const DE: Record<MessageKey, string> = {
   "inlay.refused.material": "Wähle Materialien, die der Laser schneidet.",
   "vectorize.title": "Für den Laser vektorisieren",
   "vectorize.hint":
-    "Die dunklen Formen des Bildes werden zu glatten Kurven auf einer Gravur-Ebene, oder ihre Mittellinien zu Linien auf einer Ritz-Ebene.",
+    "Die dunklen Formen des Bildes werden zu glatten Kurven auf einer Gravur-Ebene, oder ihre Mittellinien zu Linien auf einer Ritz-Ebene. In Farben wird aus jeder Farbe eine eigene Zeichnung.",
   "vectorize.mode": "Ergebnis",
   "vectorize.modeOutline": "Umrisse (gravieren, schneiden)",
   "vectorize.modeCenterline": "Mittellinien (ritzen)",
+  "vectorize.modeColors": "In Farben (Vinyl, Ebenen)",
+  "vectorize.colors": "Farben",
+  "vectorize.colorsHint":
+    "Höchstens so viele Farben, mit dem Papier, das wegbleibt; die weichen Kanten zwischen zweien gehen an diese",
+  "vectorize.colorsMade": "{count} {count:Farbe|Farben} außer dem Papier.",
+  "vectorize.swatches": "Die Farben der Zeichnungen",
   "vectorize.prepare": "Mit KI vorbereiten",
   "vectorize.prepareNone": "Nein, so wie es ist",
   "vectorize.prepareLineArt": "Als Strichzeichnung",
@@ -7246,7 +7528,8 @@ const DE: Record<MessageKey, string> = {
   "vectorize.previewing": "Wird gezeichnet …",
   "vectorize.noPreview":
     "Mit KI wird das Bild erst vorbereitet, darum zeigt sich die Zeichnung erst danach.",
-  "vectorize.size": "{shapes} Formen, {points} Punkte.",
+  "vectorize.size":
+    "{shapes} {shapes:Form|Formen}, {points} {points:Punkt|Punkte}.",
   "vectorize.manyShapes":
     "Das ist viel für den Laser: Lass mehr Krümel weg, glätte stärker oder graviere das Bild, wie es ist.",
   "vectorize.keep": "Bild behalten",
@@ -7720,11 +8003,14 @@ const DE: Record<MessageKey, string> = {
   "laser.tipO1Blanks":
     "Letzten Scan holen und das Design auf jeden Rohling auf der Platte setzen",
   "laser.o1BlanksHint":
-    "Leg Rohlinge wie Schlüsselanhänger oder Untersetzer lose und mit Abstand auf die Platte und scanne sie. Das holt den letzten Scan und setzt das gewählte Design auf jeden Rohling, gedreht, wie er liegt, und kleiner, wo es nicht passt, nie größer. Liegt das Design schon auf einem Rohling, kommt es auf jeden Rohling derselben Form genauso. Gedruckt wird in xTool Studio.",
+    "Leg Rohlinge wie Schlüsselanhänger oder Untersetzer lose und mit Abstand auf die Platte und scanne sie. Das holt den letzten Scan und setzt das gewählte Design auf jeden Rohling, gedreht, wie er liegt, und kleiner, wo es nicht passt, nie größer. Liegt das Design schon auf einem Rohling, kommt es auf jeden Rohling derselben Form genauso. Für die nächste Runde leg neue Rohlinge auf, scanne sie und klick noch einmal: Die Drucke der letzten Runde verschwinden, und das Design liegt auf den neuen Rohlingen wie auf den alten. Gedruckt wird in xTool Studio.",
   "laser.o1Blanking": "Hole den Scan und suche die Rohlinge …",
   "laser.o1BlanksDone":
     "Das Design liegt auf {count} {count:Rohling|Rohlingen}, auf Platte {plate}.",
   "laser.o1BlanksSmaller": "{count} davon kleiner, damit es passt.",
+  "laser.o1RoundGone": "Die Drucke der letzten Runde sind weg.",
+  "laser.o1RoundStays":
+    "{count} {count:Objekt|Objekte} der letzten Runde, {count:das|die} du geändert hast, {count:bleibt und wird|bleiben und werden} noch einmal gedruckt: Lösch {count:es, wenn es|sie, wenn sie} schon gedruckt {count:ist|sind}.",
   "laser.o1Parts": "Auf geschnittene Teile drucken",
   "laser.tipO1Parts":
     "Letzten Scan holen und den Druck jedes Teils genau auf dieses Teil legen",
@@ -7846,6 +8132,15 @@ const DE: Record<MessageKey, string> = {
   "laser.material": "Material",
   "laser.materialOther": "Anderes",
   "laser.thickness": "Dicke (mm)",
+  "phone.jobTakes": "Dauert etwa {time}",
+  "phone.jobHint": "geschätzt; der Laser meldet seine Zeit nicht",
+  "phone.jobGuessed": "grob geschätzt, es ist noch kein Material gewählt",
+  "phone.jobStart": "Läuft jetzt",
+  "phone.jobLeft": "Noch etwa {time}",
+  "phone.jobEnd": "fertig gegen {time}",
+  "phone.jobOver": "Die geschätzte Zeit ist um: Sieh nach dem Laser.",
+  "phone.jobStop": "Uhr stoppen",
+  "phone.jobDone": "Fertig",
   "live.toggle": "Livebild",
   "live.far": "Übersicht",
   "live.near": "Nah",
@@ -7906,6 +8201,10 @@ const DE: Record<MessageKey, string> = {
   "laser.capturing": "Nehme das Foto auf …",
   "laser.shot":
     "{count} {count:Materialstück|Materialstücke} gefunden: {area} cm² zum Platzieren.",
+  "laser.gleams":
+    "{count} der Halter {count:ist vielleicht|sind vielleicht} nur ein Lichtreflex.",
+  "laser.unsureEdges":
+    "{count} {count:Kante|Kanten} des Materials, auf der Zeichenfläche gestrichelt, {count:ist|sind} nur geraten: Ein Schatten auf einer Platte sieht wie eine Kante aus. Prüf sie, bevor du dort schneidest, oder mach das Foto ohne den Schatten noch einmal.",
   "laser.shotNone":
     "Kein Material gefunden. Klares Acryl zeigt die Wabe: Sag dem Chat, wo es liegt.",
   "laser.holders":
@@ -8162,6 +8461,19 @@ const DE: Record<MessageKey, string> = {
     "Es wurde ein anderer Tab geöffnet, bevor Promptline fertig war. Geh zurück in den Tab der Zeichnung und starte noch einmal.",
   "file.webpUnread":
     "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
+  "import.title": "„{file}“ ist in der Zeichnung",
+  "import.titles": "{count} Dateien sind in der Zeichnung",
+  "import.hint":
+    "Was die Maschine damit macht, nach Farben, Linien und Ebenennamen der Datei. Ändere hier, was nicht stimmt; ein Klick auf einen Namen wählt diese Formen aus.",
+  "import.select": "Diese Formen auswählen",
+  "import.reach": "F6 führt zu der Liste, um das zu ändern.",
+  "import.lines": "Linien in {color}",
+  "import.dashed": "Gestrichelte Linien",
+  "import.centre": "Mittellinien",
+  "import.area": "Gefüllte Flächen",
+  "import.wide": "Breite Linien",
+  "import.picture": "Zeichnung",
+  "import.clear": "Ohne Farbe",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "file.pastedPdf": "Eingefügtes PDF",
@@ -8211,6 +8523,10 @@ const DE: Record<MessageKey, string> = {
   "settings.nudge": "Pfeiltasten bewegen um",
   "settings.bigNudge": "Mit Umschalt um",
   "settings.copyOffset": "Kopien liegen versetzt um",
+  "settings.uiScale": "Größe von Schrift und Knöpfen",
+  "settings.uiScale.hint":
+    "Die Zeichnung behält ihren eigenen Zoom. Ein kleines Fenster macht sie nur so groß, dass alles Platz hat.",
+  "takes.uiScale": "Erlaubt ist eine Größe der Liste, von 90 bis 150 %.",
   "settings.sidebarWidth": "Breite der Seitenleiste",
   "settings.copyOffset.hint":
     "Duplikate und eingefügte Kopien; 0 legt sie an dieselbe Stelle.",
@@ -8300,9 +8616,9 @@ const DE: Record<MessageKey, string> = {
   "takes.nudge": "Erlaubt ist eine Länge von 0,01 bis 1000 mm.",
   "takes.bigNudge": "Erlaubt ist eine Länge von 0,01 bis 1000 mm.",
   "takes.copyOffset": "Erlaubt ist eine Länge von 0 bis 1000 mm.",
-  "takes.hourlyRate": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
-  "takes.setupCost": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
-  "takes.materialPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
+  "takes.hourlyRate": "Erlaubt ist ein Betrag von 0 bis 10000.",
+  "takes.setupCost": "Erlaubt ist ein Betrag von 0 bis 10000.",
+  "takes.materialPrice": "Erlaubt ist ein Betrag von 0 bis 10000.",
   "takes.margin": "Erlaubt ist ein Aufschlag von 0 bis 1000 %.",
   "settings.pricing": "Preise",
   "settings.hourlyRate": "Maschinenstunde",
@@ -8325,7 +8641,8 @@ const DE: Record<MessageKey, string> = {
   "settings.vatRate.hint":
     "0 als Kleinunternehmer ohne Umsatzsteuer (§ 19 UStG), 19 für den Regelsatz in Deutschland.",
   "settings.currency": "Währung",
-  "settings.currency.hint": "Wie ISO 4217 sie nennt, etwa EUR, CHF oder USD.",
+  "settings.currency.hint":
+    "Aller Preise und Angebote, wie ISO 4217 sie nennt, etwa EUR, CHF oder USD. Kein Betrag wird umgerechnet.",
   "takes.machineRate": "Erlaubt ist ein Betrag von 0 bis 10000 oder nichts.",
   "takes.labourRate": "Erlaubt ist ein Betrag von 0 bis 10000 oder nichts.",
   "takes.jobMinutes": "Erlaubt sind ganze Minuten von 0 bis 1440 oder nichts.",
@@ -8413,10 +8730,10 @@ const DE: Record<MessageKey, string> = {
   "quote.wait": "Wird gerechnet …",
   "order.timeDevices": "Zeit",
   "steps.title": "Schritte",
-  "steps.print": "{device} drucken",
-  "steps.cut": "{device} schneiden",
-  "steps.engrave": "{device} gravieren",
-  "steps.score": "{device} ritzen",
+  "steps.print": "{device} druckt",
+  "steps.cut": "{device} schneidet",
+  "steps.engrave": "{device} graviert",
+  "steps.score": "{device} ritzt",
   "steps.noDevice": "kein Gerät",
   "steps.pass": "Durchgang {at}",
   "steps.plate": "Platte {at}",
@@ -8491,10 +8808,10 @@ const DE: Record<MessageKey, string> = {
     "Zu 290 ml, wie xTool Studio die Tinte des O1 rechnet.",
   "settings.flexibleWhiteInkPrice": "Flasche weiße Tinte, flexibel",
   "settings.varnishInkPrice": "Flasche Lack",
-  "takes.colorInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
-  "takes.whiteInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
-  "takes.flexibleWhiteInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
-  "takes.varnishInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
+  "takes.colorInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000.",
+  "takes.whiteInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000.",
+  "takes.flexibleWhiteInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000.",
+  "takes.varnishInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000.",
   "takes.deviceOffsets": "Erlaubt sind Versätze bis 20 mm, je Gerätepaar.",
   "settings.deviceOffsets": "Versätze zwischen Geräten",
   "check.print-height":
@@ -8590,6 +8907,8 @@ const DE: Record<MessageKey, string> = {
   "command.along": "Text an Kurve",
   "command.arcFrom": "Radius für Text übernehmen",
   "command.textAlign": "Textzeilen: {name}",
+  "command.work": "Das macht die Maschine: {name}",
+  "command.workLayer": "Ebene der Auswahl zeigen",
   "command.engraveAs": "Gravieren als {name}",
   "command.rasterReset": "Anpassungen zurücksetzen",
   "command.tool": "Werkzeug: {name}",
@@ -8656,6 +8975,8 @@ const DE: Record<MessageKey, string> = {
   "words.background": "freistellen, transparent",
   "words.depth": "Tiefenkarte, Relief, 3D",
   "words.crop": "beschneiden, zuschneiden",
+  "words.work": "Prozess, ausschneiden, Laser, Bearbeitung",
+  "words.workValues": "Leistung, Tempo, Geschwindigkeit, Material",
   "words.helper": "Hilfslinie, Konstruktion",
   "words.reserved": "freihalten, Klemme, aussparen",
   "words.cut-order": "Reihenfolge, optimieren",
@@ -8738,6 +9059,8 @@ const DE: Record<MessageKey, string> = {
   "start.chat":
     "Beschreib es im Chat, und er zeichnet es auf die Arbeitsfläche",
   "start.withChat": "Mit dem Chat",
+  "start.material": "Was liegt im Laser?",
+  "start.materialNone": "Später wählen",
   "start.atOnce": "Sofort, ohne Chat",
   "start.recipes": "Deine Rezepte",
   "start.recent": "Zuletzt geöffnet",
@@ -8868,6 +9191,10 @@ const DE: Record<MessageKey, string> = {
   "settings.engraveModule": "Gravieren mit",
   "settings.engraveModule.hint":
     "Die offene Zeichnung übernimmt ein Modul sofort, mit den Werten ihres Materials dafür, wo Promptline sie kennt; eine Ebene kann im Ebenen-Panel ein anderes wählen.",
+  "settings.bedCell": "Zelle des Betts",
+  "settings.bedCell.hint":
+    "Wie breit eine Zelle deiner Wabe ist oder der Abstand zweier Lamellen, mit dem Lineal gemessen. Die Prüfung nennt dann Teile, die hindurchfallen, und hält sie mit Haltestegen. Leer: Sie sucht nicht danach.",
+  "takes.bedCell": "Erlaubt sind 1 bis 200 mm oder nichts.",
   "takes.cutModule": "Erlaubt ist ein Modul des X1, etwa 55@co2.",
   "takes.scoreModule": "Erlaubt ist ein Modul des X1, etwa 55@co2.",
   "takes.engraveModule": "Erlaubt ist ein Modul des X1, etwa 20@blue.",
@@ -8890,6 +9217,9 @@ const DE: Record<MessageKey, string> = {
   "setup.step.make.hint":
     "In xTool Studio öffnet es sich mit den Einstellungen jeder Ebene.",
   "setup.machine": "Deine Maschine",
+  "setup.material": "Material darin",
+  "setup.material.hint":
+    "Gibt jeder Ebene dieser Zeichnung Leistung und Geschwindigkeit. Jede neue Zeichnung fragt wieder, weil dann ein anderes darin liegen kann.",
   "setup.machine.x1": "Laser",
   "setup.machine.c1": "Schneideplotter",
   "setup.machine.o1": "Drucker, große Platte",
@@ -8975,7 +9305,12 @@ const DE: Record<MessageKey, string> = {
   "materials.thickness": "Dicke",
   "materials.kerf": "Fuge",
   "materials.kerfHint":
-    "Die Breite, die der Laser beim Schneiden wegbrennt; Ebenen zum Schneiden übernehmen sie. Leer für keine",
+    "Die Breite, die der Laser beim Schneiden wegbrennt; Ebenen zum Schneiden übernehmen sie. Leer für keine. Sie gilt für jedes Lasermodul ohne eigene Fuge darunter",
+  "materials.kerfs": "Fuge je Lasermodul",
+  "materials.kerfsHint":
+    "Jedes Modul brennt eine andere Breite weg: Ein Fugentest, den es schneidet, nennt sie. Ein leeres Feld nimmt die Fuge oben, und 0 gleicht nichts aus.",
+  "materials.kerfOf": "Die Fuge mit {module} in mm",
+  "materials.kerfAsAbove": "wie oben",
   "materials.origin.built-in": "Von Promptline",
   "materials.origin.edited": "Von Promptline, geändert",
   "materials.origin.own": "Eigenes Material",

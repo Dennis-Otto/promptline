@@ -36,12 +36,19 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
+import { byHandSteps } from "./e2e-by-hand.mjs";
 import { deviceTestSteps } from "./e2e-device-test.mjs";
+import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
+import { goneFileSteps } from "./e2e-gone-file.mjs";
+import { guideEditSteps } from "./e2e-guide-edit.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
+import { importSteps } from "./e2e-import.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
+import { lookSteps } from "./e2e-look.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
+import { askedNetwork, guardApp, NO_DEVICE_SEARCH } from "./e2e-network.mjs";
 import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
@@ -52,11 +59,14 @@ import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import { rareSheetSteps } from "./e2e-sheets.mjs";
+import { smallPartsSteps } from "./e2e-small-parts.mjs";
+import { startMaterialSteps } from "./e2e-start-material.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
+import { surePhotoSteps } from "./e2e-sure-photo.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { thicknessSteps } from "./e2e-thickness.mjs";
-import { vectorizeSheetSteps } from "./e2e-vectorize.mjs";
+import { traceColorsSteps, vectorizeSheetSteps } from "./e2e-vectorize.mjs";
 import { waitForAnswers } from "./e2e-waits.ts";
 import { webSteps } from "./e2e-web.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
@@ -91,6 +101,20 @@ function menuCommand(app, name) {
     ({ BrowserWindow }, name) =>
       BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", name),
     name,
+  );
+}
+
+/** Opens what is behind the one button under the field of the chat, unless it is open. */
+async function openChatOptions(page) {
+  if (!(await page.locator("#chat-options:popover-open").count())) {
+    await page.click("#chat-options-open");
+  }
+}
+
+/** Closes them again, as they lie over the end of the chat. */
+function closeChatOptions(page) {
+  return page.evaluate(() =>
+    document.querySelector("#chat-options").hidePopover(),
   );
 }
 
@@ -269,8 +293,15 @@ The page says: ${JSON.stringify(shown)}`);
     (_electron, set) => {
       Object.assign(process.env, set);
     },
-    { ...NO_UPSCALE_MODEL, ...NO_KEY_CHECK, ...ownTemp },
+    {
+      ...NO_UPSCALE_MODEL,
+      ...NO_KEY_CHECK,
+      ...NO_DEVICE_SEARCH,
+      ...ownTemp,
+    },
   );
+  // And nothing at all beyond this computer, which the end asks for.
+  await guardApp(app);
   const original = await page.evaluate(() => window.app.settings());
   // A command that no system has keeps Claude Code out of the test, as the field of the
   // chat starts it ahead once it has the focus; the steps of the chat give stand-ins.
@@ -566,6 +597,11 @@ The page says: ${JSON.stringify(shown)}`);
     await page.keyboard.press("Escape");
     await page.click(`[data-panel="${panel}"]`);
     await steps(page, app);
+    const asked = await askedNetwork(app);
+    expect(
+      asked.length === 0,
+      `The walk would send beyond this computer, to ${asked.join(", ")}: give what lies there a stand-in.`,
+    );
   } finally {
     for (const [name, value] of systemTemp) {
       if (value === undefined) {
@@ -638,7 +674,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,agentSetup,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,agentSetup,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,guideUpdate,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onImported,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,startMaterial,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -1051,8 +1087,8 @@ async function steps(page, app) {
     { timeout: 15_000 },
   );
   await page.click('#laser-sheet [data-laser="back"]');
-  // That search asked the network for three seconds and found what lies there; each one
-  // after it gets its answer at once.
+  // That search took its three seconds and found nothing, as no test asks the network;
+  // each one after it gets its answer at once.
   const discovered = (devices) =>
     app.evaluate(({ ipcMain }, devices) => {
       for (const channel of [
@@ -2427,6 +2463,7 @@ async function steps(page, app) {
     async () => (await window.app.settings()).chatEffort,
   );
   for (const chosen of ["low", pace]) {
+    await openChatOptions(page);
     await page.selectOption("#chat-effort", chosen);
     await page.waitForFunction(
       async (value) => (await window.app.settings()).chatEffort === value,
@@ -2434,6 +2471,7 @@ async function steps(page, app) {
       { timeout: 5_000 },
     );
   }
+  await closeChatOptions(page);
 
   // A message to an agent that doesn't start fails, and Send again sends it once more,
   // each time as a message of its own with one button to send it again; a command
@@ -4772,7 +4810,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "320.5 × 320 mm",
+        ?.textContent === "320.5 × 320 mm · xTool X1",
   );
   // The arrows at the right of the field step it as the arrow keys do, as a step;
   // they are no buttons, so that no style of the buttons around them reaches them.
@@ -4804,10 +4842,10 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "321.5 × 320 mm",
+        ?.textContent === "321.5 × 320 mm · xTool X1",
   );
   // Only the working areas of the X1, the C1 and the O1's boards and cup, and the X1
-  // round a cup and inside a crystal, stand as buttons, no sizes of paper.
+  // round a cup and inside a crystal, stand in its list, no sizes of paper.
   const artboardActions = await page.evaluate(() =>
     [...document.querySelectorAll("#panel-inspector [data-act]")]
       .map((button) => button.dataset.act)
@@ -4820,13 +4858,19 @@ async function steps(page, app) {
   );
   // The working area of the xTool C1, then of the X1, which the artboard then names;
   // the artboard of the start has the X1's size, which counts as the X1 too.
-  await page.click('#panel-inspector [data-act="machine:c1"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "machine:c1",
+  );
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "304.8 × 304.8 mm · xTool C1",
   );
-  await page.click('#panel-inspector [data-act="machine:x1"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "machine:x1",
+  );
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
@@ -5438,16 +5482,29 @@ async function steps(page, app) {
   const drawnShapes = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );
+  const exported = path.basename(svgFile, ".svg");
+  /** How many shapes the layers have that an import named after its file. */
+  const shapesCome = (name) =>
+    page.evaluate(async (end) => {
+      const { layers } = await window.app.document();
+      return layers
+        .filter(
+          (layer) => layer.name === end || layer.name.endsWith(`(${end})`),
+        )
+        .reduce((sum, layer) => sum + layer.objects.length, 0);
+    }, name);
   await page.evaluate(() => window.app.project("import"));
   await page.waitForFunction(
     (layer) =>
-      document.querySelector("#layers .layer .name")?.textContent === layer,
-    svgFile.split(/[\\/]/).pop().replace(".svg", ""),
+      document
+        .querySelector("#layers .layer .name")
+        ?.textContent.includes(layer),
+    exported,
     { timeout: 5_000 },
   );
-  const imported = await page.textContent("#layers .layer .count");
+  const imported = await shapesCome(exported);
   expect(
-    imported === drawnShapes,
+    imported === Number(drawnShapes),
     `The import brought ${imported} shapes, not ${drawnShapes}.`,
   );
   await page.evaluate(() => window.app.undo());
@@ -5466,11 +5523,11 @@ async function steps(page, app) {
   }, dxfFile);
   await page.evaluate(() => window.app.project("import"));
   await page.waitForFunction(
-    () => document.querySelectorAll("#layers .layer").length === 3,
+    () => document.querySelectorAll("#layers .layer").length > 2,
     null,
     { timeout: 5_000 },
   );
-  const fromDxf = Number(await page.textContent("#layers .layer .count"));
+  const fromDxf = await shapesCome(exported);
   expect(
     fromDxf >= Number(drawnShapes),
     `The import of the DXF brought ${fromDxf} shapes, fewer than ${drawnShapes}.`,
@@ -5546,12 +5603,20 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  // Traced in colours by the page: the green of the picture over white, one drawing
-  // above it, which undo takes back.
+  // Traced in colours by the page: the sheet shows the green of the picture over white,
+  // and its button lays that one drawing above it, which undo takes back.
   const pictured = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );
   await page.click('#panel-inspector [data-act="trace:colors"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#vector-sheet[open] .vector-swatches li")
+        .length === 1,
+    null,
+    { timeout: 10_000 },
+  );
+  await page.click('#vector-form [type="submit"]');
   await page.waitForFunction(
     (n) =>
       document.querySelector("#canvas").dataset.objects ===
@@ -6260,8 +6325,20 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
-  // The models under the chat show their whole names.
+  // The one button under the chat says what is chosen behind it, whole; it opens the
+  // models, which show their whole names, and Escape brings the focus back to it.
   await page.click('[data-panel="chat"]');
+  const options = await page.$eval("#chat-options-open", (button) => ({
+    words: button.textContent,
+    cut: [...button.querySelectorAll("span")].some(
+      (each) => each.scrollWidth > each.clientWidth,
+    ),
+  }));
+  expect(
+    !options.cut && /Claude.*Balanced[\s\S]*Any style/.test(options.words),
+    `The button under the chat says ${JSON.stringify(options)}.`,
+  );
+  await openChatOptions(page);
   const cut = await page.$$eval(".chat-models select", (selects) => {
     const context = document.createElement("canvas").getContext("2d");
     return selects
@@ -6273,6 +6350,52 @@ async function steps(page, app) {
       .map((select) => select.selectedOptions[0]?.textContent);
   });
   expect(cut.length === 0, `The chat cuts off the names ${cut.join(", ")}.`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.id === "chat-options-open" &&
+      !document.querySelector("#chat-options").matches(":popover-open"),
+    null,
+    { timeout: 5_000 },
+  );
+  // The settings find one by its words, and list its group alone.
+  await page.click('#titlebar [data-command="settings"]');
+  await page.waitForSelector("#settings[open]");
+  await page.fill("#settings .settings-find", "vat");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#settings .settings-way").length === 1 &&
+      [...document.querySelectorAll("#settings .setting")].filter((row) =>
+        row.checkVisibility(),
+      ).length === 1,
+    null,
+    { timeout: 5_000 },
+  );
+  // Escape empties the field first; a group of the list brings its settings to the top.
+  await page.keyboard.press("Escape");
+  await page.locator("#settings .settings-way", { hasText: "Prices" }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#settings .settings-way[aria-current="true"]')
+        ?.textContent === "Prices",
+    null,
+    { timeout: 5_000 },
+  );
+  // Larger words and buttons, which the canvas draws as sharp as before.
+  const sharp = await page.evaluate(() => devicePixelRatio);
+  await page.selectOption("#setting-uiScale", "125");
+  await page.waitForFunction(
+    (before) => Math.abs(devicePixelRatio - before * 1.25) < 0.01,
+    sharp,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.setSettings({ uiScale: 100 }));
+  await page.waitForFunction(
+    (before) => Math.abs(devicePixelRatio - before) < 0.01,
+    sharp,
+    { timeout: 5_000 },
+  );
+  await page.click("#settings [data-close]");
 
   // Tab on the canvas selects the objects one by one and says which; past the last,
   // the focus goes on out of the canvas.
@@ -6512,6 +6635,8 @@ The folder holds: ${JSON.stringify(saved)}`,
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
   await vectorizeSheetSteps(page, { expect });
+  await traceColorsSteps(page, { expect });
+  await smallPartsSteps(page, { expect });
   await newestDocumentSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
@@ -6523,8 +6648,19 @@ The folder holds: ${JSON.stringify(saved)}`,
   await thinWebSteps(page);
   await printCutSteps(page, app);
   await o1SeriesSteps(page, app);
+  await surePhotoSteps(page, {
+    expect,
+    fitView: async () => {
+      await menuCommand(app, "zoom-fit");
+      await viewRests(page);
+    },
+  });
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
+  await byHandSteps(page, { expect, pointOnPage, viewRests });
+  await importSteps(page, app, { expect, folder: runTemp, menuCommand });
+  await goneFileSteps(page, { expect, folder: runTemp });
+  await startMaterialSteps(page, { expect, pointOnPage, viewRests });
   await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await deviceTestSteps(page, app, { expect, mcpClient, callTool });
   await standByPlaceSteps(page);
@@ -6557,6 +6693,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await textSteps(page, app, { expect, mcpClient, callTool });
   await incrementalSolidcraftSteps(page, app);
   await generatorSteps(page, app, { expect, mcpClient, callTool, recordMenus });
+  await fitSteps(page, app, { expect });
   await papercraftSteps(page, app, { expect, mcpClient, callTool });
   await flatSteps(page, { expect, mcpClient, callTool });
   await thicknessSteps(page, app, { expect, mcpClient, callTool });
@@ -9687,6 +9824,41 @@ async function o1SeriesSteps(page, app) {
         blanksLooks.at(-1) === null,
       `The design didn't glide onto the blanks: ${JSON.stringify({ onBlanks, blanksLooks })}`,
     );
+    // The next round of the series: three new blanks laid elsewhere and scanned, the same
+    // button again. The design goes onto them, and the prints of the round before are gone.
+    await writeScan([
+      { polygon: laidOut(tag, 0, false, 40, 40) },
+      { polygon: laidOut(tag, 0, false, 110, 30) },
+      { polygon: laidOut(tag, 90, false, 200, 45) },
+    ]);
+    await series(
+      "board-blanks",
+      german
+        ? /Das Design liegt auf 3 Rohlingen, auf Platte 2\..* Die Drucke der letzten Runde sind weg\./
+        : /The design lies on 3 blanks, on plate 2\..* The prints of the round before are gone\./,
+    );
+    const secondRound = await page.evaluate(async () => {
+      const { objects, series } = await window.app.document();
+      return {
+        logos: Object.values(objects).filter((object) =>
+          /^Logo( \d)?$/.test(object.name),
+        ).length,
+        design: series?.design,
+      };
+    });
+    expect(
+      // The logo itself on the plate of the X1, and one print on each of the three.
+      secondRound.logos === 4 &&
+        JSON.stringify(secondRound.design) === '["series-logo"]',
+      `After the second round the drawing holds ${JSON.stringify(secondRound)}.`,
+    );
+    await undo();
+    await writeScan([
+      { polygon: laidOut(tag, 0, false, 20, 30) },
+      { polygon: laidOut(tag, 90, false, 75, 45) },
+      { polygon: laidOut(tag, 30, false, 160, 32) },
+      { disc: [270, 61, 22] },
+    ]);
     await undo();
     await page.click('#laser-sheet [data-laser="close"]');
     // The chat, the same: the newest scan fetched, and one step.
@@ -11612,11 +11784,17 @@ async function plateMachinesSteps(page) {
     '#plate-bar [data-plate="1"][aria-pressed="true"]',
   );
   await page.click('[data-panel="inspector"]');
-  await page.waitForSelector(
-    '#panel-inspector [data-act="plate-machine:x1"][aria-pressed="true"]',
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#panel-inspector select[name="machine"]')
+        ?.value === "plate-machine:x1",
+    null,
     { timeout: 5_000 },
   );
-  await page.click('#panel-inspector [data-act="plate-machine:o1"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "plate-machine:o1",
+  );
   await waitFor(
     async () =>
       (await window.app.document()).plateMachines?.[1] === "o1" &&
@@ -11638,7 +11816,10 @@ async function plateMachinesSteps(page) {
     "The inspector doesn't show the O1's plate",
   );
   // Like Plate 1 again: the artboard's machine.
-  await page.click('#panel-inspector [data-act="plate-machine:"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "plate-machine:",
+  );
   await waitFor(
     async () =>
       ((await window.app.document()).plateMachines ?? []).every(
@@ -17327,6 +17508,11 @@ async function model3dSteps(page, app) {
       wood(onPlain) && Math.abs(onPlain[0] - onMirror[0]) < 30,
       `The plain third lid shows ${onPlain}, the wood of the first ${onMirror}.`,
     );
+    await lookSteps(page, {
+      expect,
+      sample: (points) => sample(page, sheet, points),
+      places: [mark, plainLid],
+    });
     // A drag turns the model, the wheel zooms, Reset brings the view back.
     const first = await state(page, sheet);
     const stage = await page.locator(sheet).boundingBox();
@@ -18043,179 +18229,6 @@ async function guideOnPhoneSteps(phone, card) {
   );
   await phone.click("#guide .guide-next");
   await phone.waitForSelector("#guide:not([open])", { state: "attached" });
-}
-
-/**
- * The user edits a guide by hand in the window: a step without a picture of its own
- * is refused with why, and the sheet stays; then the words of a step, a picture of the
- * chat added to it and the steps dragged into another order, saved as a new version.
- * The agent edits one too, with edit_assembly_guide.
- */
-async function guideEditSteps(page, call, guide) {
-  const versions = () =>
-    page.evaluate(
-      () =>
-        [...document.querySelectorAll("#messages > .message.download")].filter(
-          (card) =>
-            card.querySelector(".download-name")?.textContent === "Kugel.pdf",
-        ).length,
-    );
-  const before = await versions();
-  const edited = await call("edit_assembly_guide", {
-    guide: guide.file,
-    steps: [
-      { op: "change", step: 2, tip: "Langsam ziehen." },
-      { op: "move", step: 2, to: 1 },
-    ],
-  });
-  expect(
-    edited.from === guide.file &&
-      edited.steps === 2 &&
-      edited.file.endsWith("Kugel.pdf") &&
-      edited.file !== guide.file,
-    `edit_assembly_guide made ${JSON.stringify(edited)}.`,
-  );
-  await page.waitForFunction(
-    (count) =>
-      [...document.querySelectorAll("#messages > .message.download")].filter(
-        (card) =>
-          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
-      ).length > count,
-    before,
-    { timeout: 10_000 },
-  );
-  const byAgent = await page.evaluate(
-    (file) => window.app.guideRead(file),
-    edited.file,
-  );
-  expect(
-    byAgent?.source.steps[0]?.text === "Fädle den Faden ein." &&
-      byAgent.source.steps[0].tip === "Langsam ziehen." &&
-      byAgent.source.steps[1]?.text === "Leg Teil A vor dich.",
-    `The guide that the agent edited holds ${JSON.stringify(byAgent?.source.steps)}.`,
-  );
-  const openEditor = async (file) => {
-    await page.evaluate((file) => {
-      for (const button of document.querySelectorAll(
-        "#messages .download-edit",
-      )) {
-        button.toggleAttribute("data-e2e-edit", button.dataset.file === file);
-      }
-    }, file);
-    await page.click("#messages .download-edit[data-e2e-edit]");
-    await page.waitForSelector('#guide-editor[open][data-steps="2"]', {
-      timeout: 10_000,
-    });
-  };
-  const step = (n) => `#guide-editor .guide-edit-step:nth-child(${n})`;
-  // The second step with the photo of the first in place of its own is refused.
-  await openEditor(guide.file);
-  await page.click(`${step(2)} .guide-edit-swap`);
-  const choices = await page.evaluate(() => window.app.guidePictures());
-  const at = (name) =>
-    choices.findIndex((choice) => choice.file.endsWith(name));
-  expect(
-    at("Kugel-Foto.png") >= 0 && at("Kugel-Haken.png") >= 0,
-    `The editor offers ${JSON.stringify(choices.map((choice) => choice.file))}.`,
-  );
-  await page.click(
-    `#guide-editor .guide-picker:not([hidden]) .guide-pick[data-pick="${at("Kugel-Foto.png")}"]`,
-  );
-  await page.waitForSelector("#guide-editor .guide-picker[hidden]", {
-    state: "attached",
-  });
-  await page.click("#guide-editor .guide-edit-save");
-  await page.waitForSelector("#guide-editor .guide-edit-refused:not([hidden])");
-  const refusal = {
-    said: await page.textContent("#guide-editor .guide-edit-refused"),
-    open: await page.evaluate(
-      () => document.querySelector("#guide-editor").open,
-    ),
-    versions: await versions(),
-  };
-  expect(
-    /\b1, 2\b/.test(refusal.said ?? "") &&
-      refusal.open &&
-      refusal.versions === before + 1,
-    `A step without a picture of its own was answered with ${JSON.stringify(refusal)}.`,
-  );
-  // Escape asks before the change is lost: kept, the editor stays as it was; Cancel asks
-  // too, and the change discarded closes it.
-  await page.focus(`${step(1)} textarea[name="text"]`);
-  await page.keyboard.press("Escape");
-  await page.waitForSelector("#alert[open]");
-  await page.click('#alert button[data-answer="1"]');
-  await page.waitForSelector("#alert", { state: "hidden" });
-  expect(
-    await page.evaluate(() => document.querySelector("#guide-editor").open),
-    "The editor of the guide closed though its changes were kept.",
-  );
-  await page.click("#guide-editor .guide-edit-cancel");
-  await page.click('#alert button[data-answer="0"]');
-  await page.waitForSelector("#guide-editor", { state: "hidden" });
-  // The words, a new picture of the chat, the order; saved as a new version.
-  await openEditor(guide.file);
-  await page.fill(
-    `${step(1)} textarea[name="text"]`,
-    "Leg Teil A flach vor dich.",
-  );
-  await page.click(`${step(1)} .guide-edit-add-picture`);
-  await page.click(
-    `#guide-editor .guide-picker:not([hidden]) .guide-pick[data-pick="${at("Kugel-Haken.png")}"]`,
-  );
-  await page.waitForSelector(`${step(1)} .guide-edit-picture:nth-child(2)`);
-  const handle = await page
-    .locator(`${step(2)} .guide-edit-handle`)
-    .boundingBox();
-  const top = await page.locator(step(1)).boundingBox();
-  await page.mouse.move(
-    handle.x + handle.width / 2,
-    handle.y + handle.height / 2,
-  );
-  await page.mouse.down();
-  await page.mouse.move(handle.x + handle.width / 2, top.y + 4, { steps: 8 });
-  await page.mouse.up();
-  const order = await page.$$eval(
-    '#guide-editor textarea[name="text"]',
-    (fields) => fields.map((field) => field.value),
-  );
-  expect(
-    order.join("|") === "Fädle den Faden ein.|Leg Teil A flach vor dich.",
-    `Dragged, the steps of the editor read ${JSON.stringify(order)}.`,
-  );
-  await page.click("#guide-editor .guide-edit-save");
-  await page.waitForSelector("#guide-editor", {
-    state: "hidden",
-    timeout: 10_000,
-  });
-  await page.waitForFunction(
-    (count) =>
-      [...document.querySelectorAll("#messages > .message.download")].filter(
-        (card) =>
-          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
-      ).length > count,
-    before + 1,
-    { timeout: 10_000 },
-  );
-  const newest = await page.evaluate(
-    () =>
-      [...document.querySelectorAll("#messages .download-edit")].at(-1)?.dataset
-        .file,
-  );
-  const saved = await page.evaluate(
-    (file) => window.app.guideRead(file),
-    newest,
-  );
-  expect(
-    newest !== guide.file &&
-      newest !== edited.file &&
-      saved?.source.title === "Kugel" &&
-      saved.source.steps.map((each) => each.text).join("|") ===
-        "Fädle den Faden ein.|Leg Teil A flach vor dich." &&
-      saved.source.steps[1]?.pictures.length === 2 &&
-      saved.source.steps[1]?.tip === "Glatte Seite oben.",
-    `The guide edited by hand holds ${JSON.stringify(saved?.source.steps)}.`,
-  );
 }
 
 /** A PNG of noise, which packs as badly as a photo does, from a seed. */
@@ -20016,7 +20029,7 @@ async function sizesSteps(page, app) {
       dated.at(-1).made >= dated.at(-2).made,
     `The cards of the guides read ${JSON.stringify(dated)}.`,
   );
-  await guideEditSteps(page, call, guide);
+  await guideEditSteps(page, { expect, call }, guide);
   // Engraved on both sides, the bauble's guide starts with the step that turns its
   // blank over, with a picture of its own; one side again, the drawing is as it was.
   const plain = await page.evaluate(async () =>
@@ -21736,10 +21749,12 @@ async function pictureWorkSteps(page, app, client, home) {
     `Drafts side by side: the first showed after ${(first / 1000).toFixed(1)} s, all three after ${(all / 1000).toFixed(1)} s, the stand-in of Codex taking 0.1, 0.8 and 1.6 s for them.`,
   );
   // A style of the list under the chat, a place in landscape, and a clear background.
+  await openChatOptions(page);
   await page.selectOption("#picture-style", "woodcut");
   await page.waitForFunction(
     async () => (await window.app.settings()).pictureStyle === "woodcut",
   );
+  await closeChatOptions(page);
   const placed = await start([0], {
     prompt: "A probe badge",
     count: 1,
@@ -21777,7 +21792,9 @@ async function pictureWorkSteps(page, app, client, home) {
       /^data:image\/png/.test(filled),
     `The badge was asked ${JSON.stringify(placed)} with ${JSON.stringify(badge?.prompt)}, and came as ${JSON.stringify(clear)}.`,
   );
+  await openChatOptions(page);
   await page.selectOption("#picture-style", "");
+  await closeChatOptions(page);
   // A job cancelled by its button: the placeholder goes, and the chat says so.
   const notes = () =>
     page.evaluate(
@@ -21895,6 +21912,7 @@ async function pictureWorkSteps(page, app, client, home) {
     `Change Only This, off at first: ${idle}, made ${JSON.stringify(after)} of ${JSON.stringify(before)}, asking ${JSON.stringify(runs()[0]?.prompt.slice(-600))}.`,
   );
   // The style of the project turned off in its menu leaves the next request without it.
+  await openChatOptions(page);
   await page.click("#style-reference");
   await page.waitForSelector("#style-menu:popover-open [data-style-use]");
   await page.click("#style-menu [data-style-use]");
@@ -21911,6 +21929,7 @@ async function pictureWorkSteps(page, app, client, home) {
     async () => !(await window.app.document()).styleReference?.off,
   );
   await page.keyboard.press("Escape");
+  await closeChatOptions(page);
   expect(
     plain.styleReference === false &&
       !unstyled.includes("style reference of this project"),
@@ -26243,6 +26262,8 @@ async function materialTestSteps(page, app) {
     () =>
       document.querySelector('#kerf-form [name="material"]')?.value ===
         "plywood-3" &&
+      document.querySelector('#kerf-form [name="module"]')?.value ===
+        "55@co2" &&
       document.querySelector("#kerf-form .grid-summary")?.textContent ===
         "7 slots, about 87 × 23 mm" &&
       document.querySelector("#canvas").dataset.previewing === "true",
@@ -26317,8 +26338,8 @@ async function materialTestSteps(page, app) {
       offered.detail.includes("; the layer Box 0.15 mm → 0.2 mm") &&
       offered.detail.endsWith(" Undo takes it back.") &&
       offered.button === "Apply to the design: 1 part" &&
-      offered.kept?.kerf === 0.2 &&
-      offered.kept?.kerfMeasured === true,
+      offered.kept?.kerfs?.["55@co2"] === 0.2 &&
+      offered.kept?.kerf === 0.15,
     `The click on 0.2 mm asked ${JSON.stringify(offered)}.`,
   );
   await page.click('#alert button[data-answer="0"]');
@@ -26350,7 +26371,7 @@ async function materialTestSteps(page, app) {
     )?.textContent,
     kerf: (await window.app.materials()).materials.find(
       (each) => each.id === "plywood-3",
-    )?.kerf,
+    )?.kerfs?.["55@co2"],
   }));
   expect(
     later.label === offered.button && later.kerf === 0.15,

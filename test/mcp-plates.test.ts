@@ -378,6 +378,7 @@ describe("plates from the chat", () => {
       turned: 0,
       remnant: null,
       rest: null,
+      gap: 2,
       placed: [],
     };
     const nesting: Nesting = new Nesting(() => {

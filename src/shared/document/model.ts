@@ -561,6 +561,46 @@ export function styleReferenceProblem(reference: unknown): string | null {
     : `it is a picture as a data URL of PNG or JPEG of at most ${MAX_STYLE_URL} characters, the prompt that it was made from, and whether it is turned off`;
 }
 
+/**
+ * A series on the O1's board as the drawing keeps it for its next round: the objects of
+ * the design, its copies on the blanks, each with a key of what it shows (board-series.ts),
+ * and the outline of the blank that the design itself lies on, where it lies on one, with
+ * its holes, in mm on the canvas.
+ */
+export interface BoardSeries {
+  readonly design: readonly Id[];
+  readonly copies: Readonly<Record<Id, string>>;
+  readonly blank?: readonly (readonly (readonly [number, number])[])[];
+}
+
+/** The most objects of a series, and the most points of the outline of its blank. */
+export const MAX_SERIES = 100_000;
+
+/** Why the series of a project is wrong, or null for one that is right. */
+export function seriesProblem(series: unknown): string | null {
+  const raw = (series ?? {}) as Record<string, unknown>;
+  const copies = Object.values((raw.copies ?? { "": null }) as object);
+  const loops = raw.blank === undefined ? [] : raw.blank;
+  return Array.isArray(raw.design) &&
+    raw.design.length <= MAX_SERIES &&
+    raw.design.every((id) => typeof id === "string") &&
+    copies.length <= MAX_SERIES &&
+    copies.every((look) => typeof look === "string" && look.length <= 40) &&
+    Array.isArray(loops) &&
+    loops.every(Array.isArray) &&
+    loops.flat().length <= MAX_SERIES &&
+    loops
+      .flat()
+      .every(
+        (point) =>
+          Array.isArray(point) &&
+          point.length === 2 &&
+          point.every(Number.isFinite),
+      )
+    ? null
+    : `it is the list of the objects of its design, its copies with what each shows, and the outline of a blank, of at most ${MAX_SERIES} each`;
+}
+
 export type DrawObject = Rect | Ellipse | Path | Text | Picture;
 export type Kind = DrawObject["kind"];
 
@@ -757,6 +797,8 @@ export interface Document {
    * user chose in the chat; none until then.
    */
   readonly styleReference?: StyleReference;
+  /** The last series on the O1's board, for its next round; none until one was laid. */
+  readonly series?: BoardSeries;
 }
 
 /**
@@ -1413,6 +1455,21 @@ export function newId(document: Document, prefix: string): Id {
 export function topOpenLayer(document: Document): Layer | null {
   const open = document.layers.filter((layer) => !layer.locked).reverse();
   return open.find((layer) => layer.visible) ?? open[0] ?? null;
+}
+
+/**
+ * The layer that a part to cut goes onto, such as the panels of a box: the top one that
+ * cuts and is neither locked nor hidden, whose power and speed then hold for it, else
+ * where any new object goes.
+ */
+export function openCutLayer(document: Document): Layer | null {
+  return (
+    [...document.layers]
+      .reverse()
+      .find(
+        (layer) => layer.process === "cut" && layer.visible && !layer.locked,
+      ) ?? topOpenLayer(document)
+  );
 }
 
 /**

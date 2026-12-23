@@ -381,6 +381,17 @@ export interface PhoneLiveState {
   readonly asked: PhoneLiveAsk;
 }
 
+/** How long the laser runs the plate that the window shows, as Promptline reckons it. */
+export interface PhoneJobTime {
+  /** The plate, counted from 1, of how many, and its name; empty without one. */
+  readonly plate: number;
+  readonly plates: number;
+  readonly name: string;
+  readonly seconds: number;
+  /** Whether a layer has no power and speed yet, so that the time is only a rough one. */
+  readonly guessed: boolean;
+}
+
 /** What the phone may do besides, as the window does. */
 export interface PhoneExtras {
   /** The turn whose steps wait to be kept or taken back; null for none. */

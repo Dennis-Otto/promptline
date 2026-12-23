@@ -171,9 +171,14 @@ describe("the machine of new documents", () => {
       checkSettings(DEFAULT_SETTINGS, { welcomed: true }).settings.welcomed,
       true,
     );
-    // A new document on its working area: those of xTool by their size, one's own by its id.
+    // A new document on its working area, by the id of its machine: the tools of the C1 and
+    // the modules of the X1 ask for it.
     const onC1 = startDocument("de", MACHINES[1]);
-    assert.deepEqual(onC1.artboard, { width: 304.8, height: 304.8 });
+    assert.deepEqual(onC1.artboard, {
+      width: 304.8,
+      height: 304.8,
+      machine: "c1",
+    });
     assert.deepEqual(
       onC1.layers.map((layer) => layer.name),
       ["Schnitt", "Gravur"],
@@ -183,12 +188,20 @@ describe("the machine of new documents", () => {
       height: 415,
       machine: "own-falcon",
     });
-    assert.deepEqual(startDocument().artboard, { width: 615, height: 320 });
+    assert.deepEqual(startDocument().artboard, {
+      width: 615,
+      height: 320,
+      machine: "x1",
+    });
     // The O1 prints, on a layer of its own; round a cup it names its machine, as the
     // cup gives the size.
     const [, , o1, , rotary] = MACHINES;
     const onO1 = startDocument("de", o1);
-    assert.deepEqual(onO1.artboard, { width: 330, height: 420 });
+    assert.deepEqual(onO1.artboard, {
+      width: 330,
+      height: 420,
+      machine: "o1",
+    });
     assert.deepEqual(
       onO1.layers.map((layer) => [layer.name, layer.process]),
       [["Druck", "print-and-cut"]],
@@ -288,5 +301,21 @@ describe("the setup of the first start", () => {
       ),
       /data-agent="codex"[\s\S]*?data-step="install">How to Install</,
     );
+  });
+
+  it("asks what lies in the laser, and nothing where no laser works", () => {
+    const sheet = (materials?: string) =>
+      setupSheetHtml(
+        { language: "en", startMachine: "x1" },
+        null,
+        "en",
+        {},
+        materials,
+      );
+    assert.match(
+      sheet('<select name="start-material"></select>'),
+      /name="startMachine">.*<\/select><\/label><label class="setting" title="Gives every layer[^"]+"><span>Material in it<\/span><select name="start-material">/,
+    );
+    assert.doesNotMatch(sheet(), /Material in it/);
   });
 });

@@ -24,6 +24,8 @@ import {
 import { LANGUAGES, type Language } from "./i18n.ts";
 import { isPictureStyle, type PictureStyle } from "./picture-styles.ts";
 
+/** The sizes of the words and the buttons of the window, in percent. */
+export const UI_SCALES = [90, 100, 110, 125, 150] as const;
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
 
@@ -95,6 +97,8 @@ export interface Settings {
   readonly mcpPort: number;
   /** Whether an installed app looks for a newer release by itself. */
   readonly checkForUpdates: boolean;
+  /** How large the words and the buttons of the window are, in percent; the drawing has its own zoom. */
+  readonly uiScale: number;
   /** How wide the sidebar is, in pixels, as its left edge was dragged. */
   readonly sidebarWidth: number;
   /** What a job costs: an hour of the machine, the setup of an order and a m² of material in €, and the markup in percent. */
@@ -135,6 +139,12 @@ export interface Settings {
   readonly cutModule: LaserModule;
   readonly scoreModule: LaserModule;
   readonly engraveModule: LaserModule;
+  /**
+   * How wide a cell of the honeycomb is, or the space between two slats, in mm, as the
+   * user measured it on their bed: a part smaller than that falls through. None until
+   * then, and the check says nothing of small parts.
+   */
+  readonly bedCell: number | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -163,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   limitSwitch: false,
   mcpPort: 47321,
   checkForUpdates: true,
+  uiScale: 100,
   sidebarWidth: 320,
   hourlyRate: 40,
   setupCost: 5,
@@ -186,6 +197,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cutModule: DEFAULT_MODULE,
   scoreModule: DEFAULT_MODULE,
   engraveModule: DEFAULT_MODULE,
+  bedCell: null,
 };
 
 /** The settings' module of each kind of work. */
@@ -303,6 +315,9 @@ function amount(value: unknown, most: number): number | null {
   return rounded >= 0 && rounded <= most ? rounded : null;
 }
 
+/** The widest space between two slats of a bed that a setting takes, in mm. */
+export const MAX_BED_CELL = 200;
+
 /** The settings that may be empty, as a quote's figures are until the user gives them. */
 const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
   "machineRate",
@@ -311,6 +326,7 @@ const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
   "quoteMargin",
   "vatRate",
   "pictureBudget",
+  "bedCell",
 ]);
 
 /** Whether a value empties a setting that may be empty: null, or a field left empty. */
@@ -338,6 +354,9 @@ const CHECKS: {
   nudge: (value) => length(value, 0.01),
   bigNudge: (value) => length(value, 0.01),
   copyOffset: (value) => length(value, 0),
+  // One of the list, also as the sheet gives it, as text.
+  uiScale: (value) =>
+    UI_SCALES.find((scale) => scale === Number(value)) ?? null,
   // Whole pixels, also as the field of the sheet gives them, as text.
   sidebarWidth: (value) => {
     const width = typeof value === "string" ? Number(value) : value;
@@ -423,6 +442,10 @@ const CHECKS: {
   cutModule: (value) => (isModule(value) ? value : null),
   scoreModule: (value) => (isModule(value) ? value : null),
   engraveModule: (value) => (isModule(value) ? value : null),
+  bedCell: (value) => {
+    const cell = length(value, 1);
+    return cell !== null && cell <= MAX_BED_CELL ? cell : null;
+  },
 };
 
 /**

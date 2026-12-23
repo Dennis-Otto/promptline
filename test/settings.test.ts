@@ -35,6 +35,7 @@ describe("the checks of the settings", () => {
       mcpPort: "50000",
       checkForUpdates: false,
       sidebarWidth: "480",
+      uiScale: "125",
       hourlyRate: 45,
       setupCost: "7,5",
       materialPrice: 30,
@@ -66,6 +67,7 @@ describe("the checks of the settings", () => {
       cutModule: "55@co2",
       scoreModule: "5@uv",
       engraveModule: "20@blue",
+      bedCell: "8,5",
       machines: [
         {
           id: "own-1",
@@ -94,6 +96,7 @@ describe("the checks of the settings", () => {
       mcpPort: 50000,
       checkForUpdates: false,
       sidebarWidth: 480,
+      uiScale: 125,
       hourlyRate: 45,
       setupCost: 7.5,
       materialPrice: 30,
@@ -142,6 +145,7 @@ describe("the checks of the settings", () => {
       cutModule: "55@co2",
       scoreModule: "5@uv",
       engraveModule: "20@blue",
+      bedCell: 8.5,
     });
     // What the canvas shows of the bed, and the setting of each part of it.
     assert.deepEqual(bedViewOf(settings), { photo: false, found: true });
@@ -164,6 +168,7 @@ describe("the checks of the settings", () => {
       mcpPort: 80.5,
       checkForUpdates: 1,
       sidebarWidth: 100,
+      uiScale: 130,
       snapping: true,
       chatEffort: "max",
     });
@@ -181,6 +186,7 @@ describe("the checks of the settings", () => {
       "mcpPort",
       "checkForUpdates",
       "sidebarWidth",
+      "uiScale",
       "chatEffort",
     ]);
     for (const width of [2000, 400.5, "wide", null]) {

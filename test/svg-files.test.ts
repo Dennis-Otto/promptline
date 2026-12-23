@@ -845,4 +845,90 @@ describe("the chat tool import_svg", () => {
       /This client can place no files/,
     );
   });
+
+  it("places files on layers of what they say is done with them, DXF as well, at any size", () => {
+    const lid = svg(
+      '<rect width="50" height="30" fill="none" stroke="#f00"/><rect x="5" y="5" width="10" height="10"/>',
+    );
+    const dxf =
+      "0 SECTION 2 ENTITIES 0 CIRCLE 8 Fold 10 5 20 5 40 5 0 LINE 8 Fold 10 0 20 5 11 10 21 5 0 CIRCLE 10 5 20 5 40 10 0 ENDSEC 0 EOF"
+        .split(" ")
+        .join("\n");
+    const document = createDocument({ width: 300, height: 200 });
+    const files = [
+      { name: "Lid.svg", markup: lid },
+      { name: "Disc.DXF", markup: dxf },
+    ];
+    const made = svgFilesEdit(document, files, 100, { asInFile: true });
+    const after = applyAll(document, [...made.operations]).document;
+    assert.deepEqual(
+      made.layers.map(({ name, process, objects }) => [name, process, objects]),
+      [
+        ["Filled areas (Lid)", "engrave-vector", 1],
+        ["Red lines (Lid)", "cut", 1],
+        ["Fold (Disc)", "score", 2],
+        ["Black lines (Disc)", "cut", 1],
+      ],
+    );
+    assert.deepEqual(
+      after.layers.slice(-4).map(({ id, objects }) => [id, objects.length]),
+      made.layers.map(({ id, objects }) => [id, objects]),
+    );
+    // Each file is a group, which spans its layers, and both are as large as asked.
+    assert.deepEqual(
+      made.groups.map((group) => {
+        const ids = Object.values(after.objects)
+          .filter((each) => each.group === group)
+          .map(({ id }) => id);
+        const box = boxOfIds(after, ids);
+        return [ids.length, box && rounded(box).width];
+      }),
+      [
+        [2, 100],
+        [3, 100],
+      ],
+    );
+    assert.deepEqual(made.skipped, []);
+  });
+
+  it("fills the material with files on layers of their own through the chat, and says what each does", async () => {
+    const history = new History(createDocument({ width: 100, height: 100 }));
+    const tool = TOOLS.find((each) => each.name === "import_svg");
+    const lid = svg(
+      '<rect width="50" height="30" fill="none" stroke="#f00"/><path d="M5 5 h9" fill="none" stroke="#00f"/>',
+    );
+    const workspace = {
+      history,
+      attachment: () => Buffer.from(lid),
+      changed: () => {},
+    } as unknown as Workspace;
+    const layers = [
+      {
+        id: "layer-2",
+        name: "Blue lines (Lid)",
+        process: "score",
+        color: "#0000ff",
+        objects: 1,
+      },
+      {
+        id: "layer-3",
+        name: "Red lines (Lid)",
+        process: "cut",
+        color: "#ff0000",
+        objects: 1,
+      },
+    ];
+    const run = async (more: object) =>
+      (await tool?.run(workspace, {
+        files: ["Lid.svg"],
+        as_in_file: true,
+        ...more,
+      })) as { layers: unknown; size: number | null };
+    assert.deepEqual((await run({ own_size: true })).layers, layers);
+    history.undo();
+    const filled = await run({});
+    assert.deepEqual(filled.layers, layers);
+    assert.ok((filled.size ?? 0) > 80);
+    await assert.rejects(run({ layer: "layer-1" }), /Give layer or as_in_file/);
+  });
 });

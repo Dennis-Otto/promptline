@@ -21,6 +21,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   DirectionalLight,
+  DoubleSide,
   Euler,
   Matrix4,
   Mesh,
@@ -51,6 +52,8 @@ import type { Text } from "../../shared/i18n.ts";
 import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
 import type { FaceLayer, ModelPart } from "../../shared/solid/model.ts";
 import {
+  CLEAR_EDGE,
+  CLEAR_SHEET,
   formatKind,
   GRAIN_MM,
   GRAIN_PIXELS,
@@ -60,6 +63,7 @@ import {
   type ProductFinish,
   type ProductRequest,
   VIDEO_FPS,
+  withOpacity,
 } from "../../shared/solid/product.ts";
 import {
   type EncodedFrame,
@@ -117,6 +121,19 @@ const FINISHES: Readonly<
   gloss: { roughness: 0.16, metalness: 0 },
   metal: { roughness: 0.42, metalness: 0.2 },
 };
+
+/** How rough what the laser engraves into a shining sheet is, as frosted glass. */
+const ENGRAVED_ROUGHNESS = 0.85;
+
+/** A roughness from 0 to 1 as a map of it takes it, by its green. */
+const roughnessColour = (roughness: number) =>
+  `rgb(0, ${Math.round(roughness * 255)}, 0)`;
+
+/** The picture of a face, and how rough each place of it is where its sheet shines. */
+interface FaceTextures {
+  readonly map: Texture | null;
+  readonly rough: Texture | null;
+}
 
 /**
  * How bright the room round the piece and the key light are: so that a side toward the
@@ -570,7 +587,8 @@ async function productDrawn(
   );
   contactPlane.renderOrder = 1;
   scene.add(contactPlane);
-  const darkness = { value: 0.62 };
+  // Light goes through a clear sheet onto the floor below it.
+  const darkness = { value: look.clear ? 0.12 : 0.62 };
   const depthMaterial = kept(new MeshDepthMaterial());
   depthMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.darkness = darkness;
@@ -623,17 +641,24 @@ async function productDrawn(
   const faceTexture = async (
     layers: readonly FaceLayer[] | null,
     part: ModelPart,
-  ): Promise<Texture | null> => {
+  ): Promise<FaceTextures> => {
     if (!layers?.length) {
-      return null;
+      return { map: null, rough: null };
     }
     const pixels = facePixels(part.width, part.height, options.most);
     const face = document.createElement("canvas");
     [face.width, face.height] = pixels;
     const drawing = face.getContext("2d") as CanvasRenderingContext2D;
-    drawing.fillStyle = look.wood;
+    // On a clear sheet, the marks lie frosted on what shows through it.
+    drawing.fillStyle = look.clear
+      ? withOpacity(look.wood, CLEAR_SHEET)
+      : look.wood;
     drawing.fillRect(0, 0, pixels[0], pixels[1]);
-    drawing.imageSmoothingQuality = "high";
+    // The marks alone first, whose shapes say where a shining sheet is matt.
+    const alone = document.createElement("canvas");
+    [alone.width, alone.height] = pixels;
+    const marked = alone.getContext("2d") as CanvasRenderingContext2D;
+    marked.imageSmoothingQuality = "high";
     const marks = await Promise.all(
       layers.map(async (layer) => {
         if (layer.kind === "svg") {
@@ -662,12 +687,12 @@ async function productDrawn(
         );
       }
       if (!placed) {
-        drawing.drawImage(image, 0, 0, pixels[0], pixels[1]);
+        marked.drawImage(image, 0, 0, pixels[0], pixels[1]);
         continue;
       }
-      drawing.save();
-      drawing.setTransform(...placed.matrix);
-      drawing.drawImage(
+      marked.save();
+      marked.setTransform(...placed.matrix);
+      marked.drawImage(
         layer.kind === "picture" && burnt.has(layer.id)
           ? burntPicture(image, look.burn)
           : image,
@@ -676,10 +701,23 @@ async function productDrawn(
         layer.width,
         layer.height,
       );
-      drawing.restore();
+      marked.restore();
       if (image instanceof ImageBitmap) {
         image.close();
       }
+    }
+    drawing.drawImage(alone, 0, 0);
+    // What is engraved into a shining sheet is matt, whatever lies round it shines on.
+    let rough: Texture | null = null;
+    if (look.finish === "gloss") {
+      marked.globalCompositeOperation = "source-in";
+      marked.fillStyle = roughnessColour(ENGRAVED_ROUGHNESS);
+      marked.fillRect(0, 0, pixels[0], pixels[1]);
+      marked.globalCompositeOperation = "destination-over";
+      marked.fillStyle = roughnessColour(finish.roughness);
+      marked.fillRect(0, 0, pixels[0], pixels[1]);
+      rough = kept(new CanvasTexture(marked.canvas));
+      rough.anisotropy = anisotropy;
     }
     if (grain) {
       const pattern = drawing.createPattern(grain, "repeat") as CanvasPattern;
@@ -695,10 +733,10 @@ async function productDrawn(
       drawing.fillRect(0, 0, pixels[0], pixels[1]);
       drawing.globalCompositeOperation = "source-over";
     }
-    const texture = kept(new CanvasTexture(face));
-    texture.colorSpace = SRGBColorSpace;
-    texture.anisotropy = anisotropy;
-    return texture;
+    const map = kept(new CanvasTexture(face));
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = anisotropy;
+    return { map, rough };
   };
   /** The tile of the grain on a face without marks, as large as on the others. */
   const plainGrain = (part: ModelPart): Texture | null => {
@@ -710,12 +748,35 @@ async function productDrawn(
     map.offset.set(...grainOffset(part.id));
     return map;
   };
-  const surface = (map: Texture | null, color: string) =>
+  // What shows through a clear sheet: its own back as well, and the parts behind it.
+  const seenThrough = (opacity: number) =>
+    look.clear
+      ? {
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          side: DoubleSide,
+        }
+      : {};
+  const surface = (
+    map: Texture | null,
+    color: string,
+    rough: Texture | null = null,
+  ) =>
     kept(
-      new MeshStandardMaterial({ ...finish, color, ...(map ? { map } : {}) }),
+      new MeshStandardMaterial({
+        ...finish,
+        // The map says how rough each place is, of 1.
+        ...(rough ? { roughness: 1, roughnessMap: rough } : {}),
+        color,
+        // The picture of a face says itself how much one sees through it.
+        ...seenThrough(map ? 1 : CLEAR_SHEET),
+        ...(map ? { map } : {}),
+      }),
     );
   const walls = kept(
     new MeshStandardMaterial({
+      ...seenThrough(CLEAR_EDGE),
       color: look.edge,
       roughness: 0.9,
       metalness: look.finish === "metal" ? finish.metalness : 0,
@@ -747,13 +808,16 @@ async function productDrawn(
           faceTexture(part.back?.layers ?? null, part),
         ]);
         // A face with marks shows its picture, which holds the wood; one without, the wood and its grain.
-        const faces = [front, back].map((map) =>
-          map ? surface(map, "#ffffff") : surface(plainGrain(part), look.wood),
+        const faces = [front, back].map(({ map, rough }) =>
+          map
+            ? surface(map, "#ffffff", rough)
+            : surface(plainGrain(part), look.wood),
         );
         const mesh = new Mesh(geometry, [...faces, walls]);
         mesh.matrixAutoUpdate = false;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        // Light goes through a clear sheet: it lies on the floor by its contact alone.
+        mesh.castShadow = !look.clear;
+        mesh.receiveShadow = !look.clear;
         scene.add(mesh);
         const { min, max } = triangles;
         const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(

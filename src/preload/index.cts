@@ -31,7 +31,14 @@ contextBridge.exposeInMainWorld("app", {
         ids: readonly string[],
         turn: boolean,
         sheet = false,
-    ): Promise<unknown> => ipcRenderer.invoke("nest", { ids, turn, sheet }),
+        space: unknown = {},
+    ): Promise<unknown> =>
+        ipcRenderer.invoke("nest", {
+            ...(space as object),
+            ids,
+            turn,
+            sheet,
+        }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
     // Puts the parts of the drawing together in 3D by their joints, beside the main process.
     assemble: (): Promise<unknown> => ipcRenderer.invoke("assemble"),
@@ -213,6 +220,8 @@ contextBridge.exposeInMainWorld("app", {
     guideRead: (file: string): Promise<unknown> =>
         ipcRenderer.invoke("guide-read", file),
     guidePictures: (): Promise<unknown> => ipcRenderer.invoke("guide-pictures"),
+    guideUpdate: (draft: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("guide-update", draft),
     guideSave: (draft: unknown): Promise<unknown> =>
         ipcRenderer.invoke("guide-save", draft),
     selectTab: (id: number): Promise<boolean> =>
@@ -250,6 +259,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("recipe-delete", id),
     // The user's library of materials: listed, a material saved, added, deleted,
     // Promptline's brought back, an example photo kept, and each change heard of.
+    startMaterial: (id: string): Promise<boolean> =>
+        ipcRenderer.invoke("start-material", id),
     materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
     // The design of the tab that shows, built in 3D in SolidCraft's window.
     solidcraft: (): Promise<unknown> => ipcRenderer.invoke("solidcraft-build"),
@@ -323,6 +334,10 @@ contextBridge.exposeInMainWorld("app", {
     // A plate that the agent shows, as a click on it does, which the window glides to.
     onPlateShown: (listener: (at: unknown) => void): void => {
         ipcRenderer.on("plate-shown", (_event, at) => listener(at));
+    },
+    // A file that came in, with the layers that it added.
+    onImported: (listener: (file: unknown) => void): void => {
+        ipcRenderer.on("imported", (_event, file) => listener(file));
     },
     // The phone in the home network: on or off, its QR code, the phones paired, and
     // each message of a phone, which the page sends as its own.

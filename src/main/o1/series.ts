@@ -4,7 +4,8 @@
  * takes the newest scan of the board where asked, lays it under the plate made on that
  * board, shows the outlines found and each print gliding onto its place, a frame at a
  * time, and then commits it all as one step that undo takes back, and shows that plate.
- * Nothing is printed: the user prints in xTool Studio.
+ * Run again for the next blanks, a series takes its design, not the prints of the round
+ * before, which go (board-series.ts). Nothing is printed: the user prints in xTool Studio.
  */
 import type { O1Board } from "../../shared/camera/board.ts";
 import type { BedShape } from "../../shared/document/bed.ts";
@@ -13,7 +14,12 @@ import {
   boardScanned,
   scanUnderBoardPlate,
 } from "../../shared/document/board-plate.ts";
-import { ontoPartsEdit } from "../../shared/document/cut-parts.ts";
+import {
+  type NextRound,
+  nextRound,
+  seriesKept,
+} from "../../shared/document/board-series.ts";
+import { cutPlate, ontoPartsEdit } from "../../shared/document/cut-parts.ts";
 import {
   fillJigEdit,
   type JigBy,
@@ -175,8 +181,20 @@ export function chosenDesign(
   return [];
 }
 
+/** What of the round before went, and what stays as somebody changed it, where a series ran again. */
+export interface RoundBefore {
+  readonly removed?: number;
+  readonly stayed?: number;
+}
+
+/** What a series says of the round before: nothing where it is the first. */
+const saidOf = ({ removed, stayed }: NextRound): RoundBefore => ({
+  ...(removed > 0 ? { removed } : {}),
+  ...(stayed > 0 ? { stayed } : {}),
+});
+
 /** What became of a design laid onto the blanks. */
-export interface BlanksPlaced {
+export interface BlanksPlaced extends RoundBefore {
   readonly plate: number;
   readonly blanks: number;
   readonly from: number | null;
@@ -194,8 +212,13 @@ export async function placeOnBlanks(
   },
 ): Promise<BlanksPlaced> {
   const scanned = await scanFirst(deps, options.fetch);
-  const ids = chosenDesign(scanned.document, options.ids, deps.shown());
-  const edit = onBlanksEdit(scanned.document, ids, options.margin);
+  const round = roundOf(scanned.document, options.ids, deps.shown());
+  const edit = onBlanksEdit(
+    round.document,
+    round.ids,
+    options.margin,
+    round.blank,
+  );
   const plate = boardScanned(scanned.document)?.plate as number;
   await glided(
     deps,
@@ -203,7 +226,17 @@ export async function placeOnBlanks(
     edit.blanks,
     edit.frames,
     edit.label,
-    [...scanned.operations, ...edit.operations],
+    [
+      ...scanned.operations,
+      ...round.operations,
+      ...edit.operations,
+      seriesKept(
+        edit.frames.at(-1) as Document,
+        round.ids,
+        edit.copies,
+        edit.own,
+      ),
+    ],
     plate,
   );
   return {
@@ -212,11 +245,25 @@ export async function placeOnBlanks(
     from: edit.from,
     smaller: edit.smaller,
     copies: edit.copies,
+    ...saidOf(round),
   };
 }
 
+/** The design of a run on the board, and what of the round before goes: that chosen, else that of the plate shown. */
+function roundOf(
+  document: Document,
+  ids: readonly Id[] | undefined,
+  shown: number,
+): NextRound {
+  return nextRound(
+    document,
+    chosenDesign(document, ids, shown),
+    !(ids && ids.length > 0),
+  );
+}
+
 /** What became of the prints of a design laid onto the parts that the X1 cut. */
-export interface PartsPrinted {
+export interface PartsPrinted extends RoundBefore {
   readonly plate: number;
   readonly parts: number;
   readonly printed: number;
@@ -238,7 +285,15 @@ export async function printOntoCutParts(
   },
 ): Promise<PartsPrinted> {
   const scanned = await scanFirst(deps, options.fetch);
-  const edit = ontoPartsEdit(scanned.document, options);
+  // The prints of the round before go, where they are of the parts of the same plate.
+  const board = boardScanned(scanned.document)?.plate ?? 0;
+  const from = options.plate ?? cutPlate(scanned.document, board);
+  const before = (scanned.document.series?.design ?? []).filter(
+    (id) =>
+      scanned.document.objects[id] && plateOf(scanned.document, id) === from,
+  );
+  const round = nextRound(scanned.document, before, false);
+  const edit = ontoPartsEdit(round.document, options);
   const plate = boardScanned(scanned.document)?.plate as number;
   await glided(
     deps,
@@ -246,7 +301,16 @@ export async function printOntoCutParts(
     edit.printed,
     edit.frames,
     edit.label,
-    [...scanned.operations, ...edit.operations],
+    [
+      ...scanned.operations,
+      ...round.operations,
+      ...edit.operations,
+      seriesKept(
+        edit.frames.at(-1) as Document,
+        edit.prints,
+        Object.values(edit.copies),
+      ),
+    ],
     plate,
   );
   return {
@@ -258,6 +322,7 @@ export async function printOntoCutParts(
     touching: edit.touching,
     strangers: edit.strangers,
     copies: edit.copies,
+    ...saidOf(round),
   };
 }
 
@@ -362,7 +427,7 @@ export async function makeJig(
 }
 
 /** A jig filled. */
-export interface JigFilledAnswer {
+export interface JigFilledAnswer extends RoundBefore {
   readonly plate: number;
   readonly by: JigBy;
   readonly pockets: number;
@@ -389,15 +454,20 @@ export async function fillJig(
       : jigs.at(-1)
   )?.jig;
   const scanned = await scanFirst(deps, options.fetch, jig?.board);
-  const ids = chosenDesign(scanned.document, options.ids, deps.shown());
-  const edit = fillJigEdit(scanned.document, ids, deps.shown(), options);
+  const round = roundOf(scanned.document, options.ids, deps.shown());
+  const edit = fillJigEdit(round.document, round.ids, deps.shown(), options);
   await glided(
     deps,
     "jig",
     edit.pockets,
     edit.frames,
     edit.label,
-    [...scanned.operations, ...edit.operations],
+    [
+      ...scanned.operations,
+      ...round.operations,
+      ...edit.operations,
+      seriesKept(edit.frames.at(-1) as Document, round.ids, edit.copies),
+    ],
     edit.plate,
   );
   return {
@@ -406,5 +476,6 @@ export async function fillJig(
     pockets: edit.pockets,
     smaller: edit.smaller,
     copies: edit.copies,
+    ...saidOf(round),
   };
 }

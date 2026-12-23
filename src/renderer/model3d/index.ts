@@ -19,7 +19,9 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   EdgesGeometry,
+  FrontSide,
   HemisphereLight,
   LineBasicMaterial,
   LineSegments,
@@ -52,6 +54,7 @@ import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
 import { WOOD } from "../../shared/solid/build.ts";
 import type {
   FaceLayer,
+  ModelLook,
   ModelPart,
   SolidModel,
 } from "../../shared/solid/model.ts";
@@ -61,6 +64,11 @@ import {
   type PackedShape,
   sameShape,
 } from "../../shared/solid/packed.ts";
+import {
+  CLEAR_EDGE,
+  CLEAR_SHEET,
+  withOpacity,
+} from "../../shared/solid/product.ts";
 import type { StillDetail, StillPlan } from "../../shared/solid/stills.ts";
 import { burntPicture } from "../burnt-picture.ts";
 import { canvasFile } from "../canvas-file/index.ts";
@@ -304,8 +312,8 @@ async function faceMarks(
 }
 
 /**
- * The picture of the marks of a face on the wood, as a canvas; null where the page draws
- * no canvas.
+ * The picture of the marks of a face on its material, as a canvas; null where the page
+ * draws no canvas.
  */
 async function markedFace(
   layers: readonly FaceLayer[],
@@ -313,12 +321,29 @@ async function markedFace(
   width: number,
   height: number,
   pictureOf: FacePicture,
+  ground: string,
 ): Promise<HTMLCanvasElement | null> {
   return drawnFace(
     pixels,
     await faceMarks(layers, pixels, width, height, pictureOf),
+    ground,
   );
 }
+
+/** The colours of a model where its design names no material: plywood, its walls darker. */
+const PLYWOOD: ModelLook = { sheet: WOOD, edge: EDGE, clear: false };
+
+/** The ground of the marks of a face: the sheet, or how little of a clear one shows. */
+const groundOf = ({ sheet, clear }: ModelLook) =>
+  clear ? withOpacity(sheet, CLEAR_SHEET) : sheet;
+
+/** How a material of a clear sheet, of its faces or its walls, lets see what lies behind it. */
+const seenThrough = (clear: boolean, opacity: number) => ({
+  transparent: clear,
+  opacity: clear ? opacity : 1,
+  depthWrite: !clear,
+  side: clear ? DoubleSide : FrontSide,
+});
 
 /**
  * A picture on a face from where the page has it, decoded at the size that the face shows
@@ -600,6 +625,7 @@ export async function renderStills(
   floor.receiveShadow = true;
   scene.add(floor);
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const look = model.look ?? PLYWOOD;
   const pictureOf = facePicture(options.pictureSource);
   const disposables: { dispose(): void }[] = [];
   const kept = <T extends { dispose(): void }>(made: T): T => {
@@ -656,7 +682,7 @@ export async function renderStills(
       texture.anisotropy = anisotropy;
       return texture;
     };
-    return [textureOn(WOOD), fresh ? textureOn(NEW_PART) : null];
+    return [textureOn(groundOf(look)), fresh ? textureOn(NEW_PART) : null];
   };
   /** The materials of a part in each of its looks: as it is, new in the step, and see-through. */
   interface Looks {
@@ -720,19 +746,30 @@ export async function renderStills(
             standard(map ? { map, ...extra } : { color: colour, ...extra }),
           );
         const looks: Looks = {
-          plain: [...faces(WOOD, [front, back], {}), standard({ color: EDGE })],
+          plain: [
+            ...[front, back].map((map) =>
+              standard({
+                ...(map ? { map } : { color: look.sheet }),
+                ...seenThrough(look.clear, map ? 1 : CLEAR_SHEET),
+              }),
+            ),
+            standard({
+              color: look.edge,
+              ...seenThrough(look.clear, CLEAR_EDGE),
+            }),
+          ],
           fresh: [
             ...faces(NEW_PART, [frontNew, backNew], {}),
             standard({ color: NEW_WALL }),
           ],
           clear: [
-            ...faces(WOOD, [front, back], {
+            ...faces(look.sheet, [front, back], {
               transparent: true,
               opacity: 0.22,
               depthWrite: false,
             }),
             standard({
-              color: EDGE,
+              color: look.edge,
               transparent: true,
               opacity: 0.22,
               depthWrite: false,
@@ -980,14 +1017,48 @@ export function mountModel(
   lamp.position.set(-0.4, 0.6, 1);
   camera.add(lamp);
   camera.add(lamp.target);
-  const wood = new MeshLambertMaterial({ color: WOOD });
-  const edge = new MeshLambertMaterial({ color: EDGE });
-  // The plain parts in one batch, their wood and walls in the colours of their corners:
-  // white times those colours, lit as wood and edge are.
+  const wood = new MeshLambertMaterial();
+  const edge = new MeshLambertMaterial();
+  // The plain parts in one batch, whose corners say by red and green whether they are of a
+  // face or of a wall: the shader gives them the colours of wood and edge, so that another
+  // material makes no shape anew.
   const plain = new MeshLambertMaterial({ vertexColors: true });
   const colours = {
-    wood: new Color(WOOD).toArray() as unknown as Vector,
-    edge: new Color(EDGE).toArray() as unknown as Vector,
+    wood: [1, 0, 0] as unknown as Vector,
+    edge: [0, 1, 0] as unknown as Vector,
+  };
+  const wallOpacity = { value: 1 };
+  plain.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      sheetColor: { value: wood.color },
+      wallColor: { value: edge.color },
+      wallOpacity,
+    });
+    shader.fragmentShader = `uniform vec3 sheetColor;\nuniform vec3 wallColor;\nuniform float wallOpacity;\n${shader.fragmentShader.replace(
+      "#include <color_fragment>",
+      "diffuseColor.rgb *= vColor.r * sheetColor + vColor.g * wallColor;\n\tdiffuseColor.a *= vColor.r + vColor.g * wallOpacity;",
+    )}`;
+  };
+  let look: ModelLook | null = null;
+  /** Gives the materials of all parts the look of the model, as the user chose a material. */
+  const dress = (next: ModelLook) => {
+    if (look && JSON.stringify(look) === JSON.stringify(next)) {
+      return;
+    }
+    look = next;
+    stage.toggleAttribute("data-clear", next.clear);
+    wood.color.set(next.sheet);
+    edge.color.set(next.edge);
+    wood.setValues(seenThrough(next.clear, CLEAR_SHEET));
+    edge.setValues(seenThrough(next.clear, CLEAR_EDGE));
+    plain.setValues(seenThrough(next.clear, CLEAR_SHEET));
+    wallOpacity.value = next.clear ? CLEAR_EDGE / CLEAR_SHEET : 1;
+    for (const material of [wood, edge, plain]) {
+      material.needsUpdate = true;
+    }
+    if (batch) {
+      batch.sortObjects = next.clear;
+    }
   };
   let batch: BatchedMesh | null = null;
   const placing = new Matrix4();
@@ -1112,14 +1183,21 @@ export function mountModel(
     return made;
   };
 
-  /** The picture of the marks of a face, on the wood, as a texture; null where it doesn't load. */
+  /** The picture of the marks of a face, on its material, as a texture; null where it doesn't load. */
   const faceTexture = async (
     layers: readonly FaceLayer[],
     pixels: readonly [number, number],
     width: number,
     height: number,
   ): Promise<Texture | null> => {
-    const canvas = await markedFace(layers, pixels, width, height, pictureOf);
+    const canvas = await markedFace(
+      layers,
+      pixels,
+      width,
+      height,
+      pictureOf,
+      groundOf(look as ModelLook),
+    );
     if (!canvas) {
       return null;
     }
@@ -1189,8 +1267,8 @@ export function mountModel(
       );
       // The whole batch is never left out: each part is, where the camera doesn't see it.
       batch.frustumCulled = false;
-      // Opaque wood, which needs no order.
-      batch.sortObjects = false;
+      // Opaque wood needs no order, a clear sheet is drawn from the back.
+      batch.sortObjects = look?.clear === true;
       scene.add(batch);
       return batch;
     }
@@ -1377,6 +1455,9 @@ export function mountModel(
    */
   const build = () => {
     const started = performance.now();
+    dress(model.look ?? PLYWOOD);
+    const { clear } = look as ModelLook;
+    const ground = groundOf(look as ModelLook);
     const before = drawn;
     drawn = new Map();
     placed = false;
@@ -1440,7 +1521,7 @@ export function mountModel(
       const pixels = facePixels(part.width, part.height, options.most);
       const faces = [part.front, part.back?.layers ?? null];
       faces.forEach((layers, at) => {
-        const key = layers ? faceKey(layers, pixels) : null;
+        const key = layers ? `${ground} ${faceKey(layers, pixels)}` : null;
         if (key === shown.faces[at]) {
           if (key) {
             used.add(key);
@@ -1466,7 +1547,10 @@ export function mountModel(
               drawn.get(part.id) === shown &&
               shown.faces[at] === key
             ) {
-              shown.materials[at] = new MeshLambertMaterial({ map: texture });
+              shown.materials[at] = new MeshLambertMaterial({
+                map: texture,
+                ...seenThrough(clear, 1),
+              });
               redraw();
             }
           },

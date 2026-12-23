@@ -24,9 +24,17 @@ import {
   isWebp,
   needsWindow,
   type PictureSize,
-  pictureMm,
   pictureSize,
+  startMm,
 } from "../shared/document/image.ts";
+import {
+  type ImportWords,
+  importEdit,
+} from "../shared/document/import-plan.ts";
+import {
+  COLOR_NAMES,
+  type ColorName,
+} from "../shared/document/iron-template.ts";
 import { isO1 } from "../shared/document/machines.ts";
 import {
   DEFAULT_MODULES,
@@ -42,7 +50,6 @@ import {
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
-import { newIds } from "../shared/document/new-ids.ts";
 import { applyAll, type Operation } from "../shared/document/operations.ts";
 import type { AheadMessage, OpenedJson } from "../shared/document/patch.ts";
 import {
@@ -53,8 +60,10 @@ import {
 } from "../shared/document/pdf-import.ts";
 import {
   plateDocument,
+  plateLeft,
   plateObjects,
   platesOf,
+  plateTop,
   takeAhead,
 } from "../shared/document/plates.ts";
 import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
@@ -351,6 +360,11 @@ export class Project {
   opened: (document: Document, json: OpenedJson) => void = () => {};
   /** Hears what the thread worked out ahead of a project that it read, by the number of its opening; null where it couldn't. */
   ahead: (worked: AheadMessage) => void = () => {};
+  /** Hears of a file that came in onto layers of its own, which the window shows with what each does. */
+  imported?: (file: {
+    readonly file: string;
+    readonly layers: string[];
+  }) => void;
   /**
    * @param changed called with the document after it was replaced, by opening or
    *   starting one, and after each save, so that the windows draw it and its title.
@@ -491,13 +505,19 @@ export class Project {
 
   /**
    * Imports a picture onto a new layer on top, named after the file, for raster
-   * engraving, at its size in mm from its density, from the corner of the artboard.
+   * engraving, in the middle of the plate that shows, no larger than it and as sharp as
+   * an engraving has to be.
    */
   #importPicture(name: string, data: Uint8Array, size: PictureSize): boolean {
     const document = this.#history.document;
     const layer = newId(document, "layer");
     const id = newId(document, "image");
-    const { width, height } = pictureMm(size);
+    const artboard = plateArtboard(document, this.plate);
+    const { width, height } = startMm(size, artboard);
+    const middle = (room: number, taken: number) =>
+      Math.round((room - taken) * 50) / 100;
+    const x = plateLeft(document, this.plate) + middle(artboard.width, width);
+    const y = plateTop(document, this.plate) + middle(artboard.height, height);
     this.#history.commit({
       label: `Import ${name}`,
       author: { kind: "user" },
@@ -522,7 +542,7 @@ export class Project {
             id,
             kind: "image",
             name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
-            transform: [1, 0, 0, 1, 0, 0],
+            transform: [1, 0, 0, 1, x, y],
             style: { fill: null, stroke: null, strokeWidth: 0 },
             process: null,
             width,
@@ -537,9 +557,9 @@ export class Project {
   }
 
   /**
-   * Imports the shapes of an SVG file onto a new layer on top, named after the file,
-   * as one step that undo takes back; says what the file had that Promptline can't
-   * draw yet. A picture comes onto a layer of its own, a project of xTool Studio or of
+   * Imports the shapes of an SVG or a DXF file onto new layers on top, one for each kind of
+   * work that the file tells apart, as one step that undo takes back; the window shows what
+   * each layer does (`imported`). Says what the file had that Promptline can't draw yet. A picture comes onto a layer of its own, a project of xTool Studio or of
    * xTool Creative Space with its layers. The file given, such as one dropped onto the window, or one that the
    * user chooses.
    */
@@ -591,36 +611,18 @@ export class Project {
     if (imported.shapes.length === 0) {
       return fail(this.#text("file.importEmpty"));
     }
-    const edit = (document: Document) => {
-      const { next: fresh } = newIds(document);
-      const layer = fresh("layer");
-      const operations: Operation[] = [
-        {
-          type: "add-layer",
-          layer: {
-            id: layer,
-            name: name.replace(/\.(svg|dxf)$/i, ""),
-            visible: true,
-            locked: false,
-            process: "none",
-            objects: [],
-          },
-          index: document.layers.length,
-        },
-        ...imported.shapes.map(
-          (shape, index): Operation => ({
-            type: "add-object",
-            layer,
-            index,
-            object: { ...shape, id: fresh(shape.kind), process: null },
-          }),
-        ),
-      ];
-      return { label: `Import ${name}`, operations };
-    };
-    if (!(await this.#putIn(edit, fail, own))) {
+    const made = await this.#putIn(
+      (document) => importEdit(document, imported, name, this.#importWords()),
+      fail,
+      own,
+    );
+    if (!made) {
       return false;
     }
+    this.imported?.({
+      file: name,
+      layers: made.layers.map(({ id }) => id),
+    });
     if (imported.skipped.length > 0) {
       await this.#dialogs.warned(
         this.#text("file.importLeft", { file: name }),
@@ -803,6 +805,26 @@ export class Project {
       );
     }
     return true;
+  }
+
+  /** The words for the layers of an import, in the language of the window. */
+  #importWords(): ImportWords {
+    const text = this.#text;
+    return {
+      lines: text("import.lines"),
+      dashed: text("import.dashed"),
+      centre: text("import.centre"),
+      area: text("import.area"),
+      wide: text("import.wide"),
+      picture: text("import.picture"),
+      clear: text("import.clear"),
+      colors: Object.fromEntries(
+        (Object.keys(COLOR_NAMES) as ColorName[]).map((name) => [
+          name,
+          text(`ironTemplate.color.${name}`),
+        ]),
+      ) as Record<ColorName, string>,
+    };
   }
 
   /** The names of the layers and the groups of a project of xTool Studio, in the language of the window. */
@@ -1934,7 +1956,7 @@ export class Project {
    * Puts another document in place of one that is still as it began, unsaved, without
    * a file and without steps, such as the welcome document in another language.
    */
-  translate(from: Document, to: Document): void {
+  translate(from: Document, to: Document): boolean {
     if (
       this.#own.file === null &&
       this.#history.revision === this.#own.saved &&
@@ -1944,7 +1966,9 @@ export class Project {
       const { kept } = this.#own;
       this.#replace(to, null, this.#chat.get());
       this.#own.kept = kept;
+      return true;
     }
+    return false;
   }
 
   /** Starts an empty document, once the changes of this one are safe. */

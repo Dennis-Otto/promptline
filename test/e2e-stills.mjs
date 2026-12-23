@@ -449,5 +449,55 @@ export async function stillsSteps(page, { client, expect, webgl }) {
   console.log(
     `A guide with 6 views of its own and the piece on its cover: its PDF in ${Date.now() - guideStarted} ms.`,
   );
+  await updateSteps(page, { expect }, guide.file);
   await productSteps(page, { client, expect }, out);
+}
+
+/**
+ * The editor of a guide brings it to the design of now by its button: a new version whose
+ * pictures show the second lid without its picture, the words and the other pictures as
+ * they were.
+ */
+async function updateSteps(page, { expect }, file) {
+  const read = (file) =>
+    page.evaluate((file) => window.app.guideRead(file), file);
+  const before = await read(file);
+  await page.evaluate(() =>
+    window.app.edit("The second lid without its picture", [
+      { type: "remove-object", id: "lid-picture" },
+    ]),
+  );
+  await page.evaluate((file) => {
+    [...document.querySelectorAll("#messages .download-edit")]
+      .find((button) => button.dataset.file === file)
+      .click();
+  }, file);
+  await page.waitForSelector("#guide-editor[open]");
+  await page.click("#guide-editor .guide-edit-update");
+  await page.waitForSelector(
+    "#guide-editor .guide-edit-updated:not([hidden])",
+    {
+      timeout: 60_000,
+    },
+  );
+  const newest = await page.evaluate(
+    () =>
+      [...document.querySelectorAll("#messages .download-edit")].at(-1).dataset
+        .file,
+  );
+  const after = await read(newest);
+  const pictures = ({ source }) => source.steps.map((step) => step.pictures[0]);
+  const same = pictures(after).map((name, at) => name === pictures(before)[at]);
+  expect(
+    newest !== file &&
+      JSON.stringify(after.source.steps.map((step) => step.text)) ===
+        JSON.stringify(before.source.steps.map((step) => step.text)) &&
+      same[0] === true &&
+      same[2] === false &&
+      after.source.piece !== before.source.piece,
+    `The update of the guide kept the pictures ${JSON.stringify(same)}.`,
+  );
+  await page.click("#guide-editor .guide-edit-cancel");
+  await page.waitForSelector("#guide-editor", { state: "hidden" });
+  await page.evaluate(() => window.app.undo());
 }

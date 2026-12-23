@@ -848,6 +848,14 @@ describe("the findings that stand", () => {
     assert.deepEqual(withSource(cutting, square), square);
     assert.deepEqual(withSource(cutting, []), []);
     assert.deepEqual(sourceKeys(after, []), []);
+    // On a layer that scores, a file brings what it would where the user has it cut.
+    const scoring = applyAll(empty, [
+      { type: "update-layer", id: "layer-1", patch: { process: "score" } },
+    ]).document;
+    assert.deepEqual(
+      applyAll(scoring, withSource(scoring, operations)).document.check,
+      { source: ["open-cut:open"] },
+    );
     // The same kind as the file's, but the agent's own, is a finding apart.
     const more = applyAll(after, [
       {

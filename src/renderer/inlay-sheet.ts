@@ -15,7 +15,14 @@ import {
   inlaySide,
   MAX_FIT,
 } from "../shared/document/inlay.ts";
-import type { Material } from "../shared/document/materials.ts";
+import {
+  DEFAULT_MODULE,
+  DEFAULT_MODULES,
+  type LaserModule,
+  type Material,
+  materialKerf,
+  type ProcessModules,
+} from "../shared/document/materials.ts";
 import { MAX_KERF } from "../shared/document/model.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
@@ -35,12 +42,16 @@ export function inlayNamesOf(locale: Locale = "en"): InlayNames {
   };
 }
 
-/** The kerf of a material as its field shows it, in mm. */
+/** The kerf of a material on the module that cuts as its field shows it, in mm. */
 export function kerfField(
   material: Material | undefined,
   locale: Locale = "en",
+  module: LaserModule = DEFAULT_MODULE,
 ): string {
-  return formatNumber(locale, material?.kerf ?? 0);
+  return formatNumber(
+    locale,
+    (material && materialKerf(material, module)) ?? 0,
+  );
 }
 
 /** The fit as the sheet says it beside its slider: exact, or so much tight or loose. */
@@ -62,6 +73,7 @@ export function inlaySheetHtml(
   chosen: { readonly base: string; readonly insert: string },
   count: number,
   locale: Locale = "en",
+  module: LaserModule = DEFAULT_MODULE,
 ): string {
   const text = textOf(locale);
   const say = (key: Parameters<typeof text>[0]) => escapeHtml(text(key));
@@ -73,6 +85,7 @@ export function inlaySheetHtml(
       kerfField(
         materials.find((each) => each.id === id),
         locale,
+        module,
       ),
     )}" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>`;
   const switchOf = (name: string, label: string, hidden: boolean) =>
@@ -111,6 +124,7 @@ export function readInlaySheet(
   switches: { readonly round: boolean; readonly numbers: boolean },
   materials: readonly Material[],
   locale: Locale = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): Inlay | string {
   const text = textOf(locale);
   const base = materials.find((each) => each.id === values.base);
@@ -127,8 +141,8 @@ export function readInlaySheet(
   // The slider gives a number within its range, as a page can't give another.
   const fit = Math.min(MAX_FIT, Math.max(-MAX_FIT, Number(values.fit) || 0));
   return {
-    base: inlaySide(base, locale, kerfs[0] as number),
-    insert: inlaySide(insert, locale, kerfs[1] as number),
+    base: inlaySide(base, locale, kerfs[0] as number, modules),
+    insert: inlaySide(insert, locale, kerfs[1] as number, modules),
     fit,
     round: switches.round,
     numbers: switches.numbers,

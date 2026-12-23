@@ -38,7 +38,9 @@ const REVIEWED: readonly FindingKind[] = [
   "mark-on-cut",
   "pin-tight",
   "pin-loose",
+  "slot-loose",
   "tiny",
+  "falls-through",
   "wide-line",
   "light-area",
   "picture-line",
@@ -64,17 +66,19 @@ export function newProblems(
   after: Document,
   own: readonly Machine[] = [],
   told: ReadonlySet<string> = new Set(),
+  // How wide a cell of the user's bed is, in mm, where they measured it.
+  cell: number | null = null,
 ): Finding[] {
   if (before === after) {
     return [];
   }
-  const earlier = checkReport(before, own);
+  const earlier = checkReport(before, own, { cell });
   const known = new Set(
     [...earlier.findings, ...earlier.accepted].flatMap((finding) =>
       finding.places.map((place) => place.key),
     ),
   );
-  return checkReport(after, own).findings.flatMap((finding) => {
+  return checkReport(after, own, { cell }).findings.flatMap((finding) => {
     const places = finding.places.filter(
       (place) => !(known.has(place.key) || told.has(place.key)),
     );
@@ -128,6 +132,10 @@ const MEANING: Record<
     `are a hole or slot and the part through it, which reaches ${problem.size} mm into the material around it: it doesn't go in or splits the part`,
   "pin-loose": (problem) =>
     `are a hole and the part through it, which fills only ${problem.size} % of the hole: it turns loose or doesn't grip`,
+  "slot-loose": (problem) =>
+    `are a slot and the board or the finger in it, which is ${problem.size} mm narrower than the slot, so that the joint wobbles${problem.slots ? `: scale_keeping_slots with from ${problem.slots.from} brings every slot of that width to the board` : ""}`,
+  "falls-through": (problem) =>
+    `is a part to cut that is less than ${problem.size} mm across, so that it falls through the cells of the user's bed, or stands up in one, where the head runs into it: hold it with tabs (update_object with tabs, such as 2 of 1 mm)`,
   tiny: () =>
     "is a part smaller than 0.5 mm, which the laser doesn't cut cleanly",
   "wide-line": (problem) =>

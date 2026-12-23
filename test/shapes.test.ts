@@ -4,6 +4,7 @@ import fc from "fast-check";
 import {
   type Drag,
   dragBox,
+  generatedEdit,
   MIN_SIZE,
   shapeEdit,
   shapeOfTool,
@@ -17,6 +18,7 @@ import {
   topOpenLayer,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const drag = (
@@ -168,5 +170,26 @@ describe("a shape by hand", () => {
     assert.equal(shapeOfTool("ellipse"), "ellipse");
     assert.equal(shapeOfTool("hand"), null);
     assert.equal(shapeOfTool(undefined), null);
+  });
+
+  it("puts what is cut onto the layer that cuts, and a star where any shape goes", () => {
+    const start = startDocument("en");
+    const layerOf = (document: Document, type: "coaster" | "star") => {
+      const [operation] =
+        generatedEdit(document, type, [9, 9])?.operations ?? [];
+      return operation?.type === "add-object" ? operation.layer : null;
+    };
+    const cut = start.layers.find((layer) => layer.process === "cut")?.id;
+    const top = topOpenLayer(start)?.id;
+    assert.notEqual(cut, top);
+    assert.equal(layerOf(start, "coaster"), cut);
+    assert.equal(layerOf(start, "star"), top);
+    // Locked or hidden, it takes nothing new.
+    for (const patch of [{ locked: true }, { visible: false }]) {
+      const { document } = applyAll(start, [
+        { type: "update-layer", id: cut as string, patch },
+      ]);
+      assert.equal(layerOf(document, "coaster"), top);
+    }
   });
 });
