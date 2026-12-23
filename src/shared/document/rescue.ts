@@ -127,7 +127,7 @@ function mended(
       continue;
     }
     const id =
-      typeof layer.id === "string" && !ids.has(layer.id)
+      typeof layer.id === "string" && layer.id && !ids.has(layer.id)
         ? layer.id
         : `rescued-${layers.length + 1}`;
     ids.add(id);
@@ -227,8 +227,8 @@ function waysOf(operation: Operation, now: Document): Way[] {
     return [{ operation, whole: true }];
   }
   // Those below it that stayed out leave its place lower.
-  const layer = now.layers.find((each) => each.id === operation.layer);
-  const index = Math.min(operation.index, layer?.objects.length ?? 0);
+  const layer = now.layers.find((each) => each.id === operation.layer) as Layer;
+  const index = Math.min(operation.index, layer.objects.length);
   const { object } = operation;
   // Without the ties to what stayed out: its group, or the parameters of its formulas,
   // so that its place and its size stay as they were.

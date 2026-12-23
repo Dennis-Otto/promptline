@@ -719,6 +719,19 @@ describe("the chat with Claude Code in one process", () => {
     );
   });
 
+  it("says the last words of a process that ended, however many it said before", async () => {
+    const words = Array.from({ length: 70 }, (_, at) => `word ${at + 1}\n`);
+    const made = liveProcess(() => {
+      setImmediate(() => made.end(1));
+      return [];
+    }, words);
+    const chat = new ClaudeChat(() => made.child, 20);
+    const events = await collect(chat.turn("x", TURN));
+    const why = JSON.stringify(events);
+    assert.match(why, /word 70/);
+    assert.doesNotMatch(why, /word 1\\n|word 1"/);
+  });
+
   it("asks the process for another model, and starts a new one where it doesn't take it", async () => {
     const answers: (boolean | null)[] = [true, false, null];
     const { chat, started, processes } = chatWith(

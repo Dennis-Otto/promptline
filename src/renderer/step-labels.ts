@@ -30,6 +30,7 @@ const EXACT: Record<string, string> = {
   "Draw a puzzle": "Puzzle zeichnen",
   "Change the text": "Text ändern",
   "Change the size of the text": "Schriftgröße ändern",
+  "Change the size of the texts": "Schriftgröße der Texte ändern",
   "Change the font of the text": "Schrift ändern",
   "Change the layout of the text": "Textlayout ändern",
   "Change the gradient": "Farbverlauf ändern",

@@ -1,10 +1,11 @@
 /** Small parts that fall through the bed of the laser: the check that names them, and the tabs that hold them. */
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { newProblems, reviewPrompt } from "../src/main/review.ts";
-import { JOBS } from "../src/main/work/jobs.ts";
+import { inlineWork, JOBS } from "../src/main/work/jobs.ts";
 import { checkListHtml } from "../src/renderer/check-list.ts";
 import { answerCheck, checker } from "../src/renderer/checker.ts";
 import { checkDocument, type Finding } from "../src/shared/document/check.ts";
@@ -242,9 +243,11 @@ describe("the check of small parts", () => {
     assert.equal((await asked(space(), { bed_cell: 10 }))[0]?.places.length, 2);
     const settled = space(8);
     assert.equal((await asked(settled))[0]?.places.length, 1);
-    // Let stand, it is quiet there as well.
-    await call("acknowledge_findings", settled, { kind: "falls-through" });
-    assert.deepEqual(await asked(settled), []);
+    // Let stand, it is quiet there as well, worked out here or beside the main process.
+    for (const on of [settled, { ...space(8), work: inlineWork }]) {
+      await call("acknowledge_findings", on, { kind: "falls-through" });
+      assert.deepEqual(await asked(on), []);
+    }
   });
 });
 

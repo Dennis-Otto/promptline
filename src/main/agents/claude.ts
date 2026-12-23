@@ -1133,13 +1133,15 @@ export class ClaudeChat {
         }
       }
     })();
-    let stop = () => {};
+    const over = new AbortController();
     const stopped = new Promise<false>((resolve) => {
-      stop = () => resolve(false);
+      signal?.addEventListener("abort", () => resolve(false), {
+        once: true,
+        signal: over.signal,
+      });
     });
-    signal?.addEventListener("abort", stop, { once: true });
     const taken = await Promise.race([answered, late, stopped]);
-    signal?.removeEventListener("abort", stop);
+    over.abort();
     clearTimeout(timer);
     return taken;
   }

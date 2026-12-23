@@ -154,6 +154,16 @@ describe("what is left of a damaged project", () => {
       assert.equal(objects[first as string]?.group, "group-1");
       assert.deepEqual(objects[second as string]?.formulas, { x: "wide" });
     });
+    // A formula that is none goes with the other.
+    const odd = broken((raw) => {
+      const { objects } = raw as never as Document;
+      const [, second] = Object.keys(objects) as string[];
+      Object.assign(objects[second as string] as object, {
+        formulas: { x: "2 +" },
+      });
+    });
+    const fixed = rescueProject(odd, "Rescued");
+    assert.deepEqual([fixed?.objects, fixed?.parts], [[], ["relations"]]);
     const rest = rescueProject(file, "Rescued");
     assert.ok(rest);
     assert.deepEqual(rest.parts, ["relations", "groups", "parameters"]);

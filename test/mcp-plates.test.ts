@@ -553,6 +553,9 @@ describe("plates from the chat", () => {
       (await call("open_in_xtool", { ids: ["s0"] })).beforeStart,
       wrong,
     );
+    // By the machines and the bed of the settings too, as check_document.
+    Object.assign(space, { machines: () => [], bedCell: () => 8 });
+    assert.deepEqual((await call("open_in_xtool")).beforeStart, wrong);
     for (const right of [{ ids: ["s1"] }, { plate: 2 }]) {
       assert.equal(
         "beforeStart" in (await call("open_in_xtool", right)),

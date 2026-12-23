@@ -226,6 +226,17 @@ describe("a paired device that the router gave another address", () => {
       (error) => (error as LaserError).problem === "pairing",
     );
     assert.equal(denying.searches(), 0);
+    const x1 = deviceAt("192.0.2.10", X1_PAIRED, () =>
+      answering("SERIAL1", "192.0.2.77", "JS001"),
+    );
+    x1.device.answers.set("/v1/user/parity", {
+      code: 0,
+      data: { authState: "DENIED" },
+    });
+    await assert.rejects(new Laser(x1.deps).openLive("far", 3), {
+      problem: "pairing",
+    });
+    assert.equal(x1.searches(), 0);
   });
 });
 
