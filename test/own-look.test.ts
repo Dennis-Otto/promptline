@@ -6,6 +6,7 @@ import { createDocument, type Document } from "../src/shared/document/model.ts";
 import {
   documentLook,
   lookByName,
+  seeThrough,
   UNCUT,
 } from "../src/shared/document/own-look.ts";
 
@@ -79,6 +80,35 @@ describe("the look of the material of a design", () => {
     // Soft wood is no oak, though its German name holds one.
     assert.equal(lookByName("Weiches Holz"), null);
     assert.equal(lookByName("Räuchereiche")?.material, "oak");
+  });
+
+  it("is seen through where it is glass or an acrylic without a colour, or says so", () => {
+    const through = (id: string, name: string) =>
+      seeThrough({
+        ...createDocument({ width: 10, height: 10 }),
+        material: { id, name },
+      });
+    const clear = [
+      ["acrylic-3", "Acrylic 3 mm"],
+      ["own", "Plexiglas 4 mm"],
+      ["own", "Glas 2 mm"],
+      ["own", "Acryl orange transparent"],
+    ] as const;
+    const solid = [
+      ["plywood-3", "Birch plywood 3 mm"],
+      ["own", "Acryl schwarz"],
+      ["own", "Acrylic mirror"],
+      ["own", "Plexiglas opal"],
+      ["own", "Clear pine"],
+      ["slate", "Slate"],
+    ] as const;
+    for (const [id, name] of clear) {
+      assert.equal(through(id, name), true, name);
+    }
+    for (const [id, name] of solid) {
+      assert.equal(through(id, name), false, name);
+    }
+    assert.equal(seeThrough(createDocument({ width: 9, height: 9 })), false);
   });
 
   it("takes the colour that the name says, lighter where the laser frosts it or takes its dye, else darker", () => {

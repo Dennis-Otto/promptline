@@ -62,6 +62,8 @@ const EXAMPLES: Readonly<Record<string, string>> = {
   "Add a ${type}": "Add a gear",
   "Add the ${KIND_NAMES[code.type]} of ${summary}": "Add the barcode of 12",
   "Align ${how}": "Align left",
+  "Set the process of ${what} to ${PROCESS_WORDS[process]}":
+    "Set the process of Lid to cut",
   "Distribute ${how}ly": "Distribute horizontally",
   "Draw a ${DRAWN[type] ?? type}": "Draw a gear",
   "Keep a side ${constraint.kind}": "Keep a side vertical",
@@ -149,6 +151,15 @@ describe("the names of the steps in German", () => {
       ["Remove 2 object(s)", "2 Objekt(e) entfernen"],
       ["Remove 1 doubled object(s)", "1 doppeltes Objekt entfernen"],
       ["Remove 2 doubled object(s)", "2 doppelte Objekte entfernen"],
+      ["Bring the slots to 3.5 mm", "Schlitze auf 3,5 mm bringen"],
+      [
+        "Hold 1 small part(s) with tabs",
+        "1 kleines Teil mit Haltestegen halten",
+      ],
+      [
+        "Hold 2 small part(s) with tabs",
+        "2 kleine Teile mit Haltestegen halten",
+      ],
       ["Close 1 outline(s)", "1 Kontur schließen"],
       ["Close 2 outline(s)", "2 Konturen schließen"],
       ["Set the cornerRadius by a formula", "Eckenradius per Formel setzen"],
@@ -236,6 +247,10 @@ describe("the names of the steps in German", () => {
       [
         "Set the process of Gravur to cut",
         "Prozess von Gravur auf Schneiden setzen",
+      ],
+      [
+        "Set the process of 3 objects to cut",
+        "Prozess von 3 Objekten auf Schneiden setzen",
       ],
       [
         "Set the process of Gravur to engrave",

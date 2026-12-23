@@ -1,7 +1,8 @@
 /**
  * The sheet of the materials: the library on the left, Promptline's and the user's own,
  * with a new one and the deleted one below it; on the right the one chosen, its name,
- * its thickness and its kerf, the standard values and the presets of each process, and
+ * its thickness and its kerf, also that of each laser module where the user measured
+ * one, the standard values and the presets of each process, and
  * its example photos, from the photo of the bed or a picture file. Each change of a
  * field keeps the material as the fields say it. As plain functions, so that the tests
  * run them without a page.
@@ -26,6 +27,7 @@ import {
 } from "../shared/document/material-library.ts";
 import {
   DEFAULT_MODULE,
+  LASER_MODULES,
   type Laser,
   type LaserField,
   type LaserModule,
@@ -231,6 +233,7 @@ export function materialDetailHtml(
     priceHtml(material.price, locale) +
     `<p class="material-origin">${say(`materials.origin.${material.origin}`)}</p>` +
     "</div>" +
+    kerfsHtml(material, locale) +
     `<p class="material-hint">${say("materials.processHint")}</p>` +
     MATERIAL_PROCESSES.map((process) =>
       processHtml(material, process, locale),
@@ -259,6 +262,24 @@ export function materialDetailHtml(
     `<button type="button" class="material-button" data-materials-act="sample-bed" title="${say(bed ? "materials.fromBedHint" : "materials.noBed")}"${bed && !full ? "" : " disabled"}>${icon(Camera)}<span>${say("materials.fromBed")}</span></button>` +
     `<button type="button" class="material-button" data-materials-act="sample-file" title="${say("materials.fromFileHint")}"${full ? " disabled" : ""}>${icon(ImagePlus)}<span>${say("materials.fromFile")}</span></button>` +
     "</div></section>"
+  );
+}
+
+/**
+ * The kerf of each module of the X1, a field each that shows it where the user measured
+ * one for it, folded away while there is none; else the kerf of the material counts.
+ */
+function kerfsHtml(material: Material, locale: Locale): string {
+  const text = textOf(locale);
+  const say = (key: MessageKey) => escapeHtml(text(key));
+  return (
+    `<details class="material-kerfs"${material.kerfs ? " open" : ""}><summary class="material-kerfs-title">${say("materials.kerfs")}</summary>` +
+    `<p class="material-hint">${say("materials.kerfsHint")}</p><div class="material-fields">` +
+    LASER_MODULES.map((module) => {
+      const own = material.kerfs?.[module];
+      return `<label class="material-field"><span>${escapeHtml(MODULE_NAMES[module])}</span><span class="material-number"><input class="material-input number" name="kerf:${module}" value="${own === undefined ? "" : escapeHtml(formatValue(own, locale))}" placeholder="${say("materials.kerfAsAbove")}" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.kerfOf", { module: MODULE_NAMES[module] }))}"><span class="unit">mm</span></span></label>`;
+    }).join("") +
+    "</div></details>"
   );
 }
 
@@ -379,6 +400,24 @@ export function sheetMaterial(
   if (kerf === null || kerf < 0 || kerf > MAX_KERF) {
     return { refused: "materials.refused.kerf", field: "kerf" };
   }
+  const kerfs: Partial<Record<LaserModule, number>> = {};
+  for (const module of LASER_MODULES) {
+    const name = `kerf:${module}`;
+    const before = material.kerfs?.[module];
+    // The kerf of a module stays where the sheet shows no field of it; an empty one takes it away.
+    const typed =
+      values[name] === undefined
+        ? before
+        : read(name) === ""
+          ? undefined
+          : keptNumber(read(name), before, locale);
+    if (typed === null || (typed ?? 0) < 0 || (typed ?? 0) > MAX_KERF) {
+      return { refused: "materials.refused.kerf", field: name };
+    }
+    if (typed !== undefined) {
+      kerfs[module] = typed;
+    }
+  }
   // A price that came after the fields were drawn, as by an agent, stays as it is.
   const price =
     values["price-per"] === undefined
@@ -444,6 +483,7 @@ export function sheetMaterial(
   }
   const {
     kerf: _kerf,
+    kerfs: _kerfs,
     kerfMeasured,
     presets: _presets,
     price: _price,
@@ -461,6 +501,7 @@ export function sheetMaterial(
       ...(kerfMeasured || kerf !== (material.kerf ?? 0)
         ? { kerfMeasured: true }
         : {}),
+      ...(Object.keys(kerfs).length > 0 ? { kerfs } : {}),
       ...(Object.keys(presets).length > 0 ? { presets } : {}),
       ...(price ? { price } : {}),
     },

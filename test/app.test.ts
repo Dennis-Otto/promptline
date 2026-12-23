@@ -184,6 +184,9 @@ function fakeElectron(
         this.contentsListeners.set(event, listener),
       removeListener: (event: string) => this.contentsListeners.delete(event),
       setWindowOpenHandler: () => {},
+      setZoomFactor: (factor: number) => {
+        this.scaled.push(factor);
+      },
       isLoading: () => this.loading,
       isCrashed: () => this.crashed,
       getURL: () => this.url ?? "",
@@ -225,11 +228,20 @@ function fakeElectron(
     getNormalBounds() {
       return { x: 10, y: 20, width: 1000, height: 700 };
     }
+    bounds = { x: 10, y: 20, width: 1000, height: 700 };
     getBounds() {
-      return { x: 10, y: 20, width: 1000, height: 700 };
+      return this.bounds;
     }
     getParentWindow() {
       return null;
+    }
+    /** What the window was told of the size of its words: the title bar, or the buttons of macOS. */
+    scaled: unknown[] = [];
+    setTitleBarOverlay(options: unknown) {
+      this.scaled.push(options);
+    }
+    setWindowButtonPosition(place: unknown) {
+      this.scaled.push(place);
     }
     setContentSize(width: number, height: number) {
       this.size = [width, height];
@@ -1451,6 +1463,30 @@ describe("the MCP server of the app", () => {
       ),
     );
     history.undo();
+    // With the space that the fields of the window say; one that is none is left out.
+    const apart = async (space: object) => {
+      await fake.handlers.get("nest")?.(
+        ...([
+          {},
+          { ids: ["n0", "n1", "n2"], turn: false, sheet: false, ...space },
+        ] as never[]),
+      );
+      const [one, two] = ["n0", "n1"].map(
+        (id) => history.document.objects[id]?.transform as readonly number[],
+      ) as [readonly number[], readonly number[]];
+      history.undo();
+      return {
+        left: Math.min(one[4] as number, two[4] as number),
+        gap: Math.max(
+          Math.abs((one[4] as number) - (two[4] as number)) - 30,
+          Math.abs((one[5] as number) - (two[5] as number)) - 20,
+        ),
+      };
+    };
+    const wide = await apart({ gap: 25, margin: 40 });
+    assert.ok(wide.gap >= 24.9 && wide.left >= 39.9, JSON.stringify(wide));
+    const usual = await apart({ gap: -1, margin: 101 });
+    assert.ok(usual.gap < 24 && usual.left < 39, JSON.stringify(usual));
     // Nothing to nest makes no step, nor does a call without a request.
     assert.equal(await nest("all", true), null);
     // Nor do parts on a plate of two sides, which stay with the back drawn onto them.
@@ -4098,11 +4134,78 @@ describe("the chat of the app", () => {
     fake.handlers.get("set-settings")?.(
       ...([{}, { startMachine: "c1" }] as never[]),
     );
-    assert.deepEqual(document().artboard, { width: 304.8, height: 304.8 });
+    assert.deepEqual(document().artboard, {
+      width: 304.8,
+      height: 304.8,
+      machine: "c1",
+    });
     fake.handlers.get("set-settings")?.(
       ...([{}, { startMachine: "x1" }] as never[]),
     );
-    assert.deepEqual(document().artboard, { width: 615, height: 320 });
+    assert.deepEqual(document().artboard, {
+      width: 615,
+      height: 320,
+      machine: "x1",
+    });
+    // What lies in the laser is a part of it, which leaves nothing to save, and stays with
+    // another language; a drawing on a machine without a laser takes none.
+    const material = (id: unknown) =>
+      fake.handlers.get("start-material")?.(...([{}, id] as never[]));
+    assert.equal(material("nothing-such"), false);
+    assert.equal(material(undefined), false);
+    assert.equal(material("plywood-3"), true);
+    assert.equal(document().material?.id, "plywood-3");
+    assert.ok(document().layers.every((layer) => layer.laser));
+    assert.doesNotMatch(
+      String(fake.handlers.get("project")?.(...([{}] as never[]))),
+      /Edited/,
+    );
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "de" }] as never[]),
+    );
+    assert.equal(document().layers[0]?.name, "Schnitt");
+    assert.equal(document().material?.id, "plywood-3");
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "en", startMachine: "c1" }] as never[]),
+    );
+    assert.equal(document().material, undefined);
+    assert.equal(material("plywood-3"), false);
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { startMachine: "x1" }] as never[]),
+    );
+    // Once something was changed, the material is a step like any other.
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Name it",
+          operations: [
+            { type: "update-layer", id: "engrave", patch: { name: "Letters" } },
+          ],
+        },
+      ] as never[]),
+    );
+    assert.equal(material("plywood-3"), false);
+    // The words and the buttons as large as the settings say, under the title bar of the
+    // system, whose menu opens where its button is then.
+    const [window] = fake.windows;
+    assert.ok(window);
+    (window.contentsListeners.get("dom-ready") as () => void)();
+    assert.deepEqual(window.scaled.slice(-2), [1, { height: 52 }]);
+    // A small window takes only as much as leaves its page the room of the smallest one.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { uiScale: "125" }] as never[]),
+    );
+    assert.deepEqual(window.scaled.slice(-2), [1000 / 900, { height: 58 }]);
+    window.bounds = { x: 10, y: 20, width: 1600, height: 1000 };
+    (window.listeners.get("resize") as () => void)();
+    assert.deepEqual(window.scaled.slice(-2), [1.25, { height: 65 }]);
+    fake.handlers.get("file-menu")?.(...([{}, 12, 8] as never[]));
+    const [place] = fake.menus.at(-1)?.popups ?? [];
+    assert.deepEqual(
+      [(place as { x: number })?.x, (place as { y: number })?.y],
+      [15, 10],
+    );
     // Without a way to start them, neither is there.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);
@@ -4164,6 +4267,8 @@ describe("the chat of the app", () => {
     // The price of the chat goes by the rates of the settings.
     assert.equal(options?.rates?.().hourlyRate, 40);
     assert.deepEqual(options?.machines?.(), []);
+    // Nobody measured a cell of the bed yet.
+    assert.equal(options?.bedCell?.(), null);
     assert.deepEqual(await options?.generate?.("a fox", 1, []), {
       files: [picture],
     });
@@ -4744,6 +4849,35 @@ describe("the chat of the app", () => {
       options?.guides?.read(saved.file)?.source.steps[0]?.text,
       "Lay it flat.",
     );
+    // Brought to the design of now, from which its parts are gone: another version.
+    for (const wrong of [{ nonsense: true }, { ...draft, from: plain }]) {
+      assert.deepEqual(await call("guide-update", wrong), {
+        refused: [{ kind: "gone" }],
+      });
+    }
+    assert.deepEqual(await call("guide-update", { ...draft, title: " " }), {
+      refused: [{ kind: "title" }],
+    });
+    const updated = (await call("guide-update", {
+      ...draft,
+      steps: [{ ...draft.steps[0], parts: ["A"] }],
+    })) as { file: string };
+    assert.deepEqual(updated, {
+      file: updated.file,
+      gone: [1],
+      kept: [],
+      added: [],
+    });
+    assert.deepEqual(options?.guides?.read(updated.file)?.source.parts, []);
+    // One with the finished piece on its cover needs the model, which this drawing lacks.
+    const pieced =
+      (await options?.offerGuide?.("<p>Box</p>", "Box.pdf", {
+        source: { ...source, piece: name },
+        pictures: new Map([[name, bytes]]),
+      })) ?? "";
+    assert.deepEqual(await call("guide-update", { ...draft, from: pieced }), {
+      refused: [{ kind: "model" }],
+    });
     // A paired phone shows it step by step by the key in its link.
     const phone = await pairedPhone(fake);
     try {
@@ -7100,6 +7234,16 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Prepare an Order…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
+    // On macOS the buttons of the window keep their place in a larger title bar; words of
+    // their own size stay as they are, however the window goes.
+    const own = mac.windows[0];
+    assert.ok(own);
+    const told = own.scaled.length;
+    (own.listeners.get("resize") as () => void)();
+    assert.equal(own.scaled.length, told);
+    own.bounds = { x: 0, y: 0, width: 1920, height: 1200 };
+    mac.handlers.get("set-settings")?.(...([{}, { uiScale: 150 }] as never[]));
+    assert.deepEqual(mac.windows[0]?.scaled.slice(-2), [1.5, { x: 27, y: 27 }]);
     // Phone… opens the sheet of the phone.
     bar.template[1]?.submenu
       ?.find((item) => item.label === "Phone…")
@@ -7155,6 +7299,13 @@ describe("the project of the app", () => {
     for (const item of items) {
       item.click?.();
     }
+    // The page asks for the file of an import itself, and selects what came in.
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "import",
+      ),
+    );
     // The sheet of the devices, the settings and the shortcuts open in the window of the
     // button; the updates in every window.
     assert.ok(
@@ -9147,6 +9298,10 @@ describe("the phone in the home network", () => {
       assert.ok(
         Array.isArray(((await model.json()) as { parts: unknown[] }).parts),
       );
+      // How long the laser runs the plate, which here has nothing on a layer that cuts yet.
+      const time = await ask(port, "GET", "/api/time", { cookie });
+      assert.equal(time.status, 200);
+      assert.equal(((await time.json()) as { plate: number }).plate, 1);
       // A guide that the chat offers comes to the phone by its link, even without the
       // cookie; once its file is gone, no more.
       const guide =

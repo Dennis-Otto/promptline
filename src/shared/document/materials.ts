@@ -6,7 +6,8 @@
  * charts and the community take them: a test grid of the material tells the best.
  * A material to cut also names the kerf, the width that the laser burns away, which
  * its layers to cut take, so that the export makes up for it and joints fit; the comb
- * of the kerf test tells the exact one.
+ * of the kerf test tells the exact one, for the module of the X1 that cut it: the spot
+ * of the diode isn't that of the CO2, and neither burns away what the other does.
  */
 
 import type { Surface } from "../camera/recognise.ts";
@@ -308,6 +309,12 @@ export interface Material {
    * that is only estimated, as Promptline brings its materials.
    */
   readonly kerfMeasured?: true;
+  /**
+   * The kerf that the user measured for a module, in mm, 0 where its cut is too fine to
+   * make up for; `kerf` counts for each module without one here, as it did for all of
+   * them before each could have its own.
+   */
+  readonly kerfs?: Partial<Record<LaserModule, number>>;
   /** The user's own presets of each process, besides the standard values. */
   readonly presets?: Partial<Record<Process, readonly Preset[]>>;
   /** The user's example photos of it, which the recognition of a photo compares with. */
@@ -536,6 +543,81 @@ export function materialLaser(
     : material.modules?.[module]?.[process];
 }
 
+/** The kerf of a material where a module cuts it: its own, else the one of the material; none to make up for as undefined. */
+export function materialKerf(
+  material: Pick<Material, "kerf" | "kerfs">,
+  module: LaserModule,
+): number | undefined {
+  return (material.kerfs?.[module] ?? material.kerf) || undefined;
+}
+
+/** Whether the user measured the kerf of a material for a module, or for every module. */
+export function kerfMeasuredOn(
+  material: Material,
+  module: LaserModule,
+): boolean {
+  return (
+    material.kerfs?.[module] !== undefined || material.kerfMeasured === true
+  );
+}
+
+/**
+ * The kerf that a new part of a material starts with where a module cuts it, such as a
+ * box: 0 where the user measured none, undefined where nobody knows it.
+ */
+export function kerfToStart(
+  material: Material,
+  module: LaserModule,
+): number | undefined {
+  return (
+    materialKerf(material, module) ??
+    (kerfMeasuredOn(material, module) ? 0 : undefined)
+  );
+}
+
+/**
+ * The material with a kerf that the user measured, 0 for none to make up for: for one
+ * module, whose own it is then, null taking its own away again; or without a module for
+ * every one that has none of its own.
+ */
+export function withMaterialKerf(
+  material: Material,
+  kerf: number | null,
+  module?: LaserModule,
+): Material {
+  if (module === undefined) {
+    const { kerf: _before, kerfMeasured: _measured, ...rest } = material;
+    return kerf === null
+      ? rest
+      : { ...rest, ...(kerf > 0 ? { kerf } : {}), kerfMeasured: true };
+  }
+  const { kerfs: before, ...rest } = material;
+  const { [module]: _own, ...others } = before ?? {};
+  const kerfs = kerf === null ? others : { ...others, [module]: kerf };
+  return Object.keys(kerfs).length > 0 ? { ...rest, kerfs } : rest;
+}
+
+/**
+ * What the kerf of a layer to cut becomes once another module runs it: the material's for
+ * that module where it was measured for it, or where the layer had one of the material's;
+ * a kerf that the user gave the layer stays. As an object, empty where the layer keeps its
+ * own.
+ */
+export function kerfOnModule(
+  material: Material,
+  layer: Pick<Layer, "process" | "kerf">,
+  module: LaserModule,
+): { readonly kerf?: number | undefined } {
+  const of = [material.kerf, ...Object.values(material.kerfs ?? {})];
+  const kerf = materialKerf(material, module);
+  return layer.process === "cut" &&
+    layer.kerf !== kerf &&
+    (material.kerfs?.[module] !== undefined ||
+      of.some((each) => (each || undefined) === layer.kerf))
+    ? { kerf }
+    : {};
+}
+
 /** What a layer is of that keeps values of its own: a grid of values, a kerf test, or an inlay. */
 type Own = "grid" | "kerf" | "inlay";
 
@@ -601,6 +683,8 @@ export function chooseMaterialEdit(
 ): { label: string; operations: Operation[]; layers: string[] } {
   const valuesOf = (layer: Layer) =>
     materialLaser(material, layer.process, moduleOf(layer, modules));
+  const kerfOf = (layer: Layer) =>
+    materialKerf(material, moduleOf(layer, modules));
   const own = ownLayers(document);
   const layers = document.layers.filter(
     (layer) =>
@@ -619,8 +703,8 @@ export function chooseMaterialEdit(
             // would make up for a cut that this one doesn't have.
             ...(layer.process === "cut" &&
             !own.has(layer.id) &&
-            (material.kerf !== undefined || layer.kerf !== undefined)
-              ? { kerf: material.kerf }
+            (kerfOf(layer) !== undefined || layer.kerf !== undefined)
+              ? { kerf: kerfOf(layer) }
               : {}),
           },
         }),

@@ -36,11 +36,29 @@ export const START_PARTS = [
   "template",
 ] as const satisfies readonly MenuCommand[];
 
+/**
+ * Where the words in quotes of an idea stand, such as the name on a name plate: the user
+ * writes his own over them before the message goes. Null for an idea without any.
+ */
+export function wordsToReplace(
+  prompt: string,
+): { readonly from: number; readonly to: number } | null {
+  const quoted = /[“„]([^“”„]+)[“”]/.exec(prompt);
+  return quoted
+    ? {
+        from: quoted.index + 1,
+        to: quoted.index + 1 + (quoted[1] as string).length,
+      }
+    : null;
+}
+
 /** The start page as HTML: the question, the ideas, the parts, the recipes, the projects opened last. */
 export function startPageHtml(
   recent: readonly { readonly file: string; readonly name: string }[],
   recipes: readonly Recipe[],
   locale: Locale = "en",
+  /** The list of the materials, as materialPickerHtml draws it; empty where no laser works. */
+  materials = "",
 ): string {
   const text = textOf(locale);
   const ideas = START_IDEAS.map(
@@ -80,6 +98,7 @@ export function startPageHtml(
   return (
     `<h2>${escapeHtml(text("start.title"))}</h2>` +
     `<button type="button" class="start-chat" data-start="chat"><span>${escapeHtml(text("start.chat"))}</span><b class="start-go" aria-hidden="true">${iconSvg(ArrowUp).replace('class="lucide"', 'class="lucide start-go-icon"')}</b></button>` +
+    `<label class="start-material"${materials ? "" : " hidden"}><span>${escapeHtml(text("start.material"))}</span>${materials}</label>` +
     `<h3 class="start-heading">${escapeHtml(text("start.withChat"))}</h3>` +
     `<div class="ideas">${ideas}</div>` +
     `<h3 class="start-heading">${escapeHtml(text("start.atOnce"))}</h3>` +

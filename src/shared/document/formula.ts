@@ -205,6 +205,21 @@ export function readsOf(text: string): string[] {
   );
 }
 
+/** Whether a name is a number of its own, such as pi, which a formula reads where no parameter has it. */
+export const isConstant = (name: string): boolean =>
+  constantOf(name) !== undefined;
+
+/** A formula with the names of parameters in it renamed, each as a whole word that calls nothing. */
+export function renamedFormula(
+  formula: string,
+  names: ReadonlyMap<string, string>,
+): string {
+  return formula.replace(
+    /(?<![\wÄÖÜäöüß])[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*(?![\wÄÖÜäöüß]|\s*\()/g,
+    (name) => names.get(name) ?? name,
+  );
+}
+
 /**
  * Refuses a formula, as the user or an agent writes it, that reads but means another
  * one: max(10,5) takes the one value 10.5, as its comma is a decimal comma. One that a

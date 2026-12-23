@@ -61,6 +61,16 @@ export function controlKey(control: HTMLElement): string | null {
   ]);
 }
 
+/** The key that a control had before the parameter of its row was renamed; as it is in any other row. */
+function keyRenamed(
+  key: string,
+  [from, to]: readonly [string, string],
+): string {
+  const parts = JSON.parse(key) as (string | null)[];
+  const row = parts.length - ROWS.length + ROWS.indexOf("parameter");
+  return parts[row] === to ? JSON.stringify(parts.with(row, from)) : key;
+}
+
 /** Why a field refused its value, as its tooltip says it; null where it didn't. */
 function refusalOf(field: HTMLElement): string | null {
   return field.getAttribute("aria-invalid") === "true" ? field.title : null;
@@ -176,6 +186,8 @@ export class PanelRedraw {
   #drawing = false;
   /** The field that the user types into, until its value is taken. */
   #typing: EventTarget | null = null;
+  /** The parameter that the user renamed last, whose row goes on under its new name. */
+  #renamed: readonly [string, string] | null = null;
 
   /** Whether the panel is being drawn anew: what the browser tells of its fields then isn't of the user. */
   get drawing(): boolean {
@@ -190,6 +202,11 @@ export class PanelRedraw {
   /** The value of a field is taken. */
   taken(): void {
     this.#typing = null;
+  }
+
+  /** The user renames a parameter: its row keeps what it has under the new name, once that shows. */
+  renamed(from: string, to: string): void {
+    this.#renamed = [from, to];
   }
 
   /**
@@ -215,9 +232,15 @@ export class PanelRedraw {
       this.#typing = null;
     }
     let again: HTMLElement | null = null;
-    if (held || said.size > 0) {
+    const renamed = this.#renamed;
+    if (held || said.size > 0 || renamed) {
       for (const control of panel.querySelectorAll<HTMLElement>(CONTROLS)) {
-        const key = controlKey(control);
+        const now = controlKey(control);
+        // As it was before its parameter was renamed.
+        const key = renamed && now ? keyRenamed(now, renamed) : now;
+        if (key !== now) {
+          this.#renamed = null;
+        }
         const typed = said.get(key);
         if (
           typed &&

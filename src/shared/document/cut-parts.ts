@@ -140,6 +140,8 @@ export interface OntoParts {
   readonly strangers: number;
   /** The print copied onto each part found, by the part's number. */
   readonly copies: Readonly<Record<number, readonly Id[]>>;
+  /** The objects of the design that were copied. */
+  readonly prints: readonly Id[];
   /** The frames of the look: the outlines found, then each print gliding onto its part. */
   readonly frames: readonly Document[];
 }
@@ -250,6 +252,7 @@ export function ontoPartsEdit(
       .map((each) => each.part + 1),
     strangers: assignment.strangers.length,
     copies,
+    prints: laying.flatMap((each) => (parts[each.part] as DesignPart).prints),
     frames: glideFrames(working, glided, found, taken),
   };
 }

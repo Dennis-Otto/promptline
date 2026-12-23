@@ -396,6 +396,28 @@ describe("a panel drawn anew", () => {
     );
   });
 
+  it("goes on in the row of a parameter that was renamed, and in no other", () => {
+    const redraw = new PanelRedraw();
+    const row = (parameter: string) => ({ parameter });
+    const value = field("parameter-expression", "3", row("t"));
+    redraw.renamed("t", "a");
+    // Drawn for another reason first, the row still has its old name.
+    const still = field("parameter-expression", "3", row("t"));
+    equal(new Panel(value).draw(redraw, value, [still]), still);
+    const next = [
+      field("parameter-expression", "3", row("a")),
+      field("parameter-expression", "5", row("b")),
+    ];
+    equal(new Panel(still).draw(redraw, still, next), next[0]);
+    // Once done, a parameter with the old name is itself again.
+    const old = field("parameter-expression", "7", row("t"));
+    const last = [
+      field("parameter-expression", "3", row("a")),
+      field("parameter-expression", "7", row("t")),
+    ];
+    equal(new Panel(old).draw(redraw, old, last), last[1]);
+  });
+
   it("carries nothing typed to another selection, whose field is ready to be typed over", () => {
     const redraw = new PanelRedraw();
     const width = field("width", "40").typed("12", redraw);

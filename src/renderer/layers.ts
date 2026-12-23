@@ -73,6 +73,7 @@ import { numberText, type Text, textOf } from "../shared/i18n.ts";
 import { c1RowHtml } from "./c1-row.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
+import { shownName } from "./object-name.ts";
 import type { Edit } from "./tools/shapes.ts";
 
 /** The markup of each icon, made once: a tree of thousands of objects asks for it per row. */
@@ -100,11 +101,22 @@ function iconMarkup(node: IconNode): string {
   return `<svg class="lucide" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${children}</svg>`;
 }
 
+/** The choices of what is done with a layer, the one that it has chosen. */
+export function processOptions(
+  chosen: Process,
+  text: Text,
+  printer: boolean,
+): string {
+  return PROCESSES.map((process) =>
+    processOption(process, chosen, text, printer),
+  ).join("");
+}
+
 function processOption(
   process: Process,
   chosen: Process,
   text: Text,
-  printer = false,
+  printer: boolean,
 ): string {
   // The O1 prints what Promptline prints and cuts, and cuts nothing.
   const label =
@@ -207,15 +219,25 @@ function objectNode(
   object: DrawObject,
   selected: ReadonlySet<Id>,
   text: Text,
+  /** What the layer of the object does. */
+  process: Process,
 ): string {
+  const name = shownName(object, text);
+  // One that the machine treats otherwise than its layer says so: it lies under Engrave
+  // and is cut all the same.
+  const own =
+    object.process && object.process !== process && object.process !== "none"
+      ? `<span class="own-process process-${object.process}" title="${escapeHtml(text("layers.ownProcess"))}">${escapeHtml(text(`process.${object.process}`))}</span>`
+      : "";
   return (
     // An object that only helps to draw shows so, as the canvas draws it in purple.
     `<li class="node${object.helper ? " helper" : ""}" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${selected.has(object.id)}"${object.helper ? ` title="${escapeHtml(text("helper.toggle"))}"` : ""}>` +
     `<span class="icon" aria-hidden="true">${iconSvg(KIND_ICONS[object.kind])}</span>` +
-    `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(object.name)}</span>` +
+    `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(name)}</span>` +
+    own +
     // Into the chat, as an object that the next message points to.
-    referButton("refer-object", object.name, text) +
-    `<button type="button" class="lock" data-act="lock-object" aria-pressed="${!!object.locked}" aria-label="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name: object.name }))}" title="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name: object.name }))}">${iconSvg(object.locked ? Lock : LockOpen)}</button></li>`
+    referButton("refer-object", name, text) +
+    `<button type="button" class="lock" data-act="lock-object" aria-pressed="${!!object.locked}" aria-label="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name }))}" title="${escapeHtml(text(object.locked ? "layers.unlock" : "layers.lock", { name }))}">${iconSvg(object.locked ? Lock : LockOpen)}</button></li>`
   );
 }
 
@@ -291,16 +313,17 @@ function itemHtml(
   selected: ReadonlySet<Id>,
   collapsed: ReadonlySet<Id>,
   text: Text,
+  process: Process,
 ): string {
   if ("object" in item) {
-    return objectNode(item.object, selected, text);
+    return objectNode(item.object, selected, text, process);
   }
   const { group, members, from = 0, to = members.length } = item;
   const open = !collapsed.has(group.id);
   const listed = open
     ? `<li class="members"><ul>${members
         .slice(from, to)
-        .map((each) => objectNode(each, selected, text))
+        .map((each) => objectNode(each, selected, text, process))
         .join("")}</ul></li>`
     : "";
   if (from > 0) {
@@ -415,7 +438,15 @@ export function treePartHtml(
 ): string {
   const items = treeItems(document, layer);
   const { pieces, starts } = treePartsOf(items, state.collapsed);
-  return partHtml(pieces, starts, part, new Set(state.selection), state, text);
+  return partHtml(
+    pieces,
+    starts,
+    part,
+    new Set(state.selection),
+    state,
+    text,
+    layer.process,
+  );
 }
 
 function partHtml(
@@ -425,10 +456,11 @@ function partHtml(
   selected: ReadonlySet<Id>,
   state: TreeState,
   text: Text,
+  process: Process,
 ): string {
   const html = pieces
     .slice(starts[part], starts[part + 1])
-    .map((item) => itemHtml(item, selected, state.collapsed, text))
+    .map((item) => itemHtml(item, selected, state.collapsed, text, process))
     .join("");
   return html.replace(/^<li /, `<li data-part="${part}" `);
 }
@@ -460,12 +492,22 @@ export function treeOf(
       ? starts
           .map((_, part) =>
             parts(layer.id, part)
-              ? partHtml(pieces, starts, part, selected, state, text)
+              ? partHtml(
+                  pieces,
+                  starts,
+                  part,
+                  selected,
+                  state,
+                  text,
+                  layer.process,
+                )
               : `<li class="tree-rest" data-part="${part}" data-rows="${rows[part]}" aria-hidden="true"></li>`,
           )
           .join("")
       : items
-          .map((item) => itemHtml(item, selected, state.collapsed, text))
+          .map((item) =>
+            itemHtml(item, selected, state.collapsed, text, layer.process),
+          )
           .join("");
   return `<li class="tree-holder"><ul class="tree" data-layer="${escapeHtml(layer.id)}">${html}</ul></li>`;
 }
@@ -488,11 +530,13 @@ export function layerRows(
   const last = document.layers.length === 1;
   // The X1 runs each layer on one of its modules, which a select chooses: on the rollers
   // of its rotary attachment, on another than the CO2.
-  const x1 = takesModules(document.artboard.machine);
+  // An older project knows its machine by the size of its artboard alone.
+  const machine = machineOf(document.artboard)?.id;
+  const x1 = takesModules(machine);
   const rollers = onRollers(document.artboard);
   const running = modulesOn(document.artboard, modules);
-  const c1 = document.artboard.machine === "c1";
-  const printer = isO1(machineOf(document.artboard)?.id);
+  const c1 = machine === "c1";
+  const printer = isO1(machine);
   const material = chosenMaterial(document, library)?.material ?? null;
   return [...document.layers]
     .reverse()
@@ -512,9 +556,7 @@ export function layerRows(
         `<button type="button" data-act="locked" aria-pressed="${layer.locked}" aria-label="${escapeHtml(text(layer.locked ? "layers.unlock" : "layers.lock", { name: layer.name }))}" title="${escapeHtml(text(layer.locked ? "layers.unlock" : "layers.lock", { name: layer.name }))}">${iconSvg(layer.locked ? Lock : LockOpen)}</button>` +
         `<span class="name" title="${escapeHtml(text("layers.rename"))}">${name}</span>` +
         `<select class="process process-${layer.process}" data-act="process" aria-label="${escapeHtml(text("layers.process", { name: layer.name }))}" title="${escapeHtml(text("layers.processHint"))}">` +
-        PROCESSES.map((process) =>
-          processOption(process, layer.process, text, printer),
-        ).join("") +
+        processOptions(layer.process, text, printer) +
         "</select>" +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         // The presets of the material for the process, which set what the laser does.
@@ -651,7 +693,7 @@ function layerOrNull(document: Document, id: Id): Layer | null {
 }
 
 /** The processes as the name of a step says them, so that it tells what a layer does now. */
-const PROCESS_WORDS: Record<Process, string> = {
+export const PROCESS_WORDS: Record<Process, string> = {
   cut: "cut",
   score: "score",
   "engrave-vector": "engrave",

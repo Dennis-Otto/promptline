@@ -61,6 +61,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   quoteRates: null,
   offerQuote: /\bofferQuote\b/,
   machines: null,
+  bedCell: null,
   modules: /\bmodules\.set\(/,
   bedView: /\bbedView\.set\(/,
   keepMachines: /\bkeepMachines\b/,

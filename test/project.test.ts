@@ -942,18 +942,29 @@ describe("the project of the window", () => {
     assert.deepEqual(drawn, [2]);
   });
 
-  it("imports the shapes of an SVG onto a new layer, as one step, and says what it left out", async () => {
+  it("imports the shapes of an SVG onto new layers by what the file says of them, as one step, and says what it left out", async () => {
     const file = path.join(folder, "Plate.svg");
     writeFileSync(
       file,
-      '<svg width="100mm" height="50mm" viewBox="0 0 100 50"><rect width="10" height="10"/><circle cx="50" cy="25" r="5"/><text>Hi</text></svg>',
+      '<svg width="100mm" height="50mm" viewBox="0 0 100 50"><rect width="10" height="10" fill="none" stroke="red"/><circle cx="50" cy="25" r="5"/><text>Hi</text></svg>',
     );
     const { history, opened, asked, shown } = project({ importFrom: file });
+    const heard: unknown[] = [];
+    opened.imported = (come) => heard.push(come);
     assert.equal(await opened.run("import"), true);
-    const top = history.document.layers.at(-1);
-    assert.equal(top?.name, "Plate");
-    assert.equal(top?.process, "none");
-    assert.deepEqual(top?.objects, ["rect-1", "ellipse-1"]);
+    assert.deepEqual(
+      history.document.layers
+        .slice(-2)
+        .map(({ id, name, process, objects }) => [id, name, process, objects]),
+      [
+        ["layer-2", "Filled areas (Plate)", "engrave-vector", ["ellipse-1"]],
+        ["layer-3", "Red lines (Plate)", "cut", ["rect-1"]],
+      ],
+    );
+    // The window shows what is done with it.
+    assert.deepEqual(heard, [
+      { file: "Plate.svg", layers: ["layer-2", "layer-3"] },
+    ]);
     assert.equal(history.steps.at(-1)?.label, "Import Plate.svg");
     assert.equal(shown.length, 1);
     assert.deepEqual(asked, [
@@ -964,11 +975,8 @@ describe("the project of the window", () => {
     const again = project({ importFrom: file });
     await again.opened.import();
     await again.opened.import();
-    assert.deepEqual(again.history.document.layers.at(-1)?.objects, [
-      "rect-2",
-      "ellipse-2",
-    ]);
-    assert.equal(again.history.document.layers.at(-1)?.id, "layer-3");
+    assert.deepEqual(again.history.document.layers.at(-1)?.objects, ["rect-2"]);
+    assert.equal(again.history.document.layers.at(-1)?.id, "layer-5");
   });
 
   it("imports the shapes of a DXF, by the name of its file, onto a layer named after it", async () => {
@@ -983,11 +991,12 @@ describe("the project of the window", () => {
     assert.equal(await opened.run("import"), true);
     const top = history.document.layers.at(-1);
     assert.equal(top?.name, "Gear");
+    assert.equal(top?.process, "cut");
     assert.deepEqual(top?.objects, ["ellipse-1"]);
     assert.deepEqual(asked, ["import"]);
   });
 
-  it("imports a picture onto a layer for raster engraving, at its size from its density", async () => {
+  it("imports a picture onto a layer for raster engraving, in the middle of the plate and as large as it is sharp", async () => {
     // A PNG of one pixel, as small as one is.
     const pixel = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -1005,6 +1014,15 @@ describe("the project of the window", () => {
     assert.ok(photo?.kind === "image");
     // One pixel at 96 dpi is a 96th of an inch.
     assert.deepEqual([photo.width, photo.height], [0.26, 0.26]);
+    const { width, height } = history.document.artboard;
+    assert.deepEqual(photo.transform, [
+      1,
+      0,
+      0,
+      1,
+      Math.round((width - 0.26) * 50) / 100,
+      Math.round((height - 0.26) * 50) / 100,
+    ]);
     assert.equal(
       photo.src,
       `data:image/png;base64,${pixel.toString("base64")}`,

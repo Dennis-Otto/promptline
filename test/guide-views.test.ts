@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
+import { savedGuide } from "../src/main/guide-edit.ts";
 import { guidePictureName, type KeptGuide } from "../src/main/guide-pdf.ts";
 import {
   TOOLS,
@@ -11,8 +12,23 @@ import {
   type Workspace,
 } from "../src/main/mcp/tools.ts";
 import type { StillsRequest } from "../src/main/stills.ts";
+import { updatedText } from "../src/renderer/guide-editor.ts";
+import {
+  type GuideSource,
+  type GuideStepSource,
+  guideSourceFrom,
+} from "../src/shared/assembly-guide.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
+import type { Operation } from "../src/shared/document/operations.ts";
+import {
+  guideOrder,
+  keptView,
+  partsNow,
+  stepNow,
+  viewAgain,
+} from "../src/shared/guide-update.ts";
+import { textOf } from "../src/shared/i18n.ts";
 import type { StillPlan } from "../src/shared/solid/stills.ts";
 import { assembledBox, BOX_PARTS } from "./solidcraft-fakes.ts";
 
@@ -804,6 +820,523 @@ describe("the steps of an assembly guide by their views", () => {
         message:
           /Change 1 puts on Front C \(part 3\) new, which its parts don't name/,
       },
+    );
+  });
+});
+
+describe("a guide brought to the design of now", () => {
+  const STEPS = [
+    {
+      text: "Lay the bottom down.",
+      chapter: "Body",
+      tip: "On a flat table.",
+      view: { focus: [1] },
+    },
+    {
+      text: "Put the front on.",
+      view: { focus: [2], look: "left" },
+      pictures: [photo(1)],
+    },
+    {
+      text: "Put the lid on.",
+      chapter: "Lid",
+      view: { focus: [3], pose: [{ joint: "Lid", at: "max" }], lift: false },
+    },
+    { text: "Sand it.", pictures: [photo(2)] },
+  ];
+  /** A guide of the box, whose design then changes by operations. */
+  async function guided(
+    operations: readonly Operation[],
+    document?: Document,
+    more: Partial<Workspace> = {},
+  ) {
+    assert.ok(make);
+    const made = chat(document, more);
+    await make.run(made.workspace, { title: "Box", steps: STEPS } as never);
+    made.workspace.history.commit({
+      label: "Change the box",
+      author: { kind: "user" },
+      operations,
+    });
+    const update = async (args: object = {}) => {
+      assert.ok(edit);
+      const answer = await edit.run(made.workspace, {
+        update: true,
+        ...args,
+      } as never);
+      return {
+        answer: answer as { updated: string[] } & ToolImage,
+        source: made.offered.at(-1)?.kept.source as GuideSource,
+        plans: made.asked.at(-1)?.plans ?? [],
+      };
+    };
+    return { ...made, update };
+  }
+  const wider = (id: string, width: number): Operation => ({
+    type: "update-object",
+    id,
+    patch: { width },
+  });
+
+  it("keeps its words, tips, photos and letters, and has the sizes, the plates and the pictures of now", async () => {
+    const { offered, update } = await guided([wider("front", 90)]);
+    const before = offered[0]?.kept.source as GuideSource;
+    const { answer, source, plans } = await update();
+    // The three views, the piece for the cover and both chapters, in one call.
+    assert.deepEqual(
+      plans.map((plan) => plan.shown.length),
+      [1, 2, 3, 3, 2, 3],
+    );
+    assert.deepEqual(
+      source.steps.map(({ text, chapter, tip, parts, counts }) => ({
+        text,
+        chapter,
+        tip,
+        parts,
+        counts,
+      })),
+      before.steps.map(({ text, chapter, tip, parts, counts }) => ({
+        text,
+        chapter,
+        tip,
+        parts,
+        counts,
+      })),
+    );
+    assert.deepEqual(
+      source.steps.map((step) => step.pictures),
+      [
+        [drawnName(plans[0])],
+        [drawnName(plans[1]), nameOf(1)],
+        [drawnName(plans[2])],
+        [nameOf(2)],
+      ],
+    );
+    // As the agent asked for them: the lid open in its place, the front from the left.
+    assert.deepEqual(plans[2]?.moves, {});
+    assert.equal(source.steps[1]?.view?.look, "left");
+    assert.deepEqual(source.steps[2]?.view, {
+      picture: drawnName(plans[2]),
+      focus: ["lid"],
+      pose: { Lid: "max" },
+      inPlace: true,
+    });
+    assert.deepEqual(
+      source.parts.map(({ letter, name, width }) => [letter, name, width]),
+      [
+        ["A", "Bottom", 100],
+        ["B", "Lid", 100],
+        ["C", "Front", 90],
+      ].map(([letter, name, width]) => [
+        letter,
+        name,
+        before.parts.find((part) => part.letter === letter)?.name === "Front"
+          ? 90
+          : width,
+      ]),
+    );
+    assert.notDeepEqual(source.plates, before.plates);
+    assert.notEqual(source.design, before.design);
+    assert.equal(source.piece, drawnName(plans[3]));
+    assert.deepEqual(source.chapters, [
+      { title: "Body", picture: drawnName(plans[4]) },
+      { title: "Lid", picture: drawnName(plans[5]) },
+    ]);
+    const said = sheetOf(answer);
+    assert.deepEqual(said.text.updated, []);
+    assert.equal("outdated" in said.text, false);
+    assert.deepEqual(
+      said.text.pictures.map(
+        ({ step, cover, chapter }: Record<string, unknown>) =>
+          step ?? cover ?? chapter,
+      ),
+      [1, 2, 3, true, "Body", "Lid"],
+    );
+    // Read again from its file, it is updated as well, and an edit in the same call
+    // comes after the update.
+    assert.deepEqual(
+      guideSourceFrom(JSON.parse(JSON.stringify(source))),
+      JSON.parse(JSON.stringify(source)),
+    );
+    const again = await update({
+      steps: [
+        { op: "change", step: 2, text: "The front goes on." },
+        { op: "change", step: 1, view: { focus: [1], look: "top" } },
+      ],
+    });
+    assert.equal(again.source.steps[1]?.text, "The front goes on.");
+    assert.equal(again.source.steps[0]?.view?.look, "top");
+    assert.deepEqual(
+      sheetOf(again.answer).text.pictures.map(
+        (each: { change?: number }) => each.change,
+      ),
+      [2],
+    );
+  });
+
+  it("says which steps lost their parts, which parts are new, and what a guide of before keeps", async () => {
+    const { workspace, update, offered } = await guided([
+      { type: "remove-object", id: "lid" },
+      { type: "remove-object", id: "hinge-1" },
+      { type: "remove-object", id: "hinge-2" },
+      {
+        type: "add-object",
+        layer: "cut",
+        index: 0,
+        object: {
+          ...(assembledBox().objects.bottom as object),
+          id: "shelf",
+          name: "Shelf",
+          transform: [1, 0, 0, 1, 120, 100],
+        } as never,
+      },
+      {
+        type: "set-assembly",
+        assembly: {
+          parts: {
+            bottom: BOX_PARTS.bottom,
+            front: BOX_PARTS.front,
+            shelf: { at: [0, 60, 6], facing: "up", turn: 0 },
+          },
+        },
+      } as never,
+    ]);
+    const { answer, source, plans } = await update();
+    // The lid's step keeps its words and its old picture, the others go on without it.
+    assert.deepEqual(source.steps[2]?.parts, []);
+    assert.deepEqual(
+      source.steps[2]?.pictures,
+      offered[0]?.kept.source.steps[2]?.pictures,
+    );
+    assert.equal(
+      source.parts.some((part) => part.name === "Lid"),
+      false,
+    );
+    assert.equal(plans.length, 4);
+    const said = sheetOf(answer).text.updated.join(" ");
+    assert.match(
+      said,
+      /^The parts of step 3 are gone from the design, so it keeps its old picture: remove it,/,
+    );
+    assert.match(
+      said,
+      /New in the piece, without a letter and a step: Shelf\./,
+    );
+    // One made before Promptline kept what each picture shows: only its lists change.
+    const kept = offered[0]?.kept as KeptGuide;
+    const old = {
+      ...kept.source,
+      piece: undefined,
+      chapters: undefined,
+      steps: kept.source.steps.map(({ view: _, ...step }) => step),
+    };
+    offered.push({
+      file: "/chat/guides/9/Box.pdf",
+      html: "",
+      kept: { ...kept, source: old },
+    });
+    const plain = await update({ guide: "/chat/guides/9/Box.pdf" });
+    assert.equal(plain.source.piece, undefined);
+    assert.deepEqual(plain.source.steps[0], old.steps[0]);
+    const words = plain.answer.updated.join(" ");
+    assert.match(words, /^The parts of step 3 are gone/);
+    assert.match(words, /Step 1, 2 keeps the picture of before,/);
+    // Two steps without their parts, in the plural.
+    workspace.history.commit({
+      label: "Nothing left",
+      author: { kind: "user" },
+      operations: [{ type: "remove-object", id: "front" }],
+    });
+    assert.match(
+      (await update({ guide: "/chat/guides/9/Box.pdf" })).answer.updated[0] ??
+        "",
+      /step 2, 3 are gone from the design, so they keep their old picture: remove them,/,
+    );
+  });
+
+  it("waits until every part has a place, and says so in the window", async () => {
+    const { update, asked } = await guided([
+      {
+        type: "set-assembly",
+        assembly: { parts: { bottom: BOX_PARTS.bottom } },
+      } as never,
+    ]);
+    const before = asked.length;
+    await assert.rejects(update(), /waits until the model is the whole piece/);
+    assert.equal(asked.length, before);
+  });
+
+  it("builds the piece in the order of its steps, also after one moved", async () => {
+    const { workspace, offered, update } = await guided([]);
+    const [first] = offered;
+    // In the window, the front goes on last: its picture still shows the piece without the lid.
+    const from = {
+      source: first?.kept.source as GuideSource,
+      picture: (name: string) => first?.kept.pictures.get(name) ?? null,
+    };
+    const steps = from.source.steps.map((step) => ({
+      ...step,
+      tip: step.tip ?? "",
+      warning: "",
+      pictures: step.pictures.map((name) => ({ name })),
+    }));
+    const [bottom, front, lid, sand] = steps as [
+      (typeof steps)[0],
+      (typeof steps)[0],
+      (typeof steps)[0],
+      (typeof steps)[0],
+    ];
+    const saved = savedGuide(
+      from,
+      {
+        from: "",
+        title: "Box",
+        cover: null,
+        steps: [bottom, { ...lid, chapter: "Body" }, front, sand],
+      },
+      () => null,
+    );
+    assert.ok("kept" in saved);
+    // What each picture shows went with it.
+    assert.deepEqual(
+      saved.kept.source.steps.map((step) => step.view?.focus),
+      [["bottom"], ["lid"], ["front"], undefined],
+    );
+    await workspace.offerGuide?.("", "Box.pdf", saved.kept);
+    const { plans } = await update();
+    assert.deepEqual(
+      plans.slice(0, 3).map((plan) => plan.shown),
+      [["bottom"], ["bottom", "lid"], ["bottom", "lid", "front"]],
+    );
+  });
+
+  it("turns a blank over as it lies now, and keeps the picture of one with nothing on it", async () => {
+    const { offered, update, workspace } = await guided([wider("bottom", 95)], {
+      ...assembledBox(),
+      plateBacks: [{ plate: 1, flip: "sideways", align: "jig" }],
+    } as Document);
+    const { source } = await update();
+    const before = offered[0]?.kept.source as GuideSource;
+    assert.equal(source.steps.length, before.steps.length);
+    assert.equal(source.steps[0]?.text, before.steps[0]?.text);
+    // The plate is drawn anew, under the same words.
+    assert.equal(source.steps[0]?.pictures.length, 1);
+    assert.notDeepEqual(source.steps[0]?.pictures, before.steps[0]?.pictures);
+    // Nothing left on it, there is nothing to draw: the turn keeps what it showed.
+    workspace.history.commit({
+      label: "Nothing left",
+      author: { kind: "user" },
+      operations: Object.keys(workspace.history.document.objects).map((id) => ({
+        type: "remove-object" as const,
+        id,
+      })),
+    });
+    const kept = offered.at(-1)?.kept as KeptGuide;
+    offered.push({
+      file: "/chat/guides/9/Box.pdf",
+      html: "",
+      kept: {
+        ...kept,
+        source: {
+          ...kept.source,
+          piece: undefined,
+          steps: kept.source.steps.slice(0, 1),
+        },
+      },
+    });
+    const emptied = await update({ guide: "/chat/guides/9/Box.pdf" });
+    assert.deepEqual(
+      emptied.source.steps[0]?.pictures,
+      source.steps[0]?.pictures,
+    );
+  });
+});
+
+describe("what the picture of a step shows", () => {
+  const order = ["a", "b", "c", "d"];
+
+  it("is kept by the parts, and asked again by their places of now", () => {
+    const whole = keptView({}, order, "p.jpg");
+    assert.deepEqual(whole, { picture: "p.jpg", focus: [] });
+    assert.deepEqual(viewAgain(whole, ["a"], new Set()), {
+      parts: 1,
+      focus: [],
+    });
+    const some = keptView(
+      {
+        parts: 3,
+        focus: [2, 9],
+        look: "top",
+        pose: [
+          { joint: "Lid", at: 10 },
+          { joint: "Gone", at: "min" },
+        ],
+        apart: true,
+      },
+      order,
+      "p.jpg",
+    );
+    assert.deepEqual(some, {
+      picture: "p.jpg",
+      focus: ["b"],
+      last: "c",
+      look: "top",
+      pose: { Lid: 10, Gone: "min" },
+      apart: true,
+    });
+    assert.deepEqual(viewAgain(some, ["b", "a", "c"], new Set(["Lid"])), {
+      parts: 3,
+      focus: [1],
+      look: "top",
+      pose: [{ joint: "Lid", at: 10 }],
+      apart: true,
+    });
+    // The last part that it showed is gone: up to the new one then.
+    assert.equal(viewAgain(some, ["a", "b"], new Set())?.parts, 2);
+    // Nothing new left, or no part at all.
+    assert.equal(viewAgain(some, ["a", "c"], new Set()), null);
+    assert.equal(viewAgain(whole, [], new Set()), null);
+    // One of the whole piece round its new part shows what came since as well.
+    const round = keptView({ parts: 4, focus: [1] }, order, "p.jpg");
+    assert.equal(round.whole, true);
+    assert.equal(viewAgain(round, ["a", "b", "x"], new Set())?.parts, 3);
+    // And one up to its new part shows no more than that, also where it was the last.
+    const latest = keptView({ parts: 4, focus: [4] }, order, "p.jpg");
+    assert.deepEqual(latest, { picture: "p.jpg", focus: ["d"] });
+    assert.equal(viewAgain(latest, ["a", "d", "x"], new Set())?.parts, 2);
+    // A view of parts that names none new, whose last is gone, shows what there is.
+    const calm = keptView({ parts: 2 }, order, "p.jpg");
+    assert.equal(viewAgain(calm, ["a", "c"], new Set())?.parts, 2);
+  });
+
+  const step = (focus: string[], pictures = ["p"]): GuideStepSource => ({
+    text: "Do it.",
+    parts: [],
+    pictures,
+    view: { picture: "p", focus },
+  });
+
+  it("comes in the order of the steps, a part that none names behind the one before it", () => {
+    assert.deepEqual(guideOrder([step(["a"]), step(["c"])], order), order);
+    assert.deepEqual(
+      guideOrder([step(["c"]), step(["a"]), step(["c", "a"])], order),
+      ["c", "d", "a", "b"],
+    );
+    // A picture that the step hasn't any more says nothing.
+    assert.deepEqual(
+      guideOrder([step(["c"], ["other"]), step(["a"])], order),
+      order,
+    );
+  });
+
+  it("changes the parts of a step that it puts on, and keeps those that it goes on", () => {
+    const before: GuideStepSource = {
+      ...step(["b"], ["photo", "p"]),
+      parts: ["A", "B", "C"],
+      counts: { B: 2 },
+      hold: "Hold it.",
+    };
+    const letters = new Set(["A", "B", "D"]);
+    const view = { picture: "q", focus: ["d"] };
+    assert.deepEqual(
+      stepNow(before, letters, {
+        view,
+        told: { parts: ["D"], counts: { D: 1 } },
+      }),
+      {
+        text: "Do it.",
+        parts: ["A", "D"],
+        counts: { D: 1 },
+        pictures: ["photo", "q"],
+        view,
+      },
+    );
+    assert.deepEqual(stepNow(before, new Set(["A"]), null), {
+      text: "Do it.",
+      parts: ["A"],
+      pictures: ["photo", "p"],
+      view: before.view,
+      hold: "Hold it.",
+    });
+    // A view that tells of no part leaves those of before.
+    assert.deepEqual(
+      stepNow({ ...before, counts: undefined }, letters, { view, told: {} })
+        .parts,
+      ["A", "B"],
+    );
+  });
+
+  it("is read from the file of the guide, and left out where it is wrong", () => {
+    const picture = `${"0a".repeat(12)}.jpg`;
+    const read = (view: unknown) =>
+      guideSourceFrom({
+        title: "Box",
+        language: "en",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [{ text: "Do it.", parts: [], pictures: [picture], view }],
+      })?.steps[0]?.view;
+    const right = {
+      picture,
+      focus: ["a"],
+      last: "b",
+      whole: true,
+      look: "top",
+      pose: { Lid: 5 },
+      apart: true,
+      inPlace: true,
+    };
+    assert.deepEqual(read(right), right);
+    assert.deepEqual(read({ picture, focus: [] }), { picture, focus: [] });
+    for (const wrong of [
+      null,
+      { ...right, picture: "other" },
+      { ...right, focus: "a" },
+      { ...right, last: 4 },
+      { ...right, look: "inside" },
+      { ...right, pose: { Lid: "open" } },
+    ]) {
+      assert.equal(read(wrong), undefined);
+    }
+  });
+
+  it("leaves the parts of a guide made before they knew their objects as they are", () => {
+    const part = {
+      letter: "A",
+      name: "Lid",
+      count: 1,
+      picture: "<svg></svg>",
+      width: 1,
+      height: 1,
+    };
+    assert.deepEqual(partsNow(assembledBox(), [part]), [part]);
+    // Fewer objects than before are counted anew.
+    const pair = {
+      ...part,
+      letter: "Q",
+      name: "Boards",
+      count: 7,
+      objects: ["bottom", "front"],
+    };
+    const [both] = partsNow(assembledBox(), [pair]);
+    assert.deepEqual([both?.letter, both?.count], ["Q", 7]);
+    const [one] = partsNow(assembledBox(), [
+      { ...pair, objects: ["bottom", "gone"] },
+    ]);
+    assert.equal(one?.count, 1);
+  });
+
+  it("is told to the user in the editor, with what is left to do", () => {
+    const done = { gone: [], kept: [], added: [] };
+    assert.equal(
+      updatedText(done, textOf("en")),
+      "The guide shows the design of now, as a new version.",
+    );
+    assert.equal(
+      updatedText({ gone: [3], kept: [1, 2], added: ["Shelf"] }, textOf("de")),
+      "Die Anleitung zeigt den Entwurf, wie er jetzt ist, in einer neuen Version. Schritt 3 setzt Teile ein, die es nicht mehr gibt: Lösche ihn, oder ändere Text und Bild. Schritt 1, 2 behält sein Bild von vorher, das nur der Chat neu zeichnen kann. Neu im Entwurf und noch ohne Schritt: Shelf. Bitte den Chat, die Anleitung damit neu zu erstellen.",
     );
   });
 });

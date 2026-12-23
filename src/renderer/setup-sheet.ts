@@ -1,7 +1,8 @@
 /**
  * The setup of the first start, as one sheet: how one works with Promptline in three
  * steps, then everything that it asks, chosen already: the
- * language, the machine whose working area a new document starts with, whether Claude
+ * language, the machine whose working area a new document starts with, the material that
+ * lies in it, whether Claude
  * Code and Codex are ready for the chat, and the way to pair the X1 or the C1. Each
  * choice takes effect at once, so one button starts. As plain functions, so that the
  * tests run them without a page.
@@ -62,6 +63,8 @@ export function setupSheetHtml(
   agents: AgentReadiness,
   locale: Locale = "en",
   setups: AgentSetups = {},
+  /** The list of the materials, as materialPickerHtml draws it; empty where no laser works. */
+  materials = "",
 ): string {
   const text = textOf(locale);
   const option = (value: string, label: string, chosen: string) =>
@@ -104,6 +107,9 @@ export function setupSheetHtml(
     `<div class="settings-group">` +
     `<label class="setting"><span>${escapeHtml(text("settings.language"))}</span><select name="language">${languages}</select></label>` +
     `<label class="setting"><span>${escapeHtml(text("setup.machine"))}</span><select name="startMachine">${machines}</select></label>` +
+    (materials
+      ? `<label class="setting" title="${escapeHtml(text("setup.material.hint"))}"><span>${escapeHtml(text("setup.material"))}</span>${materials}</label>`
+      : "") +
     `</div>` +
     `<h3 class="setup-heading">${escapeHtml(text("setup.chat"))}</h3>` +
     `<ul class="setup-agents">${agent("claude")}${agent("codex")}</ul>` +

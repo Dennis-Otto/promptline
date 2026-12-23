@@ -5,6 +5,7 @@
  * is one step of the history. As plain functions, so that the tests run them without
  * a page; the page gives them the outline of its font.
  */
+import { boxOfIds } from "../../shared/document/measure.ts";
 import {
   type Document,
   type DrawObject,
@@ -33,8 +34,54 @@ export type Outline = (
   family?: string,
 ) => string | null;
 
-/** The size of a new text, in mm. */
+/** The size of a new text, in mm, where nothing says how much of the sheet shows. */
 export const TEXT_SIZE = 10;
+
+/** The sizes that a new text takes, in mm, round ones that one would type. */
+const SIZES = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100];
+
+/** The share of the sheet that shows, or of the shape it is written into, that a new text is high. */
+const OF_SHEET = 0.08;
+const OF_SHAPE = 0.4;
+/** How many times as wide as high the first word is, about, with some room beside it. */
+const WORD = 3;
+
+/**
+ * The size of a new text at a point: so high that it reads on the screen, as 10 mm on the
+ * whole bed of a laser are a dozen pixels, and on a tag seen from near too large; and never
+ * wider or higher than the smallest closed shape round the point has room for.
+ */
+export function newTextSize(
+  document: Document,
+  [x, y]: readonly [number, number],
+  visible: { readonly width: number; readonly height: number },
+): number {
+  const sheet = Math.min(visible.width, visible.height) * OF_SHEET;
+  let room = Number.POSITIVE_INFINITY;
+  let area = Number.POSITIVE_INFINITY;
+  for (const layer of document.layers.filter((each) => each.visible)) {
+    for (const id of layer.objects) {
+      const object = document.objects[id] as DrawObject;
+      const box =
+        object.kind === "text" || object.kind === "image"
+          ? null
+          : boxOfIds(document, [id]);
+      if (
+        box &&
+        box.width * box.height < area &&
+        x > box.x &&
+        y > box.y &&
+        x < box.x + box.width &&
+        y < box.y + box.height
+      ) {
+        area = box.width * box.height;
+        room = Math.min(box.height * OF_SHAPE, box.width / WORD);
+      }
+    }
+  }
+  const most = Math.min(sheet, room);
+  return SIZES.findLast((size) => size <= most) ?? (SIZES[0] as number);
+}
 
 /** The step that puts a text at a point; null without an open layer or an outline. */
 export function newTextEdit(

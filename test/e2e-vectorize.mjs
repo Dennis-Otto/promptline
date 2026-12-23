@@ -30,6 +30,140 @@ function sketch() {
   return canvas.toDataURL("image/png");
 }
 
+/** A badge of a red disc and a blue bar on white paper, 10 pixels a mm. */
+function badge() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 400;
+  canvas.height = 300;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, 400, 300);
+  context.fillStyle = "#c92a2a";
+  context.beginPath();
+  context.arc(130, 150, 80, 0, 2 * Math.PI);
+  context.fill();
+  context.fillStyle = "#1864ab";
+  context.fillRect(250, 60, 100, 180);
+  context.fillStyle = "#2b8a3e";
+  context.fillRect(270, 120, 60, 60);
+  return canvas.toDataURL("image/png");
+}
+
+/**
+ * Trace in colours opens the sheet with the colours of the picture over it, each named
+ * by a swatch: three for the badge, and with fewer asked for fewer; the rows for one
+ * drawing are gone meanwhile and come back with its result. The button lays one drawing
+ * for each colour, and without the picture where its box is off.
+ */
+export async function traceColorsSteps(page, { expect }) {
+  const src = await page.evaluate(badge);
+  await page.evaluate(async (src) => {
+    const shown = await window.app.document();
+    await window.app.edit("A badge", [
+      {
+        type: "add-object",
+        layer: shown.layers[0].id,
+        index: 0,
+        object: {
+          id: "badge",
+          kind: "image",
+          name: "Badge",
+          transform: [1, 0, 0, 1, 20, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 40,
+          height: 30,
+          src,
+        },
+      },
+    ]);
+  }, src);
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.objects === "1",
+    null,
+    { timeout: 10_000 },
+  );
+  await page.click("#canvas");
+  await page.keyboard.press("ControlOrMeta+a");
+  const act = '#panel-inspector [data-act="trace:colors"]';
+  await page.waitForSelector(act, { state: "attached", timeout: 10_000 });
+  await page.$eval(act, (button) => button.click());
+  /** Waits until the sheet names so many colours, and gives them with the rows that show. */
+  const colours = async (count) => {
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll("#vector-sheet[open] .vector-swatches li")
+          .length === count &&
+        document.querySelectorAll("#vector-sheet .vector-drawing .colors")
+          .length === count,
+      count,
+      { timeout: 20_000 },
+    );
+    return page.evaluate(() => ({
+      names: [
+        ...document.querySelectorAll("#vector-sheet .vector-swatches li"),
+      ].map((each) => each.textContent),
+      rows: [
+        ...document.querySelectorAll(
+          "#vector-form .setting :is(input, select)",
+        ),
+      ].flatMap((each) => (each.closest(".setting").hidden ? [] : [each.name])),
+    }));
+  };
+  const all = await colours(3);
+  expect(
+    all.names.join(" ") === "#c92a2a #1864ab #2b8a3e" &&
+      all.rows.join(" ") === "mode colors speck keepPicture svg",
+    `The sheet shows ${JSON.stringify(all)}.`,
+  );
+  // Two colours and the paper, by the keyboard.
+  await page.focus('#vector-form [name="colors"]');
+  for (const key of ["Home", "ArrowRight"]) {
+    await page.keyboard.press(key);
+  }
+  await colours(2);
+  await page.keyboard.press("End");
+  await colours(3);
+  // One drawing takes the other rows, and colours come back.
+  await page.selectOption('#vector-form [name="mode"]', "outline");
+  await page.waitForSelector("#vector-sheet .vector-drawing .outline", {
+    state: "attached",
+    timeout: 20_000,
+  });
+  expect(
+    await page.isHidden('#vector-form [name="colors"]'),
+    "The row of the colours stayed for one drawing.",
+  );
+  await page.selectOption('#vector-form [name="mode"]', "colors");
+  await colours(3);
+  if (process.env.PROMPTLINE_E2E_STILLS) {
+    await page.screenshot({
+      path: `${process.env.PROMPTLINE_E2E_STILLS}/trace-colours.png`,
+    });
+  }
+  await page.uncheck('#vector-form [name="keepPicture"]');
+  await page.click('#vector-form [type="submit"]');
+  await page.waitForFunction(
+    async () => {
+      const { objects } = await window.app.document();
+      const fills = Object.values(objects).map(({ style }) => style.fill);
+      return (
+        !document.querySelector("#vector-sheet").open &&
+        fills.sort().join(" ") === "#1864ab #2b8a3e #c92a2a"
+      );
+    },
+    null,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(async () => {
+    const shown = await window.app.document();
+    await window.app.edit(
+      "Clear the badge",
+      Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+    );
+  });
+}
+
 /**
  * The drawing shows over the picture as the sheet opens, by the threshold that the faint
  * picture gives itself, with how many shapes it has; the slider takes a threshold of its
@@ -98,7 +232,7 @@ export async function vectorizeSheetSteps(page, { expect }) {
       const form = document.querySelector("#vector-form");
       return {
         threshold: Number(form.elements.namedItem("threshold").value),
-        shown: form.querySelector("output").value,
+        shown: form.elements.namedItem("threshold").nextElementSibling.value,
         automatic: form
           .querySelector('[value="automatic"]')
           .getAttribute("aria-pressed"),

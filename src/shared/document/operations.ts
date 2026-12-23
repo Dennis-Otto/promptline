@@ -18,6 +18,7 @@ import { type Mechanism, mechanismProblem } from "./mechanism.ts";
 import {
   type Artboard,
   alignMarksProblem,
+  type BoardSeries,
   type CheckMarks,
   checkArtboard,
   checkLayer,
@@ -44,6 +45,7 @@ import {
   platesProblem,
   type RulerGuide,
   type StyleReference,
+  seriesProblem,
   styleReferenceProblem,
   type Workflow,
   workflowProblem,
@@ -137,6 +139,11 @@ export type Operation =
       /** The style reference of the pictures of the project, or none. */
       readonly type: "set-style-reference";
       readonly reference: StyleReference | null;
+    }
+  | {
+      /** The last series on the O1's board, all of it at once, or none. */
+      readonly type: "set-series";
+      readonly series: BoardSeries | null;
     }
   | {
       /** How a project on several devices goes from one to the next, all of it at once, or none. */
@@ -560,6 +567,21 @@ function applyWhole(
           type: "set-style-reference",
           reference: document.styleReference ?? null,
         },
+      };
+    }
+    case "set-series": {
+      const problem =
+        operation.series === null ? null : seriesProblem(operation.series);
+      if (problem) {
+        throw new DocumentError(`The series is wrong: ${problem}.`);
+      }
+      const { series: _series, ...rest } = document;
+      return {
+        document:
+          operation.series === null
+            ? rest
+            : { ...rest, series: operation.series },
+        inverse: { type: "set-series", series: document.series ?? null },
       };
     }
     case "set-workflow": {

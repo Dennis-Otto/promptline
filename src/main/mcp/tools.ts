@@ -16,6 +16,7 @@ import {
   type GuideSource,
   type GuideStepEdit,
   type GuideStepSource,
+  type GuideStepView,
   guideChanges,
   guideDesign,
   guideFileName,
@@ -28,12 +29,11 @@ import {
   holdNote,
   keptChapters,
   partLettersOf,
-  type StepCounts,
 } from "../../shared/assembly-guide.ts";
 import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
 import { boardColour, type O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
-import type { OnBed } from "../../shared/camera/found.ts";
+import type { FoundPiece, OnBed } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
@@ -92,6 +92,7 @@ import {
   photographedBed,
   photoRemoval,
   SAME_BED_MM,
+  unsurePieces,
   zoneArea,
 } from "../../shared/document/bed.ts";
 import {
@@ -296,8 +297,11 @@ import { JIG_CLEARANCE, JIG_WEB } from "../../shared/document/jig.ts";
 import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
-import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
-import { kerfPlan, kerfTestHint } from "../../shared/document/kerf-apply.ts";
+import {
+  kerfOfMaterial,
+  kerfPlan,
+  kerfTestHint,
+} from "../../shared/document/kerf-apply.ts";
 import {
   kerfTestEdit,
   materialKerfTest,
@@ -358,6 +362,7 @@ import {
   presetNamed,
   presetsOf,
   renamedPreset,
+  startOfMaterial,
   valuesOfProcess,
   withoutPreset,
   withoutSample,
@@ -374,9 +379,11 @@ import {
   type MaterialPrice,
   MODULE_KINDS,
   MODULE_NAMES,
+  materialKerf,
   materialOf,
   moduleOf,
   type ProcessModules,
+  withMaterialKerf,
 } from "../../shared/document/materials.ts";
 import {
   boxOfIds,
@@ -457,6 +464,7 @@ import {
   type FormulaKey,
   formulaEdit,
   parameterEdit,
+  renameParameterEdit,
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
@@ -589,6 +597,7 @@ import {
   SINGLE_LINE_STROKE,
   singleLineFont,
 } from "../../shared/document/single-line.ts";
+import { bringSlotsEdit } from "../../shared/document/slots-to-board.ts";
 import { SMOOTH_LIMITS } from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
@@ -707,6 +716,17 @@ import { VIEWS } from "../../shared/flat/boards.ts";
 import { KIT_NAMES, kitObjects } from "../../shared/flat/edit.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
 import { noteText } from "../../shared/flat/notes.ts";
+import {
+  drawnView,
+  type GuideUpdate,
+  guideOrder,
+  keptView,
+  partsNow,
+  stepNow,
+  type ToldStep,
+  updateLeaves,
+  viewAgain,
+} from "../../shared/guide-update.ts";
 import { type Locale, textOf } from "../../shared/i18n.ts";
 import {
   MAX_PROGRESS_ITEM,
@@ -745,7 +765,11 @@ import {
   quotePage,
 } from "../../shared/quote-page.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
-import { DEFAULT_SETTINGS, GRID_CHOICES } from "../../shared/settings.ts";
+import {
+  DEFAULT_SETTINGS,
+  GRID_CHOICES,
+  MAX_BED_CELL,
+} from "../../shared/settings.ts";
 import { traceLook } from "../../shared/trace-look.ts";
 import {
   type NoView,
@@ -1223,6 +1247,8 @@ export interface Workspace {
     | undefined;
   /** The user's own machines, which an artboard may name; none without it. */
   readonly machines?: (() => readonly Machine[]) | undefined;
+  /** How wide a cell of the user's bed is, in mm, as the settings keep it; null or none until the user measured it. */
+  readonly bedCell?: (() => number | null) | undefined;
   /**
    * The modules of the X1 for each kind of work, as the settings choose them, and their
    * change, which returns them as they are then; the CO2 for all without it.
@@ -1996,6 +2022,8 @@ function materialEntry(material: Material) {
     ...(material.kerf ? { kerf: material.kerf } : {}),
     // Whether a kerf test or the user told the kerf; else it is an estimate.
     ...(material.kerfMeasured ? { kerfMeasured: true } : {}),
+    // The kerf that the user measured for a module, in place of the other there.
+    ...(material.kerfs ? { kerfs: material.kerfs } : {}),
     processes: Object.fromEntries(
       MATERIAL_PROCESSES.flatMap((process) => {
         // The standard values, then every preset of the user's, whichever module it is for.
@@ -2329,7 +2357,27 @@ function foundText(capture: Capture): string {
     capture.pieces.length === 0
       ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
       : `Material found, ${capture.pieces.length} piece(s) in the order that a reader goes, which read_bed and outline_pieces number from 1: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
-  }${holdersText(capture.holders ?? [])} ${suggestionText(capture.material)}`;
+  }${unsureText(capture.pieces, capture.holders ?? [])}${holdersText(capture.holders ?? [])} ${suggestionText(capture.material)}`;
+}
+
+/** What of a photo the user should look at before anything is cut there, in sentences for the agent; none where it is sure of all. */
+function unsureText(
+  pieces: readonly FoundPiece[],
+  holders: readonly FoundPiece[],
+): string {
+  const numbers = (found: readonly FoundPiece[]) =>
+    found
+      .flatMap(({ sure }, at) => (sure === false ? [at + 1] : []))
+      .join(", ");
+  const [edges, gleams] = [numbers(pieces), numbers(holders)];
+  return (
+    (edges
+      ? ` The photo isn't sure of piece ${edges} (sure false, edge the share of its edge that shows clearly): a shadow across a board, or a dark sheet over the dark bed, looks like an edge there, and two pieces beside each other may be one. The canvas draws those stretches dashed: ask the user whether the material really ends there before you place parts near them, or have the lamp or the lid moved and take the photo again.`
+      : "") +
+    (gleams
+      ? ` Holder ${gleams} may be only a gleam of light on a shiny sheet: ask the user.`
+      : "")
+  );
 }
 
 /** What holds the material down on a photo, in a sentence for the agent; none without holders. */
@@ -2625,6 +2673,8 @@ function bedSummary(
     // Each piece also with the angle that it lies at, which place_on_material turns by.
     pieces: (bed?.pieces ?? []).map((piece, index) => ({
       ...shapeSummary(piece, index),
+      // Only where the photo guesses a stretch of its edge, as capture_bed said.
+      ...(bed && unsurePieces(bed).has(index) ? { sure: false } : {}),
       angle: tenth(leastBox(piece[0] as BedPoint[]).angle),
     })),
     holders: (bed?.holders ?? []).map((holder, index) => ({
@@ -3657,8 +3707,14 @@ function plannedStills(
   bare: string | undefined,
   what: string,
   // For the steps of a guide: with a close look at small new parts, and, `turn`, from
-  // where they show best in place of a look that shows the parts by their edges alone.
-  guide: { readonly turn: boolean } | null = null,
+  // where they show best in place of a look that shows the parts by their edges alone;
+  // with `settle`, a new part that nothing lets in shows in place rather than refuse, and
+  // `follow` has the piece grow in another order than that of place_parts.
+  guide: {
+    readonly turn: boolean;
+    readonly settle?: boolean;
+    readonly follow?: readonly string[];
+  } | null = null,
 ): {
   readonly reasons: string[];
   /** The pictures, counted from 0, that show from another side than the look asked for. */
@@ -3672,7 +3728,11 @@ function plannedStills(
   const document = workspace.history.document;
   // The engravings and scores burnt into the wood, as the piece shows them once it is
   // made, never in the colours of their layers, as render_product shows it.
-  const { reasons, model, order } = modelForPictures(
+  const {
+    reasons,
+    model,
+    order: placed,
+  } = modelForPictures(
     workspace,
     Boolean(stills && keep),
     bare,
@@ -3694,6 +3754,7 @@ function plannedStills(
         : [];
     },
   );
+  const order = guide?.follow ?? placed;
   if (!model) {
     return { reasons, turned: [], planned: null, model, order };
   }
@@ -3717,11 +3778,16 @@ function plannedStills(
       });
     plans = pictures.map(({ still }, at) => {
       const plan = planOf(still, still.look ?? null);
-      if (!(guide?.turn && plan.edgeOn)) {
-        return plan;
+      const turns = guide?.turn === true && plan.edgeOn;
+      if (turns) {
+        turned.push(at);
       }
-      turned.push(at);
-      return planOf(still, null);
+      const look = turns ? null : (still.look ?? null);
+      return guide?.settle && plan.blocked.length > 0
+        ? planOf({ ...still, lift: false }, look)
+        : turns
+          ? planOf(still, look)
+          : plan;
     });
   });
   reasons.push(...blockedReasons(model, order, pictures, plans));
@@ -3923,11 +3989,7 @@ function guidePartsText(
 }
 
 /** A step of a guide as its view tells it: its parts where it names none, how many of each it puts on, and what to hold. */
-interface ViewedStep {
-  readonly parts?: readonly string[];
-  readonly counts?: StepCounts;
-  readonly hold?: string;
-}
+type ViewedStep = ToldStep;
 
 /** The steps each in its chapter: that which it begins, else that of the step before it. */
 function filledChapters(
@@ -3968,6 +4030,184 @@ async function pieceDrawn(
   } catch {
     return undefined;
   }
+}
+
+/** A guide brought to the design of now: what it is made of, its pictures, and what the update did. */
+interface UpdatedGuide extends GuideUpdate {
+  readonly source: GuideSource;
+  readonly pictures: ReadonlyMap<string, Uint8Array>;
+  readonly drawn: DrawnStills | null;
+  /** Whose picture each of `drawn` is: its step counted from 1, the cover or a chapter. */
+  readonly whose: readonly Readonly<
+    Record<string, number | boolean | string>
+  >[];
+}
+
+/**
+ * A guide brought to the design of now, its words, tips and pictures of the chat as they
+ * are: the list of its parts under their letters, its map of the plates, and the 3D
+ * picture of each step, of the chapters and of the finished piece drawn anew, by the parts
+ * that each showed, with how many each step puts on and what to hold. A DocumentError
+ * where the window draws none or the model isn't whole, by the checks of
+ * make_assembly_guide; what an update can't mend it tells: steps whose parts are gone, and
+ * parts that are new.
+ */
+export async function updatedGuide(
+  workspace: Workspace,
+  read: ReadGuide,
+): Promise<UpdatedGuide> {
+  const { document } = workspace.history;
+  const old = read.source;
+  const parts = partsNow(document, old.parts);
+  const letters = new Set(parts.map((part) => part.letter));
+  const letterOf = partLettersOf(document, parts);
+  const order = guideOrder(
+    old.steps,
+    stillOrder(
+      solidModel(productDocument(document), libraryOf(workspace)),
+      Object.keys(document.assembly?.parts ?? {}),
+    ),
+  );
+  const joints = new Set(Object.keys(document.assembly?.joints ?? {}));
+  const views = old.steps.flatMap((step, at) => {
+    const view = drawnView(step);
+    const still = view && viewAgain(view, order, joints);
+    return still ? [{ at, label: `step ${at + 1}`, still }] : [];
+  });
+  const stillAt = new Map(views.map(({ at, still }) => [at, still]));
+  // The piece as the last view of each chapter leaves it.
+  const chapters = chaptersOf(old.steps).flatMap(({ title, from, to }) => {
+    const last = views.findLast(({ at }) => at >= from && at <= to);
+    return last && old.chapters?.some((each) => each.title === title)
+      ? [
+          {
+            label: `the chapter ${title}`,
+            title,
+            still: { parts: last.still.parts },
+          },
+        ]
+      : [];
+  });
+  const cover = old.piece === undefined ? [] : [PIECE_VIEW];
+  const wanted = [...views, ...cover, ...chapters];
+  const pictures = new Map<string, Uint8Array>();
+  let drawn: DrawnStills | null = null;
+  let told: readonly ViewedStep[] = [];
+  if (wanted.length > 0) {
+    const stills = plannedStills(workspace, wanted, undefined, "The guide", {
+      turn: true,
+      settle: true,
+      follow: order,
+    });
+    if (!(stills.planned && stills.model)) {
+      throw refusedFor(stills.reasons, "The guide waits");
+    }
+    told = viewedSteps(
+      stills.model,
+      stills.order,
+      old.steps.map((_step, at) => ({ view: stillAt.get(at) })),
+      parts,
+      letterOf,
+      old.language,
+      "Step",
+    ).steps;
+    drawn = await drawnStills(stills.planned, STILL_PIXELS);
+  }
+  const names = (drawn?.pictures ?? []).map((bytes) => {
+    const name = guidePictureName(bytes, "jpeg");
+    pictures.set(name, bytes);
+    return name;
+  });
+  const nameAt = new Map(
+    views.map(({ at }, index) => [at, names[index] as string]),
+  );
+  const chapterNames = new Map(
+    chapters.map(({ title }, at) => [
+      title,
+      names[views.length + cover.length + at] as string,
+    ]),
+  );
+  // The step that turns a blank over shows its plate as it is now.
+  const turns = new Map(
+    (document.plateBacks ?? []).flatMap((back) => {
+      const bytes = turnPicture(document, back);
+      if (!bytes) {
+        return [];
+      }
+      const name = guidePictureName(bytes, "png");
+      pictures.set(name, bytes);
+      return [[turnStepText(back, old.language).text, name] as const];
+    }),
+  );
+  const steps = old.steps.map((step, at) => {
+    const still = stillAt.get(at);
+    const name = nameAt.get(at);
+    const now = stepNow(
+      step,
+      letters,
+      still && name !== undefined
+        ? {
+            view: keptView(still, order, name),
+            told: told[at] as ViewedStep,
+          }
+        : null,
+    );
+    const turn = turns.get(step.text);
+    return turn === undefined ? now : { ...now, pictures: [turn] };
+  });
+  const source: GuideSource = {
+    ...old,
+    ...(old.piece === undefined
+      ? {}
+      : { piece: names[views.length] as string }),
+    design: guideDesign(document, parts),
+    parts,
+    plates: guidePlates(document, parts),
+    ...(old.chapters
+      ? {
+          chapters: old.chapters.map(({ title, picture }) => ({
+            title,
+            picture: chapterNames.get(title) ?? picture,
+          })),
+        }
+      : {}),
+    steps,
+  };
+  return {
+    source,
+    pictures: keptPictures(source, pictures, read),
+    drawn,
+    whose: [
+      ...views.map(({ at }) => ({ step: at + 1 })),
+      ...cover.map(() => ({ cover: true })),
+      ...chapters.map(({ title }) => ({ chapter: title })),
+    ],
+    ...updateLeaves(old, new Set(stillAt.keys()), letters),
+    added: guideChanges(document, old).flatMap(({ letter, name }) =>
+      letter === undefined ? [name] : [],
+    ),
+  };
+}
+
+/** What the agent hears of an update of a guide, each only where there is some. */
+function updateText({ gone, kept, added }: GuideUpdate): string[] {
+  return [
+    ...(gone.length > 0
+      ? [
+          `The parts of step ${gone.join(", ")} are gone from the design, so ${gone.length === 1 ? "it keeps its" : "they keep their"} old picture: remove ${gone.length === 1 ? "it" : "them"}, or change the words, parts and view.`,
+        ]
+      : []),
+    ...(kept.length > 0
+      ? [
+          `Step ${kept.join(", ")} keeps the picture of before, as the guide was made before Promptline kept what each shows: give each a view with its new parts as focus.`,
+        ]
+      : []),
+    ...(added.length > 0
+      ? [
+          `New in the piece, without a letter and a step: ${added.join(", ")}. A guide has them once make_assembly_guide makes it anew.`,
+        ]
+      : []),
+  ];
 }
 
 /** How many parts the first step of a guide that counts them puts on; undefined where none counts. */
@@ -5274,7 +5514,13 @@ async function materialFoundAgain(
       "The photo under the drawing changed while its material was looked for: try again.",
     );
   }
-  const { zone: _zone, pieces: _pieces, holders: _holders, ...bed } = now;
+  const {
+    zone: _zone,
+    pieces: _pieces,
+    holders: _holders,
+    unsure: _unsure,
+    ...bed
+  } = now;
   step(workspace, "Find the material on the photo", [
     {
       type: "set-bed",
@@ -5287,6 +5533,7 @@ async function materialFoundAgain(
         ...(again.outlines.holders.length > 0
           ? { holders: again.outlines.holders }
           : {}),
+        ...(again.outlines.unsure ? { unsure: again.outlines.unsure } : {}),
       },
     },
   ]);
@@ -5723,6 +5970,11 @@ const keepSlotsInput = {
   fit: mm(
     "How much wider than the material every slot becomes; each slot keeps its own width unless given",
   ).optional(),
+  from: mm(
+    "How wide the slots are now, for a kit drawn for another thickness: every slot and tab of that width comes to the thickness, and no size is needed",
+  )
+    .positive()
+    .optional(),
   about: z
     .enum(ANCHORS)
     .optional()
@@ -5751,7 +6003,7 @@ function keepSlotsStep(
       "The drawing has no material that says the thickness that the slots take: give the thickness.",
     );
   }
-  const done = keepSlotsEdit(document, idsOf(document, ids), {
+  const done = bringSlotsEdit(document, idsOf(document, ids), {
     ...reshape,
     thickness: t,
   });
@@ -5760,6 +6012,12 @@ function keepSlotsStep(
     thickness: t,
     slots: done.slots,
     tabs: done.tabs,
+    ...(done.numbers.length > 0
+      ? {
+          stayed: done.numbers,
+          note: "These draw their slots from their own thickness: change it with update_box or update_mechanism.",
+        }
+      : {}),
   };
 }
 
@@ -5771,6 +6029,7 @@ interface KeepSlotsWanted {
   readonly diameter?: number | undefined;
   readonly thickness?: number | undefined;
   readonly fit?: number | undefined;
+  readonly from?: number | undefined;
   readonly about?: (typeof ANCHORS)[number] | undefined;
   readonly each?: boolean | undefined;
 }
@@ -6076,7 +6335,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), a material of the drawing that no laser may burn, such as PVC or ABS (unsafe-material), a layer of the CO2 module round a cup on the rollers of the X1 (rotary-co2), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material or over a hole or a burn in it, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line, or a path with a line twice, which would be cut or engraved twice, parts to cut whose outlines cross, also within one object as the letters of a script do, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse, and what the laser makes otherwise than the canvas shows it: a line to engrave drawn 1 mm wide or wider, which it engraves as thin as its beam (wide-line; outline_stroke turns it into an area), a white or light area to engrave, which burns like any dark one (light-area), a picture to be cut or scored, of which no machine makes anything (picture-line). Round a cup on the X1's rotary attachment also: an end of the cup that it doesn't hold (rotary-size, size: how many mm it is across), and on its rollers a cup that tapers (rotary-taper) and lines (rotary-line), both of which belong into its chuck. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), a material of the drawing that no laser may burn, such as PVC or ABS (unsafe-material), a layer of the CO2 module round a cup on the rollers of the X1 (rotary-co2), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material or over a hole or a burn in it, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line, or a path with a line twice, which would be cut or engraved twice, parts to cut whose outlines cross, also within one object as the letters of a script do, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, slots wider than the board that stands in them and gaps in an edge wider than their finger by more than 0.5 mm (slot-loose, size: by how much, with slots, how wide the slots are and how thick the board is, which scale_keeping_slots takes as from and thickness), the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, parts that fall through the cells of the user's bed (falls-through, size: how wide a cell is), once the settings or bed_cell say how wide those are: hold such a part with tabs, as update_object gives them, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse, and what the laser makes otherwise than the canvas shows it: a line to engrave drawn 1 mm wide or wider, which it engraves as thin as its beam (wide-line; outline_stroke turns it into an area), a white or light area to engrave, which burns like any dark one (light-area), a picture to be cut or scored, of which no machine makes anything (picture-line). Round a cup on the X1's rotary attachment also: an end of the cup that it doesn't hold (rotary-size, size: how many mm it is across), and on its rollers a cup that tapers (rotary-taper) and lines (rotary-line), both of which belong into its chuck. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet for the laser module that cuts it and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -6090,19 +6349,30 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether to list the findings that the user or an agent let stand as well, apart from the others; else only their count",
         ),
+      bed_cell: mm(
+        "How wide a cell of the honeycomb is, or the space between two slats, through which a small part falls; as the user measured it, never guessed; that of the settings unless given",
+      )
+        .min(1)
+        .max(MAX_BED_CELL)
+        .optional(),
     },
     readOnly: true,
     // Off the main process: in a large design the check takes long.
-    run: (workspace, { gap, accepted }) => {
+    run: (workspace, { gap, accepted, bed_cell }) => {
       const document = workspace.history.document;
       // The offer of a kerf test, from the user's library, which the work doesn't have.
-      const kerfTest = kerfTestHint(document, libraryOf(workspace));
+      const kerfTest = kerfTestHint(
+        document,
+        libraryOf(workspace),
+        modulesHere(workspace),
+      );
       return then(
         (workspace.work ?? inlineWork).run("check", {
           document: leanDocument(document),
           machines: workspace.machines?.() ?? [],
           gap,
           accepted,
+          cell: bed_cell ?? workspace.bedCell?.(),
         }),
         (report) => (kerfTest ? { ...report, kerfTest } : report),
       );
@@ -6158,8 +6428,12 @@ export const TOOLS: readonly Tool[] = [
             document: leanDocument(document),
             machines,
             gap,
+            cell: workspace.bedCell?.(),
           })
-        : checkReport(document, machines, gap === undefined ? {} : { gap });
+        : checkReport(document, machines, {
+            gap,
+            cell: workspace.bedCell?.(),
+          });
       return then(checked, (report) => {
         const chosen =
           kind === undefined && about === null
@@ -7152,7 +7426,7 @@ export const TOOLS: readonly Tool[] = [
     name: "scale_keeping_slots",
     title: "Scale keeping the slots as wide as the material",
     description:
-      "Scales objects, as a plane of slotted plates to half its size, while the slots and tabs of their paths keep the thickness of the material: a slot stays as wide as the material and a tab stands out as far, about its middle line or its base, while everything else scales. With fit, every slot becomes the thickness and the fit wide and every tab stands out by the thickness, as for a new material. The size: a factor (scale), or a width or a height of the box of what they draw, which keep the proportions; one way only, as slots don't keep both ways. A slot is a pair of straight edges facing each other across about the thickness, the notch of an outline or a hole; a tab a protrusion whose two sides are about as long as the material is thick. A slot drawn as an object of its own just scales. transform_objects with keep_slots does the same. One step that undo takes back. Returns the box of each after it, its factors, and how many slots and tabs kept their width.",
+      "Scales objects, as a plane of slotted plates to half its size, while the slots and tabs of their paths keep the thickness of the material: a slot stays as wide as the material and a tab stands out as far, about its middle line or its base, while everything else scales. With fit, every slot becomes the thickness and the fit wide and every tab stands out by the thickness, as for a new material. For a kit drawn for another thickness, from says how wide its slots are now: every slot of that width, within 0.2 mm, becomes as wide as the material, and every tab stands out by it, without a size, nothing else changing; a slot drawn as a rectangle of its own in a part too, but not a box or a kit of add_mechanism (stayed), which update_box and update_mechanism change. The size: a factor (scale), or a width or a height of the box of what they draw, which keep the proportions; one way only, as slots don't keep both ways. A slot is a pair of straight edges facing each other across about the thickness, the notch of an outline or a hole; a tab a protrusion whose two sides are about as long as the material is thick. A slot drawn as an object of its own just scales. transform_objects with keep_slots does the same. One step that undo takes back. Returns the box of each after it, its factors, and how many slots and tabs kept their width.",
     input: {
       ids: z
         .array(z.string())
@@ -7195,7 +7469,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, kerfs with the kerf measured for a laser module, which counts there in place of kerf, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -7233,7 +7507,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. The cells of a material test and the layers of an inlay keep theirs, and the comb of a kerf test takes no kerf. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material on that module, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. The cells of a material test and the layers of an inlay keep theirs, and the comb of a kerf test takes no kerf. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
     input: {
       material: z
         .string()
@@ -7273,7 +7547,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { name, thickness, kerf, laser, from, price }) => {
       const library = changingLibrary(workspace);
-      const base = from ? materialById(workspace, from) : null;
+      const base = from ? startOfMaterial(materialById(workspace, from)) : null;
       const values = patchedLaser(base?.laser ?? {}, laser);
       if (Object.keys(values).length === 0) {
         throw new DocumentError(
@@ -7299,35 +7573,43 @@ export const TOOLS: readonly Tool[] = [
     name: "update_material",
     title: "Change a material",
     description:
-      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A kerf given counts as measured (kerfMeasured), as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them; where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A kerf given counts as measured, as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them, and with module for the laser module that cut the test, as each burns away another width: it is kept for that module alone (kerfs), and null takes it away again; without module it counts for every module that has none of its own (kerfMeasured). Where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
     input: {
       id: z.string(),
       name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
       thickness: mm("The thickness").positive().max(MAX_THICKNESS).optional(),
-      kerf: mm("The width that a cut burns away, 0 for none")
+      kerf: mm(
+        "The width that a cut burns away, 0 for none; null with module takes the kerf of that module away",
+      )
         .min(0)
         .max(2)
+        .nullable()
         .optional(),
+      module: z
+        .enum(LASER_MODULES)
+        .optional()
+        .describe(
+          "The laser module whose kerf it is, as make_kerf_test returns it",
+        ),
       laser: processValues.optional(),
       price: priceInput.optional(),
     },
     readOnly: false,
-    run: (workspace, { id, name, thickness, kerf, laser, price }) => {
+    run: (workspace, { id, name, thickness, kerf, module, laser, price }) => {
+      if (module !== undefined && kerf === undefined) {
+        throw new DocumentError(
+          "module says whose kerf it is: give the kerf with it.",
+        );
+      }
       const library = changingLibrary(workspace);
-      const {
-        kerf: before,
-        kerfMeasured,
-        price: had,
-        ...material
-      } = materialById(workspace, id);
-      const next = kerf === undefined ? before : kerf || undefined;
+      const before = materialById(workspace, id);
+      const { price: had, ...material } =
+        kerf === undefined ? before : withMaterialKerf(before, kerf, module);
       const priced = price === undefined ? had : materialPriceFrom(price);
       library.save({
         ...material,
         ...(name === undefined ? {} : { name: { en: name, de: name } }),
         ...(thickness === undefined ? {} : { thickness }),
-        ...(next === undefined ? {} : { kerf: next }),
-        ...(kerf !== undefined || kerfMeasured ? { kerfMeasured: true } : {}),
         laser: patchedLaser(material.laser, laser),
         ...(priced ? { price: priced } : {}),
       });
@@ -7336,7 +7618,7 @@ export const TOOLS: readonly Tool[] = [
       const plan =
         kerf !== undefined &&
         chosenMaterial(document, libraryOf(workspace))?.id === material.id
-          ? kerfPlan(document, kerf)
+          ? kerfPlan(document, kerfOfMaterial(material, modulesHere(workspace)))
           : null;
       return {
         id,
@@ -7346,7 +7628,7 @@ export const TOOLS: readonly Tool[] = [
           ? {
               design: {
                 changes: plan.changes,
-                hint: `The drawing is of this material: apply_kerf brings what changes lists to ${kerf} mm in one step; offer it to the user, or do it where they asked for it.`,
+                hint: `The drawing is of this material: apply_kerf brings what changes lists to ${plan.kerfs.join(" and ")} mm in one step; offer it to the user, or do it where they asked for it.`,
               },
             }
           : {}),
@@ -8566,41 +8848,49 @@ export const TOOLS: readonly Tool[] = [
     name: "estimate_price",
     title: "Estimate the price of the job",
     description:
-      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts of each plate, a back made of its front's (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total, in €, for the quantity.",
+      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts of each plate, a back made of its front's (its price per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total for the quantity, all in the currency of the settings, which it names.",
     input: {
       quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
       hourlyRate: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per hour of the machine"),
-      setupCost: z.number().min(0).optional().describe("€ per order"),
+        .describe("The price of an hour of the machine"),
+      setupCost: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("The price of the setup of an order"),
       materialPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per m² of material"),
+        .describe("The price of a m² of material"),
       margin: z.number().min(0).optional().describe("The markup in percent"),
       colorInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of colour ink of the O1, of 125 ml"),
+        .describe("The price of a bottle of colour ink of the O1, of 125 ml"),
       whiteInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of rigid white ink of the O1, of 290 ml"),
+        .describe(
+          "The price of a bottle of rigid white ink of the O1, of 290 ml",
+        ),
       flexibleWhiteInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of flexible white ink of the O1, of 290 ml"),
+        .describe(
+          "The price of a bottle of flexible white ink of the O1, of 290 ml",
+        ),
       varnishInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of varnish of the O1, of 125 ml"),
+        .describe("The price of a bottle of varnish of the O1, of 125 ml"),
     },
     readOnly: true,
     run: async (workspace, { quantity, ...given }) => {
@@ -8631,6 +8921,7 @@ export const TOOLS: readonly Tool[] = [
       const cents = (value: number) => Math.round(value * 100) / 100;
       return {
         quantity: price.quantity,
+        currency: (workspace.quoteRates?.() ?? DEFAULT_SETTINGS).currency,
         rates,
         areaMm2: Math.round(price.area),
         seconds: Math.round(price.seconds),
@@ -9192,13 +9483,19 @@ export const TOOLS: readonly Tool[] = [
     name: "make_kerf_test",
     title: "Make a kerf test",
     description:
-      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, the comb, the tab and the kerfs of the slots.",
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material on the laser module that cut it, which update_material then keeps with that number and that module, and apply_kerf brings the design to. Of the drawing's material unless named, cut by the module of the settings unless another is given; where Promptline knows no power and speed of the material for it, needs says so, and never make them up. Promptline never lasers it: the user cuts it in xTool Studio. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, the comb, the tab, the kerfs of the slots and the module.",
     input: {
       material: z
         .string()
         .optional()
         .describe(
           "The id of a material of the library to cut, as list_materials names it, else the drawing's",
+        ),
+      module: z
+        .enum(LASER_MODULES)
+        .optional()
+        .describe(
+          "The laser module of the X1 that cuts the test, whose kerf it tells, else the one of the settings",
         ),
       from: mm("The kerf of the widest slot").min(0).max(2).optional(),
       to: mm("The kerf of the narrowest slot").min(0).max(2).optional(),
@@ -9225,9 +9522,12 @@ export const TOOLS: readonly Tool[] = [
       then(
         fontFor(workspace, workspace.history.document, FONT_FAMILY),
         (font) => {
+          const modules = modulesHere(workspace);
+          const material = testMaterial(workspace, id);
           const test = materialKerfTest({
             ...rest,
-            material: testMaterial(workspace, id),
+            modules,
+            material,
             locale,
             unit: textOf(locale)("kerf.unit"),
             decimal: locale === "de" ? "," : ".",
@@ -9248,7 +9548,13 @@ export const TOOLS: readonly Tool[] = [
             comb: made.comb,
             tab: made.tab,
             kerfs: test.kerfs,
+            module: test.module ?? modules.cut,
             ...(test.material ? { material: test.material.id } : {}),
+            ...(material && !test.laser
+              ? {
+                  needs: `${material.name.en} has no power and speed to cut on this module: have the user set them on the layer of the test, as a test grid to cut of make_material_test shows them, before they cut it.`,
+                }
+              : {}),
           };
         },
       ),
@@ -9257,7 +9563,7 @@ export const TOOLS: readonly Tool[] = [
     name: "apply_kerf",
     title: "Bring the design to the kerf",
     description:
-      "Brings the design to the kerf of its material, as once a kerf test told it, so that its joints fit: each box of add_finger_box and each kit of add_mechanism that makes up for a kerf of its own is drawn again from its numbers with it, each panel and part where it lies, nested or turned; each layer to cut with a kerf, which the export makes up for, takes it, and so does a parameter named kerf or Fuge that is a number, with every field that follows it. The holes and pins of a press fit take it with their groups. Kerf tests, inlays and groups without a kerf of their own stay as they are, and so do a box or a kit whose paths were changed since its numbers drew them, and a kit whose numbers don't take the kerf, each with why. The kerf is that of the drawing's material in the user's library unless given, as update_material keeps it from the slot of make_kerf_test that fits. One step that undo takes back. Returns the kerf, each change with its kerf before (from) and after (to), and what stayed (left).",
+      "Brings the design to the kerf of its material, as once a kerf test told it, so that its joints fit: each box of add_finger_box and each kit of add_mechanism that makes up for a kerf of its own is drawn again from its numbers with it, each panel and part where it lies, nested or turned; each layer to cut with a kerf, which the export makes up for, takes it, and so does a parameter named kerf or Fuge that is a number, with every field that follows it. The holes and pins of a press fit take it with their groups. Kerf tests, inlays and groups without a kerf of their own stay as they are, and so do a box or a kit whose paths were changed since its numbers drew them, and a kit whose numbers don't take the kerf, each with why. The kerf is that of the drawing's material in the user's library unless given, for each part and layer the one of the laser module that cuts it, as update_material keeps it from the slot of make_kerf_test that fits. One step that undo takes back. Returns the kerf (kerfs where the modules have several), each change with its kerf before (from) and after (to), and what stayed (left).",
     input: {
       kerf: mm(
         "The kerf, 0 for none; that of the drawing's material unless given",
@@ -9272,17 +9578,27 @@ export const TOOLS: readonly Tool[] = [
       const material = chosenMaterial(document, libraryOf(workspace));
       const own = material?.material;
       // A kerf that the material doesn't know is no kerf of 0 mm, unless it was measured so.
-      if (kerf === undefined && !(own?.kerf || own?.kerfMeasured)) {
+      if (
+        kerf === undefined &&
+        !(own && (own.kerf || own.kerfMeasured || own.kerfs))
+      ) {
         throw new DocumentError(
           "The drawing has no material of the library with a kerf: give the kerf, or have the user cut a kerf test of make_kerf_test and keep the slot that fits with update_material.",
         );
       }
-      const plan = kerfPlan(document, kerf ?? own?.kerf ?? 0);
+      const modules = modulesHere(workspace);
+      const plan = kerfPlan(
+        document,
+        kerf ?? kerfOfMaterial(own as Material, modules),
+      );
       if (plan.operations.length > 0) {
         step(workspace, plan.label, plan.operations);
       }
+      // Where nothing changes, the kerf of the module that cuts, which the design has.
+      const [first, ...others] = plan.kerfs;
       return {
-        kerf: plan.kerf,
+        kerf: first ?? materialKerf(own as Material, modules.cut) ?? 0,
+        ...(others.length > 0 ? { kerfs: plan.kerfs } : {}),
         ...(material ? { material: material.id } : {}),
         changed: plan.changes,
         left: plan.left,
@@ -9640,7 +9956,11 @@ export const TOOLS: readonly Tool[] = [
         .array(z.string())
         .min(1)
         .describe("Ids or names of objects, or of groups to move as one"),
-      gap: mm("The space between the parts").nonnegative().optional(),
+      gap: mm(
+        "The space between the parts, 2 mm unless given; at least twice the kerf of their layers to cut, as each cut burns that much away beside its part, and the answer says where it took more",
+      )
+        .nonnegative()
+        .optional(),
       margin: mm("The space from the edges of the artboard, 3 mm unless given")
         .nonnegative()
         .optional(),
@@ -9757,6 +10077,13 @@ export const TOOLS: readonly Tool[] = [
           ),
         ]),
         left: made.left,
+        // More than asked where the kerf needs it.
+        ...(gap !== undefined && made.gap > gap
+          ? {
+              gap: made.gap,
+              note: `The parts lie ${made.gap} mm apart, not ${gap}: each cut burns ${made.gap / 2} mm away beside its part.`,
+            }
+          : {}),
         ...(kept > 0 ? { kept } : {}),
         ...(locked.length > 0 ? { locked } : {}),
         turned: made.turned,
@@ -10617,6 +10944,7 @@ export const TOOLS: readonly Tool[] = [
       // The steps by their views only where the views show the whole piece, each its
       // focus among the parts that it shows, as the other reasons say otherwise.
       let viewsChecked = views.length === 0;
+      let order: readonly string[] = [];
       if (views.length > 0) {
         const stills = plannedStills(
           workspace,
@@ -10631,7 +10959,7 @@ export const TOOLS: readonly Tool[] = [
         });
         reasons.push(...stills.reasons);
         planned = stills.planned;
-        const order = stills.order;
+        order = stills.order;
         viewsChecked =
           stills.model !== null &&
           modelWhole(workspace) &&
@@ -10748,14 +11076,18 @@ export const TOOLS: readonly Tool[] = [
             const bytes = drawn.pictures[index] as Uint8Array;
             const name = guidePictureName(bytes, "jpeg");
             pictures.set(name, bytes);
-            return [view.at, name];
+            return [view.at, { name, still: view.still }];
           }),
         );
         steps = steps.map((step, at) => {
-          const name = drawnAt.get(at);
-          return name === undefined
+          const shows = drawnAt.get(at);
+          return shows === undefined
             ? step
-            : { ...step, pictures: [name, ...step.pictures.slice(1)] };
+            : {
+                ...step,
+                pictures: [shows.name, ...step.pictures.slice(1)],
+                view: keptView(shows.still, order, shows.name),
+              };
         });
       }
       // Each plate of two sides first turns its blank over, between its two jobs.
@@ -10828,7 +11160,7 @@ export const TOOLS: readonly Tool[] = [
     name: "edit_assembly_guide",
     title: "Edit an assembly guide",
     description:
-      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. A view draws the 3D picture of the step anew in this call, as make_assembly_guide draws it, with the same fields: in place of the step\'s first picture, which is the picture of its view where it had one, its other pictures staying; with pictures, those follow it in place of all the others. As make_assembly_guide, a view counts the parts that its step puts on, takes them into its parts unless given, and says what to hold until a later part holds them, and it waits while parts lie inside each other, below the floor or touching none. It keeps every rule of make_assembly_guide: each step has a picture of its own at least that no other step shows, and names only parts of the guide; of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under its title with its date, the older versions folded under it, and the phone step by step. Returns its file, the file it changed, how many steps it has, in outdated where the design changed since, and where changes have views a sheet of their pictures, numbered, to look at, with for each its change, its file of the chat and the parts that it shows new and see-through.',
+      'Changes an assembly guide of the chat without making it anew, made by make_assembly_guide or edited by the user in the window: its texts, language, time, difficulty, tools, cover and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move it, add one after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes. With update, the guide first comes to the design of now: its parts under the same letters, its map of the plates, its counts and its 3D pictures are drawn anew, its words, tips and pictures of the chat stay; do that where outdated says that the design changed, and correct in the same call the words that name old sizes. A view draws the 3D picture of its step anew, as make_assembly_guide does, in place of the step\'s first picture; pictures given follow it in place of all the others. It counts the parts that its step puts on, says what to hold, and waits while parts lie inside each other, below the floor or touching none. The rules of make_assembly_guide hold: each step has a picture that no other step shows, and names only parts of the guide; of the new pictures of a slideshow only those that the user chose go in, unless said gives the words that name them. Use it whenever the user asks to change a guide, such as "make step 3 clearer" or "swap steps 4 and 5". It makes a new version of the PDF, the older ones folded under it in the chat, and for the phone. Returns its file, the file it changed, how many steps it has, in outdated where the design changed since, in updated what an update left for you to mend, such as steps whose parts are gone, and a sheet of the pictures drawn, numbered, with for each its change, its file of the chat and the parts that it shows new and see-through.',
     input: {
       guide: z
         .string()
@@ -10836,6 +11168,12 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe(
           "The guide by its file, as make_assembly_guide returned it, or by its name, such as Box.pdf; the newest guide of the chat unless given",
+        ),
+      update: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the guide is brought to the design of now first: its parts, its map of the plates and its 3D pictures, its words staying",
         ),
       title: z.string().min(1).max(GUIDE_LIMITS.title).optional(),
       subtitle: z
@@ -10979,12 +11317,20 @@ export const TOOLS: readonly Tool[] = [
             : `The chat has no guide ${args.guide}; its guides are ${[...new Set(guides.map((guide) => guide.name))].join(", ")}.`,
         );
       }
-      const read = workspace.guides.read(chosen.file);
-      if (!read) {
+      const before = workspace.guides.read(chosen.file);
+      if (!before) {
         throw new DocumentError(
           `The guide ${chosen.name} is gone with its files, as after Promptline started again: make it anew with make_assembly_guide.`,
         );
       }
+      const update = args.update ? await updatedGuide(workspace, before) : null;
+      // The other changes come after the update, on the steps as it leaves them.
+      const read: ReadGuide = update
+        ? {
+            source: update.source,
+            picture: (name) => update.pictures.get(name) as Uint8Array,
+          }
+        : before;
       const old = read.source;
       const asked = args.steps ?? [];
       const given = [
@@ -11003,7 +11349,7 @@ export const TOOLS: readonly Tool[] = [
           : [{ at, label: `change ${at + 1}`, still: guideStill(edit.view) }],
       );
       let drawn: DrawnStills | null = null;
-      const drawnAt = new Map<number, string>();
+      const drawnAt = new Map<number, GuideStepView>();
       // What the views tell of their steps: how many of each part they put on, and what
       // to hold, by the letters of the parts as the guide took them.
       let told: ViewedStep[] = [];
@@ -11038,7 +11384,7 @@ export const TOOLS: readonly Tool[] = [
           const bytes = drawn.pictures[index] as Uint8Array;
           const name = guidePictureName(bytes, "jpeg");
           pictures.set(name, bytes);
-          drawnAt.set(view.at, name);
+          drawnAt.set(view.at, keptView(view.still, stills.order, name));
         }
       }
       const edits: GuideStepEdit[] = asked.map((edit, at) => {
@@ -11111,8 +11457,12 @@ export const TOOLS: readonly Tool[] = [
         file,
         from: chosen.file,
         steps: steps.length,
-        ...(outdated ? { outdated } : {}),
+        ...(outdated && !update ? { outdated } : {}),
+        ...(update ? { updated: updateText(update) } : {}),
       };
+      if (!drawn && update?.drawn) {
+        return viewsSheet(made, update.drawn, update.whose);
+      }
       return drawn
         ? viewsSheet(
             made,
@@ -12669,7 +13019,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near); makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece. A height that it measured before still holds, and nothing is measured, nobody asked and no head moved, while the material is the same, the document's and the thickness asked for, and the bed too: the photo, taken first at that height, shows as many pieces as the photo that it was measured with, each where it lay within 2 mm; measure true measures all the same. The answer says which, and why. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near); makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece. A height that it measured before still holds, and nothing is measured, while the material is the same, the document's and the thickness asked for, and the bed too: the photo, taken first at that height, shows as many pieces as the photo that it was measured with, each where it lay within 2 mm; measure true measures all the same. The answer says which, and why. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes, sure false where a shadow may look like its edge), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. Only a suggestion: look at the photo yourself, and ask the user before set_material takes it. Clear acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -13134,7 +13484,7 @@ export const TOOLS: readonly Tool[] = [
     name: "place_on_blanks",
     title: "Place a design onto loose blanks",
     description:
-      "Puts a design onto each blank that the scan of the O1's board under the drawing found, such as keychains, coasters or tags laid loose on the board, as one step: xTool Studio's batch fill. Where the design lies on one blank already, as the user placed and sized it there, every blank of the same outline takes it the same way, turned and moved as that blank lies, its holes and corners where they are; every other blank takes it in its middle, turned as the blank lies and made smaller where it doesn't fit, never larger, and the blanks of its outline after it alike. A design on the plate of the scan goes onto the first blank itself; one on another plate stays, and every blank takes a copy, each copy of several objects a group. The canvas shows the blanks outlined and each copy gliding onto its blank. With fetch, the newest scan of the board, from xTool Studio or Promptline, is put under the plate made on that board first, a new plate where none is, the artboard staying; without it, the scan must lie under the drawing already (fetch_o1_scan). Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how many blanks, the blank that the design lay on (from, counted from 1), how many copies were made smaller, and the ids on each blank.",
+      "Puts a design onto each blank that the scan of the O1's board under the drawing found, such as keychains, coasters or tags laid loose on the board, as one step: xTool Studio's batch fill. Where the design lies on one blank already, as the user placed and sized it there, every blank of the same outline takes it the same way, turned and moved as that blank lies, its holes and corners where they are; every other blank takes it in its middle, turned as the blank lies and made smaller where it doesn't fit, never larger, and the blanks of its outline after it alike. A design on the plate of the scan goes onto the first blank itself; one on another plate stays, and every blank takes a copy, each copy of several objects a group. For the next round of a series, once the user printed, laid new blanks and scanned them, call it again: the drawing keeps which objects are the design and which its prints, so without ids, or with the design or any of its prints, it takes the design, takes the prints of the round before away (removed) and lays it onto the new blanks as it lay on the one before; prints that somebody changed since stay (stayed) and print again unless they are deleted. The canvas shows the blanks outlined and each copy gliding onto its blank. With fetch, the newest scan of the board, from xTool Studio or Promptline, is put under the plate made on that board first, a new plate where none is, the artboard staying; without it, the scan must lie under the drawing already (fetch_o1_scan). Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how many blanks, the blank that the design lay on (from, counted from 1), how many copies were made smaller, and the ids on each blank.",
     input: {
       ids: z
         .array(z.string())
@@ -13168,7 +13518,7 @@ export const TOOLS: readonly Tool[] = [
     name: "print_onto_cut_parts",
     title: "Print onto the parts that the X1 cut",
     description:
-      "Cut first, then print: the X1 cut the parts of a design, the user laid them loose on the O1's board and scanned it. Tells each outline that the scan under the drawing found by its shape as the part of the design that it is, wherever it lies and however it lies turned, also turned over and touching another part, and lays that part's print exactly onto it, as one step: no marks, no burnt printed edges. The parts are the closed shapes that the X1 cuts (process cut) on the design's plate, the first plate other than the scan's that cuts unless plate says; a part's print is each object of the O1's processes (engrave or print-and-cut) whose middle lies on it, the smallest part it lies on. A part turned over takes no print unless mirrored is true, as its back lies up: tell the user to turn it over and scan again. The canvas shows the outlines found, blue those that took a print, orange the others, and each print gliding onto its part. Refuses without a scan of the O1's board under the drawing: fetch_o1_scan puts the newest under it (start: true scans anew), or pass fetch. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate of the scan counted from 1, how many parts the design has and how many took their print, the parts not found (missing), turned over (turned) and touching another, counted from 1 in the order that a reader goes, how many outlines found are no part (strangers, such as an offcut), and the ids of each print by its part.",
+      "Cut first, then print: the X1 cut the parts of a design, the user laid them loose on the O1's board and scanned it. Tells each outline that the scan under the drawing found by its shape as the part of the design that it is, wherever it lies and however it lies turned, also turned over and touching another part, and lays that part's print exactly onto it, as one step: no marks, no burnt printed edges. The parts are the closed shapes that the X1 cuts (process cut) on the design's plate, the first plate other than the scan's that cuts unless plate says; a part's print is each object of the O1's processes (engrave or print-and-cut) whose middle lies on it, the smallest part it lies on. A part turned over takes no print unless mirrored is true, as its back lies up: tell the user to turn it over and scan again. The canvas shows the outlines found, blue those that took a print, orange the others, and each print gliding onto its part. Refuses without a scan of the O1's board under the drawing: fetch_o1_scan puts the newest under it (start: true scans anew), or pass fetch. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate of the scan counted from 1, how many parts the design has and how many took their print, the parts not found (missing), turned over (turned) and touching another, counted from 1 in the order that a reader goes, how many outlines found are no part (strangers, such as an offcut), and the ids of each print by its part. Called again for the next parts of the same plate, once they are scanned, it takes the prints of the round before away (removed), but those that somebody changed since (stayed).",
     input: {
       plate: plateInput
         .optional()
@@ -13267,7 +13617,7 @@ export const TOOLS: readonly Tool[] = [
     name: "fill_jig",
     title: "Print into a jig",
     description:
-      "Puts a design into every pocket of a jig on the O1's board, as one step, so that the O1 prints them all in one job: on the plate made on the jig's board, the one shown where it is, else a new one; the jig's outline and blanks there as helpers, which nothing prints, where the scan of the board under the drawing finds the jig (by scan) or where its corner stop puts it (by stop), the scan first where it finds it unless by says; the design in the middle of the blank in each pocket, turned as the blank lies and made smaller where it doesn't fit, never larger. A design on that plate goes into the first pocket itself, one elsewhere stays. The canvas shows the jig outlined and each copy gliding into its pocket. The jig is that of make_jig or one that insert_template brought back, the newest unless jig names it. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how the jig was placed (by), the pockets, how many copies were made smaller, and the ids in each pocket.",
+      "Puts a design into every pocket of a jig on the O1's board, as one step, so that the O1 prints them all in one job: on the plate made on the jig's board, the one shown where it is, else a new one; the jig's outline and blanks there as helpers, which nothing prints, where the scan of the board under the drawing finds the jig (by scan) or where its corner stop puts it (by stop), the scan first where it finds it unless by says; the design in the middle of the blank in each pocket, turned as the blank lies and made smaller where it doesn't fit, never larger. A design on that plate goes into the first pocket itself, one elsewhere stays. Called again for the next blanks in the jig, with the design, one of its prints or without ids, it takes the design and takes the prints of the round before away (removed), but those that somebody changed since (stayed). The canvas shows the jig outlined and each copy gliding into its pocket. The jig is that of make_jig or one that insert_template brought back, the newest unless jig names it. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how the jig was placed (by), the pockets, how many copies were made smaller, and the ids in each pocket.",
     input: {
       ids: z
         .array(z.string())
@@ -15402,8 +15752,13 @@ export const TOOLS: readonly Tool[] = [
         }
       }
       const inlay: Inlay = {
-        base: inlaySide(base, "en", input.baseKerf),
-        insert: inlaySide(insert, "en", input.insertKerf),
+        base: inlaySide(base, "en", input.baseKerf, modulesHere(workspace)),
+        insert: inlaySide(
+          insert,
+          "en",
+          input.insertKerf,
+          modulesHere(workspace),
+        ),
         fit: input.fit ?? INLAY_DEFAULTS.fit,
         round: input.round ?? INLAY_DEFAULTS.round,
         numbers: input.numbers ?? INLAY_DEFAULTS.numbers,
@@ -16776,16 +17131,22 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "import_svg",
-    title: "Place SVG files",
+    title: "Place SVG and DXF files",
     description:
-      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; read_svg shows what a file holds, to build on it or improve it, and this tool places it rather than you writing its paths out again. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. With own_size, each keeps the size that its file gives, in mm from its width, height and viewBox, such as the parts of a box drawn to measure, and they lie in rows from x, y. Else all take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
+      "Places the drawings of SVG and DXF files that the user sent with a message of the chat, by the paths that the message names; read_svg shows what a file holds, to build on it or improve it, and this tool places it rather than you writing its paths out again. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. With own_size, each keeps the size that its file gives, in mm from its width, height and viewBox, such as the parts of a box drawn to measure, and they lie in rows from x, y. Else all take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one, as outlines. With as_in_file, each kind of shape goes onto a new layer that does what the file says of it, as Import of the window: by the names of its layers, its colours (red is cut, blue scored), its dashes (folds) and its filled areas (engraved); take that for a file that isn't all one outline to cut, and tell the user what `layers` says that each does, so that he can correct it with update_layer. Returns the ids of the groups, the new layers with their process, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
     input: {
       files: z
         .array(z.string().min(1))
         .min(1)
         .max(50)
         .describe(
-          "The paths of the SVG files, as the message of the chat names them",
+          "The paths of the SVG or DXF files, as the message of the chat names them",
+        ),
+      as_in_file: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each kind of shape goes onto a new layer that cuts, scores or engraves it as the file says, in place of layer; false unless given",
         ),
       fill: z
         .boolean()
@@ -16842,6 +17203,11 @@ export const TOOLS: readonly Tool[] = [
           "Give own_size without a size or fill: each keeps the size of its file.",
         );
       }
+      if (args.as_in_file && args.layer !== undefined) {
+        throw new DocumentError(
+          "Give layer or as_in_file: with as_in_file, the shapes go onto new layers.",
+        );
+      }
       const fill = args.fill ?? (by === undefined && !own);
       if (!own && fill === (by !== undefined)) {
         throw new DocumentError(
@@ -16851,6 +17217,7 @@ export const TOOLS: readonly Tool[] = [
       const files = args.files.map((file) => chatSvg(workspace, file));
       const options = {
         layer: args.layer,
+        asInFile: args.as_in_file,
         gap: args.gap,
         margin: args.margin,
         turn: args.turn,
@@ -16866,6 +17233,7 @@ export const TOOLS: readonly Tool[] = [
             size,
             options: {
               layer: args.layer,
+              asInFile: args.as_in_file,
               x: args.x,
               y: args.y,
               gap: args.gap,
@@ -16877,6 +17245,7 @@ export const TOOLS: readonly Tool[] = [
         const after = step(workspace, made.label, made.operations);
         return {
           groups: made.groups,
+          ...(args.as_in_file ? { layers: made.layers } : {}),
           size,
           turned: 0,
           skipped: made.skipped,
@@ -16904,6 +17273,7 @@ export const TOOLS: readonly Tool[] = [
       const made = outcome.result;
       return {
         groups: made.groups,
+        ...(args.as_in_file ? { layers: made.layers } : {}),
         size: made.size,
         turned: made.turned,
         skipped: made.skipped,
@@ -17592,7 +17962,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_parameter",
     title: "Set a parameter",
     description:
-      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain, and a value that a field or a shape can\'t take, such as a width of 0, with the object that it names.',
+      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. With rename, it gets another name, in every formula that has it as well, in place of a new parameter and the old one taken away. A loop among the parameters is refused with its chain, and a value that a field or a shape can\'t take, such as a width of 0, with the object that it names.',
     input: {
       name: z
         .string()
@@ -17600,26 +17970,60 @@ export const TOOLS: readonly Tool[] = [
       expression: z
         .string()
         .nullable()
-        .describe("A number or a formula, or null"),
+        .optional()
+        .describe(
+          "A number or a formula, or null; with rename, only to change it",
+        ),
       description: z.string().optional(),
+      rename: z
+        .string()
+        .optional()
+        .describe("Its new name, which every formula that has it takes over"),
     },
     readOnly: false,
-    run: (workspace, { name, expression, description }) => {
-      const edit = parameterEdit(
-        workspace.history.document,
-        name,
-        expression,
-        description,
-      );
-      if (typeof edit === "string") {
-        throw new DocumentError(edit);
+    run: (workspace, { name, expression, description, rename }) => {
+      if (expression === undefined && rename === undefined) {
+        throw new DocumentError("Give the expression, or rename.");
       }
-      if (edit) {
-        step(workspace, edit.label, edit.operations);
+      let { document } = workspace.history;
+      const operations: Operation[] = [];
+      let label = "";
+      const take = (edit: ReturnType<typeof parameterEdit>) => {
+        if (typeof edit === "string") {
+          throw new DocumentError(edit);
+        }
+        if (edit) {
+          operations.push(...edit.operations);
+          document = applyAll(document, edit.operations).document;
+          label ||= edit.label;
+        }
+        return edit ? edit.operations.length - 1 : 0;
+      };
+      if (
+        rename !== undefined &&
+        !Object.hasOwn(document.parameters ?? {}, name)
+      ) {
+        throw new DocumentError(`The document has no parameter ${name}.`);
+      }
+      let changed = 0;
+      if (rename !== undefined) {
+        // The new name and the old one are one parameter, which doesn't count as a change.
+        changed += Math.max(
+          0,
+          take(renameParameterEdit(document, name, rename)) - 1,
+        );
+      }
+      if (expression !== undefined) {
+        changed += take(
+          parameterEdit(document, rename ?? name, expression, description),
+        );
+      }
+      if (operations.length > 0) {
+        step(workspace, label, operations);
       }
       return {
         parameters: parameterList(workspace.history.document),
-        changed: edit ? edit.operations.length - 1 : 0,
+        changed,
       };
     },
   }),

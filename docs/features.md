@@ -197,6 +197,7 @@ More: [Promptline on your phone](phone.md).
 - **The + menu** adds QR codes, DataMatrix and barcodes, material tests and kerf tests, and the free icons of Lucide, found by a word in English or German, such as *Herz*.
 - **Templates.** Your own designs, such as a door sign, stay there and come back into any drawing with their fields filled in: the name for `{Name}`, the width for a parameter.
 - **Stamps and inlays.** A right click on a shape makes a rubber stamp of it, or an inlay whose insert fits its pocket.
+- **Drawings of others.** An SVG or a DXF comes in ready for the laser: red lines are cut, blue and dashed ones scored, filled areas engraved, or as the names of its layers say, and a card shows what Promptline chose, to change it.
 - **Every command by its name.** Ctrl+K, or ⌘K on a Mac, finds each of them in English or German.
 
 More: [Working by hand](editor.md).

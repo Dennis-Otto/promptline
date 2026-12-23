@@ -75,6 +75,7 @@ import type {
   AskedPicture,
   GeometryAnswer,
 } from "../shared/geometry-request.ts";
+import type { GuideUpdate } from "../shared/guide-update.ts";
 import {
   formatNumber,
   type Locale,
@@ -117,6 +118,7 @@ import type { TabList } from "./doc-tabs.ts";
 import type { FlatMadeShown } from "./flat-sheet.ts";
 import { escapeHtml } from "./html.ts";
 import type { Image3dProgress } from "./image3d.ts";
+import type { ImportedFile } from "./import-view.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 import type { PaperMadeShown } from "./papercraft-sheet.ts";
@@ -151,12 +153,14 @@ export interface AppApi {
    * Nests objects by their shapes beside the main process, as one step of the user:
    * how many parts no plate took, how many stay on a plate of two sides, and how many
    * plates the drawing takes; null where it was ended, or had nothing to nest. With sheet, within the sheet that the O1 and the
-   * cutter of the drawing both take, its corners marked.
+   * cutter of the drawing both take, its corners marked. The space in mm is that between
+   * the parts and to the edges of the artboard.
    */
   nest(
     ids: readonly string[],
     turn: boolean,
     sheet?: boolean,
+    space?: { readonly gap: number; readonly margin: number },
   ): Promise<{ left: number; plates: number; kept: number } | null>;
   /** Ends the nesting that searches, of the window or of an agent; whether one did. */
   nestCancel(): Promise<boolean>;
@@ -370,6 +374,16 @@ export interface AppApi {
     | { readonly refused: readonly GuideEditRefusal[] }
   >;
   /**
+   * A guide edited and brought to the design of now, as a new version in the chat: its
+   * file with what the update left, or why it can't be.
+   */
+  guideUpdate(
+    draft: GuideDraft,
+  ): Promise<
+    | ({ readonly file: string } & GuideUpdate)
+    | { readonly refused: readonly GuideEditRefusal[] }
+  >;
+  /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects and the files that go with it; false where no turn runs.
    */
@@ -577,6 +591,13 @@ export interface AppApi {
   plate(at?: number): Promise<number>;
   /** Calls the listener with a plate, counted from 0, that the agent shows, as a click on it does. */
   onPlateShown(listener: (at: number) => void): void;
+  /**
+   * Has the material lie in the laser for a drawing that nobody changed yet, which stays
+   * without changes; false for another, whose material is a step of it.
+   */
+  startMaterial(id: string): Promise<boolean>;
+  /** Calls the listener with each SVG or DXF that came in, and the ids of the layers that it added. */
+  onImported(listener: (file: ImportedFile) => void): void;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;

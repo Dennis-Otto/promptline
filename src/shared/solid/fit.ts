@@ -869,6 +869,13 @@ export function pinLoose(fit: HoleFit, turns = false): boolean {
   return !fit.slot && !turns && !pinTight(fit) && fit.filled < PIN_FILL;
 }
 
+/** The kerf in mm that the outlines of a part make up for themselves, as those of a box or a kit with its kerf. */
+export function ownKerf(chosen: ChosenPart, document?: Document): number {
+  const id = (chosen.part.sources[0] as { readonly object: Id }).object;
+  const group = document?.groups?.[document.objects[id]?.group ?? ""];
+  return group?.box?.kerf ?? group?.mechanism?.kerf ?? 0;
+}
+
 /** A hole of a placed part with its pin, and whether the pin is tight or loose in it. */
 export interface PinFit {
   readonly fit: HoleFit;
@@ -896,11 +903,7 @@ export function pinFits(
   thickness: number,
   document?: Document,
 ): PinFit[] {
-  const kerfOf = (chosen: ChosenPart): number => {
-    const id = (chosen.part.sources[0] as { readonly object: Id }).object;
-    const group = document?.groups?.[document.objects[id]?.group ?? ""];
-    return group?.box?.kerf ?? group?.mechanism?.kerf ?? 0;
-  };
+  const kerfOf = (chosen: ChosenPart) => ownKerf(chosen, document);
   const root = glueGroups(placed);
   const joints = Object.values(document?.assembly?.joints ?? {});
   const hinges = joints.filter((joint) => joint.kind === "hinge");

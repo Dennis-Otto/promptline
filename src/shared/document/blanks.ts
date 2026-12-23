@@ -5,8 +5,10 @@
  * there, each blank of the same outline takes it the same way, turned and moved as
  * that blank lies, its holes and corners where they are; every other blank takes it in
  * its middle, turned as it lies and made smaller where it is larger than the blank,
- * never larger, and the blanks of its outline after it the same way. Plain functions,
- * so that the window and the chat lay a series alike.
+ * never larger, and the blanks of its outline after it the same way. In the next round of
+ * a series (board-series.ts), the design still lies where the blank of the round before
+ * lay, which tells how it goes onto the new ones. Plain functions, so that the window and
+ * the chat lay a series alike.
  */
 import { matchShape } from "../camera/shape-match.ts";
 import { type BedShape, inZone, readingOrder, zoneArea } from "./bed.ts";
@@ -47,6 +49,8 @@ export interface OnBlanks {
   readonly smaller: number;
   /** The objects of the design on each blank, in the order of the blanks. */
   readonly copies: readonly (readonly Id[])[];
+  /** The outline of the blank that the design itself lies on, where it lies on one. */
+  readonly own?: BedShape;
   /** The frames of the look: the outlines of the blanks, then each copy gliding onto its blank. */
   readonly frames: readonly Document[];
 }
@@ -82,12 +86,15 @@ function middleOf(objects: readonly DrawObject[]): Point | null {
  * blank of the same outline takes it alike; every other blank takes it in its middle,
  * turned as it lies and never larger, and those of its outline alike. A design on the
  * plate of the scan goes onto the first blank itself, one elsewhere stays and copies
- * go onto every blank.
+ * go onto every blank. `before` is the outline of the blank that the design lay on in the
+ * round before: while it still lies there, it goes onto the new blanks of that outline as
+ * it lay on that one, wherever the new ones lie.
  */
 export function onBlanksEdit(
   document: Document,
   ids: readonly Id[],
   margin = PIECE_MARGIN,
+  before?: BedShape,
 ): OnBlanks {
   const blanks = blanksOf(document);
   const scanPlate = boardScanned(document)?.plate as number;
@@ -108,14 +115,17 @@ export function onBlanksEdit(
   const from = onPlate
     ? blanks.findIndex((blank) => inZone(blank.loops, middle))
     : -1;
+  // The blank of the round before, where the design still lies on it.
+  const last = onPlate && before && inZone(before, middle) ? before : undefined;
   // The blanks laid so far, each a way to lay the blanks of its outline.
-  const ways: { readonly loops: BedShape; readonly matrix: Matrix }[] =
-    from >= 0
+  const ways: { readonly loops: BedShape; readonly matrix: Matrix }[] = last
+    ? [{ loops: last, matrix: STILL }]
+    : from >= 0
       ? [{ loops: (blanks[from] as BedPiece).loops, matrix: STILL }]
       : [];
   let smaller = 0;
   const matrices = blanks.map((blank, at) => {
-    if (at === from) {
+    if (at === from && !last) {
       return STILL;
     }
     for (const way of ways) {
@@ -150,7 +160,7 @@ export function onBlanksEdit(
     copies[at] = laid.copies[place] as Id[];
   });
   const glided: Glided[] = order.flatMap((at, place) =>
-    place === 0 && first === from && from >= 0
+    place === 0 && first === from && from >= 0 && !last
       ? []
       : [
           {
@@ -167,9 +177,10 @@ export function onBlanksEdit(
         : `Place on ${blanks.length} blanks`,
     operations: laid.operations,
     blanks: blanks.length,
-    from: from >= 0 ? from + 1 : null,
+    from: from >= 0 && !last ? from + 1 : null,
     smaller,
     copies,
+    ...(first >= 0 ? { own: (blanks[first] as BedPiece).loops } : {}),
     frames: glideFrames(
       laid.document,
       glided,

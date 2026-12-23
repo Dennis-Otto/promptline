@@ -356,6 +356,8 @@ export function boxEdit(
     readonly y: number;
     readonly layer: Id;
     readonly name?: string;
+    /** What the panels are called; without, by their English words, as the chat has them. */
+    readonly words?: BoxWords;
   },
 ): { label: string; operations: Operation[]; group: Id; panels: Id[] } {
   // First, as numbers of a typo make a million fingers.
@@ -391,7 +393,12 @@ export function boxEdit(
       layer: place.layer,
       index: objects.length + ids.length,
       object: {
-        ...panelPath(id, `${title} ${panel.name}`, panel.d, group),
+        ...panelPath(
+          id,
+          `${title} ${place.words?.[panel.name] ?? panel.name}`,
+          panel.d,
+          group,
+        ),
         transform: [1, 0, 0, 1, left, place.y],
       },
     });
@@ -407,6 +414,9 @@ export function panelsOf(document: Document, group: Id): Member[] {
   return drawnMembers(document, group, size ? boxPanels(size) : []);
 }
 
+/** What the panels of a box are called in the language of the window, for their names. */
+export type BoxWords = Readonly<Record<Panel["name"], string>>;
+
 /**
  * The step that draws the panels of a box again from new numbers, kept by its group:
  * the panels in a row from where the first one is, a panel added for a lid and taken
@@ -417,6 +427,7 @@ export function boxRebuild(
   document: Document,
   group: Id,
   size: BoxSize,
+  words?: BoxWords,
 ): { label: string; operations: Operation[] } {
   const kept = document.groups?.[group];
   const members = panelsOf(document, group);
@@ -454,7 +465,7 @@ export function boxRebuild(
             object: {
               ...panelPath(
                 fresh.next("path"),
-                `${kept.name} ${panel.name}`,
+                `${kept.name} ${words?.[panel.name] ?? panel.name}`,
                 panel.d,
                 group,
               ),

@@ -9,16 +9,30 @@
  * stays as it is, and so does one whose numbers don't take the kerf, each with why; so
  * do the kerf tests and the inlays, whose pockets and inserts keep no numbers to draw
  * from. The pins and the holes of a press fit then take the new kerf of their groups on
- * their own, as the check of their fit reads it there (fit.ts). Before the first large
+ * their own, as the check of their fit reads it there (fit.ts). The kerf is that of the
+ * module that runs the layer of each part, as each module of the X1 burns away another
+ * width. Before the first large
  * cut of a material whose kerf nobody measured, the check of the chat offers a kerf test
  * (kerfTestHint). Plain functions, so that the window and the chat do it alike.
  */
 import { boxPanels, boxRefusal, keptBox } from "./box.ts";
 import { type Drawn, drawnMembers } from "./drawn-order.ts";
+import { kerfTestModule } from "./kerf-test.ts";
 import { chosenMaterial } from "./material-library.ts";
-import { type Material, ownLayers } from "./materials.ts";
+import {
+  DEFAULT_MODULE,
+  DEFAULT_MODULES,
+  kerfMeasuredOn,
+  type LaserModule,
+  type Material,
+  MODULE_NAMES,
+  materialKerf,
+  moduleOf,
+  ownLayers,
+  type ProcessModules,
+} from "./materials.ts";
 import { keptMechanism, kitPaths, mechanismRefusal } from "./mechanism.ts";
-import type { Document, Group, Id } from "./model.ts";
+import type { Document, Group, Id, Layer } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { parameterEdit } from "./parametric.ts";
 import { running } from "./running.ts";
@@ -48,9 +62,33 @@ export interface KerfLeft {
   readonly why: string;
 }
 
+/**
+ * The kerf that a layer to cut takes, in mm, 0 for none; null leaves the layer and its
+ * parts as they are. The layer is null for a parameter, which belongs to none.
+ */
+export type KerfOf = (layer: Pick<Layer, "module"> | null) => number | null;
+
+/**
+ * The kerf of a material for each layer to cut, by the module that runs it; with
+ * `measured`, null where nobody measured it for that module.
+ */
+export function kerfOfMaterial(
+  material: Material,
+  modules: ProcessModules,
+  measured = false,
+): KerfOf {
+  return (layer) => {
+    const module = moduleOf({ process: "cut", module: layer?.module }, modules);
+    return measured && !kerfMeasuredOn(material, module)
+      ? null
+      : (materialKerf(material, module) ?? 0);
+  };
+}
+
 /** The step that brings a design to a kerf, what it changes and what stays. */
 export interface KerfPlan {
-  readonly kerf: number;
+  /** The kerf, or that of each module of the X1 where the changes take several, the least first. */
+  readonly kerfs: readonly number[];
   readonly label: string;
   readonly operations: Operation[];
   readonly changes: readonly KerfChange[];
@@ -74,10 +112,19 @@ function withKerf<T extends { readonly kerf?: number | undefined }>(
 /**
  * The step that brings the design to a kerf, in mm, 0 for none: the boxes and the kits
  * that make up for a kerf of their own drawn again with it, the layers to cut with a
- * kerf and a parameter named kerf set to it; operations none where nothing changes.
- * The caller makes sure that the kerf is that of the design's material.
+ * kerf and a parameter named kerf set to it; operations none where nothing changes. One
+ * kerf for all of them, or the one of each layer, such as that of the material for the
+ * module that runs it (kerfOfMaterial). The caller makes sure that the kerf is that of
+ * the design's material.
  */
-export function kerfPlan(document: Document, kerf: number): KerfPlan {
+export function kerfPlan(document: Document, given: number | KerfOf): KerfPlan {
+  const kerfOf: KerfOf = typeof given === "number" ? () => given : given;
+  const layerOf = new Map<Id, Layer>();
+  for (const layer of document.layers) {
+    for (const id of layer.objects) {
+      layerOf.set(id, layer);
+    }
+  }
   const steps = running(document);
   const changes: KerfChange[] = [];
   const left: KerfLeft[] = [];
@@ -87,11 +134,16 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     kind: "box" | "mechanism",
     from: number,
     drawn: readonly Drawn[],
-    next: () => { patch: Partial<Group>; paths: readonly Drawn[] } | string,
+    next: (
+      kerf: number,
+    ) => { patch: Partial<Group>; paths: readonly Drawn[] } | string,
   ) => {
     const members = drawnMembers(document, group.id, drawn);
-    // A group whose parts were all deleted has nothing to draw.
-    if (members.length === 0) {
+    // A group whose parts were all deleted has nothing to draw. Its parts share the
+    // layer to cut that they were drawn on; the first says it where they were moved apart.
+    const first = members[0];
+    const kerf = first ? kerfOf(layerOf.get(first.id) as Layer) : null;
+    if (kerf === null || kerf === from) {
       return;
     }
     if (
@@ -107,7 +159,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
       });
       return;
     }
-    const made = next();
+    const made = next(kerf);
     if (typeof made === "string") {
       left.push({
         kind,
@@ -132,19 +184,16 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
   for (const group of Object.values(document.groups ?? {})) {
     const box = group.box;
     const kit = group.mechanism;
-    if (box && (box.kerf ?? 0) > 0 && box.kerf !== kerf) {
-      const size = keptBox(withKerf(box, kerf));
-      redraw(
-        group,
-        "box",
-        box.kerf as number,
-        boxPanels(box),
-        () =>
-          boxRefusal(size) ?? { patch: { box: size }, paths: boxPanels(size) },
-      );
-    } else if (kit && (kit.kerf ?? 0) > 0 && kit.kerf !== kerf) {
-      const m = keptMechanism(withKerf(kit, kerf));
-      redraw(group, "mechanism", kit.kerf as number, kitPaths(kit), () => {
+    if (box && (box.kerf ?? 0) > 0) {
+      redraw(group, "box", box.kerf as number, boxPanels(box), (kerf) => {
+        const size = keptBox(withKerf(box, kerf));
+        return (
+          boxRefusal(size) ?? { patch: { box: size }, paths: boxPanels(size) }
+        );
+      });
+    } else if (kit && (kit.kerf ?? 0) > 0) {
+      redraw(group, "mechanism", kit.kerf as number, kitPaths(kit), (kerf) => {
+        const m = keptMechanism(withKerf(kit, kerf));
         const refusal = mechanismRefusal(m);
         return refusal ?? { patch: { mechanism: m }, paths: kitPaths(m) };
       });
@@ -155,9 +204,11 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
   const own = ownLayers(document);
   for (const layer of document.layers) {
     const before = layer.kerf ?? 0;
+    const kerf = kerfOf(layer);
     if (
       layer.process === "cut" &&
       before > 0 &&
+      kerf !== null &&
       before !== kerf &&
       !own.has(layer.id)
     ) {
@@ -175,10 +226,12 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
       });
     }
   }
+  const kerf = kerfOf(null);
   for (const parameter of Object.values(document.parameters ?? {})) {
     // Only a kerf of its own, a number; a formula of others follows them.
     const before = Number(parameter.expression);
     if (
+      kerf === null ||
       !KERF_NAME.test(parameter.name) ||
       !NUMBER.test(parameter.expression.trim()) ||
       before === kerf
@@ -208,9 +261,13 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
       to: kerf,
     });
   }
+  const kerfs =
+    typeof given === "number"
+      ? [given]
+      : [...new Set(changes.map((change) => change.to))].sort((a, b) => a - b);
   return {
-    kerf,
-    label: `Apply the kerf of ${kerf} mm to the design`,
+    kerfs,
+    label: `Apply the kerf of ${kerfs.join(" and ")} mm to the design`,
     operations: steps.operations,
     changes,
     left,
@@ -249,6 +306,8 @@ export interface KerfTestHint {
   /** The material of the drawing, by its id and name. */
   readonly material: string;
   readonly name: string;
+  /** The module of the X1 that cuts the parts and whose kerf nobody measured, for make_kerf_test. */
+  readonly module: LaserModule;
   /** The kerf that it has as an estimate, in mm; none where it has none. */
   readonly kerf?: number;
   /** The groups and the objects whose fit the kerf decides. */
@@ -263,19 +322,42 @@ const NAMED = 3;
 
 /**
  * The offer of a kerf test before the first large cut: where the drawing's material is
- * cut and nobody measured its kerf, and parts of the design fit by it, such as a box, a
- * kit or a press fit; null elsewhere. Only an offer, never a refusal.
+ * cut and nobody measured its kerf for the module that cuts it, and parts of the design
+ * fit by it, such as a box, a kit or a press fit; null elsewhere. Only an offer, never a
+ * refusal.
  */
 export function kerfTestHint(
   document: Document,
   library: readonly Material[],
+  modules: ProcessModules = DEFAULT_MODULES,
 ): KerfTestHint | null {
   const material = chosenMaterial(document, library)?.material;
   const parts = kerfFits(document);
-  if (!material?.laser.cut || material.kerfMeasured || parts.length === 0) {
+  if (!material?.laser.cut || parts.length === 0) {
     return null;
   }
-  const name = material.name.en;
+  // The module that cuts each part, by the layer that it, or a member of it, lies on.
+  const fits = new Set(parts);
+  const cutBy = document.layers.flatMap((layer) =>
+    layer.process === "cut" &&
+    layer.objects.some(
+      (id) => fits.has(id) || fits.has(document.objects[id]?.group ?? ""),
+    )
+      ? [moduleOf(layer, modules)]
+      : [],
+  );
+  const module = (cutBy.length > 0 ? cutBy : [modules.cut]).find(
+    (each) => !kerfMeasuredOn(material, each),
+  );
+  if (!module) {
+    return null;
+  }
+  const kerf = materialKerf(material, module);
+  const name =
+    material.name.en +
+    (module === DEFAULT_MODULE && !material.kerfs
+      ? ""
+      : ` on the ${MODULE_NAMES[module]}`);
   const named = parts
     .slice(0, NAMED)
     .map((id) => document.groups?.[id]?.name ?? document.objects[id]?.name)
@@ -283,16 +365,18 @@ export function kerfTestHint(
   const test = Object.values(document.groups ?? {}).find(
     (group) =>
       group.test?.kind === "kerf" &&
-      (group.test.material?.id ?? material.id) === material.id,
+      (group.test.material?.id ?? material.id) === material.id &&
+      kerfTestModule(document, group.id, modules) === module,
   );
-  const estimate = material.kerf ? `, ${material.kerf} mm,` : "";
+  const estimate = kerf ? `, ${kerf} mm,` : "";
   const what = `The kerf of ${name}${estimate} is an estimate that nobody measured yet, and ${parts.length === 1 ? "1 part of this design fits" : `${parts.length} parts of this design fit`} by it (${named}${parts.length > NAMED ? ", …" : ""}).`;
   const then =
     "update_material keeps the kerf of the slot that fits, and apply_kerf brings the design to it. Only an offer: where the user doesn't want one, go on.";
   return {
     material: material.id,
-    name,
-    ...(material.kerf ? { kerf: material.kerf } : {}),
+    name: material.name.en,
+    module,
+    ...(kerf ? { kerf } : {}),
     parts,
     ...(test ? { test: test.id } : {}),
     hint: test

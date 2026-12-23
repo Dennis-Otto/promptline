@@ -17,6 +17,7 @@ export const WINDOW_PARTS: readonly {
   { part: "#tools", start: '[data-tool][aria-pressed="true"]' },
   { part: "#start-page", start: "textarea, input, button" },
   { part: "#canvas", start: null },
+  { part: "#import-card", start: "select" },
   { part: "#device-test", start: "button" },
   { part: "#sidebar", start: '[role="tab"][aria-selected="true"]' },
   { part: "#statusbar", start: "input, button" },

@@ -106,6 +106,7 @@ it("leaves a server open, as a test that fails before it closes it", async () =>
     );
     // Each test file has the guard, and a test that never ends fails after ten minutes.
     assert.match(run.stdout, /--import \S*file-ends\.ts/);
+    assert.match(run.stdout, /--import \S*no-network\.ts/);
     assert.match(run.stdout, /--test-timeout=600000/);
   });
 });

@@ -6,7 +6,7 @@
  * takes only points, one of them, named in the language of the window.
  */
 import { CRYSTAL_DEFAULTS, crystalArtboard } from "./crystal.ts";
-import { isO1, MACHINES, type Machine, sizesItself } from "./machines.ts";
+import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
 import { createDocument, type Document } from "./model.ts";
 import { applyAll } from "./operations.ts";
 
@@ -25,12 +25,9 @@ export function startDocument(
   machine: Machine = MACHINES[0] as Machine,
 ): Document {
   const names = START_NAMES[locale];
-  // Those of xTool are known by their size; one of the user's own by its id, as is
-  // the rotary attachment, whose size is that of the cup.
-  const own =
-    MACHINES.includes(machine) && !sizesItself(machine)
-      ? {}
-      : { machine: machine.id };
+  // By its id, not by its size alone: what belongs to one machine, such as the modules of
+  // the X1 and the tools of the C1, asks for it.
+  const own = { machine: machine.id };
   if (machine.crystal) {
     return applyAll(
       createDocument(
@@ -84,4 +81,10 @@ export function startDocument(
       },
     ],
   ).document;
+}
+
+/** Whether a laser works on a drawing, so that its layers take their values from a material. */
+export function startsWithLaser(document: Document): boolean {
+  const machine = machineOf(document.artboard)?.id;
+  return machine !== "c1" && !isO1(machine);
 }

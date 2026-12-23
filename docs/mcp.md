@@ -46,7 +46,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `update_object` | Changes the place, size, path, words, style, process or formulas of an object, or of several as one step |
 | `transform_objects` | Scales, mirrors and turns objects, groups or layers, all as one or each on its own |
-| `scale_keeping_slots` | Scales a kit of plates while its slots and tabs keep the thickness of the material ([hinges, latches and locks](3d.md#hinges-latches-and-locks)) |
+| `scale_keeping_slots` | Scales a kit of plates while its slots and tabs keep the thickness of the material, or brings a kit drawn for another thickness to it ([hinges, latches and locks](3d.md#hinges-latches-and-locks)) |
 | `stretch_path` | Makes a path longer or shorter at a cut across it, such as the stakes of a cake topper |
 | `duplicate_objects` | Copies objects, beside the originals or in their place |
 | `stack_objects` | Brings objects to the front or the back of their layer, or one place up or down |
@@ -96,7 +96,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `save_xtool_files` | Writes a file for xTool Studio for each plate that holds something, in a folder that the user chooses |
 | `make_assembly_guide` | Makes an assembly guide of the design as a PDF, with pictures of each step, and checks its steps first ([assembly guides](#assembly-guides)) |
-| `edit_assembly_guide` | Changes a guide of the chat, such as its texts, its cover or one step, as a new version |
+| `edit_assembly_guide` | Changes a guide of the chat, such as its texts, its cover or one step, or brings it to the design of now, as a new version |
 | `quote_price` | Reckons [the quote](xtool-devices.md#a-quote-for-a-job) for one piece and for a count, with what it still needs to know; as a PDF where asked |
 
 ### The model in 3D
@@ -133,7 +133,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `import_svg` | Places drawings of SVG files sent with the chat, at their size, a size given, or as large as they fit |
+| `import_svg` | Places drawings of SVG and DXF files sent with the chat, at their size, a size given, or as large as they fit; with `as_in_file` on layers that cut, score and engrave as the file says |
 | `read_svg` | Reads what an SVG file holds, its markup included, to build on it |
 | `import_pdf` | Places a PDF or an Illustrator file as vectors true to size, each page on a plate |
 | `import_xs` | Places a project of xTool Studio or xTool Creative Space with its layers, values and canvases |
@@ -177,7 +177,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `set_parameter` | Sets a named parameter, a number or a formula; every field that names it follows |
+| `set_parameter` | Sets a named parameter, a number or a formula, or renames it in every formula; every field that names it follows |
 | `constrain_side` | Keeps a point pinned or at a distance, curves tangent, or a side at a direction, a length or an angle |
 | `unconstrain_side` | Takes constraints off a side of a path |
 | `follow_side` | Keeps an object on a side of a path, or lets it go |
@@ -259,7 +259,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
 | `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |
 | `make_material_test` | Lays out a grid of powers and speeds, each cell with values of its own |
-| `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material |
+| `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material on a laser module |
 | `apply_kerf` | Brings every box, kit and layer of the design to the kerf that was measured |
 
 ### Layers, the artboard and machines
@@ -380,7 +380,9 @@ The agent can do what the user does in the window, and the user watches it there
   - a mark that lies across several parts, an ornament round a hole, and a mark in a group with its cut.
 - **Warnings of the fit,** once `place_parts` placed the parts. A slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly:
   - `pin-tight`: a hole smaller than the axle or pin through it, or a slot open at an edge narrower than the board in it, with how far that reaches into the material as `size`, from 0.2 mm on each side, more where the outlines of a box or a kit make up for their kerf. Two boards crossed by half a slot each count once, by the tighter slot;
-  - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`.
+  - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`;
+  - `slot-loose`: a slot more than 0.5 mm wider than the board that stands in it, or a gap between fingers that much wider than its finger, with how much wider in mm as `size`, and as `slots` the width of the slots (`from`) and the thickness of the board (`to`), which `scale_keeping_slots` takes as `from` and `thickness`.
+- **Warnings of the bed:** `falls-through`, a part to cut smaller every way than a cell of the user's bed, with that width as `size`: `update_object` with `tabs` holds it. The settings say how wide a cell is once the user measured it, or `bed_cell` for one check; without either, the check doesn't look for them, and an agent never guesses it.
 - **Warnings of the pictures:** `coarse`, with the dpi as `size`, for a picture that would be engraved or printed blurred, which `bring_picture_to_500_ppi` or `upscale_picture` makes sharp. A generated picture is measured against 500 PPI, and one that keeps them never counts as coarse.
 - **Warnings of what the laser makes otherwise** than the canvas shows it:
   - `wide-line`: a line to engrave, drawn 1 mm wide or wider. The laser runs along it once, as thin as its beam; `outline_stroke` turns it into an area.
@@ -462,7 +464,7 @@ The chat on the right sends each message to the `claude` that you installed and 
 - without the tools and skills of Claude Code itself (`--tools`, `--disable-slash-commands`), only its search for tools, and Read where files go with the message, which makes each request about a tenth as long;
 - with the tools of Promptline that nearly every chat needs at once, some 50 of over 200 (`src/main/mcp/core.ts`), and the others behind Claude Code's search for tools (`ENABLE_TOOL_SEARCH=true`, `--tools ToolSearch`). All of them at once took 155,000 tokens of each request, more than half of what the model keeps in mind; now it is about 53,000. A rare tool, such as the one for a cake topper, costs one short round the first time ([decision 0707](decisions/0707-a-chat-has-the-common-tools-at-once-and-looks-up-the-rest.md)). Codex looks up its tools by itself, and another agent of yours gets the list unmarked. The server makes the list once for all the agents that connect;
 - with the rules of the server and the descriptions of its tools whole (`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`): Claude Code cuts each after 2,048 characters unless told. Codex shows its model only the first line of the rules, so the chat lays them into the folder that Codex runs in as `promptline-rules.md`, which it reads as the instructions of a project (`project_doc_fallback_filenames`), and after them the common tools in short, each with its values and what it is for (`src/main/mcp/signatures.ts`): Codex shows its model no tool of a server and would look each up, a round of the model each time. The rules that matter most come first, for a client of your own that cuts them, such as Claude Code in a terminal: start it with the same variable to give it all of them;
-- at the pace that the list under the chat chooses: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
+- at the pace that the button under the chat opens: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
 
 ### Files with a message
 
@@ -470,7 +472,7 @@ The paperclip, a drop or a paste adds files to the next message: pictures, PDFs,
 
 A picture of WebP, as browsers save pictures from the web, goes as far as a PNG or a JPEG: the window writes it again as it comes, as a JPEG where it was lossy and opaque, else as a PNG with its clear background, and the agent gets that file, which `add_picture`, `show_pictures`, `set_style_reference`, `add_material_sample` and `generate_pictures` take. A WebP that a link of the message loads, and one that the picture model makes, comes the same way, and so does one that File > Import brings in or that is dropped onto the window. Where the window can't read one, as it is closed or the WebP is broken or larger than 40 megapixels, the WebP stays as it came, and the tools that place it say so. An upright photo of a phone, which is stored lying with a note to turn it, comes the same way, as an upright JPEG.
 
-The agent reads an SVG file with `read_svg`, which shows all of it, where the Read tool cuts long lines of path data: it can build on a design, change it or improve it, not only place it. It places the drawing with `import_svg`, with `own_size` to keep the size of the file, rather than writing its paths out again, the symbols of Illustrator and the clones of Inkscape, which `use` draws again, among them, and changes the shapes there with the tools, such as `join_paths`, `smooth_path`, `normalize_paths` and `update_object`.
+The agent reads an SVG file with `read_svg`, which shows all of it, where the Read tool cuts long lines of path data: it can build on a design, change it or improve it, not only place it. It places the drawing with `import_svg`, with `own_size` to keep the size of the file, rather than writing its paths out again, the symbols of Illustrator and the clones of Inkscape, which `use` draws again, among them, and changes the shapes there with the tools, such as `join_paths`, `smooth_path`, `normalize_paths` and `update_object`. A DXF it places the same way. With `as_in_file`, each kind of shape goes onto a new layer that [cuts, scores or engraves it](editor.md#what-is-cut-scored-and-engraved) as Import does it in the window, and `layers` of the answer says which, for the agent to tell you.
 
 A PDF or an Illustrator file, such as a template bought to cut, the agent places with `import_pdf`, as vectors true to size on a layer for each colour, rather than drawing it again or placing a picture of it, and tells you of the text that came without outlines. `import_svg`, `read_svg` and `add_picture` send a PDF there.
 
@@ -524,7 +526,20 @@ Beside the PDF Promptline keeps what the guide is made of: its texts, its parts 
 
 A step that moves comes into the chapter that it lies in then, so that no chapter is cut in two, and a chapter with a new title keeps its picture on the cover. A note of what to hold goes once the part that it waits for is on already, as after a move, and speaks the language of the guide after a change of it.
 
-**When the design changes,** a guide of before stays as it is: its list of the parts, its map of the plates and its pictures show the parts as they were. The editor then says so and names the parts by their letters, and `edit_assembly_guide` tells the agent in `outdated` which of them are gone, have another size or shape or lie elsewhere on their plate, and which came to the piece: ask the chat to make the guide anew where you build the new design.
+**When the design changes,** a guide of before stays as it is: its list of the parts, its map of the plates and its pictures show the parts as they were. The editor then says so and names the parts by their letters, and `edit_assembly_guide` tells the agent in `outdated` which of them are gone, have another size or shape or lie elsewhere on their plate, and which came to the piece.
+
+**Update to the Design** in the editor, or `update` of `edit_assembly_guide`, brings the guide to the design of now, as a new version:
+
+- **Drawn anew:** the 3D picture of each step, of the chapters and of the cover, the list of the parts, the map of the plates, how many parts each step puts on and what to hold. Each picture shows the parts that it showed, from the same side; a step that you moved shows the piece as it stands there now.
+- **As it was:** your words, tips and cautions, the photos, and the letter of each part, which may be on the wood already. Read the words that name a size.
+- **Left for you:** a step whose parts are gone keeps its old picture and is named, to delete or to change; so is a part that came to the design, which has no letter and no step until the chat makes the guide anew.
+
+A guide made before Promptline kept what each picture shows keeps those pictures, and says which steps they are. The pictures need the whole model: where a part has no place in 3D yet, the chat places it first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/guide-update.dark.png">
+  <img src="images/screenshots/guide-update.png" alt="The editor of an assembly guide whose design changed since: it names the part that is another now, above the steps with their 3D pictures, and has the button Update to the Design." width="1280">
+</picture>
 
 Both keep the rules of `make_assembly_guide`: every step has words, at least one picture of its own that no other step shows, and only parts of the guide. The editor refuses to save otherwise and says which steps and why, and the sheet stays open. **Cancel** and Escape ask before they throw changes away. **Save** makes the PDF again as a new version with its date. It goes by its title, so the same title folds it over the older versions, and a new title starts a group of its own. The files of a guide lie beside its PDF in the app's data, so a chat that comes back, as after a start of Promptline, has its guides to edit and to show step by step.
 
