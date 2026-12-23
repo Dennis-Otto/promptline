@@ -173,6 +173,11 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         hint: "settings.engraveModule.hint",
         control: { kind: "choice", options: MODULE_OPTIONS },
       },
+      {
+        key: "bedCell",
+        hint: "settings.bedCell.hint",
+        control: { kind: "optional", unit: "mm" },
+      },
     ],
   },
   {

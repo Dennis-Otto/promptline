@@ -25,6 +25,7 @@ import { type Draft, toPathData } from "./path-data.ts";
 import { emptiedGroups } from "./refs.ts";
 import { JOIN_TOLERANCE, meetingSets } from "./rings.ts";
 import { slotsToBoardEdit } from "./slots-to-board.ts";
+import { holdEdit } from "./small-parts.ts";
 
 /**
  * The widest gap in mm between the ends of an outline that a fix closes: a slip of the
@@ -188,6 +189,9 @@ export function fixEdit(document: Document, finding: Finding): Fix | null {
     case "pin-loose":
     case "slot-loose":
       return withoutWrongSlots(document, finding);
+    // Two tabs keep a small part in its sheet.
+    case "falls-through":
+      return holdEdit(document, finding.size as number);
     default:
       return null;
   }

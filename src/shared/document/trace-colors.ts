@@ -97,13 +97,14 @@ export function traceColors(
  * The step that puts the drawings traced in colours from a picture right above it,
  * each filled in its colour without a stroke, in the process of its layer; null where
  * the picture is gone or nothing was traced. It also gives the ids of the drawings,
- * which become the selection.
+ * which become the selection. The picture stays below them, unless `keep` is false.
  */
 export function colorTracedEdit(
   document: Document,
   pictureId: Id,
   drawings: readonly { color: string; d: string }[],
   name: string,
+  keep = true,
 ): { label: string; operations: Operation[]; ids: Id[] } | null {
   const picture = document.objects[pictureId];
   const layer = document.layers.find((each) =>
@@ -138,5 +139,11 @@ export function colorTracedEdit(
       },
     };
   });
-  return { label: `Trace ${picture.name} in colours`, operations, ids };
+  return {
+    label: `Trace ${picture.name} in colours`,
+    operations: keep
+      ? operations
+      : [...operations, { type: "remove-object", id: pictureId }],
+    ids,
+  };
 }

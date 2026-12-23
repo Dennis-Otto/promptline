@@ -4188,6 +4188,8 @@ describe("the chat of the app", () => {
     // The price of the chat goes by the rates of the settings.
     assert.equal(options?.rates?.().hourlyRate, 40);
     assert.deepEqual(options?.machines?.(), []);
+    // Nobody measured a cell of the bed yet.
+    assert.equal(options?.bedCell?.(), null);
     assert.deepEqual(await options?.generate?.("a fox", 1, []), {
       files: [picture],
     });

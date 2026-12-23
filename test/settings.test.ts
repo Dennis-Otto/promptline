@@ -66,6 +66,7 @@ describe("the checks of the settings", () => {
       cutModule: "55@co2",
       scoreModule: "5@uv",
       engraveModule: "20@blue",
+      bedCell: "8,5",
       machines: [
         {
           id: "own-1",
@@ -142,6 +143,7 @@ describe("the checks of the settings", () => {
       cutModule: "55@co2",
       scoreModule: "5@uv",
       engraveModule: "20@blue",
+      bedCell: 8.5,
     });
     // What the canvas shows of the bed, and the setting of each part of it.
     assert.deepEqual(bedViewOf(settings), { photo: false, found: true });

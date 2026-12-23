@@ -2803,6 +2803,7 @@ export function startApp(
       quoteRates: () => settings,
       offerQuote: quoteInChat,
       machines: () => settings.machines,
+      bedCell: () => settings.bedCell,
       // The user's own machines, kept in the settings as the inspector keeps them.
       keepMachines: (machines) => {
         changeSettings({ machines });
@@ -4468,6 +4469,7 @@ export function startApp(
                   after: leanDocument(after),
                   machines: settings.machines,
                   told: [...told],
+                  cell: settings.bedCell,
                 })
               : [];
           checked = true;

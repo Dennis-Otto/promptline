@@ -26,6 +26,7 @@ const PLACE_COUNTED: readonly FindingKind[] = [
   "pin-tight",
   "pin-loose",
   "slot-loose",
+  "falls-through",
   // The marks of the assembled piece, each with its part.
   "mark-covered",
   "mark-facing-in",
@@ -105,7 +106,7 @@ export function checkListHtml(
         : "";
     // What a click fixes at once, on a button that says what it does.
     const fix = fixEdit(document, finding)
-      ? `<button type="button" class="fix" data-fix="${index}">${escapeHtml(finding.slots ? text("check.fix.slots", { size: formatNumber(locale, finding.slots.to) }) : text(`check.fix.${finding.kind as "duplicate"}`, { count: finding.ids.length }))}</button>`
+      ? `<button type="button" class="fix" data-fix="${index}">${escapeHtml(finding.slots ? text("check.fix.slots", { size: formatNumber(locale, finding.slots.to) }) : text(`check.fix.${finding.kind as "duplicate"}`, { count: PLACE_COUNTED.includes(finding.kind) ? finding.places.length : finding.ids.length }))}</button>`
       : "";
     // A note of a layer stays until the layer changes; the others may stand.
     const accept =
