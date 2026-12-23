@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -25,6 +25,7 @@ import {
 } from "../src/shared/solid/aim.ts";
 import {
   LOOK_ANGLES,
+  type Look,
   VIEW_ROOM,
   type ViewRequest,
 } from "../src/shared/solid/views.ts";
@@ -98,6 +99,13 @@ function solidWindow(
     shots: 0,
     /** What each screenshot hid: the bodies and the pictures hidden, by their names. */
     seen: [] as string[][],
+    /** How the window stood at each screenshot: its joints, its camera, its grid and its bars. */
+    stood: [] as {
+      pose: Record<string, number>;
+      yaw: number;
+      grid: boolean;
+      clean: boolean;
+    }[],
   };
   const fails = new Set(options.fails ?? []);
   const fail = (step: string) => {
@@ -224,6 +232,12 @@ function solidWindow(
     },
     screenshot: () => {
       state.shots += 1;
+      state.stood.push({
+        pose: { ...state.pose },
+        yaw: state.yaw,
+        grid: state.grid,
+        clean: state.clean,
+      });
       state.seen.push(
         [...state.hidden, ...state.pictures]
           .filter((name) => name !== "joints" && name !== "origin")
@@ -331,7 +345,9 @@ function lzw(minimum: number, data: Uint8Array, count: number): Uint8Array {
 function readGif(bytes: Uint8Array): {
   width: number;
   height: number;
-  colours: number;
+  /** Its colours, red, green and blue each. */
+  palette: number[][];
+  /** Whether it plays round and round, without an end. */
   loops: boolean;
   frames: GifFrame[];
 } {
@@ -342,10 +358,14 @@ function readGif(bytes: Uint8Array): {
   const height = word(8);
   const fields = bytes[10] as number;
   const colours = 2 ** ((fields & 7) + 1);
+  const palette = Array.from({ length: colours }, (_, colour) => [
+    ...bytes.subarray(13 + colour * 3, 16 + colour * 3),
+  ]);
   let at = 13 + (fields & 0x80 ? colours * 3 : 0);
   const frames: GifFrame[] = [];
   let control = { delay: 0, dispose: 0, transparent: null as number | null };
   let loops = false;
+  let ended = false;
   const blocks = () => {
     const parts: number[] = [];
     while (bytes[at] !== 0) {
@@ -359,6 +379,7 @@ function readGif(bytes: Uint8Array): {
   while (at < bytes.length) {
     const kind = bytes[at];
     if (kind === 0x3b) {
+      ended = true;
       break;
     }
     if (kind === 0x21) {
@@ -373,7 +394,12 @@ function readGif(bytes: Uint8Array): {
           transparent: packed & 1 ? (data[3] as number) : null,
         };
       } else if (label === 0xff) {
-        loops = Buffer.from(data.subarray(0, 8)).toString() === "NETSCAPE";
+        // How often it plays again, in two bytes after a 1: 0 for always.
+        loops =
+          Buffer.from(data.subarray(0, 8)).toString() === "NETSCAPE" &&
+          data[11] === 1 &&
+          data[12] === 0 &&
+          data[13] === 0;
       }
       continue;
     }
@@ -391,7 +417,8 @@ function readGif(bytes: Uint8Array): {
       pixels,
     });
   }
-  return { width, height, colours, loops, frames };
+  assert.ok(ended, "The GIF has no end.");
+  return { width, height, palette, loops, frames };
 }
 
 /** Pixels of a picture of a size, red, green, blue and alpha, each of one colour unless set. */
@@ -576,6 +603,17 @@ describe("a view of the model in SolidCraft's window", () => {
       ],
     );
     assert.deepEqual(window.state.pose, { Latch: 0, Lid: 0 });
+    // The lid stood a little further open at each frame, all the way at the last; the
+    // window without the model after them.
+    const lids = window.state.stood.slice(0, 7).map(({ pose }) => pose.Lid);
+    assert.equal(lids[0], 0);
+    assert.equal(lids.at(-1), 110);
+    lids.slice(1).forEach((lid, at) => {
+      assert.ok((lid as number) > (lids[at] as number), `${lids}`);
+    });
+    assert.ok(
+      window.state.stood.slice(0, 7).every(({ pose }) => pose.Latch === 5),
+    );
     // The window stays clean, as it was; the grid untouched without a turn.
     assert.equal(window.state.clean, true);
     assert.deepEqual(stepsOf(window.asked, "tab.window.clean"), [
@@ -592,7 +630,13 @@ describe("a view of the model in SolidCraft's window", () => {
     assert.equal(gif.frames.length, 7);
     assert.equal(gif.frames[0]?.delay, 60);
     assert.equal(gif.frames.at(-1)?.delay, 150);
-    assert.ok(ANIMATION_PIXELS >= gif.width);
+    // In the colours of the window: the model of wood, not blue with red and blue swapped.
+    const near = (colour: readonly number[]) =>
+      gif.palette.some((each) =>
+        each.every((value, at) => Math.abs(value - (colour[at] as number)) < 9),
+      );
+    assert.ok(near([160, 90, 40]));
+    assert.equal(near([40, 90, 160]), false);
   });
 
   it("goes round the model without the grid, its cut holding the model in each turn", async () => {
@@ -629,9 +673,83 @@ describe("a view of the model in SolidCraft's window", () => {
     ]);
     // The grid hidden while it goes round, and shown again.
     assert.deepEqual(stepsOf(window.asked, "view.grid"), [{}, { on: true }]);
+    assert.ok(window.state.stood.every(({ grid, clean }) => !grid && clean));
+    // A twelfth of the turn further round at each frame.
+    window.state.stood.slice(0, 12).forEach(({ yaw: at }, frame) => {
+      assert.ok(Math.abs(at - yaw - (2 * Math.PI * frame) / 12) < 1e-9);
+    });
     assert.equal(window.state.grid, true);
     assert.equal(readGif(view.bytes).width, 34 + right);
-    assert.ok(ORBIT_PIXELS > 34 + right);
+  });
+
+  it("looks from each side as SolidCraft's own view of it frames the model, a corner as its iso", async () => {
+    const fits: Record<Look, string> = {
+      "front-right": "iso",
+      "front-left": "iso",
+      "back-right": "iso",
+      "back-left": "iso",
+      front: "front",
+      back: "back",
+      left: "left",
+      right: "right",
+      top: "top",
+      bottom: "bottom",
+    };
+    for (const [look, view] of Object.entries(fits) as [Look, string][]) {
+      const window = solidWindow();
+      await takeView(window.link, { ...STILL, look }, PARTS);
+      const [fit, taken] = stepsOf(window.asked, "view.apply") as {
+        view?: string;
+        camera?: { yaw: number; pitch: number };
+      }[];
+      assert.deepEqual(fit, { view }, look);
+      assert.deepEqual(
+        [taken?.camera?.yaw, taken?.camera?.pitch],
+        LOOK_ANGLES[look],
+        look,
+      );
+    }
+  });
+
+  it("makes a picture at most 1280 pixels long, an animation 640, and a turn, which changes all over, 560", async () => {
+    // A model of 1600 × 800 pixels in the middle of a large window.
+    const model = [{ x: 200, y: 200, width: 1600, height: 800 }];
+    const shot = windowShot(2000, 1200, model);
+    const made = (count: number, orbit: boolean) =>
+      madeView(
+        fakeCodec,
+        {
+          frames: Array.from({ length: count }, () => ({
+            pose: {},
+            turn: 0,
+            shown: null,
+            time: 100,
+          })),
+          orbit,
+          shots: {
+            frames: Array.from({ length: count }, () => shot),
+            empty: new Map([[0, windowShot(2000, 1200)]]),
+            focus: null,
+          },
+        },
+        async (_frames, width, height) =>
+          new Uint8Array([width >> 8, width & 255, height >> 8, height & 255]),
+      );
+    const picture = jpegOf((await made(1, false)).bytes);
+    assert.equal(picture.width, PICTURE_PIXELS);
+    assert.ok(picture.height > 600 && picture.height < 700);
+    const longest = async (orbit: boolean) => {
+      const { bytes, still } = await made(2, orbit);
+      // Its first frame as a picture is as large as any.
+      assert.equal(jpegOf(still).width, PICTURE_PIXELS);
+      return ((bytes[0] as number) << 8) | (bytes[1] as number);
+    };
+    assert.equal(await longest(false), ANIMATION_PIXELS);
+    assert.equal(await longest(true), ORBIT_PIXELS);
+    assert.deepEqual(
+      [PICTURE_PIXELS, ANIMATION_PIXELS, ORBIT_PIXELS],
+      [1280, 640, 560],
+    );
   });
 
   it("lets the window answer between the pictures of a turn while it looks for the model", async () => {
@@ -904,7 +1022,6 @@ describe("a view of the model in SolidCraft's window", () => {
       `crop 0,0 ${WIDTH}x${HEIGHT}`,
       `resize ${WIDTH}x${HEIGHT}`,
     ]);
-    assert.ok(PICTURE_PIXELS > WIDTH);
   });
 
   it("puts all back where a picture fails, and says why", async () => {
@@ -1210,6 +1327,12 @@ describe("a view kept as a file", () => {
       assert.deepEqual([...readFileSync(animation.file)], [1, 2, 3]);
       assert.deepEqual([...readFileSync(animation.still)], [4]);
       assert.notEqual(path.dirname(animation.file), path.dirname(picture.file));
+      // Only the user reads them, where the system knows such rights.
+      if (process.platform !== "win32") {
+        for (const file of [picture.file, animation.file, animation.still]) {
+          assert.equal(statSync(file).mode & 0o777, 0o600);
+        }
+      }
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
