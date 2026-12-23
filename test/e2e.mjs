@@ -42,6 +42,7 @@ import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
+import { importSteps } from "./e2e-import.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { askedNetwork, guardApp, NO_DEVICE_SEARCH } from "./e2e-network.mjs";
@@ -669,7 +670,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,agentSetup,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,agentSetup,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onImported,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -5477,16 +5478,29 @@ async function steps(page, app) {
   const drawnShapes = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );
+  const exported = path.basename(svgFile, ".svg");
+  /** How many shapes the layers have that an import named after its file. */
+  const shapesCome = (name) =>
+    page.evaluate(async (end) => {
+      const { layers } = await window.app.document();
+      return layers
+        .filter(
+          (layer) => layer.name === end || layer.name.endsWith(`(${end})`),
+        )
+        .reduce((sum, layer) => sum + layer.objects.length, 0);
+    }, name);
   await page.evaluate(() => window.app.project("import"));
   await page.waitForFunction(
     (layer) =>
-      document.querySelector("#layers .layer .name")?.textContent === layer,
-    svgFile.split(/[\\/]/).pop().replace(".svg", ""),
+      document
+        .querySelector("#layers .layer .name")
+        ?.textContent.includes(layer),
+    exported,
     { timeout: 5_000 },
   );
-  const imported = await page.textContent("#layers .layer .count");
+  const imported = await shapesCome(exported);
   expect(
-    imported === drawnShapes,
+    imported === Number(drawnShapes),
     `The import brought ${imported} shapes, not ${drawnShapes}.`,
   );
   await page.evaluate(() => window.app.undo());
@@ -5505,11 +5519,11 @@ async function steps(page, app) {
   }, dxfFile);
   await page.evaluate(() => window.app.project("import"));
   await page.waitForFunction(
-    () => document.querySelectorAll("#layers .layer").length === 3,
+    () => document.querySelectorAll("#layers .layer").length > 2,
     null,
     { timeout: 5_000 },
   );
-  const fromDxf = Number(await page.textContent("#layers .layer .count"));
+  const fromDxf = await shapesCome(exported);
   expect(
     fromDxf >= Number(drawnShapes),
     `The import of the DXF brought ${fromDxf} shapes, fewer than ${drawnShapes}.`,
@@ -6640,6 +6654,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
   await byHandSteps(page, { expect, pointOnPage, viewRests });
+  await importSteps(page, app, { expect, folder: runTemp, menuCommand });
   await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await deviceTestSteps(page, app, { expect, mcpClient, callTool });
   await standByPlaceSteps(page);

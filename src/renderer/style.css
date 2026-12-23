@@ -10984,6 +10984,134 @@ body.device-testing #step-bar {
   background: var(--fill);
 }
 
+/* What the machine does with a file that came in, where the note shows as well. */
+#import-card {
+  position: fixed;
+  bottom: calc(var(--gap) + 42px);
+  left: calc(var(--ruler) + (100vw - var(--ruler) - var(--sidebar-room)) / 2);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - var(--ruler) - var(--sidebar-room) - 24px));
+  max-height: min(360px, 60vh);
+  padding: 12px 14px;
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+#import-card[hidden] {
+  display: none;
+}
+
+.import-hint,
+.import-missing {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.import-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#import-card-title {
+  overflow: hidden;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-close,
+.import-name,
+.import-material {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.import-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.import-hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.import-rows {
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) max-content;
+  gap: 8px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.import-swatch {
+  width: 12px;
+  height: 12px;
+  border: 0.5px solid var(--separator);
+  border-radius: 3px;
+}
+
+.import-name {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+  padding: 4px 6px;
+  text-align: left;
+}
+
+.import-row .process {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.import-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-count {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.import-material {
+  padding: 2px 8px;
+  background: var(--fill);
+  color: var(--accent-text);
+}
+
+.import-close:hover,
+.import-name:hover,
+.import-material:hover {
+  background: var(--fill);
+}
+
 /* Why a field refused its value, beside its panel or sheet. */
 #field-note {
   position: fixed;

@@ -2181,9 +2181,9 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
 /**
  * The keys of the findings that a file or a template brings with it, as it is put in:
  * those of its own shapes among the objects that it added, as the check finds them in
- * the document after it, without the rest of the drawing. A file comes in on a layer of
- * its own that has no process yet, so its shapes are judged as they would be cut: the
- * marks are there once the user chooses one.
+ * the document after it, without the rest of the drawing. Shapes on a layer without a
+ * process are judged as they would be cut, and those on one that scores as well, as the
+ * user may choose to cut them: the marks are there then.
  */
 export function sourceKeys(
   after: Document,
@@ -2194,21 +2194,27 @@ export function sourceKeys(
     return [];
   }
   const alone = withOnly(after, added);
-  const { findings } = checkReport(
-    {
-      ...alone,
-      layers: alone.layers.map((layer) =>
-        layer.process === "none"
-          ? { ...layer, process: "cut" as const }
-          : layer,
-      ),
-      check: {},
-    },
-    own,
-  );
-  return findings
-    .filter((finding) => SOURCE_KINDS.includes(finding.kind))
-    .flatMap((finding) => finding.places.map((place) => place.key));
+  const keysAsCut = (cut: readonly Process[]) =>
+    checkReport(
+      {
+        ...alone,
+        layers: alone.layers.map((layer) =>
+          cut.includes(layer.process)
+            ? { ...layer, process: "cut" as const }
+            : layer,
+        ),
+        check: {},
+      },
+      own,
+    )
+      .findings.filter((finding) => SOURCE_KINDS.includes(finding.kind))
+      .flatMap((finding) => finding.places.map((place) => place.key));
+  const keys = keysAsCut(["none"]);
+  return alone.layers.some(
+    (layer) => layer.process === "score" && layer.objects.length > 0,
+  )
+    ? [...new Set([...keys, ...keysAsCut(["none", "score"])])]
+    : keys;
 }
 
 /**

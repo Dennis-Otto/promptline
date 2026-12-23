@@ -10,7 +10,8 @@
  * winding, leaves its holes open as the file means them. As plain functions, so that
  * the tests run them without a file.
  */
-import type { Matrix, Style } from "./model.ts";
+import { namedProcess } from "./layer-words.ts";
+import { type Matrix, PROCESSES, type Process, type Style } from "./model.ts";
 import { evenOdd } from "./winding.ts";
 
 /** A shape of the file, in mm, before the document gives it an id. */
@@ -40,8 +41,24 @@ export type ImportedShape =
       readonly d: string;
     };
 
+/** Where a shape comes from in its file, which says what the machine does with it. */
+export interface ShapeOrigin {
+  /** The layer of the file that holds it, by its name; null for a file without layers. */
+  readonly layer: string | null;
+  /** The process that Promptline's own export wrote beside it. */
+  readonly process: Process | null;
+  /** How its line is drawn: a dashed one is mostly a fold, one of dashes and dots a centre. */
+  readonly line: "solid" | "dashed" | "centre";
+  /** The block of a DXF that it is a part of, by the number of the insert, and its name. */
+  readonly block: { readonly insert: number; readonly name: string } | null;
+}
+
 export interface SvgImport {
   readonly shapes: readonly ImportedShape[];
+  /** Where each of the shapes comes from, in their order. */
+  readonly origins: readonly ShapeOrigin[];
+  /** The program that made the file, where its colours mean something of their own. */
+  readonly maker: "boxes.py" | null;
   /** The names of the tags that it left out, once each, such as text and image. */
   readonly skipped: readonly string[];
   /** The size of the file in mm, where it says one. */
@@ -362,6 +379,7 @@ interface Paint {
   /** The width of the stroke in units of the file. */
   readonly strokeWidth: number;
   readonly hidden: boolean;
+  readonly dashed: boolean;
   /** Whether it fills by the rule of even and odd rather than by the winding, as fill-rule says. */
   readonly evenOdd: boolean;
 }
@@ -371,6 +389,7 @@ const INHERITED: Paint = {
   stroke: null,
   strokeWidth: 1,
   hidden: false,
+  dashed: false,
   evenOdd: false,
 };
 
@@ -445,10 +464,16 @@ function paintOf(
     width === undefined || numbers(width).length === 0
       ? parent.strokeWidth
       : lengthIn(width, room, "both");
+  const dashes = declared["stroke-dasharray"];
   return {
     fill: colour("fill"),
     stroke: colour("stroke"),
     strokeWidth: Math.max(0, strokeWidth),
+    // Dashes of no length, as "none" and "0", are a whole line.
+    dashed:
+      dashes === undefined || dashes.trim() === "inherit"
+        ? parent.dashed
+        : numbers(dashes).some((length) => length > 0),
     // The rule is inherited, as SVG has it; one it doesn't know leaves that of its parent.
     evenOdd:
       rule === "evenodd" ? true : rule === "nonzero" ? false : parent.evenOdd,
@@ -606,6 +631,32 @@ interface Frame {
   readonly paint: Paint;
   readonly room: Room;
   readonly skip: boolean;
+  readonly layer: LayerOfFile;
+}
+
+/** The layer that a tag lies on, by its name, and the process that Promptline's export gave it. */
+type LayerOfFile = Pick<ShapeOrigin, "layer" | "process">;
+
+const NO_LAYER: LayerOfFile = { layer: null, process: null };
+
+/**
+ * The layer that a group of the file is, as Inkscape, Illustrator and Promptline write
+ * theirs, else the one that it lies on: any other group is one of its layer.
+ */
+function layerWithin(tag: Tag, around: LayerOfFile): LayerOfFile {
+  const { attributes: a } = tag;
+  const process = PROCESSES.find((each) => each === a["data-process"]) ?? null;
+  const name = a["inkscape:label"] ?? a["data-name"] ?? a.id ?? null;
+  if (tag.name !== "g") {
+    // An object of Promptline's with a process of its own.
+    return process ? { layer: around.layer, process } : around;
+  }
+  if (process || a["inkscape:groupmode"] === "layer") {
+    return { layer: name, process };
+  }
+  // The layers of Illustrator are groups like any other: one whose name says what is done
+  // with it counts, however deep it lies.
+  return name && namedProcess(name) ? { layer: name, process: null } : around;
 }
 
 /**
@@ -667,6 +718,7 @@ export function importSvg(markup: string, scale = 1): SvgImport {
         : null;
 
   const shapes: ImportedShape[] = [];
+  const origins: ShapeOrigin[] = [];
   const skipped = new Set<string>();
   const classes = classRules(markup);
   // Where each element with an id is, for the use tags that draw it again.
@@ -732,12 +784,14 @@ export function importSvg(markup: string, scale = 1): SvgImport {
     const own = multiply(top.matrix, parseTransform(tag.attributes.transform));
     const matrix = inner ? multiply(own, inner.matrix) : own;
     const paint = paintOf(tag.attributes, top.paint, classes, top.room);
+    const layer = layerWithin(tag, top.layer);
     // Every open tag holds what is inside it until it closes, a shape too.
     if (!tag.selfClosing) {
       stack.push({
         matrix,
         paint,
         room,
+        layer,
         skip:
           top.skip || SKIPPED_CONTAINERS.has(tag.name) || NOT_YET.has(tag.name),
       });
@@ -750,7 +804,10 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       return;
     }
     if (tag.name === "use") {
-      drawUsed(tag, { matrix, paint, room, skip: false }, [...within, place]);
+      drawUsed(tag, { matrix, paint, room, layer, skip: false }, [
+        ...within,
+        place,
+      ]);
       return;
     }
     const shape = shapeOf(tag, matrix, paint, room, drawn, nameOf);
@@ -758,6 +815,11 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       skipped.add(tag.name);
     } else if (shape) {
       shapes.push(shape);
+      origins.push({
+        ...layer,
+        line: paint.dashed ? "dashed" : "solid",
+        block: null,
+      });
     }
   };
   // Draws the element that a use tag names, moved by its x and y, in its paint; a symbol
@@ -804,6 +866,7 @@ export function importSvg(markup: string, scale = 1): SvgImport {
         matrix: multiply(matrix, inner.matrix),
         paint: paintOf(used.attributes, frame.paint, classes, frame.room),
         room: inner.room,
+        layer: frame.layer,
         skip: false,
       },
       within,
@@ -814,9 +877,16 @@ export function importSvg(markup: string, scale = 1): SvgImport {
     matrix: origin,
     paint: paintOf(root.attributes, INHERITED, classes, whole),
     room: whole,
+    layer: NO_LAYER,
     skip: false,
   });
-  return { shapes, skipped: [...skipped], size };
+  return {
+    shapes,
+    origins,
+    maker: /Created with Boxes\.py/.test(markup) ? "boxes.py" : null,
+    skipped: [...skipped],
+    size,
+  };
 }
 
 /** The room of an svg inside another, and the matrix that fits what it holds into its place there. */

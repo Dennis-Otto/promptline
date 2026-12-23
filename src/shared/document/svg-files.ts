@@ -5,15 +5,22 @@
  * what each draws by its outline, without the empty margin of its file, or its width,
  * its height or the diameter of its round part; and the largest size at which they all
  * fit onto the material, as nesting finds it. They take the process of their layer: on a
- * layer that cuts or scores, each shape is its outline, without a fill.
+ * layer that cuts or scores, each shape is its outline, without a fill. Or each kind of
+ * shape comes onto a new layer that does what the file says of it (import-plan.ts).
  */
 
 import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
+import { importDxf } from "./dxf-import.ts";
+import {
+  IMPORT_WORDS,
+  type ImportedLayer,
+  laidOut,
+  styleOn,
+} from "./import-plan.ts";
 import { boxOfObjects, ROUND, roundOfObjects } from "./measure.ts";
 import {
   bedPlate,
-  DEFAULT_STYLE,
   type Document,
   DocumentError,
   type DrawObject,
@@ -24,7 +31,6 @@ import {
   plateArtboard,
   plateAt,
   plateCornerOf,
-  type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { nestParts } from "./nest-parts.ts";
@@ -32,9 +38,9 @@ import { newIds } from "./new-ids.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
 import { type NestEdit, shapeNestEdit } from "./shape-nest.ts";
-import { type ImportedShape, importSvg } from "./svg-import.ts";
+import { type ImportedShape, importSvg, type SvgImport } from "./svg-import.ts";
 
-/** A file that the user sent: its name and its markup. */
+/** A file that the user sent: its name, by which it is read as an SVG or a DXF, and its markup. */
 export interface SvgFile {
   readonly name: string;
   readonly markup: string;
@@ -53,6 +59,8 @@ export interface SvgFilesEdit {
   readonly operations: readonly Operation[];
   readonly groups: readonly Id[];
   readonly members: readonly Id[];
+  /** The layers that it adds where each kind of shape takes one of its own. */
+  readonly layers: readonly ImportedLayer[];
   /** The tags of the files that it left out, once each, such as text. */
   readonly skipped: readonly string[];
 }
@@ -66,6 +74,8 @@ export interface SvgFilesOptions {
   readonly by?: SizeBy | undefined;
   /** The layer that takes them; else the top layer that cuts, else a new one. */
   readonly layer?: Id | undefined;
+  /** Whether each kind of shape goes onto a new layer that does what the file says of it (planImport). */
+  readonly asInFile?: boolean | undefined;
   /** The top left corner of the first, from which they lie in rows. */
   readonly x?: number | undefined;
   readonly y?: number | undefined;
@@ -97,15 +107,22 @@ export function shapesBox(shapes: readonly ImportedShape[]): Box | null {
   );
 }
 
+/** What a file draws, so many times as large as it is: an SVG, or a DXF by its name. */
+function readDrawing({ name, markup }: SvgFile, scale = 1): SvgImport {
+  return /\.dxf$/i.test(name)
+    ? importDxf(markup, scale)
+    : importSvg(markup, scale);
+}
+
 /** What a file draws at its own size, and how large that is; refuses a file that draws nothing. */
 function drawingOf(file: SvgFile): {
   box: Box;
   shapes: readonly ImportedShape[];
   skipped: readonly string[];
 } {
-  let imported: ReturnType<typeof importSvg>;
+  let imported: SvgImport;
   try {
-    imported = importSvg(file.markup);
+    imported = readDrawing(file);
   } catch (error) {
     throw new DocumentError(`${file.name}: ${(error as Error).message}`);
   }
@@ -156,28 +173,14 @@ function measureOf(
   return side;
 }
 
-/**
- * The style of a shape on a layer of a process: on one that cuts or scores, the line
- * that the laser follows, in the colour of its stroke or else of its fill, without a
- * fill, so that a drawing made to be seen filled shows every outline that is cut;
- * on any other layer as the file paints it.
- */
-export function styleOn(style: Style, process: Process): Style {
-  if (process !== "cut" && process !== "score") {
-    return style;
-  }
-  return {
-    fill: null,
-    stroke: style.stroke ?? style.fill ?? DEFAULT_STYLE.stroke,
-    strokeWidth: style.stroke ? style.strokeWidth : DEFAULT_STYLE.strokeWidth,
-  };
+/** The layer that the drawings go onto, its process, and the step that adds it where it is new. */
+interface LayerFor {
+  readonly id: Id;
+  readonly process: Process;
+  readonly added: Operation | null;
 }
 
-/** The layer that the drawings go onto, its process, and the step that adds it where it is new. */
-function layerFor(
-  document: Document,
-  layer: Id | undefined,
-): { id: Id; process: Process; added: Operation | null } {
+function layerFor(document: Document, layer: Id | undefined): LayerFor {
   if (layer !== undefined) {
     const named = document.layers.find(
       (each) => each.id === layer || each.name === layer,
@@ -236,8 +239,8 @@ export function svgFilesEdit(
   }
   const gap = options.gap ?? NEST_GAP;
   const left = options.x ?? NEST_MARGIN;
-  const { id: layer, process, added } = layerFor(document, options.layer);
-  const operations: Operation[] = added ? [added] : [];
+  const single = options.asInFile ? null : layerFor(document, options.layer);
+  const operations: Operation[] = single?.added ? [single.added] : [];
   const names = new Set([
     ...Object.values(document.objects).map((object) => object.name),
     ...Object.values(document.groups ?? {}).map((group) => group.name),
@@ -251,10 +254,11 @@ export function svgFilesEdit(
     names.add(name);
     return name;
   };
-  const target = document.layers.find((each) => each.id === layer);
+  const target = document.layers.find((each) => each.id === single?.id);
   let index = target ? target.objects.length : 0;
   const groups: Id[] = [];
   const members: Id[] = [];
+  const layers: ImportedLayer[] = [];
   const skipped = new Set<string>();
   let [x, y] = [left, options.y ?? NEST_MARGIN];
   const plate = plateAt(document, x, y);
@@ -270,7 +274,8 @@ export function svgFilesEdit(
       size === null
         ? 1
         : size / measureOf(file, natural.shapes, options.by ?? "longer");
-    const { shapes } = importSvg(file.markup, scale);
+    const imported = readDrawing(file, scale);
+    const { shapes } = imported;
     const box = shapesBox(shapes) as Box;
     // A new row where the drawing would reach beyond the plate.
     if (x > left && x + box.width > right) {
@@ -280,28 +285,51 @@ export function svgFilesEdit(
     }
     const [dx, dy] = [x - box.x, y - box.y];
     const group = idFor("group");
-    const name = nameFor(file.name.replace(/\.svg$/i, ""));
+    const name = nameFor(file.name.replace(/\.(svg|dxf)$/i, ""));
     groups.push(group);
+    const laid = single
+      ? null
+      : laidOut(
+          document,
+          imported,
+          name,
+          IMPORT_WORDS,
+          idFor,
+          document.layers.length + layers.length,
+        );
+    for (const { operation, ...layer } of laid?.layers ?? []) {
+      operations.push(operation);
+      layers.push(layer);
+    }
     operations.push({ type: "add-group", group: { id: group, name } });
-    for (const shape of shapes) {
+    const places =
+      laid?.places ??
+      shapes.map(({ style }, shape) => ({
+        shape,
+        layer: (single as LayerFor).id,
+        index: index + shape,
+        style: styleOn(style, (single as LayerFor).process),
+      }));
+    index += shapes.length;
+    for (const { shape: at, ...place } of places) {
+      const shape = shapes[at] as ImportedShape;
       const [a, b, c, d, e, f] = shape.transform;
       const id = idFor(shape.kind);
       members.push(id);
       operations.push({
         type: "add-object",
-        layer,
-        index,
+        layer: place.layer,
+        index: place.index,
         object: {
           ...shape,
           id,
           name: nameFor(`${name} ${shape.name}`),
-          style: styleOn(shape.style, process),
+          style: place.style,
           transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)],
           process: null,
           group,
         } as DrawObject,
       });
-      index += 1;
     }
     x += box.width + gap;
     row = Math.max(row, box.height);
@@ -311,6 +339,7 @@ export function svgFilesEdit(
     operations,
     groups,
     members,
+    layers,
     skipped: [...skipped],
   };
 }
@@ -318,6 +347,7 @@ export function svgFilesEdit(
 /** How to nest the drawings onto the material. */
 export interface FillOptions {
   readonly layer?: Id | undefined;
+  readonly asInFile?: boolean | undefined;
   readonly gap?: number | undefined;
   readonly margin?: number | undefined;
   readonly turn?: boolean | undefined;
@@ -354,6 +384,7 @@ function nestedAt(
   const gap = options.gap ?? NEST_GAP;
   const placed = svgFilesEdit(document, files, size, {
     layer: options.layer,
+    asInFile: options.asInFile,
     gap,
   });
   const after = applyAll(document, [...placed.operations]).document;

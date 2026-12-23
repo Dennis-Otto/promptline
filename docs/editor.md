@@ -71,6 +71,31 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 - **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
 - **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). What came in is selected. A photo or a screenshot, whose file knows no size on paper, comes in the middle of the plate and as large as it engraves sharply, 254 pixels to the inch, but no larger than the plate; a scan keeps the size of its sheet, and a small picture its own. [The concept](concept.md#fabrication) says what comes in how.
 
+### What is cut, scored and engraved
+
+An SVG or a DXF comes in ready for the laser: each kind of shape lies on a layer of its own that cuts, scores or engraves it, as the file says it. A card over the canvas shows what Promptline chose. Change a line there where it is wrong, or later in the layers panel; a click on a name selects those shapes, `F6` leads to the card, and a press on the canvas closes it. Power and speed come from the material, never from the file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/import.dark.png">
+  <img src="images/screenshots/import.png" alt="A lamp shade that just came in: the card says that its red lines are cut, its blue and its dashed ones scored and its star engraved, each with a list to change it." width="1280">
+</picture>
+
+| In the file | The laser |
+| --- | --- |
+| a layer named for it in English or German, such as *Cut*, *Fold*, *Engrave* or *Guides* | does what the name says, and nothing with guides, dimensions and notes |
+| red lines | cuts them |
+| blue lines | scores them |
+| dashed lines | scores them, as they are mostly folds |
+| filled areas | engraves them, one dark colour as an area, several as a picture in greys |
+| lines much wider than the thinnest, or like those round the areas | engraves them with the areas |
+| other lines | cuts the only colour of the file, or black, and scores the others; beside red, all others are scored |
+| shapes without a line and an area, centre lines of CAD | nothing |
+
+- **Other programs.** The layers of Inkscape and Illustrator count by their names, a drawing of Boxes.py by the colours that it documents, and an SVG that Promptline exported by the processes that it had.
+- **DXF.** Each layer of the file is a layer here, and each block that it inserts a group with the name of the block, so that a bolt pattern moves as one. A file with more than 24 kinds of layers comes in by its colours alone.
+- **Other machines.** For the O1, all of it is printed unless a layer is named for the laser. For the C1, each colour is cut on a layer of its own, as from a sheet of its own.
+- **In the chat,** `import_svg` with `as_in_file` does the same, and the agent tells you what it chose. A PDF comes in by its colours, without a process.
+
 ## Arrange
 
 The inspector shows the few buttons that a selection needs most. *More…* holds the rest by task: *Make*, *Arrange*, *Shape*, *Picture* and *Laser*. It stays open or closed as you left it.

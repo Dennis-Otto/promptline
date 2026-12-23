@@ -158,7 +158,7 @@ describe("an import whose work the thread does", () => {
           name: "Sign",
           visible: true,
           locked: false,
-          process: "none",
+          process: "cut",
           objects: [],
         },
         index: 1,

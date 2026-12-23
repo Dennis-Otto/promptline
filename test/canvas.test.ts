@@ -2922,6 +2922,7 @@ describe("mount", () => {
     quotePdf: async () => null,
     plate: async () => 0,
     onPlateShown: () => {},
+    onImported: () => {},
     crystalScene: async () => null,
     exportCrystal: async () => null,
     onCrystalShown: () => {},

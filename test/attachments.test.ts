@@ -192,6 +192,10 @@ describe("files that go with a message of the chat", () => {
     assert.match(svg, /build on them, change or improve them/);
     assert.match(svg, /import_svg, with own_size to keep the size/);
     assert.doesNotMatch(svg, /don't read/);
+    assert.match(
+      withAttachments("Cut it", ["/a/Plate.DXF"]),
+      /\nPlace the DXF files with import_svg, with own_size to keep their size and as_in_file/,
+    );
     // A project of xTool Studio is a zip, which import_xs reads, as it reads one of
     // xTool Creative Space.
     for (const file of ["/a/Probe.xs", "/a/Alt.xcs"]) {

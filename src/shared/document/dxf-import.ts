@@ -13,6 +13,7 @@ import { type DrawObject, IDENTITY, type Matrix } from "./model.ts";
 import {
   type ImportedShape,
   MAX_ELEMENTS,
+  type ShapeOrigin,
   type SvgImport,
 } from "./svg-import.ts";
 import { multiply } from "./transform.ts";
@@ -44,6 +45,33 @@ const COLORS: Record<number, string> = {
   9: "#c0c0c0",
 };
 
+/** How bright the colours from 10 to 249 are, by the last digit of their number, of 255. */
+const SHADES = [255, 255, 165, 165, 127, 127, 76, 76, 38, 38];
+
+/**
+ * A colour of AutoCAD by its number, as #rrggbb: the first by their names, those from 10
+ * to 249 by their hue, 15 degrees for each ten, an odd one half as strong. Black for the
+ * colour of the drawing itself, 7, which is white on a dark screen, and for the greys.
+ */
+export function aciColor(number: number): string {
+  if (!(number >= 10 && number < 250)) {
+    return COLORS[number] ?? "#000000";
+  }
+  const hue = Math.floor(number / 10) - 1;
+  const most = SHADES[number % 10] as number;
+  const least = number % 2 === 1 ? most / 2 : 0;
+  const channel = (from: number) => {
+    // Red, green and blue each stand full for a third of the circle, and rise and fall
+    // over a sixth beside it.
+    const away = Math.abs(((hue - from + 36) % 24) - 12);
+    const share = Math.min(1, Math.max(0, 2 - away / 4));
+    return Math.round(least + (most - least) * share)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${channel(0)}${channel(8)}${channel(16)}`;
+}
+
 /** The numbers of a colour that say to take that of the layer, or of the block that holds the entity. */
 const BY_LAYER = 256;
 const BY_BLOCK = 0;
@@ -67,11 +95,21 @@ interface Block {
   readonly entities: Entity[];
 }
 
+/** How the lines of a layer look where they don't say it themselves. */
+interface LayerLook {
+  /** The number of its colour, or the colour itself where the file has it in full. */
+  readonly color: number | string;
+  /** The name of the kind of its lines, such as CONTINUOUS or DASHED. */
+  readonly line: string;
+}
+
+const PLAIN: LayerLook = { color: 7, line: "" };
+
 /** What the sections of a file say, before anything of it is drawn. */
 interface Sections {
   /** The mm of a unit of the file. */
   readonly units: number;
-  readonly layerColors: ReadonlyMap<string, number>;
+  readonly layers: ReadonlyMap<string, LayerLook>;
   readonly blocks: ReadonlyMap<string, Block>;
   readonly entities: readonly Entity[];
 }
@@ -315,10 +353,22 @@ function splineData(curves: readonly (readonly Weighted[])[]): string | null {
 const blockName = (entity: Entity): string =>
   (textOf(entity, 2) ?? "").toLowerCase();
 
+/** A colour that the file has in full, its code 420, as #rrggbb. */
+const fullColor = (value: string): string =>
+  `#${(numberOf(value) & 0xffffff).toString(16).padStart(6, "0")}`;
+
+/** How a line is drawn by the name of its kind, as AutoCAD and other programs of CAD have them. */
+const lineOf = (kind: string): ShapeOrigin["line"] =>
+  /cent(er|re)|mitte|phantom|dash_?dot|divide/i.test(kind)
+    ? "centre"
+    : /dash|hidden|dot|strich|verdeckt/i.test(kind)
+      ? "dashed"
+      : "solid";
+
 /** The sections of a file: its units, the colours of its layers, its blocks and its entities. */
 function sectionsOf(pairs: readonly (readonly [number, string])[]): Sections {
   let units = 1;
-  const layerColors = new Map<string, number>();
+  const layers = new Map<string, LayerLook>();
   const blocks = new Map<string, Block>();
   const entities: Entity[] = [];
   let section = "";
@@ -328,7 +378,8 @@ function sectionsOf(pairs: readonly (readonly [number, string])[]): Sections {
   let list: Entity[] | null = null;
   let block: Block | null = null;
   let inLayerTable = false;
-  let layer: { name: string; color: number } | null = null;
+  let layer: { name: string; color: number | string; line: string } | null =
+    null;
   // The value of the pair after one, or nothing at the end of the file.
   const after = (at: number) => pairs[at + 1]?.[1] ?? "";
   const finished = () => {
@@ -353,18 +404,22 @@ function sectionsOf(pairs: readonly (readonly [number, string])[]): Sections {
     if (section === "TABLES") {
       if (code === 0) {
         if (layer) {
-          layerColors.set(layer.name, layer.color);
+          layers.set(layer.name, layer);
         }
         layer = null;
         if (value === "TABLE") {
           inLayerTable = after(at) === "LAYER";
         } else if (value === "LAYER" && inLayerTable) {
-          layer = { name: "", color: 7 };
+          layer = { name: "", ...PLAIN };
         }
       } else if (layer && code === 2) {
         layer.name = value;
-      } else if (layer && code === 62) {
+      } else if (layer && code === 62 && typeof layer.color === "number") {
         layer.color = Math.abs(Number(value));
+      } else if (layer && code === 420) {
+        layer.color = fullColor(value);
+      } else if (layer && code === 6) {
+        layer.line = value;
       }
       continue;
     }
@@ -392,7 +447,7 @@ function sectionsOf(pairs: readonly (readonly [number, string])[]): Sections {
     }
   }
   finished();
-  return { units, layerColors, blocks, entities };
+  return { units, layers, blocks, entities };
 }
 
 /** What an entity draws, in mm with y down: a path, or an ellipse by its middle and its way. */
@@ -576,9 +631,12 @@ function ellipseOf(entity: Entity, units: number, down: boolean): Drawn | null {
 /** Where a block lies, in mm with y down, and what its entities take from the entity that inserts it. */
 interface Placing {
   readonly matrix: Matrix;
-  /** The layer of what a block draws on the layer 0, and the number of the colour of what takes that of its block. */
+  /** The layer of what a block draws on the layer 0, and the colour and the kind of line of what takes those of its block. */
   readonly layer: string;
-  readonly color: number;
+  readonly color: number | string;
+  readonly line: ShapeOrigin["line"];
+  /** The block that the drawing inserts, which this one is or lies in. */
+  readonly block: ShapeOrigin["block"];
   /** The blocks that it lies in, itself among them, so that none holds itself. */
   readonly within: readonly string[];
 }
@@ -661,10 +719,22 @@ function placedShape(drawn: Drawn, matrix: Matrix, larger: number): Placed {
       };
 }
 
-/** The shapes of a file of DXF in mm, and the kinds of entities that it left out. */
-export function importDxf(text: string): SvgImport {
-  const { units, layerColors, blocks, entities } = sectionsOf(pairsOf(text));
+/** The name of a block as a person reads it: one that the program made for itself, such as *U12, has none. */
+const blockTitle = (entity: Entity, insert: number): string => {
+  const name = textOf(entity, 2) ?? "";
+  return name === "" || name.startsWith("*") ? `Block ${insert}` : name;
+};
+
+/**
+ * The shapes of a file of DXF in mm, and the kinds of entities that it left out. A scale
+ * draws the shapes that much larger; the size stays that of the file.
+ */
+export function importDxf(text: string, scale = 1): SvgImport {
+  const { units: own, layers, blocks, entities } = sectionsOf(pairsOf(text));
+  const units = own * scale;
   const shapes: ImportedShape[] = [];
+  const origins: ShapeOrigin[] = [];
+  let inserts = 0;
   const skipped = new Set<string>();
   const counts: Record<string, number> = {};
   const nameOf = (label: string) => {
@@ -692,14 +762,22 @@ export function importDxf(text: string): SvgImport {
     for (const entity of list) {
       take();
       const own = Math.abs(first(entity, 62, BY_LAYER));
+      const full = textOf(entity, 420);
       const named = textOf(entity, 8) ?? "0";
       const layer = placing && named === "0" ? placing.layer : named;
+      const look = layers.get(layer) ?? PLAIN;
       const color =
-        own === BY_BLOCK && placing
-          ? placing.color
-          : own === BY_LAYER || own === BY_BLOCK
-            ? (layerColors.get(layer) ?? 7)
-            : own;
+        full !== undefined
+          ? fullColor(full)
+          : own === BY_BLOCK && placing
+            ? placing.color
+            : own === BY_LAYER || own === BY_BLOCK
+              ? look.color
+              : own;
+      const kind = textOf(entity, 6) ?? "BYLAYER";
+      const line = /^byblock$/i.test(kind)
+        ? (placing?.line ?? "solid")
+        : lineOf(/^bylayer$/i.test(kind) ? look.line : kind);
       if (entity.type === "INSERT") {
         const name = blockName(entity);
         const block = blocks.get(name);
@@ -711,10 +789,17 @@ export function importDxf(text: string): SvgImport {
         }
         for (const insert of insertsOf(entity, block, units)) {
           take();
+          // What a block inserts in turn is a part of the one that the drawing inserts.
+          inserts += placing ? 0 : 1;
           draw(block.entities, {
             matrix: multiply(matrix, insert),
             layer,
             color,
+            line,
+            block: placing?.block ?? {
+              insert: inserts,
+              name: blockTitle(entity, inserts),
+            },
             within: [...within, name],
           });
         }
@@ -732,9 +817,15 @@ export function importDxf(text: string): SvgImport {
           name: nameOf(drawn.label),
           style: {
             fill: null,
-            stroke: COLORS[color] ?? "#000000",
+            stroke: typeof color === "string" ? color : aciColor(color),
             strokeWidth: 0.1,
           },
+        });
+        origins.push({
+          layer,
+          process: null,
+          line,
+          block: placing?.block ?? null,
         });
       }
     }
@@ -755,7 +846,11 @@ export function importDxf(text: string): SvgImport {
         transform: [a, b, c, d, tidy(e - left), tidy(f - top)],
       };
     }),
+    origins,
+    maker: null,
     skipped: [...skipped],
-    size: box ? { width: tidy(box.width), height: tidy(box.height) } : null,
+    size: box
+      ? { width: tidy(box.width / scale), height: tidy(box.height / scale) }
+      : null,
   };
 }

@@ -5418,6 +5418,12 @@ export function startApp(
         window.webContents.send("opened-ahead", worked);
       }
     };
+    // What the machine does with a file that came in shows over the canvas.
+    project.imported = (file) => {
+      for (const window of appWindows()) {
+        window.webContents.send("imported", file);
+      }
+    };
     // An export waits for the pictures that are being brought to 500 pixels per inch.
     project.settled = () => ppi.settled(PPI_EXPORT_WAIT);
     project.convertWebp = convertWebp;
