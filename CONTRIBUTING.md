@@ -21,6 +21,8 @@ Coding agents find these rules in short in [AGENTS.md](AGENTS.md), with the file
 - A test takes its temp folders from `tempFolder()` of `test/temp.ts`, never from `mkdtempSync()` and `tmpdir()`: each goes with all that it holds once the process of its test file ends. `npm test` runs the tests in a temp folder of their own, `scripts/unit-tests.mjs`, and fails where they leave anything in it, and names what they left. New code of the app keeps the files that it makes in the app's data, never in a temp folder that nothing removes.
 - A test closes what it opens, such as a server or an app that it started, also where it fails: an `afterEach` does it, as `pairedPhone()` of `test/app.test.ts` has its app quit after its test, and a test turns the phone of its app on at `127.0.0.1` and port 0 (`PHONE_HERE`), never at the port of Promptline in the home network. `npm test` never waits forever: a test fails after ten minutes, and a test file that something still holds open a minute after its last test fails and names what holds it (`test/file-ends.ts`), where it waited for six hours before.
 
+- `README.md` and `README.de.md` say the same in English and in German: a change of one brings the same change of the other, at the same place. `bash scripts/check-project.sh` fails where one of them has a section, a picture, a link, a command or a number that the other lacks, or where the German one doesn't call a button or a menu as the German window does.
+
 <!-- The text of this project about its requirements for changes ends above this line. -->
 
 ## Tests

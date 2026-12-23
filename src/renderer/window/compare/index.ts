@@ -16,6 +16,7 @@ import {
   type Raster,
   type RasterMode,
 } from "../../../shared/document/dither.ts";
+import { shownMaterial } from "../../../shared/document/material-library.ts";
 import type { Document } from "../../../shared/document/model.ts";
 import { documentLook } from "../../../shared/document/own-look.ts";
 import { answered } from "../../answered.ts";
@@ -38,7 +39,7 @@ import {
   tilePlace,
 } from "../later/index.ts";
 import { engraveChosen, machineLines } from "../paths/index.ts";
-import { current } from "../state/index.ts";
+import { current, library } from "../state/index.ts";
 
 // The sheet Compare: a picture engraved in each raster method side by side, as the
 // laser burns it into the material, each method as soon as the worker made it; whole,
@@ -125,7 +126,7 @@ export async function openCompare(
     {
       name: picture.name,
       lines,
-      material: asked.material?.name ?? null,
+      material: shownMaterial(asked, library.materials, locale),
       modes,
       chosen: picture.raster?.mode ?? null,
       view: compareView,

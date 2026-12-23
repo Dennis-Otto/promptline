@@ -938,6 +938,20 @@ export function chosenMaterial(
 }
 
 /**
+ * The name of the material of a document as the window shows it, in its language: that
+ * of the library, also where the agent chose it in English in a German window, else the
+ * one that the document keeps; null where it has no material.
+ */
+export function shownMaterial(
+  document: Document,
+  library: readonly Material[],
+  locale: "en" | "de",
+): string | null {
+  const chosen = chosenMaterial(document, library, locale);
+  return chosen?.material?.name[locale] ?? chosen?.name ?? null;
+}
+
+/**
  * Whether the laser does the process of a new layer of a drawing for a machine: nothing
  * for the C1, whose blade, pens and ink do it, and only to cut and to score for the O1,
  * as for the jig that the X1 cuts for its board, as it prints what others engrave.

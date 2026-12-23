@@ -24,6 +24,7 @@ import {
   presetsOf,
   renamedPreset,
   restoredLibrary,
+  shownMaterial,
   surfaceFrom,
   withMaterial,
   withMaterialValues,
@@ -939,6 +940,18 @@ describe("the material of a drawing", () => {
       name: "Kork vom Markt",
       material: null,
     });
+  });
+
+  it("shows by its name in the language of the window, also where the agent chose it in English", () => {
+    const document = welcomeDocument();
+    const shown = (id: string, name: string) =>
+      shownMaterial({ ...document, material: { id, name } }, MATERIALS, "de");
+    assert.equal(
+      shown(PLYWOOD.id, "Birch plywood 3 mm"),
+      "Birkensperrholz 3 mm",
+    );
+    assert.equal(shown("own-cork", "Kork vom Markt"), "Kork vom Markt");
+    assert.equal(shownMaterial(document, MATERIALS, "de"), null);
   });
 
   it("is the one its layers say for a drawing of an older Promptline", () => {
