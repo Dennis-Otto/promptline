@@ -7,6 +7,32 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.50.0](https://github.com/Dennis-Otto/promptline/compare/v1.49.0...v1.50.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** link the pages that an answer names, and look straight at the model in 3D ([#738](https://github.com/Dennis-Otto/promptline/issues/738)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **check:** fix findings with a click, and find what still ruined workpieces ([#729](https://github.com/Dennis-Otto/promptline/issues/729)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **fonts:** take the fonts of collections, paste copied files, and start no device by a stray key ([#735](https://github.com/Dennis-Otto/promptline/issues/735)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **import:** take the blocks and true curves of a DXF, and fold boxes and envelopes that close ([#732](https://github.com/Dennis-Otto/promptline/issues/732)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **inspector:** take sums, cm and inches, and keep each part on its plate ([#730](https://github.com/Dennis-Otto/promptline/issues/730)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **phone:** measure what you tap, and never show a frozen video as live ([#734](https://github.com/Dennis-Otto/promptline/issues/734)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **product:** show the piece as the machine makes it, also of a material of your own ([#737](https://github.com/Dennis-Otto/promptline/issues/737)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **project:** open an earlier version of a project from the menu File ([#736](https://github.com/Dennis-Otto/promptline/issues/736)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+
+
+### Bug fixes
+
+* **canvas:** show in the material preview what the laser makes ([#724](https://github.com/Dennis-Otto/promptline/issues/724)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **chat:** give Claude Code the files of the chat by their folder ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **chat:** no wrong power on a layer of another process, and no argument unread ([#722](https://github.com/Dennis-Otto/promptline/issues/722)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **devices:** read SolidCraft's changes from the right project, and stop the X1's head under an open lid ([#721](https://github.com/Dennis-Otto/promptline/issues/721)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **document:** keep holes and labels off new shapes, and every number of a part in step ([#725](https://github.com/Dennis-Otto/promptline/issues/725)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **project:** lose no work to a second tab, a full disk or a late answer ([#728](https://github.com/Dennis-Otto/promptline/issues/728)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **window:** what you begin stays with its drawing, and with your last choice ([#731](https://github.com/Dennis-Otto/promptline/issues/731)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+* **xs:** make in xTool Studio what the canvas shows, and keep hidden objects hidden ([#726](https://github.com/Dennis-Otto/promptline/issues/726)) ([5fa6a4e](https://github.com/Dennis-Otto/promptline/commit/5fa6a4e1940b43253a6cc4d58b7e6ab5e7ef1568))
+
 ## [1.49.0](https://github.com/Dennis-Otto/promptline/compare/v1.48.0...v1.49.0) (2026-12-22)
 
 ### Features
