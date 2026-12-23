@@ -40,13 +40,18 @@ alertSheet.addEventListener("close", () => {
     alertTurns.answered();
   }
 });
-window.app.onAlert((alert) =>
-  alertTurns.ask(
-    alert,
-    (response) => window.app.answerAlert(alert.id, response),
-    true,
-  ),
-);
+// One that came just as the page began to listen comes twice, and is asked once.
+let newest = 0;
+window.app.onAlert((alert) => {
+  if (alert.id > newest) {
+    newest = alert.id;
+    alertTurns.ask(
+      alert,
+      (response) => window.app.answerAlert(alert.id, response),
+      true,
+    );
+  }
+});
 
 /**
  * A question of the page as an alert: what, why, and the button that does it beside

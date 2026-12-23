@@ -422,6 +422,7 @@ function fakePage(
   const windowListeners = new Map<string, Listener>();
   const pageListeners = new Map<string, Listener>();
   const answers = new Set<Listener>();
+  const listening = new Set<Listener>();
   const webContents = {
     isLoading: () => state.loading ?? false,
     isCrashed: () => state.crashed ?? false,
@@ -432,13 +433,20 @@ function fakePage(
   };
   const page = {
     isDestroyed: () => state.destroyed ?? false,
-    webContents,
+    get webContents() {
+      // As Electron has it, once the window is closed.
+      if (state.destroyed) {
+        throw new TypeError("Object has been destroyed");
+      }
+      return webContents;
+    },
     once: (event: string, listener: Listener) =>
       windowListeners.set(event, listener),
     removeListener: (event: string) => windowListeners.delete(event),
   } as unknown as Electron.BrowserWindow;
   const ipc = {
-    on: (_channel: string, listener: Listener) => answers.add(listener),
+    on: (channel: string, listener: Listener) =>
+      (channel === "alert-listens" ? listening : answers).add(listener),
     removeListener: (_channel: string, listener: Listener) =>
       answers.delete(listener),
   } as unknown as Pick<Electron.IpcMain, "on" | "removeListener">;
@@ -447,11 +455,18 @@ function fakePage(
       listener({ sender }, ...args);
     }
   };
+  /** The page of a sender says that it listens to the alerts now. */
+  const listens = (sender: unknown) => {
+    for (const listener of listening) {
+      listener({ sender });
+    }
+  };
   return {
     page,
     webContents,
     ipc,
     sent,
+    listens,
     answer,
     answers,
     windowListeners,
@@ -492,21 +507,47 @@ describe("the alerts in the page", () => {
     }
   });
 
+  it("come again to a page that listens only after the first", async () => {
+    const fake = fakePage();
+    const alert = pageAlerts(fake.ipc);
+    const asked = alert(fake.page, request);
+    // Another page of the app, such as that of a crystal, changes nothing.
+    fake.listens({});
+    assert.equal(fake.sent.length, 1);
+    fake.listens(fake.webContents);
+    assert.deepEqual(fake.sent, [
+      ["alert", { id: 1, ...request }],
+      ["alert", { id: 1, ...request }],
+    ]);
+    fake.answer(fake.webContents, 1, 0);
+    assert.equal(await asked, 0);
+    // Answered, it never comes again, as where the page loads anew after a crash.
+    fake.listens(fake.webContents);
+    assert.equal(fake.sent.length, 2);
+  });
+
   it("give null where the page can't answer, so that the system asks", async () => {
     for (const state of [{ destroyed: true }, { loading: true }]) {
       const fake = fakePage(state);
       assert.equal(await pageAlerts(fake.ipc)(fake.page, request), null);
       assert.equal(fake.sent.length, 0);
     }
-    for (const event of ["closed", "render-process-gone"]) {
-      const fake = fakePage();
-      const asked = pageAlerts(fake.ipc)(fake.page, request);
-      const listeners =
-        event === "closed" ? fake.windowListeners : fake.pageListeners;
-      listeners.get(event)?.();
-      assert.equal(await asked, null);
-      assert.equal(fake.answers.size, 0);
-    }
+    const fake = fakePage();
+    const asked = pageAlerts(fake.ipc)(fake.page, request);
+    fake.pageListeners.get("render-process-gone")?.();
+    assert.equal(await asked, null);
+    assert.equal(fake.answers.size, 0);
+    assert.equal(fake.windowListeners.size, 0);
+  });
+
+  it("take the window that the user closes over one for Cancel, without an error", async () => {
+    const state = { destroyed: false };
+    const fake = fakePage(state);
+    const asked = pageAlerts(fake.ipc)(fake.page, request);
+    state.destroyed = true;
+    fake.windowListeners.get("closed")?.();
+    assert.equal(await asked, request.cancelId);
+    assert.equal(fake.answers.size, 0);
   });
 });
 

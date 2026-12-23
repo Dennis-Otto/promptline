@@ -84,13 +84,25 @@ export function moveQuestion(
 /**
  * Alerts as sheets of the page: the window gets the alert on the channel "alert",
  * and its page answers on "alert-answer" with the number of the alert and of its
- * button. A window that closes or whose page is gone, now or before, answers null, so
- * that the message box of the system asks instead and nothing waits for ever.
+ * button. A window that the user closes over it answers Cancel, as nobody is there to ask
+ * any more; one whose page is gone, now or before, answers null, so that the message box of
+ * the system asks instead. Nothing waits for ever: an alert that comes while the page has
+ * loaded but doesn't listen yet, as that of a broken project that the app was started with,
+ * goes to it again once it says "alert-listens", where it was lost before.
  */
 export function pageAlerts(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
 ): Alert {
   let asked = 0;
+  /** The alerts without an answer, and the page of each. */
+  const open = new Map<number, { page: unknown; again: () => void }>();
+  ipc.on("alert-listens", (event) => {
+    for (const { page, again } of [...open.values()]) {
+      if (page === event.sender) {
+        again();
+      }
+    }
+  });
   return (window, request) =>
     new Promise((resolve) => {
       if (
@@ -104,9 +116,14 @@ export function pageAlerts(
       asked += 1;
       const id = asked;
       const finish = (response: number | null) => {
+        open.delete(id);
         ipc.removeListener("alert-answer", answer);
-        window.removeListener("closed", gone);
-        window.webContents.removeListener("render-process-gone", gone);
+        window.removeListener("closed", closed);
+        // A closed window has no page any more: to ask it for one is an error of the main
+        // process, which kept the app running unseen behind a box that said so.
+        if (!window.isDestroyed()) {
+          window.webContents.removeListener("render-process-gone", gone);
+        }
         resolve(response);
       };
       const answer = (
@@ -124,11 +141,15 @@ export function pageAlerts(
         finish(valid ? (response as number) : request.cancelId);
       };
       const gone = () => finish(null);
+      const closed = () => finish(request.cancelId);
       ipc.on("alert-answer", answer);
-      window.once("closed", gone);
+      window.once("closed", closed);
       window.webContents.once("render-process-gone", gone);
       const alert: AskedAlert = { id, ...request };
-      window.webContents.send("alert", alert);
+      const { webContents } = window;
+      const show = () => webContents.send("alert", alert);
+      open.set(id, { page: webContents, again: show });
+      show();
     });
 }
 
