@@ -1,4 +1,5 @@
 ---
+title: AI design app for the xTool X1, O1 and C1
 description: "Promptline: describe a part in the chat, and Claude Code or Codex draws it in millimetres, checks it for the xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio."
 hide:
   - navigation
