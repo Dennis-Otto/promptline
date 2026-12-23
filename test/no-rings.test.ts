@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 const SOURCE = path.join(import.meta.dirname, "..", "src");
 
 /** The folders whose files stand on each other in one direction alone. */
-const IN_ONE_DIRECTION = ["main/app", "main/mcp"];
+const IN_ONE_DIRECTION = ["main/app", "main/mcp", "renderer/window"];
 
 /** Whether an import names types alone, which the build leaves out. */
 const onlyTypes = (names: string) =>
@@ -66,4 +66,19 @@ describe("the imports of the parts", () => {
       assert.deepEqual(rings, []);
     });
   }
+
+  it("reach every part of the window, which the bundle leaves out otherwise", () => {
+    const reached = new Set(["renderer/index.ts"]);
+    for (const file of reached) {
+      for (const next of imports.get(file) ?? []) {
+        reached.add(next);
+      }
+    }
+    assert.deepEqual(
+      files.filter(
+        (file) => file.startsWith("renderer/window/") && !reached.has(file),
+      ),
+      [],
+    );
+  });
 });
