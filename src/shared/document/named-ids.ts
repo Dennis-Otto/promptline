@@ -65,3 +65,18 @@ export function goneIds(document: Document): ReadonlySet<Id> {
   known.set(document, gone);
   return gone;
 }
+
+/**
+ * The objects that name one of these beside them: what follows a side of it, keeps its
+ * middle, is pinned on it or runs along it, and loses that hold as it goes.
+ */
+export function namersOf(document: Document, ids: Iterable<Id>): Id[] {
+  const going = new Set(ids);
+  return [...naming(document.objects)].filter(
+    (id) =>
+      !going.has(id) &&
+      namedBy(document.objects[id] as DrawObject).some((name) =>
+        going.has(name),
+      ),
+  );
+}

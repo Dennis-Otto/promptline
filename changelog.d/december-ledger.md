@@ -23,3 +23,7 @@
 - The time of a picture engraved by dots, as the diode and the fiber laser do it, comes from its dots rather than from a speed that doesn't count there.
 - An assembly guide no longer lists a kerf comb or a material test as a part.
 - Iron-on templates in pure blue are called blue, not purple.
+- *Stop* ends an answer at once also while Claude Code changes its model. It could take ten seconds.
+- Where the settings name a Claude Code that is gone, Promptline takes the one that it finds, such as the one that you just installed.
+- The chat names the objects that kept to one that it removes, such as a hole that followed its side, so that none stays behind unseen.
+- Applying a new kerf to the design names the inlays that keep their old one.

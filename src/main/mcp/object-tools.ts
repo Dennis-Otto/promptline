@@ -22,6 +22,7 @@ import {
   newId,
   type Style,
 } from "../../shared/document/model.ts";
+import { namersOf } from "../../shared/document/named-ids.ts";
 import {
   apply,
   applyAll,
@@ -45,7 +46,7 @@ import { bringSlotsEdit } from "../../shared/document/slots-to-board.ts";
 import { layoutOf, sizeForCaps } from "../../shared/document/text.ts";
 import { buildThickness } from "../solidcraft/build.ts";
 import { libraryOf } from "./material-help.ts";
-import { listedIds } from "./reading.ts";
+import { LISTED_IDS, listedIds } from "./reading.ts";
 import {
   capHeight,
   gradientOf,
@@ -962,7 +963,7 @@ export const OBJECT_TOOLS: readonly Tool[] = [
     name: "remove_objects",
     title: "Remove objects",
     description:
-      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back. Locked ones are refused.",
+      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back. Locked ones are refused. Returns their ids, and letGo: the objects that stay and kept to one of them, such as a hole that followed its side, a label in its middle or a text along it, which nothing holds now; move them, tie them anew, or remove them too.",
     input: { ids: z.array(z.string()).min(1).describe(GROUPED) },
     readOnly: false,
     run: (workspace, { ids }) => {
@@ -970,6 +971,7 @@ export const OBJECT_TOOLS: readonly Tool[] = [
       const named = ids.map((ref) => namedOf(document, ref, { layers: true }));
       const found = [...new Set(named.flatMap((each) => each.ids))];
       noLocked(document, found);
+      const letGo = namersOf(document, found);
       // A group that holds nothing then goes as well, and one named that held nothing.
       const hollow = named.flatMap((each) =>
         each.kind === "group" && each.ids.length === 0 ? [each.id] : [],
@@ -980,7 +982,10 @@ export const OBJECT_TOOLS: readonly Tool[] = [
           (id): Operation => ({ type: "remove-group", id }),
         ),
       ]);
-      return listedIds("removed", found);
+      return {
+        ...listedIds("removed", found),
+        ...(letGo.length > 0 ? { letGo: letGo.slice(0, LISTED_IDS) } : {}),
+      };
     },
   }),
 ];

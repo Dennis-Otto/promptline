@@ -52,13 +52,14 @@ export interface KerfChange {
 
 /**
  * A part of the design that keeps its kerf: its paths were changed since its numbers
- * drew them (changed), or its numbers don't take the new kerf (refused), with why.
+ * drew them (changed), its numbers don't take the new kerf (refused), or it is the pocket
+ * of an inlay, which keeps no numbers to draw it from (inlay), with why.
  */
 export interface KerfLeft {
-  readonly kind: Exclude<KerfKind, "layer">;
+  readonly kind: Exclude<KerfKind, "layer"> | "inlay";
   readonly id: string;
   readonly name: string;
-  readonly reason: "changed" | "refused";
+  readonly reason: "changed" | "refused" | "inlay";
   readonly why: string;
 }
 
@@ -197,6 +198,20 @@ export function kerfPlan(document: Document, given: number | KerfOf): KerfPlan {
         const refusal = mechanismRefusal(m);
         return refusal ?? { patch: { mechanism: m }, paths: kitPaths(m) };
       });
+    } else if (group.inlay?.part === "pocket" && group.inlay.kerf > 0) {
+      const pocket = Object.values(document.objects).find(
+        (object) => object.group === group.id,
+      );
+      const kerf = pocket ? kerfOf(layerOf.get(pocket.id) as Layer) : null;
+      if (kerf !== null && kerf !== group.inlay.kerf) {
+        left.push({
+          kind: "inlay",
+          id: group.id,
+          name: group.name,
+          reason: "inlay",
+          why: `its outline makes up for ${group.inlay.kerf} mm and keeps no numbers to draw it from again; make the inlay anew with the kerf of now where its insert has to fit`,
+        });
+      }
     }
   }
   // The layers of a test or of an inlay keep theirs: a kerf test is cut without one,
