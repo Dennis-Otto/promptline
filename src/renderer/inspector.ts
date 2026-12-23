@@ -226,6 +226,7 @@ import { formulaRefusal } from "./formula-refusals.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { boxWords, shownName } from "./object-name.ts";
 import { type PassStack, passStackHtml, passStackOf } from "./pass-stack.ts";
 import { priceHtml } from "./price-view.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
@@ -243,6 +244,8 @@ import {
   type TransformPath,
   transformEdit,
 } from "./tools/transform.ts";
+import { workOf } from "./tools/work.ts";
+import { type WorkRow, workRow, workRowHtml } from "./work-row.ts";
 
 /** The fields of the inspector, by what they change. */
 export const FIELD_KEYS = [
@@ -505,6 +508,8 @@ export interface Inspection {
   };
   readonly title: string;
   readonly detail: string;
+  /** What the machine does with the selection, the first row, which changes it. */
+  readonly work?: WorkRow;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
   /**
@@ -527,6 +532,8 @@ export interface Inspection {
   readonly warning?:
     | { readonly text: string }
     | { readonly text: string; readonly act: string; readonly label: string };
+  /** The list of the materials as options, which the artboard chooses from as the layers do. */
+  readonly materials?: string;
   /** The font of a text, which its button shows and its list changes. */
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
@@ -576,6 +583,8 @@ export interface Inspection {
   readonly dimensioned?: boolean;
   /** The price of the job, with nothing selected, as the window reckons it from the settings. */
   readonly price?: Price;
+  /** The currency of the price, as the settings name it; EUR without one. */
+  readonly currency?: string;
   /** What the one object follows, as the inspector says it, or null for none yet. */
   readonly follow?: {
     readonly label: string | null;
@@ -1374,9 +1383,12 @@ export function inspect(
     ? { ...plain, corners, ...(joinable(document, ids) ? { join: true } : {}) }
     : plain;
   const placed = thicknessField(document, ids, locale);
-  const inspection = placed
-    ? { ...pathed, fields: [...pathed.fields, placed] }
-    : pathed;
+  const work = workOf(document, ids);
+  const inspection = {
+    ...pathed,
+    ...(work ? { work: workRow(document, work, locale) } : {}),
+    ...(placed ? { fields: [...pathed.fields, placed] } : {}),
+  };
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a
   // better order: not while the inspector is hidden, which reckons them as it shows.
   // The lengths it reckons all the same: they keep the length of each path, which a
@@ -1404,7 +1416,8 @@ export function inspect(
       ? { ...inspection, cutOrder: true }
       : inspection;
   const cutting =
-    document.artboard.machine === "c1" && inspection.contour !== undefined
+    machineOf(document.artboard)?.id === "c1" &&
+    inspection.contour !== undefined
       ? { ...ordered, cutter: true }
       : ordered;
   // Shapes that make the pockets of a base plate and the inserts that fill them.
@@ -2318,7 +2331,7 @@ function inspectPlain(
       : [];
     return {
       kind: "image",
-      title: object.name,
+      title: shownName(object, text),
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation, ...engraving],
       ...(raster ? { adjust: adjustOf(raster) } : {}),
@@ -2431,7 +2444,7 @@ function inspectPlain(
   }
   return {
     kind: object.kind === "text" ? "text" : "shape",
-    title: object.name,
+    title: shownName(object, text),
     detail: text(generator ? `kind.${generator.type}` : `kind.${object.kind}`),
     fields: [
       ...shapeFields,
@@ -2611,6 +2624,10 @@ export function inspectorHtml(
   // a checkbox where it qualifies the action before it; a picture chooses how it is
   // engraved with one pop-up button.
   const actions = inspection.actions ?? [];
+  // The machines are a list, whose names stay whole; the buttons beside it change the sheet.
+  const machines = actions.filter((each) =>
+    /^(?:plate-)?machine:/.test(each.act),
+  );
   const withIcons = actions.filter((each) => each.icon && !each.labelled);
   const engraving = actions.filter(
     (each) =>
@@ -2624,7 +2641,8 @@ export function inspectorHtml(
     if (
       withIcons.includes(action) ||
       engraving.includes(action) ||
-      toggles.includes(action)
+      toggles.includes(action) ||
+      machines.includes(action)
     ) {
       return [];
     }
@@ -2678,6 +2696,25 @@ export function inspectorHtml(
           .join("")}</select></label>` +
         (toggles.length > 0
           ? `<div class="actions">${toggles.map(actionHtml).join("")}</div>`
+          : "") +
+        "</div>"
+      : "";
+  const machineRow =
+    machines.length > 0
+      ? '<div class="sheet-rows">' +
+        `<label class="field field-select"><span class="label">${escapeHtml(text("inspector.machine"))}</span><select name="machine">` +
+        (machines.some((each) => each.pressed)
+          ? ""
+          : `<option value="" selected disabled>${escapeHtml(text("inspector.ownSize"))}</option>`) +
+        machines
+          .map(
+            (each) =>
+              `<option value="${escapeHtml(each.act)}" data-act="${escapeHtml(each.act)}" title="${escapeHtml(each.hint as string)}"${each.pressed ? " selected" : ""}>${escapeHtml(each.label)}</option>`,
+          )
+          .join("") +
+        "</select></label>" +
+        (inspection.materials
+          ? `<label class="field field-select"><span class="label">${escapeHtml(text("inspector.material"))}</span><select name="sheet-material" data-picker title="${escapeHtml(text("layers.materialHint"))}">${inspection.materials}</select></label>`
           : "") +
         "</div>"
       : "";
@@ -2902,11 +2939,13 @@ export function inspectorHtml(
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
+    (inspection.work ? workRowHtml(inspection.work, locale) : "") +
     (inspection.font === undefined
       ? ""
       : `<div class="font-choice"><button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
+    machineRow +
     `<form class="fields">${fields}</form>` +
     ppi +
     warning +
@@ -2919,7 +2958,10 @@ export function inspectorHtml(
       : "") +
     `${engraveRow}${align}${icons}${row}${moreArea}` +
     (inspection.helper === undefined
-      ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
+      ? lengths +
+        (inspection.price
+          ? priceHtml(inspection.price, locale, inspection.currency)
+          : "")
       : "") +
     `${constraintList(inspection, text)}${hint}${parameters}`
   );
@@ -3350,7 +3392,7 @@ export function boxActionEdit(
   if (boxRefusal(changed)) {
     return textOf(locale)("refused.box");
   }
-  return boxRebuild(document, group, changed);
+  return boxRebuild(document, group, changed, boxWords(locale));
 }
 
 /** The step of a button of the inspector, by what it does; null where nothing changes. */
@@ -3673,7 +3715,7 @@ export function fieldEdit(
     if (!changed || boxRefusal(changed)) {
       return text("refused.box");
     }
-    return boxRebuild(document, group, changed);
+    return boxRebuild(document, group, changed, boxWords(locale));
   }
   // The numbers of a folding box, card or envelope, whose outline and folds they draw again.
   if (Object.hasOwn(FOLDING_KEYS, key)) {

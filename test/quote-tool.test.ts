@@ -168,6 +168,9 @@ describe("the quote for the chat", () => {
 
   it("reckons each plate, a piece and the totals of one and of the count, in the currency", async () => {
     const { call } = workspace({ quoteRates: () => RATES });
+    // The estimate names the currency of the same settings.
+    const estimate = (await call("estimate_price")) as { currency: string };
+    assert.equal(estimate.currency, RATES.currency);
     await call("update_material", {
       id: "plywood-3",
       price: { per: "sheet", amount: 6, width: 300, height: 300 },

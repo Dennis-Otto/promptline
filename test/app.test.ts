@@ -184,6 +184,9 @@ function fakeElectron(
         this.contentsListeners.set(event, listener),
       removeListener: (event: string) => this.contentsListeners.delete(event),
       setWindowOpenHandler: () => {},
+      setZoomFactor: (factor: number) => {
+        this.scaled.push(factor);
+      },
       isLoading: () => this.loading,
       isCrashed: () => this.crashed,
       getURL: () => this.url ?? "",
@@ -225,11 +228,20 @@ function fakeElectron(
     getNormalBounds() {
       return { x: 10, y: 20, width: 1000, height: 700 };
     }
+    bounds = { x: 10, y: 20, width: 1000, height: 700 };
     getBounds() {
-      return { x: 10, y: 20, width: 1000, height: 700 };
+      return this.bounds;
     }
     getParentWindow() {
       return null;
+    }
+    /** What the window was told of the size of its words: the title bar, or the buttons of macOS. */
+    scaled: unknown[] = [];
+    setTitleBarOverlay(options: unknown) {
+      this.scaled.push(options);
+    }
+    setWindowButtonPosition(place: unknown) {
+      this.scaled.push(place);
     }
     setContentSize(width: number, height: number) {
       this.size = [width, height];
@@ -4122,11 +4134,39 @@ describe("the chat of the app", () => {
     fake.handlers.get("set-settings")?.(
       ...([{}, { startMachine: "c1" }] as never[]),
     );
-    assert.deepEqual(document().artboard, { width: 304.8, height: 304.8 });
+    assert.deepEqual(document().artboard, {
+      width: 304.8,
+      height: 304.8,
+      machine: "c1",
+    });
     fake.handlers.get("set-settings")?.(
       ...([{}, { startMachine: "x1" }] as never[]),
     );
-    assert.deepEqual(document().artboard, { width: 615, height: 320 });
+    assert.deepEqual(document().artboard, {
+      width: 615,
+      height: 320,
+      machine: "x1",
+    });
+    // The words and the buttons as large as the settings say, under the title bar of the
+    // system, whose menu opens where its button is then.
+    const [window] = fake.windows;
+    assert.ok(window);
+    (window.contentsListeners.get("dom-ready") as () => void)();
+    assert.deepEqual(window.scaled.slice(-2), [1, { height: 52 }]);
+    // A small window takes only as much as leaves its page the room of the smallest one.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { uiScale: "125" }] as never[]),
+    );
+    assert.deepEqual(window.scaled.slice(-2), [1000 / 900, { height: 58 }]);
+    window.bounds = { x: 10, y: 20, width: 1600, height: 1000 };
+    (window.listeners.get("resize") as () => void)();
+    assert.deepEqual(window.scaled.slice(-2), [1.25, { height: 65 }]);
+    fake.handlers.get("file-menu")?.(...([{}, 12, 8] as never[]));
+    const [place] = fake.menus.at(-1)?.popups ?? [];
+    assert.deepEqual(
+      [(place as { x: number })?.x, (place as { y: number })?.y],
+      [15, 10],
+    );
     // Without a way to start them, neither is there.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);
@@ -7126,6 +7166,16 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Prepare an Order…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
+    // On macOS the buttons of the window keep their place in a larger title bar; words of
+    // their own size stay as they are, however the window goes.
+    const own = mac.windows[0];
+    assert.ok(own);
+    const told = own.scaled.length;
+    (own.listeners.get("resize") as () => void)();
+    assert.equal(own.scaled.length, told);
+    own.bounds = { x: 0, y: 0, width: 1920, height: 1200 };
+    mac.handlers.get("set-settings")?.(...([{}, { uiScale: 150 }] as never[]));
+    assert.deepEqual(mac.windows[0]?.scaled.slice(-2), [1.5, { x: 27, y: 27 }]);
     // Phone… opens the sheet of the phone.
     bar.template[1]?.submenu
       ?.find((item) => item.label === "Phone…")
@@ -7181,6 +7231,13 @@ describe("the project of the app", () => {
     for (const item of items) {
       item.click?.();
     }
+    // The page asks for the file of an import itself, and selects what came in.
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "import",
+      ),
+    );
     // The sheet of the devices, the settings and the shortcuts open in the window of the
     // button; the updates in every window.
     assert.ok(

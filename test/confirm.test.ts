@@ -143,6 +143,11 @@ describe("the window of a question", () => {
       confirmBounds({ x: 100, y: 50, width: 1200, height: 800 }),
       { x: 480, y: 217, width: CONFIRM_WIDTH, height: 200 },
     );
+    // As large as the words of the window under it.
+    assert.deepEqual(
+      confirmBounds({ x: 100, y: 50, width: 1200, height: 800 }, 1.5),
+      { x: 370, y: 167, width: 660, height: 300 },
+    );
     // Over a low window, at its top.
     assert.deepEqual(confirmBounds({ x: 0, y: 30, width: 400, height: 240 }), {
       x: -20,

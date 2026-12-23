@@ -458,6 +458,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Take the laser of (.+) away$/, (a) => `Laserwerte von ${a} entfernen`],
   [/^Set the process of (.+) to none$/, (a) => `Prozess von ${a} entfernen`],
   [
+    /^Set the process of (\d+) Objekte to (cut|score|engrave|engrave in raster|print and cut)$/,
+    (a, b) => `Prozess von ${a} Objekten auf ${PROCESSES[b]} setzen`,
+  ],
+  [
     /^Set the process of (.+) to (cut|score|engrave|engrave in raster|print and cut)$/,
     (a, b) => `Prozess von ${a} auf ${PROCESSES[b]} setzen`,
   ],

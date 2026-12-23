@@ -8646,41 +8646,49 @@ export const TOOLS: readonly Tool[] = [
     name: "estimate_price",
     title: "Estimate the price of the job",
     description:
-      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts of each plate, a back made of its front's (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total, in €, for the quantity.",
+      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts of each plate, a back made of its front's (its price per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total for the quantity, all in the currency of the settings, which it names.",
     input: {
       quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
       hourlyRate: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per hour of the machine"),
-      setupCost: z.number().min(0).optional().describe("€ per order"),
+        .describe("The price of an hour of the machine"),
+      setupCost: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("The price of the setup of an order"),
       materialPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per m² of material"),
+        .describe("The price of a m² of material"),
       margin: z.number().min(0).optional().describe("The markup in percent"),
       colorInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of colour ink of the O1, of 125 ml"),
+        .describe("The price of a bottle of colour ink of the O1, of 125 ml"),
       whiteInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of rigid white ink of the O1, of 290 ml"),
+        .describe(
+          "The price of a bottle of rigid white ink of the O1, of 290 ml",
+        ),
       flexibleWhiteInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of flexible white ink of the O1, of 290 ml"),
+        .describe(
+          "The price of a bottle of flexible white ink of the O1, of 290 ml",
+        ),
       varnishInkPrice: z
         .number()
         .min(0)
         .optional()
-        .describe("€ per bottle of varnish of the O1, of 125 ml"),
+        .describe("The price of a bottle of varnish of the O1, of 125 ml"),
     },
     readOnly: true,
     run: async (workspace, { quantity, ...given }) => {
@@ -8711,6 +8719,7 @@ export const TOOLS: readonly Tool[] = [
       const cents = (value: number) => Math.round(value * 100) / 100;
       return {
         quantity: price.quantity,
+        currency: (workspace.quoteRates?.() ?? DEFAULT_SETTINGS).currency,
         rates,
         areaMm2: Math.round(price.area),
         seconds: Math.round(price.seconds),

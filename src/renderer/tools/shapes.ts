@@ -14,6 +14,7 @@ import {
   type Document,
   type DrawObject,
   newId,
+  openCutLayer,
   topOpenLayer,
 } from "../../shared/document/model.ts";
 import type { Operation } from "../../shared/document/operations.ts";
@@ -155,14 +156,16 @@ const DRAWN: Partial<Record<Generator["type"], string>> = {
 /**
  * The step that puts a parametric shape or part where the pointer is, on the top
  * layer that isn't locked, which the inspector then changes; null without an open
- * layer. A hinge and the parts of the workshop are cut, whatever their layer does.
+ * layer. A hinge and the parts of the workshop are cut: they go onto the layer that
+ * cuts, and without one are cut all the same, whatever their layer does.
  */
 export function generatedEdit(
   document: Document,
   type: "polygon" | "star" | "hinge" | Part["type"],
   at: readonly [number, number],
 ): Edit | null {
-  const layer = topOpenLayer(document);
+  const cuts = type !== "polygon" && type !== "star";
+  const layer = cuts ? openCutLayer(document) : topOpenLayer(document);
   if (!layer) {
     return null;
   }
@@ -182,11 +185,7 @@ export function generatedEdit(
               bridge: 3,
               spacing: 2,
             } as const);
-  const cuts = type !== "polygon" && type !== "star";
-  const id = newId(
-    document,
-    type === "polygon" || type === "star" ? type : "path",
-  );
+  const id = newId(document, cuts ? "path" : type);
   return {
     label: `Draw a ${DRAWN[type] ?? type}`,
     operations: [

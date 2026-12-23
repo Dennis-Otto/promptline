@@ -35,6 +35,7 @@ describe("the checks of the settings", () => {
       mcpPort: "50000",
       checkForUpdates: false,
       sidebarWidth: "480",
+      uiScale: "125",
       hourlyRate: 45,
       setupCost: "7,5",
       materialPrice: 30,
@@ -95,6 +96,7 @@ describe("the checks of the settings", () => {
       mcpPort: 50000,
       checkForUpdates: false,
       sidebarWidth: 480,
+      uiScale: 125,
       hourlyRate: 45,
       setupCost: 7.5,
       materialPrice: 30,
@@ -166,6 +168,7 @@ describe("the checks of the settings", () => {
       mcpPort: 80.5,
       checkForUpdates: 1,
       sidebarWidth: 100,
+      uiScale: 130,
       snapping: true,
       chatEffort: "max",
     });
@@ -183,6 +186,7 @@ describe("the checks of the settings", () => {
       "mcpPort",
       "checkForUpdates",
       "sidebarWidth",
+      "uiScale",
       "chatEffort",
     ]);
     for (const width of [2000, 400.5, "wide", null]) {

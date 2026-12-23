@@ -98,7 +98,7 @@ A picture that the picture model made keeps 500 pixels per inch by itself, so th
 
 ## Pictures from a prompt
 
-Ask the chat for a picture, such as *a fox in the style of a woodcut*, and the picture model makes it in the background, in a minute or two, while the chat goes on. The list under the chat chooses who makes it:
+Ask the chat for a picture, such as *a fox in the style of a woodcut*, and the picture model makes it in the background, in a minute or two, while the chat goes on. The button under the field of the chat says how pictures come, and opens who makes them:
 
 | Choice | What it needs | Cost |
 | --- | --- | --- |
@@ -135,8 +135,8 @@ The prices are those of the pages of the providers on 20 December 2026; a provid
 
 ### Style, format and background
 
-- **Styles for the laser.** *Picture style for the laser* under the chat offers line drawing, woodcut, stipple, high-contrast grey, relief and photo for engraving. Each tells the picture model what your material and your laser module need.
-- **One style for the project.** The first picture that you choose becomes the style of the project, so that all sides of a box look alike. Turn it off or remove it under the chat, or take another with *As style of the project*.
+- **Styles for the laser.** *Style* behind the button under the chat offers line drawing, woodcut, stipple, high-contrast grey, relief and photo for engraving. Each tells the picture model what your material and your laser module need.
+- **One style for the project.** The first picture that you choose becomes the style of the project, so that all sides of a box look alike. Turn it off or remove it behind the button under the chat, or take another with *As style of the project*.
 - **The format.** Landscape, portrait or square, by the place that the picture is for.
 - ***Without background*** asks for the motif alone on a clear background, for stickers and engravings.
 

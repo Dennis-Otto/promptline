@@ -750,61 +750,91 @@
             <i data-lucide="square"></i>
           </button>
         </form>
-        <!-- The model that chats and the one that makes pictures, under the field, which change at any time. -->
-        <div class="chat-models">
-          <select
-            id="chat-model"
-            aria-label="Chat model"
-            title="Chat model"
-            data-i18n-label="chat.model"
-            data-i18n-title="chat.model"
-          ></select>
-          <select
-            id="chat-effort"
-            aria-label="Pace of the chat: how long the model thinks before each step"
-            title="Pace of the chat: how long the model thinks before each step"
-            data-i18n-label="chat.effort"
-            data-i18n-title="chat.effort"
-          ></select>
-          <select
-            id="picture-model"
-            aria-label="Picture model"
-            title="Picture model"
-            data-i18n-label="chat.pictureModel"
-            data-i18n-title="chat.pictureModel"
-          ></select>
+        <!-- One button under the field says who chats, how long it thinks and how new
+             pictures come; it opens all of that to change it at any time. -->
+        <button
+          type="button"
+          id="chat-options-open"
+          class="chat-options-open"
+          popovertarget="chat-options"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          title="Who answers in the chat, and how it makes pictures"
+          data-i18n-title="chat.optionsHint"
+        >
+          <span class="chat-options-chat"></span>
+          <i data-lucide="image"></i><span class="chat-options-pictures"></span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div
+          id="chat-options"
+          class="chat-models glass"
+          popover
+          role="dialog"
+          aria-label="Chat and pictures"
+          data-i18n-label="chat.options"
+        >
+          <h3 class="chat-options-title" data-i18n="chat.optionsChat">Chat</h3>
+          <label class="chat-option" for="chat-model"
+            ><span class="chat-option-name" data-i18n="chat.optionsModel">Model</span
+            ><select
+              id="chat-model"
+              title="Chat model"
+              data-i18n-title="chat.model"
+            ></select
+          ></label>
+          <label class="chat-option" for="chat-effort"
+            ><span class="chat-option-name" data-i18n="chat.optionsPace">Pace</span
+            ><select
+              id="chat-effort"
+              title="Pace of the chat: how long the model thinks before each step"
+              data-i18n-title="chat.effort"
+            ></select
+          ></label>
+          <h3 class="chat-options-title" data-i18n="chat.optionsPictures">Pictures</h3>
+          <label class="chat-option" for="picture-model"
+            ><span class="chat-option-name" data-i18n="chat.optionsModel">Model</span
+            ><select
+              id="picture-model"
+              title="Picture model"
+              data-i18n-title="chat.pictureModel"
+            ></select
+          ></label>
           <!-- How new pictures come: a style for the laser, with or without background, and the style of the project. -->
-          <select
-            id="picture-style"
-            aria-label="Picture style for the laser"
-            title="Picture style for the laser"
-            data-i18n-label="chat.pictureStyle"
-            data-i18n-title="chat.pictureStyle"
-          ></select>
-          <button
-            type="button"
-            id="picture-clear"
-            class="chat-toggle"
-            aria-pressed="false"
-            title="New pictures come as a motif alone with a clear background, for stickers and engravings"
-            data-i18n="chat.pictureClear"
-            data-i18n-title="chat.pictureClearHint"
-          >
-            Without background
-          </button>
-          <button
-            type="button"
-            id="style-reference"
-            class="style-reference"
-            aria-label="Style of the project"
-            title="Style of the project"
-            data-i18n-label="chat.styleReference"
-            data-i18n-title="chat.styleReference"
-            aria-expanded="false"
-            hidden
-          >
-            <img class="style-reference-picture" alt="" />
-          </button>
+          <label class="chat-option" for="picture-style"
+            ><span class="chat-option-name" data-i18n="chat.optionsStyle">Style</span
+            ><select
+              id="picture-style"
+              title="Picture style for the laser"
+              data-i18n-title="chat.pictureStyle"
+            ></select
+          ></label>
+          <div class="chat-option chat-option-more">
+            <button
+              type="button"
+              id="picture-clear"
+              class="chat-toggle"
+              aria-pressed="false"
+              title="New pictures come as a motif alone with a clear background, for stickers and engravings"
+              data-i18n="chat.pictureClear"
+              data-i18n-title="chat.pictureClearHint"
+            >
+              Without background
+            </button>
+            <button
+              type="button"
+              id="style-reference"
+              class="style-reference"
+              aria-label="Style of the project"
+              title="Style of the project"
+              data-i18n-label="chat.styleReference"
+              data-i18n-title="chat.styleReference"
+              aria-expanded="false"
+              hidden
+            >
+              <img class="style-reference-picture" alt="" />
+            </button>
+          </div>
           <div id="style-menu" class="style-menu glass" popover></div>
         </div>
         <!-- What is left of the limits of the plan of the agent chosen, as it told them last. -->
@@ -1599,6 +1629,25 @@
         </button>
       </header>
       <div class="settings-body">
+        <!-- A field that finds a setting by its words, and the groups, each a way to its place. -->
+        <nav
+          class="settings-nav"
+          aria-label="Groups of settings"
+          data-i18n-label="settings.groups"
+        >
+          <input
+            type="search"
+            class="settings-find"
+            placeholder="Find a setting"
+            aria-label="Find a setting"
+            data-i18n-placeholder="settings.find"
+            data-i18n-label="settings.find"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <ul></ul>
+        </nav>
+        <div class="settings-groups">
         <form id="settings-form" method="dialog"></form>
         <section
           id="provider-keys"
@@ -1613,6 +1662,10 @@
         <button type="button" class="open-setup" data-open-setup data-i18n="setup.again">
           Setup of the first start…
         </button>
+        <p class="hint settings-none" role="status" data-i18n="settings.none" hidden>
+          No setting has these words.
+        </p>
+        </div>
       </div>
     </dialog>
   </body>

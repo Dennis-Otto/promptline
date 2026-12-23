@@ -9,6 +9,7 @@
  */
 
 import { RASTER_MODES } from "../shared/document/dither.ts";
+import { PROCESSES } from "../shared/document/model.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 
@@ -464,6 +465,17 @@ export const COMMANDS: readonly Command[] = [
   }),
   act("crop", "inspector.crop", "picture", { words: "words.crop" }),
   // For the laser.
+  // What the machine does with the selection, and where its values come from.
+  ...PROCESSES.map((process) =>
+    act(`work:${process}`, "command.work", "laser", {
+      of: process === "none" ? "work.nothing" : `process.${process}`,
+      words: "words.work",
+    }),
+  ),
+  act("work:layer", "command.workLayer", "laser", {
+    words: "words.workValues",
+  }),
+  act("work:material", "job.choose", "laser", { words: "words.workValues" }),
   act("helper", "helper.toggle", "laser", { words: "words.helper" }),
   act("reserved", "reserve.toggle", "laser", { words: "words.reserved" }),
   menu("keep-holders", "menu.keepHolders", "laser", {

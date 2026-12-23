@@ -922,7 +922,7 @@ describe("the sheet of a sticker sheet", () => {
     );
     assert.match(html, /data-act="sticker-sheet"[^>]*>Stickerbogen …</);
     assert.match(html, /data-act="peel-tabs"[^>]*>Abziehlasche hinzufügen</);
-    const laser = { ...document, artboard: { width: 304.8, height: 304.8 } };
+    const laser = { ...document, artboard: { width: 615, height: 320 } };
     assert.doesNotMatch(
       inspectorHtml(inspect(laser, ["Kontur"], bounds)),
       /sticker-sheet/,
@@ -942,7 +942,7 @@ describe("the cut mode of a layer", () => {
       rows,
       /<option value="" selected>Material<\/option><option value="kiss">Halbschnitt<\/option><option value="through">Durchschnitt<\/option>/,
     );
-    const laser = { ...document, artboard: { width: 304.8, height: 304.8 } };
+    const laser = { ...document, artboard: { width: 615, height: 320 } };
     assert.doesNotMatch(layerRows(laser), /cut-mode/);
     assert.match(layerRows(laser), /data-act="kerf"/);
     const kiss = layerPatchEdit(document, "cut", { cutMode: "kiss" });

@@ -62,6 +62,8 @@ const EXAMPLES: Readonly<Record<string, string>> = {
   "Add a ${type}": "Add a gear",
   "Add the ${KIND_NAMES[code.type]} of ${summary}": "Add the barcode of 12",
   "Align ${how}": "Align left",
+  "Set the process of ${what} to ${PROCESS_WORDS[process]}":
+    "Set the process of Lid to cut",
   "Distribute ${how}ly": "Distribute horizontally",
   "Draw a ${DRAWN[type] ?? type}": "Draw a gear",
   "Keep a side ${constraint.kind}": "Keep a side vertical",
@@ -245,6 +247,10 @@ describe("the names of the steps in German", () => {
       [
         "Set the process of Gravur to cut",
         "Prozess von Gravur auf Schneiden setzen",
+      ],
+      [
+        "Set the process of 3 objects to cut",
+        "Prozess von 3 Objekten auf Schneiden setzen",
       ],
       [
         "Set the process of Gravur to engrave",
