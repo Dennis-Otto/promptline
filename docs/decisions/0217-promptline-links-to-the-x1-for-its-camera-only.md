@@ -1,6 +1,6 @@
 # Promptline links to the X1 for its camera, never for its jobs
 
-- Status: accepted
+- Status: accepted; its "nothing that moves the head" changed by [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md) and [0253](0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md)
 - Date: 2026-12-05
 
 ## Context

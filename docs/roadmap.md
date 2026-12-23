@@ -82,12 +82,22 @@ Released on 20 and 21 December 2026:
 - Short, clear requests about a picture that run at once, without the agent.
 - Pictures by Nano Banana of Google or through OpenRouter, with their price and a budget of the month.
 
+## Versions 1.47 to 1.50: kits from a sentence
+
+Released on 22 and 23 December 2026:
+
+- Assembly guides that check each step against the 3D model, say what to hold, map the plates and have chapters.
+- A piece of boards from a sentence, and a 3D model that comes apart into flat parts, their joints made for the sheet at hand.
+- Parts of several thicknesses in one kit.
+- Research on the web, with the plans and pictures of the pages.
+- Round cups on the X1 with its rotary attachment, and a guided test of your own devices.
+- Earlier versions of a project, a check that fixes findings with a click, and the blocks of a DXF.
+
 ## Next
 
 The next release holds what is merged already, as its [release pull request](https://github.com/Dennis-Otto/promptline/pulls?q=is%3Apr+is%3Aopen+label%3A%22autorelease%3A+pending%22) lists it. After that come first:
 
 - The tests of what is still marked *Experimental* on a real X1, O1 and C1, with [the guide *Test My Devices…*](xtool-devices.md#a-checklist-for-the-first-tests): the red dot, the detail photo, the scans started from Promptline, print passes, alignment marks, a cup on the rotary attachment of the X1 and the tools of the C1.
-- Assembly guides that check each of their steps against the 3D model.
 
 ## Later
 

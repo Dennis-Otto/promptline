@@ -10,7 +10,7 @@ A design in Promptline keeps its relations, not only its numbers, so that "make 
 
 The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. In the inspector, the place, the size, the corners and the stroke of an object and the numbers of a [parametric shape](#parametric-shapes-and-parts) take a formula that starts with `=`, such as `=width/2 - kerf`. Every other number takes a sum without parameters, such as `90/2`, and keeps what it makes.
 
-A formula has `+ - * / ^`, brackets, `pi`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan`, in degrees, and `min` and `max`, whose values a semicolon parts, as a comma writes a decimal number: `max(10; width/2)`.
+A formula has `+ - * / ^`, brackets, `pi`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan`, in degrees, and `min` and `max`, whose values a semicolon parts, as a comma writes a decimal number: `max(10; width/2)`. A minus sign at the front goes with its number before a power, so `-2^2` is 4; write `0-2^2` for −4.
 
 The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop. So is a value that a field can't take, such as a width of 0 mm, also where a parameter would make one: the message names the object, and nothing changes.
 

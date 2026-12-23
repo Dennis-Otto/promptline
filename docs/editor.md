@@ -34,7 +34,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 - **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
 - **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. A number can be a sum, such as `90/2 + 5`, and a length one of cm or inches, such as `9 cm` or `3/8 in`. The place, the size, the corners and the stroke of an object, and the numbers of a [parametric shape](parametric.md#parametric-shapes-and-parts), also take a [formula](parametric.md) that starts with `=` and follows its parameters. A value that a field can't take stays there in red, and the line below it says why. Of several objects, the inspector changes the fill, the stroke and its width at once, and says *Mixed* where they differ.
 - **Nudge** with the arrow keys, 1 mm a press and 10 mm with Shift, unless you change it in the settings.
-- **Alike.** *Select Same Colors* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
+- **Alike.** *Select Same Colours* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
 
 ## Draw
 

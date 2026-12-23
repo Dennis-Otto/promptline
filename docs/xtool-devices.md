@@ -6,11 +6,35 @@ description: "How Promptline reaches the X1, the O1 and the C1 of xTool: what it
 
 Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisions/0031-promptline-complements-xtool-studio.md) says. From the devices themselves, Promptline takes only what helps to place a design on the material: a picture of the bed and, on the X1, the height of the material. It reaches each device in its own network, after the user pairs it by the button on the device.
 
-| Device | Picture of the bed | Height | What moves | Tested |
-| --- | --- | --- | --- | --- |
-| X1 | A photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm | The red dot measures where the user clicks on the picture, at one point or up to nine, after a window of Promptline asks | The measurement by the red dot and the detail photo move the head; the measurement also the bed where the material lies low | The photos on an X1; the red dot and the detail photo not yet |
-| C1 | A scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps: the last one, or a new one by *Start scan* | The C1 measures no height | Only *Start scan*, after a window of Promptline asks: the C1 pulls the loaded mat through | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio; *Start scan* not yet |
-| O1 | The board seen by its scanner, 10 pixels per mm: the last scan that xTool Studio keeps, or a new one by *Start scan*, stitched as Studio does | Its scanner measures how high the board stands, for its own scan | Only *Start scan*, after a window of Promptline asks: the head goes home, measures and runs the scanner over the board; nothing prints | The board from Studio's scan on an O1; *Start scan* not yet |
+This page is long. What are you looking for?
+
+- **Start:** [pair a device](#the-sheet-xtool-devices), [find the values of a material and your kerf](#material-tests)
+- **Lay it out:** [several plates and both sides](#several-plates), [O1, X1 and C1 in one project](#a-project-on-several-devices), [what to charge for it](#a-quote-for-a-job)
+- **X1:** [photo, height and modules](#x1), [live video](#live-video), [inside a crystal](#inside-a-crystal), [round a cup](#round-a-cup-on-the-x1)
+- **O1:** [the board and the ink](#o1), [prints on top of each other](#prints-on-top-of-each-other), [a series on loose blanks](#series-on-the-board), [round a cup](#round-a-cup)
+- **C1:** [its scan](#c1), [stickers](#sticker-sheets), [vinyl](#vinyl-in-colours), [cards and boxes](#folding-boxes-cards-and-envelopes), [papercraft](#papercraft-from-3d), [iron-on](#iron-on-templates), [its tools](#the-tools-of-the-c1)
+- **Try what is new:** [a test of each device, step by step](#a-checklist-for-the-first-tests)
+
+## What each device gives
+
+### From the X1
+
+- **Picture of the bed:** a photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm.
+- **Height:** the red dot measures where you click on the picture, at one point or up to nine.
+- **What moves:** the measurement and the detail photo move the head, the measurement also the bed where the material lies low, each after a window of Promptline asks.
+- **Tested:** the photos on an X1; the red dot and the detail photo not yet.
+
+### From the C1
+
+- **Picture of the mat:** a scan of its line scanner, made straight in mm by the calibration that the C1 keeps: the last one, or a new one by *Start scan*. It measures no height.
+- **What moves:** only *Start scan*, after a window of Promptline asks: the C1 pulls the loaded mat through.
+- **Tested:** the pairing and the last scan on a C1, within 0.3 mm of xTool Studio; *Start scan* not yet.
+
+### From the O1
+
+- **Picture of the board:** the board seen by its scanner, 10 pixels per mm: the last scan that xTool Studio keeps, or a new one by *Start scan*, stitched as Studio does. For its own scan, it measures how high the board stands.
+- **What moves:** only *Start scan*, after a window of Promptline asks: the head goes home, measures and runs the scanner over the board; nothing prints.
+- **Tested:** the board from Studio's scan on an O1; *Start scan* not yet.
 
 ## Several plates
 

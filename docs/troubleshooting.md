@@ -11,11 +11,13 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **Windows says *Windows protected your PC*.** The installer has no signature yet. *More info*, then *Run anyway*.
 - **macOS doesn't open the app, or calls it damaged.** It has no signature of Apple yet. [Open an unsigned installer](releases.md#open-an-unsigned-installer) says how to allow it.
 - **Linux doesn't start the AppImage.** Make it executable first: `chmod +x promptline-*.AppImage`.
+- **Linux says that AppImages require FUSE,** or that `libfuse.so.2` is missing, as Ubuntu does from 22.04 on. Install it with `sudo apt install libfuse2t64`, on Ubuntu 22.04 `sudo apt install libfuse2`.
 - **It says *Promptline couldn't start its canvas*.** Start Promptline again, and update the driver of the graphics card. If it stays, [report it](#report-a-problem) with the reason that it names.
 - **You closed the setup too early.** *Setup of the first start…* in the settings opens it again.
 
 ## The chat
 
+- **You have the free plan of Claude.** It doesn't include Claude Code. Take a paid plan, chat with ChatGPT through Codex instead, or draw by hand.
 - **Claude Code isn't found.** *Set Up the Chat…* under the message, or *Setup of the first start…* in the settings, opens the setup. *Install…* there runs the installer of Anthropic in a terminal, then the sign-in in your browser. Where it is installed but not found, give the path of its program in the settings, under *Chat*, in the field *Claude Code*.
 - **It is installed, but not signed in.** *Sign In…* in the setup starts the sign-in of Claude Code in a terminal; `claude auth login` there does the same. Promptline has no sign-in of its own.
 - **ChatGPT can't be chosen.** It needs [Codex](https://github.com/openai/codex) of OpenAI, its app or its command-line tool, signed in with ChatGPT.
@@ -37,6 +39,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 ## xTool Studio
 
 - **Nothing opens.** Install xTool Studio, and open a file of *Save xTool Files…* there by hand to see that it takes it.
+- **You work on Linux.** xTool Studio runs on Windows and macOS only. *Save xTool Files…* in the menu *File* writes a file for each plate, to open in xTool Studio on another computer.
 - **It shows the design as it was before.** Studio never reads a file again that it has open. Promptline therefore writes a new file for a changed design, which opens in a tab of its own; close the old tab.
 - **An object doesn't run.** A layer of the process *—* goes over switched off. Give the layer a process.
 - **Opening is refused.** Promptline says why, such as a part on a clamp that the photo of the bed found: keep the holder free first, or move the part.
@@ -54,7 +57,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **The picture model refuses a motif.** It does so by its own rules, which Promptline can't switch off. Send a picture of the motif yourself and vectorize it.
 - **No new pictures come.** The budget of the month in the settings may be reached, or the credit of the key used up; the row of the job says which.
 - **The 3D view doesn't start.** It needs WebGL, which comes with the driver of the graphics card and which some virtual machines and remote sessions lack. The canvas draws without it, and a crystal keeps its sizes and its export.
-- **SolidCraft isn't installed.** You need it only to build the model in a CAD app; the 3D view, the guides and the product pictures work without it.
+- **SolidCraft isn't installed.** You need it only to build the model in a CAD app; the 3D view, the guides and the product pictures work without it. [Install SolidCraft](3d.md#install-solidcraft) says where to get it and where Promptline looks for it.
 
 ## The phone
 
