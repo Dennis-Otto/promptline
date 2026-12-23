@@ -4407,15 +4407,13 @@ export function startApp(
           const takes =
             (limitedUntil.get(other) ?? 0) <= now &&
             hasQuota(knownLimits[other], now) &&
-            ["ready", "outdated"].includes(
-              await agentReadiness(
-                other,
-                (args, program) => agents.spawn(args, program),
-                settings.claudeCommand,
-                await pictureHost.program(),
-                OTHER_WAIT,
-              ),
-            );
+            (await agentReadiness(
+              other,
+              (args, program) => agents.spawn(args, program),
+              settings.claudeCommand,
+              await pictureHost.program(),
+              OTHER_WAIT,
+            )) === "ready";
           emit({
             type: "limit",
             agent,
