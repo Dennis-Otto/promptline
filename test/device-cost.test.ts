@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import { timeOf } from "../src/main/work/jobs.ts";
-import { inspect } from "../src/renderer/inspector.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { orderSummaryHtml } from "../src/renderer/order-sheet.ts";
 import { plateWhat } from "../src/renderer/plate-bar.ts";
 import { priceHtml } from "../src/renderer/price-view.ts";
@@ -42,6 +42,7 @@ import {
   secondOf,
 } from "../src/shared/document/device-offset.ts";
 import { History } from "../src/shared/document/history.ts";
+import { spokenTime } from "../src/shared/document/job.ts";
 import {
   createDocument,
   type Document,
@@ -613,6 +614,18 @@ describe("the price of a project on several devices", () => {
       JSON.stringify(inspect(document, [], () => null).lengths),
       /Time of the job/,
     );
+    // The time of the job comes with the price: that of all devices together.
+    const told = inspectorHtml({
+      ...inspect(document, [], () => null),
+      price,
+    });
+    assert.ok(
+      told.includes(
+        `<dt>Time of the job</dt><dd>≈ ${spokenTime(price.seconds)}</dd>`,
+      ),
+    );
+    const { lengths: _none, ...bare } = inspect(document, [], () => null);
+    assert.match(inspectorHtml({ ...bare, price }), /Time of the job/);
     // Its plate is the O1's: how much lies on it, and no time.
     const [plate] = plateSummaries(document);
     assert.ok(plate);

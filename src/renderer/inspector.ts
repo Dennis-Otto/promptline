@@ -1442,8 +1442,8 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  // Not where the O1 prints or the C1 cuts any of it: the price below has the time of each
-  // device, and that of a laser was another number for the same job.
+  // Not where the O1 prints or the C1 cuts any of it: that of a laser was another number
+  // than the price below has for the same job, whose devices tell it (inspectorHtml).
   const seconds =
     whole && !bySteps(document) ? jobTime(document, own).seconds : 0;
   const rows =
@@ -2916,8 +2916,18 @@ export function inspectorHtml(
         "</div>",
     );
   }
-  const lengths = inspection.lengths
-    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${inspection.lengths
+  // The time of a job of several devices comes with its price: that of all of them.
+  const ways = inspection.price?.devices
+    ? [
+        ...(inspection.lengths ?? []),
+        {
+          label: text("inspector.time"),
+          value: `≈ ${spokenTime(inspection.price.seconds)}`,
+        },
+      ]
+    : inspection.lengths;
+  const lengths = ways
+    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${ways
         .map(
           (each) =>
             `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,
