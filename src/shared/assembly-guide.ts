@@ -355,9 +355,12 @@ export function guideParts(
   const groups = Object.values(document.groups ?? {}).filter(
     (group) => !group.test && !tries.has(group.id),
   );
+  // The pieces of a part that was split are groups, which say nothing of how the user groups
+  // the design: where they are all there are, each part counts by itself as before.
+  const bySplit = groups.every((group) => group.piece);
   const named: readonly PartAsked[] =
     asked ??
-    (groups.length > 0
+    (!bySplit
       ? groups.map((group) => ({ name: group.name, ids: [group.id] }))
       : document.layers
           .filter((layer) => layer.visible && layer.process === "cut")

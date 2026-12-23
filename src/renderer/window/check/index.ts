@@ -42,8 +42,30 @@ export function showCheck(shown: Document) {
   );
 }
 
+/** What says that a part became larger than its machine takes, or by null that none is any more, given by the part that splits it. */
+let largePart: (shown: Document, id: string | null) => void = () => {};
+
+export function onLargePart(say: typeof largePart) {
+  largePart = say;
+}
+
+/** The parts that were said to be too large, so that each is said once. */
+const largeSaid = new Set<string>();
+
 function showFindings(shown: Document, found: Finding[], accepted = 0) {
   findings = found;
+  const large = found.flatMap(({ kind, ids }) =>
+    kind === "too-large" ? ids : [],
+  );
+  const fresh = large.find((id) => !largeSaid.has(id));
+  // One that fits again is said once more where it grows again.
+  largeSaid.clear();
+  for (const id of large) {
+    largeSaid.add(id);
+  }
+  if (fresh || large.length === 0) {
+    largePart(shown, fresh ?? null);
+  }
   // Another document has other findings: the place shown goes with the old ones.
   setCheckState({ accepted });
   setFindingSpot(null);

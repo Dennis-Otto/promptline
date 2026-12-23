@@ -428,9 +428,12 @@ async function draw({ page, sync }, scene, files = {}) {
   await field.click();
   await attach(page, files);
   await field.fill(SCENES[scene].prompt);
-  await page.keyboard.press("Enter");
-  // A turn that only looks at the drawing, such as for a product picture, has no row.
-  await page.waitForSelector("body.thinking");
+  // A turn that only looks at the drawing, such as for a product picture, has no row. The
+  // wait begins before the message goes, as a short turn may end before one begun after it.
+  await Promise.all([
+    page.waitForSelector("body.thinking"),
+    page.keyboard.press("Enter"),
+  ]);
   await page.waitForSelector("body:not(.thinking)", { timeout: 300_000 });
   await unfailed(page);
   await page.waitForTimeout(400);
@@ -1042,6 +1045,21 @@ async function slots(stage) {
   await page.locator("#check-list .fix").waitFor();
   await page.mouse.move(2, 2);
   await still(stage, "slots");
+}
+
+/** A sign longer than the bed: the sheet that splits it, its seam between two letters, then its two pieces as the chat makes them. */
+async function split(stage) {
+  const { page } = stage;
+  await draw(stage, "garden-sign");
+  await page.locator("#canvas-note .canvas-note-action").click();
+  await page.locator("#split-sheet[open] .split-picture").waitFor();
+  await page.mouse.move(2, 2);
+  await still(stage, "split");
+  await page.locator('#split-sheet [data-split="cancel"]').click();
+  await page.locator("#split-sheet").waitFor({ state: "hidden" });
+  await draw(stage, "garden-pieces");
+  await fit(page);
+  await still(stage, "split-pieces");
 }
 
 /** The sheet of a kerf test cut by the diode, its comb and its tab on the canvas before they are added. */
@@ -1666,6 +1684,7 @@ await session(["board-kit"], boardKit);
 // Its sheet has a row more below the view.
 await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
 await session(["slots"], slots);
+await session(["split", "split-pieces"], split);
 await session(["kerf-test"], kerfTest);
 await session(["unsure-edge"], unsureEdge, { size: CANVAS_SIZE });
 await session(["small-parts"], smallParts);

@@ -20,6 +20,7 @@ import { keyFocusAt } from "../focus/index.ts";
 import { showWorkLayer } from "../imported/index.ts";
 import { frameOf } from "../marks/index.ts";
 import { chooseTool, showPanel } from "../panels/index.ts";
+import { splitAtOnce } from "../split/index.ts";
 import {
   checkButton,
   checkList,
@@ -108,6 +109,11 @@ export function wireCheckActions(): void {
     // What needs no eye for the design is fixed at once, as one step that undo takes back.
     const fix = target.closest<HTMLElement>("[data-fix]");
     const fixed = fix && findings[Number(fix.dataset.fix)];
+    if (fixed?.kind === "too-large") {
+      closeCheck();
+      void splitAtOnce(fixed.ids[0] as string);
+      return;
+    }
     if (fixed) {
       void commit(fixEdit(shown, fixed));
       return;

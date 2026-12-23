@@ -20,7 +20,7 @@ import { materialThickness, solidParts } from "../solid/parts.ts";
 import { objectSheets } from "../solid/sheets.ts";
 import { type SlotBoard, slotBoards, slotPlay } from "../solid/slot-play.ts";
 import { helpsToBuild } from "../solid/upright.ts";
-import { inZone, type Point, zoneTestOf } from "./bed.ts";
+import { type Box, inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
 import { cutsVinyl } from "./c1-tools.ts";
 import { X1_ROTARY } from "./cup.ts";
@@ -91,6 +91,8 @@ export type Severity = "error" | "warning" | "info";
 export const FINDINGS = [
   // What harms the user and the machine comes before what spoils a workpiece.
   "unsafe-material",
+  // A part that no place on the bed takes comes before what only lies beyond it.
+  "too-large",
   "outside",
   "beyond-machine",
   "not-offered",
@@ -185,6 +187,7 @@ export interface Finding {
 }
 
 const SEVERITY: Record<FindingKind, Severity> = {
+  "too-large": "error",
   outside: "error",
   "beyond-machine": "error",
   "not-offered": "error",
@@ -290,6 +293,16 @@ export function checkThickness(document: Document): number {
 
 /** The smallest size of a part that a laser cuts out cleanly, in mm. */
 export const TINY = 0.5;
+
+/** Whether a box is larger than an area either way round, so that no place on it takes the box. */
+export function largerThan(
+  { width, height }: { readonly width: number; readonly height: number },
+  area: { readonly width: number; readonly height: number },
+): boolean {
+  const fits = (across: number, down: number) =>
+    across <= area.width + 1e-6 && down <= area.height + 1e-6;
+  return !(fits(width, height) || fits(height, width));
+}
 
 /**
  * The processes that follow the lines of a shape, where a shape that isn't closed
@@ -1087,6 +1100,13 @@ function boundsOf(lines: readonly Line[]): Bounds {
   return [x0, y0, x1, y1];
 }
 
+/** Whether a box lies within another, but for a print that reaches a little over its edge. */
+const liesWithin = (one: Box, other: Box, over = 5) =>
+  one.x >= other.x - over &&
+  one.y >= other.y - over &&
+  one.x + one.width <= other.x + other.width + over &&
+  one.y + one.height <= other.y + other.height + over;
+
 /** Whether two boxes meet. */
 function boxesMeet(
   [ax0, ay0, ax1, ay1]: Bounds,
@@ -1181,6 +1201,9 @@ export function checkReport(
     plateBoards.set(plate, board);
     return board;
   };
+  // The parts that are larger than the bed, by their boxes, and what reaches beyond it.
+  const large: Box[] = [];
+  const beyond: { box: Box; item: Parameters<typeof add> }[] = [];
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
@@ -1337,21 +1360,42 @@ export function checkReport(
       if (box) {
         const x = box.x - plateLeft(document, plate);
         const y = box.y - plateTop(document, plate);
-        if (
+        const outside =
           x < -1e-6 ||
           y < -1e-6 ||
           x + box.width > width + 1e-6 ||
-          y + box.height > height + 1e-6
+          y + box.height > height + 1e-6;
+        // A cup or a crystal gives the artboard its size, whatever the machine starts with.
+        const area = machine && !sizesItself(machine) ? machine : board;
+        if (
+          outside ||
+          x + box.width > area.width + 1e-6 ||
+          y + box.height > area.height + 1e-6
         ) {
-          add("outside", [object.id], centre(box));
-        } else if (
-          machine &&
-          // A cup or a crystal gives the artboard its size, whatever the machine starts with.
-          !sizesItself(machine) &&
-          (x + box.width > machine.width + 1e-6 ||
-            y + box.height > machine.height + 1e-6)
-        ) {
-          add("beyond-machine", [object.id], centre(box), named);
+          const bed = {
+            width: Math.min(width, area.width),
+            height: Math.min(height, area.height),
+          };
+          // One of its outlines alone, as a path may hold the many parts of a kit; of what
+          // the laser cuts out, which alone can be split.
+          const parts = (process === "cut" ? placed : [])
+            .filter(({ closed }) => closed)
+            .map((line): Box => {
+              const [x0, y0, x1, y1] = boundsOf([line]);
+              return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+            })
+            .filter((each) => largerThan(each, bed));
+          if (parts.length > 0) {
+            add("too-large", [object.id], centre(box), named);
+            large.push(...parts);
+          } else {
+            beyond.push({
+              box,
+              item: outside
+                ? ["outside", [object.id], centre(box)]
+                : ["beyond-machine", [object.id], centre(box), named],
+            });
+          }
         }
       }
       if (machine && !machine.processes.includes(applied)) {
@@ -1470,6 +1514,13 @@ export function checkReport(
       } else {
         seen.set(key, object.id);
       }
+    }
+  }
+  // What lies on a part that is larger than the bed, such as its engraving and its holes,
+  // goes with the part once that is split, so the part alone is named.
+  for (const { box, item } of beyond) {
+    if (!large.some((part) => liesWithin(box, part))) {
+      add(...item);
     }
   }
   // Small parts that fall through the bed, once the user measured its cells.

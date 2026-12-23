@@ -11,6 +11,7 @@ import { joinable } from "../../../shared/document/join.ts";
 import { machineOf } from "../../../shared/document/machines.ts";
 import { canvasBed, type Document } from "../../../shared/document/model.ts";
 import { peelable } from "../../../shared/document/peel.ts";
+import { largeParts } from "../../../shared/document/split-ask.ts";
 import { hasHoles, pickable } from "../../../shared/document/subpaths.ts";
 import { testCellOf } from "../../../shared/document/test-grid.ts";
 import type { MenuState } from "../../menu.ts";
@@ -27,6 +28,7 @@ import {
   outlineView,
   pickedCell,
   selection,
+  settings,
   snapping,
 } from "../state/index.ts";
 
@@ -86,6 +88,7 @@ export function canvasMenuState(
       machineOf(shown.artboard)?.id === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
     inlay: inlayShapes(shown, selected).length > 0,
+    large: largeParts(shown, selected, settings.machines).length > 0,
     editable:
       selection.length === 1 &&
       ["rect", "ellipse", "path"].includes(

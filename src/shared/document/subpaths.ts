@@ -523,6 +523,24 @@ export function removeSubpathsEdit(
 }
 
 /**
+ * The step that takes parts away from a path or a text by their places in its data, as a
+ * part that is split takes its outline; what follows a side of one that stays keeps to it.
+ * Null where none goes.
+ */
+export function withoutPartsEdit(
+  document: Document,
+  id: Id,
+  places: ReadonlySet<number>,
+): { edit: Edit; ids: Id[]; parts: number } | null {
+  return partsEdit(
+    document,
+    [id],
+    () => new Set(places),
+    (count) => `Remove ${count} subpath(s)`,
+  );
+}
+
+/**
  * The areas that the closed parts of paths and texts enclose, in mm² on the artboard:
  * only those of their holes where `holes` says so.
  */

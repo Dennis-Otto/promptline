@@ -9,7 +9,7 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 This page is long. What are you looking for?
 
 - **Start:** [pair a device](#the-sheet-xtool-devices), [find the values of a material and your kerf](#material-tests)
-- **Lay it out:** [several plates and both sides](#several-plates), [O1, X1 and C1 in one project](#a-project-on-several-devices), [what to charge for it](#a-quote-for-a-job)
+- **Lay it out:** [several plates and both sides](#several-plates), [a part larger than the machine](#a-part-larger-than-the-machine), [O1, X1 and C1 in one project](#a-project-on-several-devices), [what to charge for it](#a-quote-for-a-job)
 - **X1:** [photo, height and modules](#x1), [live video](#live-video), [inside a crystal](#inside-a-crystal), [round a cup](#round-a-cup-on-the-x1)
 - **O1:** [the board and the ink](#o1), [prints on top of each other](#prints-on-top-of-each-other), [a series on loose blanks](#series-on-the-board), [round a cup](#round-a-cup)
 - **C1:** [its scan](#c1), [stickers](#sticker-sheets), [vinyl](#vinyl-in-colours), [cards and boxes](#folding-boxes-cards-and-envelopes), [papercraft](#papercraft-from-3d), [iron-on](#iron-on-templates), [its tools](#the-tools-of-the-c1)
@@ -75,6 +75,32 @@ Where the parts don't fit onto one sheet of material, the drawing takes several 
   - An assembly guide of the chat starts with a step for each blank to turn over, with a picture of the front and the back and a tip to tape the sheet down, in the guide's language.
 
 The project file keeps how many plates the drawing takes, their names, their own machines and their backs; a project of before opens with one machine for every plate. A project whose plates lay side by side in one row, from Promptline 1.16 and before, opens with them in rows, each part moved with its plate; Promptline 1.16 doesn't open a project saved since.
+
+## A part larger than the machine
+
+A sign of 110 cm doesn't fit the 61 cm of the X1, however you turn it. Promptline says so as soon as such a part is drawn: in a note on the canvas, in the check, in the inspector, and in the chat after an answer. *Split into Pieces…* cuts it into as few pieces as the bed takes, which go together like a jigsaw puzzle and lie flush:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/split.dark.png">
+  <img src="images/screenshots/split.png" alt="The sheet Split into Pieces over a garden sign of 1100 mm: the sign in two tinted pieces with a seam between two letters and its round knobs beside them, and below it the joint and the largest piece." width="1280">
+</picture>
+
+- **Where the seam runs.** Beside letters, holes, slits and small engravings where a line there does as well, straight through the material, and never along an edge, where it would leave a sliver. Drag a seam to where you want it, or focus it and press the arrow keys, ten times as far with Shift. It stays within the range in which every piece fits the bed.
+- **The joint.** *Round knobs*, the start from 1 mm of material on, and *dovetails* hold without glue. The knobs have no sharp corner where plywood tears or acrylic cracks. *Fingers*, from 3 mm on, are a comb to glue, and a *straight* seam is for paper, foil and whatever gets a strip across the back. Tabs are as large as the material and the seam allow. Where there is no room for one, the sheet says which seam to glue.
+- **The fit.** Each edge of a seam lies half a kerf beyond it, so that the pieces sit tight, as the fingers of a box do. The kerf is that of your material on the laser module that cuts it, and you can change it. [A kerf test](#material-tests) tells it. Where the layer has a kerf, the export makes up for it, and the seams don't as well.
+- **The largest piece** is what the bed takes less a margin of 3 mm. Type a smaller one to send the pieces by post.
+- **What goes along.** Engravings, scores, prints and pictures that cross a seam go on across it. Holes, layers, processes, the values of the laser and tabs stay as they are. What no seam passes stays the object that it was, so a text stays a text.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/split-pieces.dark.png">
+  <img src="images/screenshots/split-pieces.png" alt="The garden sign in two pieces on two plates, joined by round knobs, and the answer of the chat that names them and says where the seam runs." width="1280">
+</picture>
+
+Each piece is a group with a number, such as *Garden sign 1/2*, counted as you read the part: from the left, then down. The list of the parts and the [assembly guide](3d.md#assembly-guides) name them so. The pieces lie on the plate of the part and on new plates after it. In a design put together in 3D, they take the place of the part. The other parts of a kit that came as one path stay where they are, on the plate and in 3D. All of it is one step, which undo takes back.
+
+A part that can't be split sensibly stays whole, and the sheet says why: its outline is open or crosses itself, it reaches over another plate whose parts would pass for its holes, it has an engraving on its back, or nowhere is there enough material to hold a seam. One that only lies at an angle, and fits once it is turned, says by how much.
+
+The chat does it with `split_part`: *Split the sign so that it fits my laser, with dovetails, and not through the logo*.
 
 ## The sheet *xTool devices*
 

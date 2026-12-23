@@ -139,6 +139,7 @@ import {
   incrementalSolidcraftSteps,
   model3dSteps,
 } from "./e2e-solid.mjs";
+import { splitSteps } from "./e2e-split.mjs";
 import { startPageRoom, startSteps } from "./e2e-start.mjs";
 import { startMaterialSteps } from "./e2e-start-material.mjs";
 import { surePhotoSteps } from "./e2e-sure-photo.mjs";
@@ -581,6 +582,7 @@ const WALK = [
   ],
   ["trace-colors", (page) => traceColorsSteps(page, { expect }), ["plates"]],
   ["small-parts", (page) => smallPartsSteps(page, { expect })],
+  ["split", splitSteps],
   ["newest-document", newestDocumentSteps],
   ["background", backgroundSteps, ["plates"]],
   ["picture-on-part", pictureOnPartSteps, ["settings"]],

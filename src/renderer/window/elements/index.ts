@@ -35,10 +35,14 @@ export const DRAWS: ReadonlySet<string> = new Set([
   "text",
 ]);
 
-/** Says at the lower edge of the canvas why something didn't happen, to a screen reader too. */
-export function note(words: string, action?: NoteAction) {
-  showNote(words, action);
+/**
+ * Says at the lower edge of the canvas why something didn't happen, to a screen reader too;
+ * what it returns takes the note away, once what it says isn't so any more.
+ */
+export function note(words: string, action?: NoteAction): () => void {
+  const away = showNote(words, action);
   announcer.say(words);
+  return away;
 }
 
 /** Plays an animation of the CSS once, by its class, again where it played before. */

@@ -346,6 +346,7 @@ const EN = {
   "chat.tool.trace_picture": "Trace a picture",
   "chat.tool.make_layered_picture": "Make a layered picture",
   "chat.tool.make_inlay": "Make an inlay",
+  "chat.tool.split_part": "Split a part into pieces",
   "chat.tool.vectorize_picture": "Vectorize a picture for the laser",
   "chat.tool.capture_bed": "Photograph the bed of the X1",
   "chat.tool.capture_detail_photo": "Take a detail photo with the close camera",
@@ -1214,6 +1215,9 @@ const EN = {
     "{count} {count:picture is|pictures are} to be cut or scored, of which the machine makes nothing: {count:it needs|they need} a layer that engraves or prints.",
   "check.off-blank":
     "{count} {count:object|objects} on a plate of two sides {count:lies|lie} off the blank: turned over, {count:it lands|they land} on the sheet round it or on what it lies on.",
+  "check.too-large":
+    "{count} {count:part is|parts are} larger than the working area ({machine}): split {count:it|them} into pieces that join, or make {count:it|them} smaller.",
+  "check.artboard": "artboard",
   "check.beyond-machine":
     "{count} {count:object reaches|objects reach} beyond the working area of the {machine}: move {count:it|them} into it, or onto a plate of {count:its|their} own.",
   "check.not-offered":
@@ -1258,6 +1262,7 @@ const EN = {
   "check.fix.duplicate": "Remove Doubles",
   "check.fix.double-line": "Remove Doubles",
   "check.fix.falls-through": "Hold with Tabs",
+  "check.fix.too-large": "Split into Pieces",
   "check.fix.open-cut": "Close {count:Outline|Outlines}",
   "check.fix.slots": "Bring Slots to {size} mm",
   "check.accept": "Leave as it is",
@@ -1334,6 +1339,79 @@ const EN = {
     "There is nothing to make: draw or select a design, and order at least one.",
   "order.tooMany": "An order makes at most {max} copies at once.",
   "order.tooLarge": "The design is larger than a plate of {size}.",
+  // A part larger than the machine, split into pieces that join.
+  "split.title": "Split into Pieces",
+  "split.hint":
+    "{name} is {width} × {height} mm, larger than one piece may be. Drag a seam to where it suits you; the pieces fit together again.",
+  "split.preview": "The part with its seams and the numbers of its pieces",
+  "split.seam": "Seam {id}, {at} mm from the {side}",
+  "split.side.left": "left",
+  "split.side.top": "top",
+  "split.joint": "Joint",
+  "split.joint.puzzle": "Round knobs, hold without glue",
+  "split.joint.dovetail": "Dovetails, hold without glue",
+  "split.joint.fingers": "Fingers, to glue",
+  "split.joint.straight": "Straight, to glue",
+  "split.width": "Largest piece, width",
+  "split.height": "Largest piece, height",
+  "split.widthHint":
+    "What the bed of the {machine} takes less its margin; smaller to send the pieces by post",
+  "split.kerf": "Kerf",
+  "split.kerfHint":
+    "What the laser burns away: each edge of a seam makes up for half of it, so that the pieces fit tight",
+  "split.kerfOnExport":
+    "The layer {layer} has a kerf, which the export makes up for, so the seams don't as well.",
+  "split.summary":
+    "{pieces} pieces of at most {width} × {height} mm, {seams} {seams:seam|seams}.",
+  "split.make": "Split",
+  "split.done": "Split into pieces that join.",
+  "split.other": "Other Seams…",
+  "split.changed":
+    "The drawing changed while its pictures were cut, so nothing was split. Try again.",
+  "split.larger": "{name} is larger than the machine takes.",
+  "split.warning":
+    "Larger than the machine takes, whichever way it lies: split it into pieces that join, or make it smaller.",
+  "split.reset": "Seams where Promptline puts them",
+  "split.note.plain":
+    "{count:Seam|Seams} {seams} {count:has|have} no room for a tab: glue {count:it|them}, best with a strip across the back.",
+  "split.note.gaps":
+    "{count:Seam|Seams} {seams} {count:passes|pass} a place too narrow for a tab: glue {count:it|them} there.",
+  "split.note.numbers":
+    "{name} keeps its shape but not its numbers: the inspector can't redraw it from them any more.",
+  "split.refused.number":
+    "The largest piece and the kerf are numbers of mm, the kerf {most} at most.",
+  "split.refused.uncut":
+    "{name} has nothing to cut: only a part that the laser cuts out can be split into pieces.",
+  "split.refused.open":
+    "The outline of {name} isn't closed, so it cuts out no part: close it first.",
+  "split.refused.text":
+    "The text {name} on the part has no outline, as its font isn't here: choose another font first.",
+  "split.refused.locked": "{name} is locked: unlock it first.",
+  "split.refused.variants":
+    "The drawing has several variants: pick one of them first.",
+  "split.refused.sides":
+    "{name} is engraved on both sides, and its back would no longer lie under its pieces: split it before you draw the back.",
+  "split.refused.over":
+    "{name} reaches over plate {plate}, where other parts lie, some of them under it: move it to where nothing else lies, such as below the plates, so that none of them passes for a hole of it.",
+  "split.refused.machine":
+    "The {machine} cuts nothing: put the part onto a plate of a machine that cuts.",
+  "split.refused.thin":
+    "Fingers hold in material of {least} mm and more: take round knobs or dovetails.",
+  "split.refused.small": "A piece is at least {least} mm each way.",
+  "split.refused.fits":
+    "{name} is {width} × {height} mm and fits in one piece of {across} × {down} mm: there is nothing to split.",
+  "split.refused.turn":
+    "{name} fits in one piece once it is turned by {angle}°: turn it instead.",
+  "split.refused.narrow":
+    "There is no place to split it that would hold: the widest strip of material there is only {width} mm.",
+  "split.refused.range":
+    "Seam {seam} has to lie between {from} and {to} mm, or a piece gets larger than the bed.",
+  "split.refused.pieces":
+    "It would take more than {most} pieces: make the part smaller or a piece larger.",
+  "split.refused.crossed":
+    "The outline crosses itself, so the pieces wouldn't be the part any more: unite its shapes first.",
+  "split.refused.plates":
+    "The pieces find no plate: the drawing takes {most} plates at most.",
   "order.saved": "Saved: {count} files of xTool Studio. The folder opens.",
   "order.savedOne": "Saved: 1 file of xTool Studio. The folder opens.",
   "order.folder": "Choose a Folder for the xTool Files",
@@ -1685,6 +1763,8 @@ const EN = {
     "{name} stays as it is: its numbers don't take this kerf.",
   "kerfApply.inlay":
     "{name} keeps the kerf that it was made with: make the inlay again where its insert has to fit.",
+  "kerfApply.piece":
+    "{name} was split with another kerf and keeps it: undo the split and split it again where its pieces have to fit.",
   "kerfApply.undo": "Undo takes it back.",
   "kerfApply.done": "The design takes the kerf of {kerf} now.",
   "kerfApply.none": "Nothing to bring to the kerf",
@@ -2495,6 +2575,7 @@ const EN = {
   "layered.refusedFrame": "The frame is {narrowest} to {widest} mm wide.",
   "layered.sheet": "Layer {number}",
   "menu.inlay": "Make Inlay…",
+  "menu.split": "Split into Pieces…",
   "inspector.inlay": "Inlay…",
   "hint.inlay":
     "Cuts the shapes as pockets out of the base plate, and as inserts of a second material that fill them.",
@@ -3990,6 +4071,8 @@ const EN = {
   "words.series": "names, list, personalise, batch, csv",
   "words.stamp": "rubber stamp, mirrored",
   "words.inlay": "marquetry, insert, pocket",
+  "words.split":
+    "too large, larger than the bed, divide, tile, seam, joint, puzzle, dovetail, sign, panel",
   "words.sticker": "label, print and cut",
   "words.weeding": "vinyl, weed, plotter",
   "words.letters-stencil": "stencil, bridges, islands",
@@ -4077,6 +4160,9 @@ const EN = {
     "Choose a font that fits this text and the drawing, and set it.",
   "quick.round": "Round the corners",
   "quick.round.prompt": "Round the corners of this shape by 2 mm.",
+  "quick.split": "Split into pieces",
+  "quick.split.prompt":
+    "A part is larger than my machine takes: split it into pieces that join, the seams where they hurt least.",
   "quick.contour": "Contour 2 mm outside",
   "quick.contour.prompt": "Add a contour 2 mm outside this shape, to cut.",
   "quick.dimensions": "Add dimensions",
@@ -5318,6 +5404,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.trace_picture": "Bild nachzeichnen",
   "chat.tool.make_layered_picture": "Schichtbild erstellen",
   "chat.tool.make_inlay": "Intarsie erstellen",
+  "chat.tool.split_part": "Ein Teil in Stücke teilen",
   "chat.tool.vectorize_picture": "Bild für den Laser vektorisieren",
   "chat.tool.capture_bed": "Bett des X1 fotografieren",
   "chat.tool.capture_detail_photo": "Detailfoto mit der Nahkamera aufnehmen",
@@ -6191,6 +6278,9 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Bild soll|Bilder sollen} geschnitten oder geritzt werden, woraus die Maschine nichts macht: {count:Es braucht|Sie brauchen} eine Ebene, die graviert oder druckt.",
   "check.off-blank":
     "{count} {count:Objekt|Objekte} auf einer beidseitigen Platte {count:liegt|liegen} neben dem Rohling: Gewendet {count:landet es|landen sie} auf dem Blatt darum oder auf der Unterlage.",
+  "check.too-large":
+    "{count} {count:Teil ist|Teile sind} größer als der Arbeitsbereich ({machine}): Teile {count:es|sie} in Stücke, die zusammenpassen, oder mach {count:es|sie} kleiner.",
+  "check.artboard": "Arbeitsfläche",
   "check.beyond-machine":
     "{count} {count:Objekt ragt|Objekte ragen} über den Arbeitsbereich des {machine} hinaus: Schieb {count:es|sie} hinein oder auf eine eigene Platte.",
   "check.not-offered":
@@ -6235,6 +6325,7 @@ const DE: Record<MessageKey, string> = {
   "check.fix.duplicate": "Doppelte entfernen",
   "check.fix.double-line": "Doppelte entfernen",
   "check.fix.falls-through": "Mit Haltestegen halten",
+  "check.fix.too-large": "In Stücke teilen",
   "check.fix.open-cut": "{count:Kontur|Konturen} schließen",
   "check.fix.slots": "Schlitze auf {size} mm bringen",
   "check.accept": "Passt so",
@@ -6310,6 +6401,80 @@ const DE: Record<MessageKey, string> = {
     "Es gibt nichts zu fertigen: Zeichne oder wähle ein Design und bestelle mindestens ein Stück.",
   "order.tooMany": "Ein Auftrag macht höchstens {max} Stück auf einmal.",
   "order.tooLarge": "Das Design ist größer als eine Platte von {size}.",
+  // Ein Teil, das größer als die Maschine ist, in Stücke geteilt, die zusammenpassen.
+  "split.title": "In Stücke teilen",
+  "split.hint":
+    "{name} ist {width} × {height} mm groß, größer als ein Stück sein darf. Zieh eine Naht dorthin, wo sie dir passt; die Stücke fügen sich wieder zusammen.",
+  "split.preview": "Das Teil mit seinen Nähten und den Nummern seiner Stücke",
+  "split.seam": "Naht {id}, {at} mm von {side}",
+  "split.side.left": "links",
+  "split.side.top": "oben",
+  "split.joint": "Verbindung",
+  "split.joint.puzzle": "Runde Nasen, halten ohne Kleber",
+  "split.joint.dovetail": "Schwalbenschwänze, halten ohne Kleber",
+  "split.joint.fingers": "Finger, zum Kleben",
+  "split.joint.straight": "Gerade, zum Kleben",
+  "split.width": "Größtes Stück, Breite",
+  "split.height": "Größtes Stück, Höhe",
+  "split.widthHint":
+    "Was auf das Bett passt ({machine}), abzüglich des Rands; kleiner, wenn die Stücke in ein Paket sollen",
+  "split.kerf": "Fuge",
+  "split.kerfHint":
+    "Was der Laser wegbrennt: Jede Kante einer Naht gleicht die Hälfte davon aus, damit die Stücke stramm sitzen",
+  "split.kerfOnExport":
+    "Die Ebene {layer} hat eine Fuge, die der Export ausgleicht; die Nähte gleichen sie nicht noch einmal aus.",
+  "split.summary":
+    "{pieces} Stücke von höchstens {width} × {height} mm, {seams} {seams:Naht|Nähte}.",
+  "split.make": "Teilen",
+  "split.done": "In Stücke geteilt, die zusammenpassen.",
+  "split.other": "Andere Nähte …",
+  "split.changed":
+    "Die Zeichnung hat sich geändert, während ihre Bilder geschnitten wurden; es wurde nichts geteilt. Versuch es noch einmal.",
+  "split.larger": "{name} passt nicht auf die Maschine.",
+  "split.warning":
+    "Passt nicht auf die Maschine, egal wie es liegt: Teile es in Stücke, die zusammenpassen, oder mach es kleiner.",
+  "split.reset": "Nähte, wo Promptline sie setzt",
+  "split.note.plain":
+    "{count:Naht|Nähte} {seams} {count:hat|haben} keinen Platz für eine Nase: Dort klebst du, am besten mit einem Streifen auf der Rückseite.",
+  "split.note.gaps":
+    "{count:Naht|Nähte} {seams} {count:läuft|laufen} durch eine Stelle, die für eine Nase zu schmal ist: Dort klebst du.",
+  "split.note.numbers":
+    "{name} behält seine Form, aber nicht seine Zahlen: Der Inspektor kann es nicht mehr daraus zeichnen.",
+  "split.refused.number":
+    "Das größte Stück und die Fuge sind Zahlen in mm, die Fuge höchstens {most}.",
+  "split.refused.uncut":
+    "{name} hat nichts zu schneiden: Nur ein Teil, das der Laser ausschneidet, lässt sich in Stücke teilen.",
+  "split.refused.open":
+    "Die Kontur von {name} ist nicht geschlossen und schneidet kein Teil aus: Schließe sie zuerst.",
+  "split.refused.text":
+    "Der Text {name} auf dem Teil hat keine Kontur, weil seine Schrift hier fehlt: Wähle zuerst eine andere Schrift.",
+  "split.refused.locked": "{name} ist gesperrt: Entsperre es zuerst.",
+  "split.refused.variants":
+    "Die Zeichnung hat mehrere Varianten: Wähle zuerst eine davon.",
+  "split.refused.sides":
+    "{name} wird auf beiden Seiten graviert, und die Rückseite läge nicht mehr unter den Stücken: Teile es, bevor du die Rückseite zeichnest.",
+  "split.refused.over":
+    "{name} ragt über Platte {plate}, auf der andere Teile liegen, manche davon darunter: Schieb es dorthin, wo sonst nichts liegt, etwa unter die Platten, damit keines davon als Loch darin gilt.",
+  "split.refused.machine":
+    "Diese Maschine schneidet nichts ({machine}): Leg das Teil auf eine Platte einer Maschine, die schneidet.",
+  "split.refused.thin":
+    "Finger halten ab {least} mm Material: Nimm runde Nasen oder Schwalbenschwänze.",
+  "split.refused.small":
+    "Ein Stück misst mindestens {least} mm in jede Richtung.",
+  "split.refused.fits":
+    "{name} ist {width} × {height} mm groß und passt in ein Stück von {across} × {down} mm: Es gibt nichts zu teilen.",
+  "split.refused.turn":
+    "{name} passt in ein Stück, wenn du es um {angle}° drehst: Dreh es stattdessen.",
+  "split.refused.narrow":
+    "Es lässt sich nirgends so teilen, dass es hält: Der breiteste Streifen Material misst dort nur {width} mm.",
+  "split.refused.range":
+    "Naht {seam} muss zwischen {from} und {to} mm liegen, sonst wird ein Stück größer als das Bett.",
+  "split.refused.pieces":
+    "Es würden mehr als {most} Stücke: Mach das Teil kleiner oder ein Stück größer.",
+  "split.refused.crossed":
+    "Die Kontur kreuzt sich selbst, die Stücke ergäben das Teil nicht mehr: Vereinige zuerst seine Formen.",
+  "split.refused.plates":
+    "Die Stücke finden keine Platte: Die Zeichnung fasst höchstens {most} Platten.",
   "order.saved":
     "Gespeichert: {count} Dateien für xTool Studio. Der Ordner öffnet sich.",
   "order.savedOne":
@@ -6674,6 +6839,8 @@ const DE: Record<MessageKey, string> = {
     "{name} bleibt, wie es ist: Seine Maße nehmen diese Fuge nicht.",
   "kerfApply.inlay":
     "{name} behält die Fuge, mit der es entstand: Mache die Einlegearbeit neu, wenn das Teil passen muss.",
+  "kerfApply.piece":
+    "{name} wurde mit einer anderen Fuge geteilt und behält sie: Mach die Teilung rückgängig und teile es neu, wenn die Stücke passen müssen.",
   "kerfApply.undo": "Rückgängig nimmt es zurück.",
   "kerfApply.done": "Der Entwurf hat jetzt die Fuge von {kerf}.",
   "kerfApply.none": "Nichts auf die Fuge zu bringen",
@@ -7080,7 +7247,7 @@ const DE: Record<MessageKey, string> = {
   "field.boxHeight": "Höhe",
   "field.thickness": "Materialstärke",
   "field.finger": "Zinkenbreite",
-  "field.kerf": "Schnittfuge",
+  "field.kerf": "Fuge",
   "kind.topper": "Tortenstecker",
   "field.topperText": "Name",
   "field.topperHeight": "Höhe",
@@ -7498,6 +7665,7 @@ const DE: Record<MessageKey, string> = {
   "layered.refusedFrame": "Der Rahmen ist {narrowest} bis {widest} mm breit.",
   "layered.sheet": "Schicht {number}",
   "menu.inlay": "Intarsie erstellen …",
+  "menu.split": "In Stücke teilen …",
   "inspector.inlay": "Intarsie …",
   "hint.inlay":
     "Schneidet die Formen als Taschen aus der Grundplatte und als Einlagen aus einem zweiten Material, die sie füllen.",
@@ -9015,6 +9183,8 @@ const DE: Record<MessageKey, string> = {
   "words.series": "Namen, Liste, personalisieren, Serie, CSV",
   "words.stamp": "Stempel, Gummistempel, gespiegelt",
   "words.inlay": "Einlage, Einlegearbeit, Tasche",
+  "words.split":
+    "zu groß, größer als das Bett, zerschneiden, aufteilen, Naht, Verbindung, Puzzle, Schwalbenschwanz, Schild, Platte",
   "words.sticker": "Aufkleber, Etikett, drucken und schneiden",
   "words.weeding": "Folie, Plotter, entgittern",
   "words.letters-stencil": "Schablone, Stege, Inseln",
@@ -9104,6 +9274,9 @@ const DE: Record<MessageKey, string> = {
     "Wähle eine Schrift, die zu diesem Text und der Zeichnung passt, und setze sie.",
   "quick.round": "Ecken abrunden",
   "quick.round.prompt": "Runde die Ecken dieser Form um 2 mm ab.",
+  "quick.split": "In Stücke teilen",
+  "quick.split.prompt":
+    "Ein Teil passt nicht auf meine Maschine: Teile es in Stücke, die zusammenpassen, mit den Nähten dort, wo sie am wenigsten stören.",
   "quick.contour": "Kontur 2 mm außen",
   "quick.contour.prompt":
     "Füge eine Kontur 2 mm außerhalb dieser Form hinzu, zum Schneiden.",

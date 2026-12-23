@@ -267,6 +267,7 @@ export const COMMANDS: readonly Command[] = [
     acts: ["menu:stamp"],
     words: "words.stamp",
   }),
+  menu("split", "menu.split", "make", { words: "words.split" }),
   menu("inlay", "menu.inlay", "make", {
     acts: ["inlay"],
     words: "words.inlay",

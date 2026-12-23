@@ -38,6 +38,7 @@ import {
 import type { Mechanism } from "./mechanism.ts";
 import { goneIds } from "./named-ids.ts";
 import { type PrintPasses, printPassesProblem } from "./print-passes.ts";
+import type { PieceOf } from "./split-piece.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import { isVouched } from "./vouched.ts";
@@ -237,6 +238,8 @@ export interface Group {
   readonly mechanism?: Mechanism;
   /** The jig for a series of blanks whose outline, pockets and corner stop the group holds. */
   readonly jig?: Jig;
+  /** The part that was split into pieces that join, one of which the group holds. */
+  readonly piece?: PieceOf;
   /**
    * The design that the group's alignment marks frame, where it holds the three marks
    * that the O1 prints for the X1 or the C1 to find, which then lays its cut onto the

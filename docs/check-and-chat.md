@@ -21,6 +21,7 @@ A click on the shield in the status bar lists what the check found, and a click 
 
 The check looks at the parts of all layers at once. A part is a group, or an object of no group. It finds:
 
+- **Parts larger than the machine:** a part to cut that the working area doesn't take, whichever way it lies, such as a sign of 900 mm for the 615 mm of the X1. This is an error, and [the part splits into pieces that join](xtool-devices.md#a-part-larger-than-the-machine). What lies on it, such as its holes and its engraving, is no finding of its own.
 - **Outlines left open:** a path to cut that doesn't come back to where it began, so that what it goes round stays in the sheet. An outline that ends within 0.05 mm of its start counts as closed, and so do the single lines of one path that meet end to end all round, as a DXF often has them. A straight slit in a part is meant so.
 - **What is worked twice:** objects of the same shape in the same place that the machine cuts or scores twice, or that one layer engraves or prints twice; lines that two objects share; and an outline that one path holds twice, as drawing programs export it. The same engraving on another layer is a second pass and no finding.
 - **Outlines that cross:** two parts to cut, or the outlines of one object, such as the letters of a script that run into each other: the parts come out in pieces. *Join* in the inspector makes one piece of the letters of a text.
@@ -54,6 +55,7 @@ Each finding says what is wrong and what to do about it. Where that takes no eye
 
 - **Remove Doubles** keeps one of the objects that lie on each other, the lowest that isn't locked, and takes the second outline of a path away.
 - **Close Outline** joins single lines that meet end to end all round into one path, and closes an outline whose gap is at most 0.5 mm. An outline with a wider gap stays as it is, as Promptline can't know what belongs there.
+- **Split into Pieces** cuts a part that is larger than the machine into [pieces that join](xtool-devices.md#a-part-larger-than-the-machine), as few as fit. *Other Seams…* in the note that follows takes it back and opens the sheet, where you move the seams and choose the joint.
 - **Bring Slots to 3 mm** changes every slot of the assembled parts that is as wide as those of the finding to the board that stands in them, and every tab as long as the slots were wide to its thickness, where a slot is too wide or too narrow. Each slot keeps its middle, and nothing else moves. A box with finger joints and a hinge, a latch or a lock draw theirs from their numbers, so change their thickness instead.
 
 <picture>

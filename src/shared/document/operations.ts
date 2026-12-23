@@ -51,6 +51,7 @@ import {
   workflowProblem,
 } from "./model.ts";
 import { keptPixels } from "./ppi.ts";
+import { pieceProblem } from "./split-piece.ts";
 import { weedingProblem } from "./weeding.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
@@ -697,6 +698,7 @@ function applyWhole(
         mechanism,
         jig,
         marks,
+        piece,
       } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
@@ -714,6 +716,12 @@ function applyWhole(
       if (inlayWrong) {
         throw new DocumentError(
           `The inlay of the group ${id} is wrong: ${inlayWrong}.`,
+        );
+      }
+      const pieceWrong = piece === undefined ? null : pieceProblem(piece);
+      if (pieceWrong) {
+        throw new DocumentError(
+          `The piece of the group ${id} is wrong: ${pieceWrong}.`,
         );
       }
       const weedingWrong =
@@ -772,6 +780,7 @@ function applyWhole(
               ...(mechanism === undefined ? {} : { mechanism }),
               ...(jig === undefined ? {} : { jig }),
               ...(marks === undefined ? {} : { marks }),
+              ...(piece === undefined ? {} : { piece }),
             },
           },
         },

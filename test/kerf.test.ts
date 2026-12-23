@@ -206,6 +206,29 @@ describe("the kerf of a layer that cuts", () => {
       (await kerfEdit(own, here))?.operations ?? [],
     ).document;
     assert.deepEqual(twice.objects.square, own.objects.square);
+    // Neither is a piece of a part that was split, whose seams make up for it.
+    const { groups: _groups, ...drawn } = own;
+    const pieced = applyAll(drawn, [
+      {
+        type: "add-group",
+        group: {
+          id: "g",
+          name: "Sign 1/2",
+          piece: {
+            of: "Sign",
+            number: 1,
+            count: 2,
+            joint: "puzzle",
+            kerf: 0.1,
+          },
+        },
+      },
+    ]).document;
+    assert.deepEqual(
+      applyAll(pieced, (await kerfEdit(pieced, here))?.operations ?? [])
+        .document.objects.square,
+      own.objects.square,
+    );
     const none = boxed(0);
     const once = applyAll(
       none,

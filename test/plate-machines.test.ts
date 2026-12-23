@@ -371,13 +371,13 @@ describe("making a plate on another machine", () => {
     assert.deepEqual(job.artboard, { width: 330, height: 420, machine: "o1" });
     assert.equal(job.plateMachines, undefined);
     // The O1 cuts nothing: the X1 cuts the square out of its plate after the print, and
-    // the square's 325 mm don't fit the X1's 320 mm, which the check says, of the X1.
+    // the square's 325 mm fit the X1's 320 mm no way round, which the check says, of the X1.
     const findings = checkDocument(made);
     assert.deepEqual(
       findings
         .filter((each) => each.ids.includes("big"))
         .map((each) => [each.kind, each.machine]),
-      [["beyond-machine", "xTool X1"]],
+      [["too-large", "xTool X1"]],
     );
     // A text whose letters aren't drawn yet has no box, and lies on the first plate.
     const bare = applyAll(made, [
