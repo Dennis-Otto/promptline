@@ -46,7 +46,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `update_object` | Changes the place, size, path, words, style, process or formulas of an object, or of several as one step |
 | `transform_objects` | Scales, mirrors and turns objects, groups or layers, all as one or each on its own |
-| `scale_keeping_slots` | Scales a kit of plates while its slots and tabs keep the thickness of the material ([hinges, latches and locks](3d.md#hinges-latches-and-locks)) |
+| `scale_keeping_slots` | Scales a kit of plates while its slots and tabs keep the thickness of the material, or brings a kit drawn for another thickness to it ([hinges, latches and locks](3d.md#hinges-latches-and-locks)) |
 | `stretch_path` | Makes a path longer or shorter at a cut across it, such as the stakes of a cake topper |
 | `duplicate_objects` | Copies objects, beside the originals or in their place |
 | `stack_objects` | Brings objects to the front or the back of their layer, or one place up or down |
@@ -259,7 +259,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
 | `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |
 | `make_material_test` | Lays out a grid of powers and speeds, each cell with values of its own |
-| `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material |
+| `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material on a laser module |
 | `apply_kerf` | Brings every box, kit and layer of the design to the kerf that was measured |
 
 ### Layers, the artboard and machines
@@ -380,7 +380,8 @@ The agent can do what the user does in the window, and the user watches it there
   - a mark that lies across several parts, an ornament round a hole, and a mark in a group with its cut.
 - **Warnings of the fit,** once `place_parts` placed the parts. A slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly:
   - `pin-tight`: a hole smaller than the axle or pin through it, or a slot open at an edge narrower than the board in it, with how far that reaches into the material as `size`, from 0.2 mm on each side, more where the outlines of a box or a kit make up for their kerf. Two boards crossed by half a slot each count once, by the tighter slot;
-  - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`.
+  - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`;
+  - `slot-loose`: a slot more than 0.5 mm wider than the board that stands in it, or a gap between fingers that much wider than its finger, with how much wider in mm as `size`, and as `slots` the width of the slots (`from`) and the thickness of the board (`to`), which `scale_keeping_slots` takes as `from` and `thickness`.
 - **Warnings of the pictures:** `coarse`, with the dpi as `size`, for a picture that would be engraved or printed blurred, which `bring_picture_to_500_ppi` or `upscale_picture` makes sharp. A generated picture is measured against 500 PPI, and one that keeps them never counts as coarse.
 - **Warnings of what the laser makes otherwise** than the canvas shows it:
   - `wide-line`: a line to engrave, drawn 1 mm wide or wider. The laser runs along it once, as thin as its beam; `outline_stroke` turns it into an area.

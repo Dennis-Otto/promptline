@@ -7,7 +7,9 @@
  * outline or a hole; a tab is a protrusion whose two sides are about as long as the
  * material is thick, joined by its tip, both corners outward. Each scales about its
  * middle line, or its base, and keeps its width; with a new width, a new fit, it takes
- * that. Plain functions, so that the window and the chat scale alike.
+ * that. A kit drawn for another material takes the one on the bed the same way: its
+ * slots as wide as they were drawn become as wide as the board, its tabs as long, and
+ * nothing else changes. Plain functions, so that the window and the chat scale alike.
  */
 import {
   type Document,
@@ -43,6 +45,8 @@ export interface SlotFeature {
 
 /** How a scale that keeps the slots changes them: to a width of the slots and a length of the tabs, each as it is unless given. */
 export interface SlotWidths {
+  /** The width that the slots have before it and the tabs stand out by, in mm, where that isn't about the thickness: only those of it change. */
+  readonly from?: number | undefined;
   /** The width of the slots after it, in mm. */
   readonly width?: number | undefined;
   /** How far the tabs stand out after it, in mm. */
@@ -71,6 +75,18 @@ const mean = (points: readonly Point[]): Point => [
 function fits(width: number, thickness: number): boolean {
   return width >= 0.8 * thickness - 0.1 && width <= 1.2 * thickness + 0.5;
 }
+
+/** How far a slot or a tab may be from the width that the others have and still count as one of it, in mm: a traced one is never quite as wide. */
+export const SAME_WIDTH = 0.2;
+
+/** Whether a slot or a tab counts by its width. */
+type Counts = (width: number) => boolean;
+
+/** Which slots and tabs count: those about as wide as the material is thick, or those of a width that they were drawn with. */
+const counting = (thickness: number, from?: number): Counts =>
+  from === undefined
+    ? (width) => fits(width, thickness)
+    : (width) => Math.abs(width - from) <= SAME_WIDTH + LEVEL;
 
 /** A way along a line as one of its two directions: x more than 0, or y where x is 0. */
 function canonical(way: Point): Point {
@@ -186,7 +202,7 @@ interface Found extends SlotFeature {
 }
 
 /** The slots and the tabs of the parts, the slots first. */
-function found(parts: readonly Draft[], thickness: number): Found[] {
+function found(parts: readonly Draft[], counts: Counts): Found[] {
   const polygons = polygonsOf(parts);
   const slots: Found[] = [];
   const tabs: Found[] = [];
@@ -215,11 +231,7 @@ function found(parts: readonly Draft[], thickness: number): Found[] {
           width / 2,
           across,
         );
-        if (
-          !fits(width, thickness) ||
-          to - from <= LEVEL ||
-          inside(polygons, middle)
-        ) {
+        if (!counts(width) || to - from <= LEVEL || inside(polygons, middle)) {
           continue;
         }
         slots.push({
@@ -245,8 +257,8 @@ function found(parts: readonly Draft[], thickness: number): Found[] {
         !(tip && side && back) ||
         dot(side.way, back.way) > 0 ||
         Math.abs(cross(side.way, back.way)) > PARALLEL ||
-        !fits(side.length, thickness) ||
-        !fits(back.length, thickness) ||
+        !counts(side.length) ||
+        !counts(back.length) ||
         !convex(side, tip) ||
         !convex(tip, back)
       ) {
@@ -270,9 +282,24 @@ function found(parts: readonly Draft[], thickness: number): Found[] {
 
 /** The slots and the tabs of path data for a thickness of the material, in the coordinates of the path; none where the data isn't a path. */
 export function slotFeatures(d: string, thickness: number): SlotFeature[] {
+  return featuresWhere(d, counting(thickness));
+}
+
+/** The slots and the tabs of path data of a width that they were drawn with, or whose widths count. */
+export function slotFeaturesOf(
+  d: string,
+  drawn: number | Counts,
+): SlotFeature[] {
+  return featuresWhere(
+    d,
+    typeof drawn === "number" ? counting(drawn, drawn) : drawn,
+  );
+}
+
+function featuresWhere(d: string, counts: Counts): SlotFeature[] {
   const parts = parsePath(d);
   return parts
-    ? found(parts, thickness).map(({ kind, width, at, across }) => ({
+    ? found(parts, counts).map(({ kind, width, at, across }) => ({
         kind,
         width,
         at,
@@ -319,7 +346,7 @@ function shiftsOf(
         line.way === way &&
         Math.abs(line.at - at) <= LEVEL,
     );
-  for (const feature of found(parts, thickness)) {
+  for (const feature of found(parts, counting(thickness, widths.from))) {
     const way = wayOf(feature.across);
     const { part } = feature;
     const levelOf = (anchors: readonly number[]) =>

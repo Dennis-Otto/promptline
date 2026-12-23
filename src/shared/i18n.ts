@@ -1147,6 +1147,8 @@ const EN = {
     "{count} {count:hole or slot is smaller than the part through it|holes or slots are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part. Make {count:it|them} larger.",
   "check.pin-loose":
     "{count} {count:hole is|holes are} only {size} % filled by the part through {count:it|them}: it turns loose or doesn't grip.",
+  "check.slot-loose":
+    "{count} {count:slot or gap is|slots or gaps are} {size} mm wider than the board or finger in {count:it|them}: the joint wobbles.",
   "check.mark-covered":
     "{count} {count:mark is|marks are} {size} % covered by another part once the piece is assembled: move the mark to a free place of its face, or the part.",
   "check.mark-facing-in":
@@ -1171,6 +1173,7 @@ const EN = {
   "check.fix.duplicate": "Remove Doubles",
   "check.fix.double-line": "Remove Doubles",
   "check.fix.open-cut": "Close {count:Outline|Outlines}",
+  "check.fix.slots": "Bring Slots to {size} mm",
   "check.accept": "Leave as it is",
   "check.accepted":
     "{count} {count:finding left as it is|findings left as they are}.",
@@ -1203,7 +1206,7 @@ const EN = {
   "menu.mechanism": "Hinge, Latch or Lock…",
   "menu.livingHinge": "Living Hinge for a Bend…",
   "menu.stretch": "Stretch…",
-  "menu.keepSlots": "Scale Keeping the Slots…",
+  "menu.keepSlots": "Fit the Slots or Scale…",
   "menu.assemble": "Assemble in 3D",
   "menu.foldingBox": "Folding Box…",
   "menu.card": "Greeting Card…",
@@ -1555,6 +1558,11 @@ const EN = {
   "kerf.title": "Kerf test",
   "kerf.hint":
     "A comb of slots and a tab, cut without making up for the kerf. Each slot is narrower than the tab by twice the kerf that its number says. Cut it in xTool Studio and push the tab into the slots: the narrowest it still goes into, tight, tells the kerf.",
+  "kerf.module": "Laser module",
+  "kerf.moduleHint":
+    "The module of the X1 that cuts the test: each burns away another width, so the kerf is kept for this one alone",
+  "kerf.noValues":
+    "Promptline knows no power and speed for this material on this module: set them on the layer Kerf test before you cut, as a test grid to cut shows them",
   "kerf.range": "Kerf",
   "kerf.rangeHint": "From the widest to the narrowest slot, in mm",
   "kerf.step": "Step",
@@ -1574,10 +1582,10 @@ const EN = {
   "test.cellPicked":
     "Cell {power} %, {speed} mm/s, {passes}×. “Save as Preset…” keeps its values for {material}.",
   "test.kerfHint":
-    "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for {material}.",
+    "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for {material} cut by the {module}.",
   "test.kerfNow": "The kerf is {kerf} now.",
-  "test.kerfKeep": "Keep {kerf} as the kerf of {material}",
-  "test.kerfKept": "The kerf of {material} is {kerf} now.",
+  "test.kerfKeep": "Keep {kerf} as the kerf of {material} on the {module}",
+  "test.kerfKept": "The kerf of {material} on the {module} is {kerf} now.",
   "test.applyKerfLayers": "Apply to the design",
   "test.applyKerfOne": "Apply to the design: 1 part",
   "test.applyKerf": "Apply to the design: {count} {count:part|parts}",
@@ -1825,17 +1833,24 @@ const EN = {
     "Give how far it stretches in mm: more than 0 lengthens, less than 0 shortens.",
   "stretch.refusedAt":
     "Where it cuts takes a number of mm on the artboard, or stays empty.",
-  "slots.title": "Scale keeping the slots",
+  "slots.title": "Fit the slots or scale",
   "slots.scale": "Scale",
   "slots.width": "Width",
   "slots.height": "Height",
   "slots.thickness": "Thickness of the material",
+  "slots.from": "Width of the slots now",
+  "slots.none": "No slots",
   "slots.fit": "Fit",
   "slots.fitKeep": "As drawn",
   "slots.hint":
-    "Slots stay as wide as the material and tabs stand out as far; everything else scales. A fit makes every slot that much wider than the material.",
-  "slots.make": "Scale",
-  "slots.oneSize": "Give one size: a scale in %, a width or a height.",
+    "Slots stay as wide as the material and tabs stand out as far; everything else scales. For a kit drawn for another thickness, leave the size empty: only its slots and tabs come to the material. A fit makes every slot that much wider than the material.",
+  "slots.make": "Apply",
+  "slots.oneSize":
+    "Give one size, a scale in %, a width or a height, or a thickness of the material other than the width of the slots.",
+  "slots.byNumbers":
+    "A box or a kit draws its slots from its numbers: change its thickness in the inspector instead.",
+  "slots.noneSoWide":
+    "Nothing selected has a slot or a tab of about {size} mm that would change.",
   "slots.refused": "{field} takes a number more than 0.",
   "slots.refusedFit":
     "The fit takes a number of mm that leaves the slots wider than 0, or stays empty.",
@@ -2019,6 +2034,13 @@ const EN = {
   "inspector.repeat": "Repeat",
   "inspector.nest": "Nest on the artboard",
   "inspector.nestTurn": "Turn parts",
+  "field.nest.gap": "Gap",
+  "field.nest.margin": "Margin",
+  "hint.nest.gap":
+    "The space between the parts in mm, 0 to 100; the check warns of parts to cut nearer than 1 mm",
+  "hint.nest.margin": "The space to the edges of the artboard in mm, 0 to 100",
+  "inspector.nestLeast":
+    "The parts lie {gap} mm apart at least: the laser burns {kerf} mm away beside each.",
   "inspector.fitText": "Fit text",
   "inspector.fitTextLines": "Wrap",
   "fitText.none": "The text doesn't fit into the shape at any size",
@@ -4138,7 +4160,12 @@ const EN = {
   "materials.thickness": "Thickness",
   "materials.kerf": "Kerf",
   "materials.kerfHint":
-    "The width that the laser burns away where it cuts, which layers to cut take; empty for none",
+    "The width that the laser burns away where it cuts, which layers to cut take; empty for none. It counts for each laser module without a kerf of its own below",
+  "materials.kerfs": "Kerf of each laser module",
+  "materials.kerfsHint":
+    "Each module burns away another width: a kerf test cut with it tells it. An empty field takes the kerf above, and 0 makes up for none.",
+  "materials.kerfOf": "The kerf of the {module} in mm",
+  "materials.kerfAsAbove": "as above",
   "materials.origin.built-in": "From Promptline",
   "materials.origin.edited": "From Promptline, changed",
   "materials.origin.own": "Your own",
@@ -5920,6 +5947,8 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Loch oder Schlitz ist|Löcher oder Schlitze sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil. Vergrößere {count:das Loch oder den Schlitz|die Löcher oder Schlitze}.",
   "check.pin-loose":
     "{count} {count:Loch|Löcher} füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+  "check.slot-loose":
+    "{count} {count:Schlitz oder Lücke ist|Schlitze oder Lücken sind} {size} mm breiter als die Platte oder der Finger darin: Die Verbindung wackelt.",
   "check.mark-covered":
     "{count} {count:Markierung ist|Markierungen sind} im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
   "check.mark-facing-in":
@@ -5944,6 +5973,7 @@ const DE: Record<MessageKey, string> = {
   "check.fix.duplicate": "Doppelte entfernen",
   "check.fix.double-line": "Doppelte entfernen",
   "check.fix.open-cut": "{count:Kontur|Konturen} schließen",
+  "check.fix.slots": "Schlitze auf {size} mm bringen",
   "check.accept": "Passt so",
   "check.accepted": "{count} {count:Befund|Befunde} als in Ordnung markiert.",
   "check.restore": "Wieder zeigen",
@@ -5975,7 +6005,7 @@ const DE: Record<MessageKey, string> = {
   "menu.mechanism": "Scharnier, Riegel oder Schloss …",
   "menu.livingHinge": "Biegescharnier für eine Biegung …",
   "menu.stretch": "Strecken …",
-  "menu.keepSlots": "Skalieren, Schlitze behalten …",
+  "menu.keepSlots": "Schlitze anpassen oder skalieren …",
   "menu.assemble": "In 3D zusammensetzen",
   "menu.foldingBox": "Faltschachtel …",
   "menu.card": "Grußkarte …",
@@ -6339,6 +6369,11 @@ const DE: Record<MessageKey, string> = {
   "kerf.title": "Fugentest",
   "kerf.hint":
     "Ein Kamm mit Schlitzen und eine Lasche, ohne Fugenausgleich geschnitten. Jeder Schlitz ist um das Doppelte der Fuge, die seine Zahl nennt, schmaler als die Lasche. Schneide ihn in xTool Studio und stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge.",
+  "kerf.module": "Lasermodul",
+  "kerf.moduleHint":
+    "Das Modul des X1, das den Test schneidet: Jedes brennt eine andere Breite weg, deshalb wird die Fuge nur für dieses gespeichert",
+  "kerf.noValues":
+    "Promptline kennt für dieses Material keine Leistung und kein Tempo auf diesem Modul: Stelle sie vor dem Schneiden an der Ebene „Kerf test“ ein; ein Testraster zum Schneiden zeigt sie",
   "kerf.range": "Fuge",
   "kerf.rangeHint": "Vom weitesten bis zum engsten Schlitz, in mm",
   "kerf.step": "Schritt",
@@ -6358,10 +6393,10 @@ const DE: Record<MessageKey, string> = {
   "test.cellPicked":
     "Feld {power} %, {speed} mm/s, {passes}×. „Als Preset speichern …“ behält seine Werte für {material}.",
   "test.kerfHint":
-    "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für {material} zu speichern.",
+    "Stecke die Lasche in die Schlitze: Der engste, in den sie noch fest passt, nennt die Fuge. Klicke seine Zahl, um sie für {material}, geschnitten mit {module}, zu speichern.",
   "test.kerfNow": "Die Fuge ist jetzt {kerf}.",
-  "test.kerfKeep": "{kerf} als Fuge von {material} speichern",
-  "test.kerfKept": "Die Fuge von {material} ist jetzt {kerf}.",
+  "test.kerfKeep": "{kerf} als Fuge von {material} mit {module} speichern",
+  "test.kerfKept": "Die Fuge von {material} mit {module} ist jetzt {kerf}.",
   "test.applyKerfLayers": "Auf den Entwurf anwenden",
   "test.applyKerfOne": "Auf den Entwurf anwenden: 1 Teil",
   "test.applyKerf": "Auf den Entwurf anwenden: {count} {count:Teil|Teile}",
@@ -6614,18 +6649,24 @@ const DE: Record<MessageKey, string> = {
     "Gib an, um wie viele mm gestreckt wird: mehr als 0 verlängert, weniger als 0 kürzt.",
   "stretch.refusedAt":
     "Der Schnitt nimmt eine Zahl in mm auf der Arbeitsfläche, oder er bleibt leer.",
-  "slots.title": "Skalieren, Schlitze behalten",
+  "slots.title": "Schlitze anpassen oder skalieren",
   "slots.scale": "Maßstab",
   "slots.width": "Breite",
   "slots.height": "Höhe",
   "slots.thickness": "Materialstärke",
+  "slots.from": "Breite der Schlitze jetzt",
+  "slots.none": "Keine Schlitze",
   "slots.fit": "Passung",
   "slots.fitKeep": "Wie gezeichnet",
   "slots.hint":
-    "Schlitze bleiben so breit wie das Material und Laschen stehen so weit vor; alles andere skaliert. Eine Passung macht jeden Schlitz um so viel breiter als das Material.",
-  "slots.make": "Skalieren",
+    "Schlitze bleiben so breit wie das Material und Laschen stehen so weit vor; alles andere skaliert. Bei einem Bausatz für eine andere Materialstärke lass die Größe leer: Nur seine Schlitze und Laschen richten sich dann nach dem Material. Eine Passung macht jeden Schlitz um so viel breiter als das Material.",
+  "slots.make": "Anwenden",
   "slots.oneSize":
-    "Gib eine Größe an: einen Maßstab in %, eine Breite oder eine Höhe.",
+    "Gib eine Größe an, einen Maßstab in %, eine Breite oder eine Höhe, oder eine andere Materialstärke, als die Schlitze breit sind.",
+  "slots.byNumbers":
+    "Eine Box oder ein Bausatz zeichnet seine Schlitze aus seinen Zahlen: Ändere dort die Materialstärke im Inspektor.",
+  "slots.noneSoWide":
+    "Nichts Ausgewähltes hat einen Schlitz oder eine Lasche von etwa {size} mm, die sich ändern würde.",
   "slots.refused": "{field} nimmt eine Zahl, mehr als 0.",
   "slots.refusedFit":
     "Die Passung nimmt eine Zahl in mm, bei der die Schlitze breiter als 0 bleiben, oder sie bleibt leer.",
@@ -6810,6 +6851,14 @@ const DE: Record<MessageKey, string> = {
   "inspector.repeat": "Wiederholen",
   "inspector.nest": "Auf der Arbeitsfläche verschachteln",
   "inspector.nestTurn": "Teile drehen",
+  "field.nest.gap": "Abstand",
+  "field.nest.margin": "Rand",
+  "hint.nest.gap":
+    "Der Platz zwischen den Teilen in mm, 0 bis 100; die Prüfung warnt vor Teilen zum Schneiden, die näher als 1 mm liegen",
+  "hint.nest.margin":
+    "Der Platz zu den Rändern der Arbeitsfläche in mm, 0 bis 100",
+  "inspector.nestLeast":
+    "Die Teile liegen mindestens {gap} mm auseinander: Der Laser brennt neben jedem {kerf} mm weg.",
   "inspector.fitText": "Text einpassen",
   "inspector.fitTextLines": "Umbrechen",
   "fitText.none": "Der Text passt in keiner Größe in die Form",
@@ -8975,7 +9024,12 @@ const DE: Record<MessageKey, string> = {
   "materials.thickness": "Dicke",
   "materials.kerf": "Fuge",
   "materials.kerfHint":
-    "Die Breite, die der Laser beim Schneiden wegbrennt; Ebenen zum Schneiden übernehmen sie. Leer für keine",
+    "Die Breite, die der Laser beim Schneiden wegbrennt; Ebenen zum Schneiden übernehmen sie. Leer für keine. Sie gilt für jedes Lasermodul ohne eigene Fuge darunter",
+  "materials.kerfs": "Fuge je Lasermodul",
+  "materials.kerfsHint":
+    "Jedes Modul brennt eine andere Breite weg: Ein Fugentest, den es schneidet, nennt sie. Ein leeres Feld nimmt die Fuge oben, und 0 gleicht nichts aus.",
+  "materials.kerfOf": "Die Fuge mit {module} in mm",
+  "materials.kerfAsAbove": "wie oben",
   "materials.origin.built-in": "Von Promptline",
   "materials.origin.edited": "Von Promptline, geändert",
   "materials.origin.own": "Eigenes Material",

@@ -151,12 +151,14 @@ export interface AppApi {
    * Nests objects by their shapes beside the main process, as one step of the user:
    * how many parts no plate took, how many stay on a plate of two sides, and how many
    * plates the drawing takes; null where it was ended, or had nothing to nest. With sheet, within the sheet that the O1 and the
-   * cutter of the drawing both take, its corners marked.
+   * cutter of the drawing both take, its corners marked. The space in mm is that between
+   * the parts and to the edges of the artboard.
    */
   nest(
     ids: readonly string[],
     turn: boolean,
     sheet?: boolean,
+    space?: { readonly gap: number; readonly margin: number },
   ): Promise<{ left: number; plates: number; kept: number } | null>;
   /** Ends the nesting that searches, of the window or of an agent; whether one did. */
   nestCancel(): Promise<boolean>;

@@ -296,8 +296,11 @@ import { JIG_CLEARANCE, JIG_WEB } from "../../shared/document/jig.ts";
 import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
-import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
-import { kerfPlan, kerfTestHint } from "../../shared/document/kerf-apply.ts";
+import {
+  kerfOfMaterial,
+  kerfPlan,
+  kerfTestHint,
+} from "../../shared/document/kerf-apply.ts";
 import {
   kerfTestEdit,
   materialKerfTest,
@@ -358,6 +361,7 @@ import {
   presetNamed,
   presetsOf,
   renamedPreset,
+  startOfMaterial,
   valuesOfProcess,
   withoutPreset,
   withoutSample,
@@ -374,9 +378,11 @@ import {
   type MaterialPrice,
   MODULE_KINDS,
   MODULE_NAMES,
+  materialKerf,
   materialOf,
   moduleOf,
   type ProcessModules,
+  withMaterialKerf,
 } from "../../shared/document/materials.ts";
 import {
   boxOfIds,
@@ -589,6 +595,7 @@ import {
   SINGLE_LINE_STROKE,
   singleLineFont,
 } from "../../shared/document/single-line.ts";
+import { bringSlotsEdit } from "../../shared/document/slots-to-board.ts";
 import { SMOOTH_LIMITS } from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
@@ -1996,6 +2003,8 @@ function materialEntry(material: Material) {
     ...(material.kerf ? { kerf: material.kerf } : {}),
     // Whether a kerf test or the user told the kerf; else it is an estimate.
     ...(material.kerfMeasured ? { kerfMeasured: true } : {}),
+    // The kerf that the user measured for a module, in place of the other there.
+    ...(material.kerfs ? { kerfs: material.kerfs } : {}),
     processes: Object.fromEntries(
       MATERIAL_PROCESSES.flatMap((process) => {
         // The standard values, then every preset of the user's, whichever module it is for.
@@ -5723,6 +5732,11 @@ const keepSlotsInput = {
   fit: mm(
     "How much wider than the material every slot becomes; each slot keeps its own width unless given",
   ).optional(),
+  from: mm(
+    "How wide the slots are now, for a kit drawn for another thickness: every slot and tab of that width comes to the thickness, and no size is needed",
+  )
+    .positive()
+    .optional(),
   about: z
     .enum(ANCHORS)
     .optional()
@@ -5751,7 +5765,7 @@ function keepSlotsStep(
       "The drawing has no material that says the thickness that the slots take: give the thickness.",
     );
   }
-  const done = keepSlotsEdit(document, idsOf(document, ids), {
+  const done = bringSlotsEdit(document, idsOf(document, ids), {
     ...reshape,
     thickness: t,
   });
@@ -5760,6 +5774,12 @@ function keepSlotsStep(
     thickness: t,
     slots: done.slots,
     tabs: done.tabs,
+    ...(done.numbers.length > 0
+      ? {
+          stayed: done.numbers,
+          note: "These draw their slots from their own thickness: change it with update_box or update_mechanism.",
+        }
+      : {}),
   };
 }
 
@@ -5771,6 +5791,7 @@ interface KeepSlotsWanted {
   readonly diameter?: number | undefined;
   readonly thickness?: number | undefined;
   readonly fit?: number | undefined;
+  readonly from?: number | undefined;
   readonly about?: (typeof ANCHORS)[number] | undefined;
   readonly each?: boolean | undefined;
 }
@@ -6076,7 +6097,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), a material of the drawing that no laser may burn, such as PVC or ABS (unsafe-material), a layer of the CO2 module round a cup on the rollers of the X1 (rotary-co2), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material or over a hole or a burn in it, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line, or a path with a line twice, which would be cut or engraved twice, parts to cut whose outlines cross, also within one object as the letters of a script do, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse, and what the laser makes otherwise than the canvas shows it: a line to engrave drawn 1 mm wide or wider, which it engraves as thin as its beam (wide-line; outline_stroke turns it into an area), a white or light area to engrave, which burns like any dark one (light-area), a picture to be cut or scored, of which no machine makes anything (picture-line). Round a cup on the X1's rotary attachment also: an end of the cup that it doesn't hold (rotary-size, size: how many mm it is across), and on its rollers a cup that tapers (rotary-taper) and lines (rotary-line), both of which belong into its chuck. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), a material of the drawing that no laser may burn, such as PVC or ABS (unsafe-material), a layer of the CO2 module round a cup on the rollers of the X1 (rotary-co2), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material or over a hole or a burn in it, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line, or a path with a line twice, which would be cut or engraved twice, parts to cut whose outlines cross, also within one object as the letters of a script do, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, slots wider than the board that stands in them and gaps in an edge wider than their finger by more than 0.5 mm (slot-loose, size: by how much, with slots, how wide the slots are and how thick the board is, which scale_keeping_slots takes as from and thickness), the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse, and what the laser makes otherwise than the canvas shows it: a line to engrave drawn 1 mm wide or wider, which it engraves as thin as its beam (wide-line; outline_stroke turns it into an area), a white or light area to engrave, which burns like any dark one (light-area), a picture to be cut or scored, of which no machine makes anything (picture-line). Round a cup on the X1's rotary attachment also: an end of the cup that it doesn't hold (rotary-size, size: how many mm it is across), and on its rollers a cup that tapers (rotary-taper) and lines (rotary-line), both of which belong into its chuck. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet for the laser module that cuts it and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -6096,7 +6117,11 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { gap, accepted }) => {
       const document = workspace.history.document;
       // The offer of a kerf test, from the user's library, which the work doesn't have.
-      const kerfTest = kerfTestHint(document, libraryOf(workspace));
+      const kerfTest = kerfTestHint(
+        document,
+        libraryOf(workspace),
+        modulesHere(workspace),
+      );
       return then(
         (workspace.work ?? inlineWork).run("check", {
           document: leanDocument(document),
@@ -7152,7 +7177,7 @@ export const TOOLS: readonly Tool[] = [
     name: "scale_keeping_slots",
     title: "Scale keeping the slots as wide as the material",
     description:
-      "Scales objects, as a plane of slotted plates to half its size, while the slots and tabs of their paths keep the thickness of the material: a slot stays as wide as the material and a tab stands out as far, about its middle line or its base, while everything else scales. With fit, every slot becomes the thickness and the fit wide and every tab stands out by the thickness, as for a new material. The size: a factor (scale), or a width or a height of the box of what they draw, which keep the proportions; one way only, as slots don't keep both ways. A slot is a pair of straight edges facing each other across about the thickness, the notch of an outline or a hole; a tab a protrusion whose two sides are about as long as the material is thick. A slot drawn as an object of its own just scales. transform_objects with keep_slots does the same. One step that undo takes back. Returns the box of each after it, its factors, and how many slots and tabs kept their width.",
+      "Scales objects, as a plane of slotted plates to half its size, while the slots and tabs of their paths keep the thickness of the material: a slot stays as wide as the material and a tab stands out as far, about its middle line or its base, while everything else scales. With fit, every slot becomes the thickness and the fit wide and every tab stands out by the thickness, as for a new material. For a kit drawn for another thickness, from says how wide its slots are now: every slot of that width, within 0.2 mm, becomes as wide as the material, and every tab stands out by it, without a size, nothing else changing; a slot drawn as a rectangle of its own in a part too, but not a box or a kit of add_mechanism (stayed), which update_box and update_mechanism change. The size: a factor (scale), or a width or a height of the box of what they draw, which keep the proportions; one way only, as slots don't keep both ways. A slot is a pair of straight edges facing each other across about the thickness, the notch of an outline or a hole; a tab a protrusion whose two sides are about as long as the material is thick. A slot drawn as an object of its own just scales. transform_objects with keep_slots does the same. One step that undo takes back. Returns the box of each after it, its factors, and how many slots and tabs kept their width.",
     input: {
       ids: z
         .array(z.string())
@@ -7195,7 +7220,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, kerfs with the kerf measured for a laser module, which counts there in place of kerf, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -7233,7 +7258,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. The cells of a material test and the layers of an inlay keep theirs, and the comb of a kerf test takes no kerf. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material on that module, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. The cells of a material test and the layers of an inlay keep theirs, and the comb of a kerf test takes no kerf. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
     input: {
       material: z
         .string()
@@ -7273,7 +7298,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { name, thickness, kerf, laser, from, price }) => {
       const library = changingLibrary(workspace);
-      const base = from ? materialById(workspace, from) : null;
+      const base = from ? startOfMaterial(materialById(workspace, from)) : null;
       const values = patchedLaser(base?.laser ?? {}, laser);
       if (Object.keys(values).length === 0) {
         throw new DocumentError(
@@ -7299,35 +7324,43 @@ export const TOOLS: readonly Tool[] = [
     name: "update_material",
     title: "Change a material",
     description:
-      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A kerf given counts as measured (kerfMeasured), as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them; where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A kerf given counts as measured, as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them, and with module for the laser module that cut the test, as each burns away another width: it is kept for that module alone (kerfs), and null takes it away again; without module it counts for every module that has none of its own (kerfMeasured). Where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
     input: {
       id: z.string(),
       name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
       thickness: mm("The thickness").positive().max(MAX_THICKNESS).optional(),
-      kerf: mm("The width that a cut burns away, 0 for none")
+      kerf: mm(
+        "The width that a cut burns away, 0 for none; null with module takes the kerf of that module away",
+      )
         .min(0)
         .max(2)
+        .nullable()
         .optional(),
+      module: z
+        .enum(LASER_MODULES)
+        .optional()
+        .describe(
+          "The laser module whose kerf it is, as make_kerf_test returns it",
+        ),
       laser: processValues.optional(),
       price: priceInput.optional(),
     },
     readOnly: false,
-    run: (workspace, { id, name, thickness, kerf, laser, price }) => {
+    run: (workspace, { id, name, thickness, kerf, module, laser, price }) => {
+      if (module !== undefined && kerf === undefined) {
+        throw new DocumentError(
+          "module says whose kerf it is: give the kerf with it.",
+        );
+      }
       const library = changingLibrary(workspace);
-      const {
-        kerf: before,
-        kerfMeasured,
-        price: had,
-        ...material
-      } = materialById(workspace, id);
-      const next = kerf === undefined ? before : kerf || undefined;
+      const before = materialById(workspace, id);
+      const { price: had, ...material } =
+        kerf === undefined ? before : withMaterialKerf(before, kerf, module);
       const priced = price === undefined ? had : materialPriceFrom(price);
       library.save({
         ...material,
         ...(name === undefined ? {} : { name: { en: name, de: name } }),
         ...(thickness === undefined ? {} : { thickness }),
-        ...(next === undefined ? {} : { kerf: next }),
-        ...(kerf !== undefined || kerfMeasured ? { kerfMeasured: true } : {}),
         laser: patchedLaser(material.laser, laser),
         ...(priced ? { price: priced } : {}),
       });
@@ -7336,7 +7369,7 @@ export const TOOLS: readonly Tool[] = [
       const plan =
         kerf !== undefined &&
         chosenMaterial(document, libraryOf(workspace))?.id === material.id
-          ? kerfPlan(document, kerf)
+          ? kerfPlan(document, kerfOfMaterial(material, modulesHere(workspace)))
           : null;
       return {
         id,
@@ -7346,7 +7379,7 @@ export const TOOLS: readonly Tool[] = [
           ? {
               design: {
                 changes: plan.changes,
-                hint: `The drawing is of this material: apply_kerf brings what changes lists to ${kerf} mm in one step; offer it to the user, or do it where they asked for it.`,
+                hint: `The drawing is of this material: apply_kerf brings what changes lists to ${plan.kerfs.join(" and ")} mm in one step; offer it to the user, or do it where they asked for it.`,
               },
             }
           : {}),
@@ -9192,13 +9225,19 @@ export const TOOLS: readonly Tool[] = [
     name: "make_kerf_test",
     title: "Make a kerf test",
     description:
-      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, the comb, the tab and the kerfs of the slots.",
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material on the laser module that cut it, which update_material then keeps with that number and that module, and apply_kerf brings the design to. Of the drawing's material unless named, cut by the module of the settings unless another is given; where Promptline knows no power and speed of the material for it, needs says so, and never make them up. Promptline never lasers it: the user cuts it in xTool Studio. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, the comb, the tab, the kerfs of the slots and the module.",
     input: {
       material: z
         .string()
         .optional()
         .describe(
           "The id of a material of the library to cut, as list_materials names it, else the drawing's",
+        ),
+      module: z
+        .enum(LASER_MODULES)
+        .optional()
+        .describe(
+          "The laser module of the X1 that cuts the test, whose kerf it tells, else the one of the settings",
         ),
       from: mm("The kerf of the widest slot").min(0).max(2).optional(),
       to: mm("The kerf of the narrowest slot").min(0).max(2).optional(),
@@ -9225,9 +9264,12 @@ export const TOOLS: readonly Tool[] = [
       then(
         fontFor(workspace, workspace.history.document, FONT_FAMILY),
         (font) => {
+          const modules = modulesHere(workspace);
+          const material = testMaterial(workspace, id);
           const test = materialKerfTest({
             ...rest,
-            material: testMaterial(workspace, id),
+            modules,
+            material,
             locale,
             unit: textOf(locale)("kerf.unit"),
             decimal: locale === "de" ? "," : ".",
@@ -9248,7 +9290,13 @@ export const TOOLS: readonly Tool[] = [
             comb: made.comb,
             tab: made.tab,
             kerfs: test.kerfs,
+            module: test.module ?? modules.cut,
             ...(test.material ? { material: test.material.id } : {}),
+            ...(material && !test.laser
+              ? {
+                  needs: `${material.name.en} has no power and speed to cut on this module: have the user set them on the layer of the test, as a test grid to cut of make_material_test shows them, before they cut it.`,
+                }
+              : {}),
           };
         },
       ),
@@ -9257,7 +9305,7 @@ export const TOOLS: readonly Tool[] = [
     name: "apply_kerf",
     title: "Bring the design to the kerf",
     description:
-      "Brings the design to the kerf of its material, as once a kerf test told it, so that its joints fit: each box of add_finger_box and each kit of add_mechanism that makes up for a kerf of its own is drawn again from its numbers with it, each panel and part where it lies, nested or turned; each layer to cut with a kerf, which the export makes up for, takes it, and so does a parameter named kerf or Fuge that is a number, with every field that follows it. The holes and pins of a press fit take it with their groups. Kerf tests, inlays and groups without a kerf of their own stay as they are, and so do a box or a kit whose paths were changed since its numbers drew them, and a kit whose numbers don't take the kerf, each with why. The kerf is that of the drawing's material in the user's library unless given, as update_material keeps it from the slot of make_kerf_test that fits. One step that undo takes back. Returns the kerf, each change with its kerf before (from) and after (to), and what stayed (left).",
+      "Brings the design to the kerf of its material, as once a kerf test told it, so that its joints fit: each box of add_finger_box and each kit of add_mechanism that makes up for a kerf of its own is drawn again from its numbers with it, each panel and part where it lies, nested or turned; each layer to cut with a kerf, which the export makes up for, takes it, and so does a parameter named kerf or Fuge that is a number, with every field that follows it. The holes and pins of a press fit take it with their groups. Kerf tests, inlays and groups without a kerf of their own stay as they are, and so do a box or a kit whose paths were changed since its numbers drew them, and a kit whose numbers don't take the kerf, each with why. The kerf is that of the drawing's material in the user's library unless given, for each part and layer the one of the laser module that cuts it, as update_material keeps it from the slot of make_kerf_test that fits. One step that undo takes back. Returns the kerf (kerfs where the modules have several), each change with its kerf before (from) and after (to), and what stayed (left).",
     input: {
       kerf: mm(
         "The kerf, 0 for none; that of the drawing's material unless given",
@@ -9272,17 +9320,27 @@ export const TOOLS: readonly Tool[] = [
       const material = chosenMaterial(document, libraryOf(workspace));
       const own = material?.material;
       // A kerf that the material doesn't know is no kerf of 0 mm, unless it was measured so.
-      if (kerf === undefined && !(own?.kerf || own?.kerfMeasured)) {
+      if (
+        kerf === undefined &&
+        !(own && (own.kerf || own.kerfMeasured || own.kerfs))
+      ) {
         throw new DocumentError(
           "The drawing has no material of the library with a kerf: give the kerf, or have the user cut a kerf test of make_kerf_test and keep the slot that fits with update_material.",
         );
       }
-      const plan = kerfPlan(document, kerf ?? own?.kerf ?? 0);
+      const modules = modulesHere(workspace);
+      const plan = kerfPlan(
+        document,
+        kerf ?? kerfOfMaterial(own as Material, modules),
+      );
       if (plan.operations.length > 0) {
         step(workspace, plan.label, plan.operations);
       }
+      // Where nothing changes, the kerf of the module that cuts, which the design has.
+      const [first, ...others] = plan.kerfs;
       return {
-        kerf: plan.kerf,
+        kerf: first ?? materialKerf(own as Material, modules.cut) ?? 0,
+        ...(others.length > 0 ? { kerfs: plan.kerfs } : {}),
         ...(material ? { material: material.id } : {}),
         changed: plan.changes,
         left: plan.left,
@@ -9640,7 +9698,11 @@ export const TOOLS: readonly Tool[] = [
         .array(z.string())
         .min(1)
         .describe("Ids or names of objects, or of groups to move as one"),
-      gap: mm("The space between the parts").nonnegative().optional(),
+      gap: mm(
+        "The space between the parts, 2 mm unless given; at least twice the kerf of their layers to cut, as each cut burns that much away beside its part, and the answer says where it took more",
+      )
+        .nonnegative()
+        .optional(),
       margin: mm("The space from the edges of the artboard, 3 mm unless given")
         .nonnegative()
         .optional(),
@@ -9757,6 +9819,13 @@ export const TOOLS: readonly Tool[] = [
           ),
         ]),
         left: made.left,
+        // More than asked where the kerf needs it.
+        ...(gap !== undefined && made.gap > gap
+          ? {
+              gap: made.gap,
+              note: `The parts lie ${made.gap} mm apart, not ${gap}: each cut burns ${made.gap / 2} mm away beside its part.`,
+            }
+          : {}),
         ...(kept > 0 ? { kept } : {}),
         ...(locked.length > 0 ? { locked } : {}),
         turned: made.turned,
@@ -15402,8 +15471,13 @@ export const TOOLS: readonly Tool[] = [
         }
       }
       const inlay: Inlay = {
-        base: inlaySide(base, "en", input.baseKerf),
-        insert: inlaySide(insert, "en", input.insertKerf),
+        base: inlaySide(base, "en", input.baseKerf, modulesHere(workspace)),
+        insert: inlaySide(
+          insert,
+          "en",
+          input.insertKerf,
+          modulesHere(workspace),
+        ),
         fit: input.fit ?? INLAY_DEFAULTS.fit,
         round: input.round ?? INLAY_DEFAULTS.round,
         numbers: input.numbers ?? INLAY_DEFAULTS.numbers,

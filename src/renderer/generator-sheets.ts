@@ -4,13 +4,16 @@
  * one of them opens (later.ts).
  */
 
-export { keepSlotsEdit } from "../shared/document/keep-slots.ts";
 export { livingHingeEdit } from "../shared/document/living-hinge.ts";
 export { boxOfIds } from "../shared/document/measure.ts";
 export {
   mechanismEdit,
   mechanismRebuild,
 } from "../shared/document/mechanism.ts";
+export {
+  bringSlotsEdit,
+  slotWidthOf,
+} from "../shared/document/slots-to-board.ts";
 export { stretchEdit } from "../shared/document/stretch.ts";
 export { groupThickness } from "../shared/solid/assemble.ts";
 export { materialThickness } from "../shared/solid/parts.ts";

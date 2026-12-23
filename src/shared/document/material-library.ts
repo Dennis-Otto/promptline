@@ -16,6 +16,7 @@ import {
   DEFAULT_MODULES,
   isModule,
   keepsLaser,
+  kerfOnModule,
   LASER_MODULES,
   type Laser,
   type LaserField,
@@ -28,6 +29,7 @@ import {
   type Material,
   type MaterialPrice,
   type ModuleKind,
+  materialKerf,
   materialLaser,
   moduleKind,
   moduleOf,
@@ -342,6 +344,15 @@ export function materialFrom(raw: unknown): Material | null {
       modules[module] = values;
     }
   }
+  // The kerf of each module that has one of its own, 0 for none to make up for.
+  const kerfs: Partial<Record<LaserModule, number>> = {};
+  const byKerf = (material.kerfs ?? {}) as Record<string, unknown>;
+  for (const module of LASER_MODULES) {
+    const own = byKerf[module];
+    if (own === 0 || kerfOk(own)) {
+      kerfs[module] = own;
+    }
+  }
   const samples = distinct(material.samples, sampleFrom, MAX_SAMPLES);
   const price = materialPriceFrom(material.price);
   return {
@@ -352,6 +363,7 @@ export function materialFrom(raw: unknown): Material | null {
     ...(Object.keys(modules).length > 0 ? { modules } : {}),
     ...(kerfOk(kerf) ? { kerf } : {}),
     ...(material.kerfMeasured === true ? { kerfMeasured: true } : {}),
+    ...(Object.keys(kerfs).length > 0 ? { kerfs } : {}),
     ...(Object.keys(presets).length > 0 ? { presets } : {}),
     ...(samples.length > 0 ? { samples } : {}),
     ...(price ? { price } : {}),
@@ -519,6 +531,18 @@ export function newMaterial(
   };
 }
 
+/** What a new material takes of the one that it starts from: the kerf is that of the CO2, whose values it takes. */
+export function startOfMaterial(
+  base: Pick<Material, "thickness" | "laser" | "kerf" | "kerfs">,
+): Pick<Material, "thickness" | "laser" | "kerf"> {
+  const kerf = materialKerf(base, DEFAULT_MODULE);
+  return {
+    thickness: base.thickness,
+    laser: base.laser,
+    ...(kerf ? { kerf } : {}),
+  };
+}
+
 /** A name for a new material that no other has: the name, then the name with a number. */
 export function freeName(name: string, materials: readonly Material[]): string {
   const names = new Set(
@@ -554,8 +578,8 @@ export function presetOn(
 
 /**
  * The presets of a material for a process on a module: first its standard values, with
- * its kerf for a cut, where it has values for the process, then the user's own of that
- * module, never those of another.
+ * its kerf on that module for a cut, where it has values for the process, then the
+ * user's own of that module, never those of another.
  */
 export function presetsOf(
   material: Material,
@@ -563,6 +587,7 @@ export function presetsOf(
   module: LaserModule = DEFAULT_MODULE,
 ): ProcessPreset[] {
   const standard = materialLaser(material, process, module);
+  const kerf = process === "cut" ? materialKerf(material, module) : undefined;
   return [
     ...(standard
       ? [
@@ -570,9 +595,7 @@ export function presetsOf(
             id: STANDARD,
             name: null,
             laser: standard,
-            ...(process === "cut" && material.kerf
-              ? { kerf: material.kerf }
-              : {}),
+            ...(kerf ? { kerf } : {}),
           },
         ]
       : []),
@@ -974,13 +997,14 @@ export function withMaterialValues(
     if (!laser) {
       return operation;
     }
+    const kerf = materialKerf(material, moduleOf(layer, modules));
     return {
       ...operation,
       layer: {
         ...layer,
         laser,
-        ...(layer.process === "cut" && layer.kerf === undefined && material.kerf
-          ? { kerf: material.kerf }
+        ...(layer.process === "cut" && layer.kerf === undefined && kerf
+          ? { kerf }
           : {}),
       },
     };
@@ -991,7 +1015,8 @@ export function withMaterialValues(
  * The step that has the layers of some kinds of work run on the modules that the
  * settings choose for them, as the settings or the chat change them: a layer with a
  * module of its own follows the settings again, and each takes the values of the
- * drawing's material for its module where the material has them. Also the layers set,
+ * drawing's material for its module where the material has them, and to cut its kerf on
+ * that module (kerfOnModule). Also the layers set,
  * and those that keep values that the material has none for on their module, or that are
  * their own, as those of the cells of a material test; no operations where the drawing
  * stays as it is.
@@ -1027,7 +1052,10 @@ export function modulesEdit(
       material && !keepsLaser(own.get(layer.id), layer)
         ? materialLaser(material, layer.process, modules[kind])
         : undefined;
-    const patch: Record<string, unknown> = {};
+    const patch: Record<string, unknown> =
+      material && !own.has(layer.id)
+        ? kerfOnModule(material, layer, modules[kind])
+        : {};
     if (layer.module !== undefined) {
       patch.module = undefined;
     }
@@ -1054,7 +1082,8 @@ export function modulesEdit(
 /**
  * The step that has a layer run on a module, as its select in the layers panel or the
  * chat chooses it: its own where it differs from the settings, else as the settings
- * say; with the values of the drawing's material for that module where it has them.
+ * say; with the values of the drawing's material for that module where it has them, and
+ * to cut its kerf on it, which a kerf test and an inlay never take from it.
  * Null where the layer stays as it is, or is gone.
  */
 export function layerModuleEdit(
@@ -1074,7 +1103,10 @@ export function layerModuleEdit(
   const values = material
     ? materialLaser(material, layer.process, module)
     : undefined;
-  const patch: Record<string, unknown> = {};
+  const patch: Record<string, unknown> =
+    material && !ownLayers(document).has(id)
+      ? kerfOnModule(material, layer, module)
+      : {};
   if (own !== layer.module) {
     patch.module = own;
   }
@@ -1121,11 +1153,15 @@ export function valuesOfProcess(
     const before = valuesFor(layer.process);
     return laser && before && sameLaser(before, layer.laser) ? { laser } : {};
   }
+  const kerf = material
+    ? materialKerf(
+        material,
+        moduleOf({ process, module: layer?.module }, modules),
+      )
+    : undefined;
   return {
     ...(laser || layer?.laser ? { laser } : {}),
-    ...(process === "cut" && material && material.kerf !== layer?.kerf
-      ? { kerf: material.kerf }
-      : {}),
+    ...(process === "cut" && material && kerf !== layer?.kerf ? { kerf } : {}),
   };
 }
 

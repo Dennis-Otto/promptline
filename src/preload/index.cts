@@ -31,7 +31,14 @@ contextBridge.exposeInMainWorld("app", {
         ids: readonly string[],
         turn: boolean,
         sheet = false,
-    ): Promise<unknown> => ipcRenderer.invoke("nest", { ids, turn, sheet }),
+        space: unknown = {},
+    ): Promise<unknown> =>
+        ipcRenderer.invoke("nest", {
+            ...(space as object),
+            ids,
+            turn,
+            sheet,
+        }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
     // Puts the parts of the drawing together in 3D by their joints, beside the main process.
     assemble: (): Promise<unknown> => ipcRenderer.invoke("assemble"),

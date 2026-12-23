@@ -5,16 +5,27 @@
  * by it. Each slot is drawn narrower than the tab by twice the kerf that its engraved
  * number says, so the tab fits the slot of the true kerf tight: wider slots are loose,
  * narrower ones take no tab. The user enters the number of the narrowest slot that
- * the tab still goes into, and it becomes the kerf of the material. The comb and the
- * tab are cut on a layer of their own without a kerf, so that no export makes up for
- * it while it is measured. Plain functions, so that the window and the chat make the
- * same test.
+ * the tab still goes into, and it becomes the kerf of the material on the module of the
+ * X1 that cut the test, as the spot of each module burns away another width. The comb
+ * and the tab are cut on a layer of their own without a kerf, so that no export makes
+ * up for it while it is measured. Plain functions, so that the window and the chat make
+ * the same test.
  */
 
 import { type Laid, layOut } from "./free-corner.ts";
 import type { MaterialTest } from "./material-test.ts";
 import { MAX_KERF_SLOTS } from "./material-test.ts";
-import type { Laser, Material } from "./materials.ts";
+import {
+  DEFAULT_MODULE,
+  DEFAULT_MODULES,
+  type Laser,
+  type LaserModule,
+  type Material,
+  MODULE_NAMES,
+  materialLaser,
+  moduleOf,
+  type ProcessModules,
+} from "./materials.ts";
 import {
   DEFAULT_STYLE,
   type Document,
@@ -49,6 +60,8 @@ export interface KerfTest {
   readonly material?: DocumentMaterial;
   /** What the laser does where it cuts the comb and the tab: the material's values for a cut. */
   readonly laser?: Laser;
+  /** The module of the X1 that cuts it, where that isn't the one of the settings. */
+  readonly module?: LaserModule;
   /** What the laser does on the numbers: a light engraving unless said. */
   readonly labelLaser?: Laser;
   /** The mark between the whole and the fraction of the numbers, a point unless said. */
@@ -101,6 +114,10 @@ export interface KerfRequest {
   readonly depth?: number | undefined;
   readonly x?: number | undefined;
   readonly y?: number | undefined;
+  /** The module of the X1 to cut it with, whose kerf it tells; that of the settings unless given. */
+  readonly module?: LaserModule | undefined;
+  /** The modules that run the layers of the drawing, as the settings choose them. */
+  readonly modules?: ProcessModules | undefined;
   /** The words for the numbers, such as "Kerf (mm)", which the title ends with. */
   readonly unit?: string | undefined;
   readonly decimal?: "." | "," | undefined;
@@ -108,15 +125,17 @@ export interface KerfRequest {
 
 /**
  * The kerf test of a material: the kerfs of the range, 0.05 to 0.35 mm unless given,
- * cut with the material's values, under the material's name and the words for the
- * numbers; why not where the range is wrong or the material isn't cut.
+ * cut with the material's values for the module, none where Promptline knows none for
+ * it, under the material's name, the module's where it isn't the CO2, and the words for
+ * the numbers; why not where the range is wrong or the material isn't cut.
  */
 export function materialKerfTest(request: KerfRequest): KerfTest | string {
-  const { material, locale = "en" } = request;
-  const laser = material?.laser.cut;
-  if (material && !laser) {
+  const { material, locale = "en", modules = DEFAULT_MODULES } = request;
+  const module = request.module ?? modules.cut;
+  if (material && !material.laser.cut) {
     return `${material.name.en} has no values to cut, so it has no kerf to test.`;
   }
+  const laser = material ? materialLaser(material, "cut", module) : undefined;
   const kerfs = kerfSteps(
     request.from ?? KERF_RANGE.from,
     request.to ?? KERF_RANGE.to,
@@ -125,10 +144,16 @@ export function materialKerfTest(request: KerfRequest): KerfTest | string {
   if (typeof kerfs === "string") {
     return kerfs;
   }
-  const title = [material?.name[locale], request.unit ?? "Kerf (mm)"]
+  const title = [
+    material?.name[locale],
+    module === DEFAULT_MODULE ? null : MODULE_NAMES[module],
+    request.unit ?? "Kerf (mm)",
+  ]
     .filter(Boolean)
     .join(" · ");
-  const label = material?.laser["engrave-vector"];
+  const label = material
+    ? materialLaser(material, "engrave-vector", modules.engrave)
+    : undefined;
   return {
     kerfs,
     title,
@@ -141,8 +166,26 @@ export function materialKerfTest(request: KerfRequest): KerfTest | string {
       ? { material: { id: material.id, name: material.name[locale] } }
       : {}),
     ...(laser ? { laser } : {}),
+    ...(module === modules.cut ? {} : { module }),
     ...(label ? { labelLaser: label } : {}),
   };
+}
+
+/**
+ * The module of the X1 that cuts a kerf test, whose kerf its slots tell: that of the
+ * layer of its comb, else that of the settings, as for a test of an older Promptline.
+ */
+export function kerfTestModule(
+  document: Document,
+  group: Id,
+  modules: ProcessModules,
+): LaserModule {
+  const layer = document.layers.find(
+    (each) =>
+      each.process === "cut" &&
+      each.objects.some((id) => document.objects[id]?.group === group),
+  );
+  return moduleOf(layer ?? { process: "cut" }, modules);
 }
 
 /** A number of path data, to a ten-thousandth of a mm. */
@@ -225,6 +268,7 @@ function combAt(
       locked: false,
       process: "cut",
       ...(test.laser ? { laser: test.laser } : {}),
+      ...(test.module ? { module: test.module } : {}),
       objects: [],
     },
     index: step.layers().length,

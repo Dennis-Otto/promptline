@@ -256,7 +256,7 @@ export async function generatorSteps(
     20,
   );
   await select("slotted");
-  await fromMenu(40, 60, "Scale Keeping the Slots…");
+  await fromMenu(40, 60, "Fit the Slots or Scale…");
   await page.waitForSelector("#slots-sheet[open]");
   await page.fill('#slots-form input[name="scale"]', "50");
   await page.fill('#slots-form input[name="thickness"]', "3");

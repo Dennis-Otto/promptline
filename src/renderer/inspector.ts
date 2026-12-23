@@ -163,6 +163,11 @@ import {
   type Style,
 } from "../shared/document/model.ts";
 import {
+  MAX_NEST_SPACE,
+  NEST_GAP,
+  NEST_MARGIN,
+} from "../shared/document/nest.ts";
+import {
   applyAll,
   type ObjectPatch,
   type Operation,
@@ -542,6 +547,8 @@ export interface Inspection {
   readonly parameters?: readonly ParameterRow[];
   /** The gap that the selection of two or more is spaced by, as its field shows it. */
   readonly spacing?: string;
+  /** The space that a nesting of the selection keeps, as its fields show it, and the least gap that its kerf needs. */
+  readonly nest?: { readonly space: NestSpace; readonly least: number };
   /** The buttons that align the selection, or distribute it where it has three or more. */
   readonly align?: readonly Alignment[];
   /** What the buttons that align line up on, as their title says. */
@@ -634,6 +641,49 @@ export const DEFAULT_REPEAT: RepeatFields = {
   count: "6",
   radius: "30",
 };
+
+/** The space of a nesting as its fields show it, before it is read: between the parts, and to the edges of the artboard. */
+export interface NestSpace {
+  readonly gap: string;
+  readonly margin: string;
+}
+
+/** The space that a nesting keeps unless the user types another, in mm. */
+export const DEFAULT_NEST_SPACE: NestSpace = {
+  gap: String(NEST_GAP),
+  margin: String(NEST_MARGIN),
+};
+
+/** The space of a nesting in mm from its fields, or the field that is wrong. */
+export function readNestSpace(
+  fields: NestSpace,
+): { readonly gap: number; readonly margin: number } | keyof NestSpace {
+  const read = (typed: string) => {
+    const value = parseMm(typed);
+    return value !== null && value >= 0 && value <= MAX_NEST_SPACE
+      ? value
+      : null;
+  };
+  const [gap, margin] = [read(fields.gap), read(fields.margin)];
+  return gap === null ? "gap" : margin === null ? "margin" : { gap, margin };
+}
+
+/** The fields of the space of a nesting, and below them the gap that the kerf needs where the one typed is less. */
+function nestSpaceHtml(
+  { space, least }: NonNullable<Inspection["nest"]>,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  const read = readNestSpace(space);
+  const field = (key: keyof NestSpace) =>
+    `<label class="field field-mm" title="${escapeHtml(text(`hint.nest.${key}`))}"><span class="label">${escapeHtml(text(`field.nest.${key}`))}</span>` +
+    `<input name="nest-${key}" value="${escapeHtml(space[key])}"${read === key ? ' aria-invalid="true"' : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>`;
+  const near = typeof read !== "string" && read.gap < least;
+  return (
+    `<div class="nest-space">${field("gap")}${field("margin")}` +
+    `<p class="nest-least" role="status"${near ? "" : " hidden"}>${escapeHtml(text("inspector.nestLeast", { gap: formatNumber(locale, least), kerf: formatNumber(locale, least / 2) }))}</p></div>`
+  );
+}
 
 /** A repeat from its fields, as a grid or around a circle; why not where a field is wrong. */
 export function readRepeat(
@@ -2583,7 +2633,13 @@ export function inspectorHtml(
       more[task].buttons.push(actionHtml(action));
       return [];
     }
-    return [actionHtml(action)];
+    // The space of a nesting stands under its button and its switch, over the whole row.
+    return [
+      actionHtml(action) +
+        (action.act === "nest:turn" && inspection.nest
+          ? nestSpaceHtml(inspection.nest, locale)
+          : ""),
+    ];
   });
   // A series of names of the design, where it holds a text that takes them: in sight
   // for a text, else under Make.
