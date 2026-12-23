@@ -11,7 +11,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { appMenu, menuBar } from "../src/main/app.ts";
+import { appMenu, menuBar } from "../src/main/app/menu-items.ts";
 import { COMMANDS } from "../src/renderer/commands.ts";
 import { FIELD_KEYS } from "../src/renderer/inspector.ts";
 import { SHORTCUTS } from "../src/renderer/shortcuts.ts";

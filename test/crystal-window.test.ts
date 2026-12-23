@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import type { ElectronApi } from "../src/main/app.ts";
+import type { ElectronApi } from "../src/main/app/host.ts";
 import {
   crystalRun,
   crystalShown,
