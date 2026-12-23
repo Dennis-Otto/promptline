@@ -9,17 +9,48 @@ requests when there is none.
 
 ## [1.52.0](https://github.com/Dennis-Otto/promptline/compare/v1.51.0...v1.52.0) (2026-12-23)
 
-
 ### Features
 
-* **check:** hold small parts that fall through the bed, and trace in 2 to 16 colours you see first ([#764](https://github.com/Dennis-Otto/promptline/issues/764)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **devices:** print the next round of a series, and see which edges the bed's photo guesses ([#763](https://github.com/Dennis-Otto/promptline/issues/763)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **fit:** the kerf of each laser module, slots brought to the board, and a gap for nesting ([#762](https://github.com/Dennis-Otto/promptline/issues/762)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **guide:** bring a guide to the design of now, and rename a parameter in every formula ([#770](https://github.com/Dennis-Otto/promptline/issues/770)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **import:** cut, score and engrave a drawing as its file says it ([#769](https://github.com/Dennis-Otto/promptline/issues/769)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **phone:** the time left of the job, folded steps, and no message lost with its file ([#771](https://github.com/Dennis-Otto/promptline/issues/771)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **start:** ask what lies in the laser, and show the piece in its material ([#772](https://github.com/Dennis-Otto/promptline/issues/772)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
-* **window:** say what the laser does with each object, and calm the window down ([#765](https://github.com/Dennis-Otto/promptline/issues/765)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+- **How long the laser still takes, on the phone:** the tab *Live* says how long the plate runs. Tap *It Runs Now* as you start the laser, and the phone counts down, says when it is done at about and buzzes once the time is up.
+- **The steps of a finished answer fold on the phone too:** thirty tools lie behind one row, "30 steps", which a tap opens, so that your question and its pictures stay in sight.
+- The inspector says first what the laser does with the selection, such as *Laser: Engrave*, and changes it with a click: the outline of a sign becomes *Cut*, on the layer that cuts and in red. Below it stand the power and the speed, or a way to the materials where none is chosen yet.
+- *Check for the machine* lists what the machine will do: how many objects it cuts, scores and engraves, with which power and speed, and that no material is chosen, if so.
+- A quiet note at the lower edge of the canvas says why something didn't happen: what you clicked is locked, every layer is locked, or the drawing doesn't take the step. Its button unlocks what is locked. In the layers, a value that doesn't fit says why beside its field.
+- One button under the field of the chat says who answers, at which pace and in which style pictures come, and opens all of it. The five lists and buttons that stood there leave the room to the messages.
+- With nothing selected, the inspector has a list for the machine and one for the material in place of nine buttons.
+- The settings list their groups at the left, and a field finds a setting by its words.
+- *Size of words and buttons* in the settings makes the window larger, up to 150 %, or a little smaller. The drawing keeps its own zoom.
+- Objects without a name of their own show their words or what they are, such as *Familie Berg* or *Coaster 1*, in place of *text-1* and *path-1*. The panels of a box have German names in a German window.
+- The objects in the layers go by keyboard: the arrows select, with Shift several, left and right close and open a group, F2 names, and Tab goes on to the lock.
+- A screen reader says before each message of the chat whether it is yours or an answer.
+- **A drawing that you import knows what is cut:** red lines are cut, blue and dashed ones scored, and filled areas engraved, and layers named *Cut*, *Falz* or *Engrave* do what they say. A card shows what Promptline chose for an SVG or a DXF, and you change there what is wrong. Before, everything landed on one layer that did nothing until you gave it a process.
+- **DXF files keep their layers and blocks:** each layer of the CAD drawing is a layer here, and each inserted block a group. Their colours come in as the file has them, also beyond the first nine, and dashed lines are told from whole ones.
+- **The chat places DXF files as well,** and on such layers where you ask for it.
+- **The kerf of each laser module:** the diode burns away another width than the CO₂ laser, but one kerf of a material counted for both, so joints that fit on one were loose or tight on the other. A kerf test now says which module cuts it, and the slot that fits is kept for that module alone. *Materials…* shows the kerf of each, a layer takes the right one when another module runs it, and the design is brought to the kerf of the module that cuts each part. Choose another module, and Promptline asks whether to bring the boxes and the kits of the design to its kerf. A kerf that you measured before counts for every module until another test tells it.
+- **A kit drawn for another board fits yours:** the check names slots that are wider than the board in them and fingers that wobble in their gaps, by how much, and *Bring Slots to 3 mm* changes every slot and tab of the kit at a click; it does the same where the slots are too narrow. *Fit the Slots or Scale…* in the context menu, before *Scale Keeping the Slots…*, measures how wide the slots are now and brings a kit to the thickness of your material without scaling it.
+- **How tightly to nest:** *Gap* and *Margin* stand under *Nest on the artboard*, 2 and 3 mm as before unless you type others. Parts never lie nearer than the laser burns away beside them: the inspector says so where you type less, and the chat gets the same limit.
+- **What lies in the laser is asked at the start:** the welcome and the start page of each new drawing ask for the material, so that every layer has its power and speed before the first line is drawn. An empty drawing with a material chosen still closes without a question.
+- **The 3D view shows your material:** the parts have its colours instead of always those of plywood, on the phone and in assembly guides too, with the engravings as the laser leaves them, light on slate. Clear acrylic is see-through there and in product pictures, and its engravings are frosted.
+- **A new text has a size that you can read:** as high as fits the part of the sheet that you see, and the shape that you click into. It was always 10 mm, a dozen pixels on the whole bed.
+- **Bring an assembly guide to the design of now with one click:** after you changed a size, moved a step or gave a part another place, *Update to the Design* in the editor of the guide draws its 3D pictures, its list of parts and its map of the plates anew. Your words, tips and photos and the letters of the parts stay, and it says which steps lost their parts. In the chat, ask for it. Before, the agent had to make the whole guide again, with other words.
+- **Rename a parameter:** type another name over it in the inspector, such as `thickness` for `t`, and every formula that has it takes the new name, in one step. The chat does the same. Before, it took a new parameter, every formula by hand, and the old one taken away.
+- **The next round of a series on the O1's board:** lay new blanks down, scan them and press *Place on blanks* again. The design goes onto the new blanks as it lay on the last ones, and the prints of the last round go. Before, every print on the board counted as the design, which came out shrunk into each blank, or it printed again beside the new ones. A print that you changed, such as another name, stays, and the sheet says so. The jig and the prints onto cut parts go on the same way, and so does the chat.
+- **How sure the photo of the bed is:** a shadow across a board looks like the edge of the material, and a part placed there would be cut wrong. Edges that the photo of the X1 only guesses are now dashed in red on the canvas, the sheet of the X1 counts them, and the chat asks you before it places anything near them. A bright gleam on a shiny sheet that looks like a clamp is named as well.
+- **No more small parts below the honeycomb:** enter how wide a cell of your bed is under *Laser* in the settings, and the check names the parts that would fall through it, or stand up where the head runs into them. *Hold with Tabs* gives each two tabs, which keep it in the sheet until you break it out. Without the number, everything stays as it was.
+- **Trace in colours shows you the colours first:** the sheet draws each colour over the picture and names it, and a slider takes 2 to 16 of them, so that two shades of one colour become one before you cut vinyl. It always took six before, without a look. Specks can stay out, and the picture may go.
+
+### Bug fixes
+
+- **A message whose file is gone isn't lost:** where a file was moved, deleted or saved anew after you attached it, the message comes back into the field with its other files, and a note says which file it was. Before, the message showed in the chat and never reached the agent.
+- **A photo of the bed on an empty drawing** shows at once. The start page lay over it until you closed it.
+- Coasters, tags, gears, boxes, cake toppers, hinges and locks of the + menu come onto the layer that cuts. They lay on the layer that engraves and were cut all the same, but the power, the speed and the kerf that you set for cutting didn't hold for them.
+- A new drawing knows its machine from the start. Until you clicked the machine once more in the inspector, the layers of the X1 had no choice of its laser module, those of the C1 had power and speed in place of its tools, and the O1 made no prints on top of each other.
+- A photo comes in at a size at which it engraves sharply, in the middle of the plate, and is selected. A photo of a phone was over a metre wide, and the check called it too coarse at once.
+- A tool chosen on the start page draws right away; the page lay over the drawing until something was on it.
+- *Name plate* on the start page lets you type your own name before it asks the chat.
+- The estimate of the price is in the currency of the settings, in the window and in the chat. It said € whatever was set.
+- The steps of a job on several devices say what each does, such as *O1 druckt*, where the German *O1 drucken* read like an order.
+- The handles of a small object no longer cover it.
 
 ## [1.51.0](https://github.com/Dennis-Otto/promptline/compare/v1.50.0...v1.51.0) (2026-12-23)
 

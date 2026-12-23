@@ -1,4 +1,0 @@
-### Features
-
-- **The next round of a series on the O1's board:** lay new blanks down, scan them and press *Place on blanks* again. The design goes onto the new blanks as it lay on the last ones, and the prints of the last round go. Before, every print on the board counted as the design, which came out shrunk into each blank, or it printed again beside the new ones. A print that you changed, such as another name, stays, and the sheet says so. The jig and the prints onto cut parts go on the same way, and so does the chat.
-- **How sure the photo of the bed is:** a shadow across a board looks like the edge of the material, and a part placed there would be cut wrong. Edges that the photo of the X1 only guesses are now dashed in red on the canvas, the sheet of the X1 counts them, and the chat asks you before it places anything near them. A bright gleam on a shiny sheet that looks like a clamp is named as well.
