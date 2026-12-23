@@ -74,8 +74,9 @@ const round = (value: number) => Math.round(value * 10) / 10;
 
 /**
  * Traces the blank at a point of the canvas in mm on the scan under the drawing, or
- * every blank on it without one, and adds their outlines as one step; a DocumentError
- * says why where no scan lies there, the point lies off it or nothing was found.
+ * every blank on it without one, and adds their outlines as one step to the drawing as
+ * it is once they are found; a DocumentError says why where no scan lies there, the
+ * point lies off it, nothing was found or another scan lies there by then.
  */
 export async function traceBlanks(
   deps: TraceDeps,
@@ -127,19 +128,28 @@ export async function traceBlanks(
         : "The scan shows no blank that the search finds: give a point on the blank, or ask the user where it lies.",
     );
   }
+  // The drawing as it is by now, as the search takes seconds: made of the one before, the
+  // step brought back its bed and gave ids that another object has by now.
+  const now = deps.document();
+  if (now.bed?.photo !== photo) {
+    throw new DocumentError(
+      "The scan under the drawing changed while the blank was traced: trace it on the scan that lies there now.",
+    );
+  }
   const edit = tracedEdit(
-    document,
+    now,
     found.blanks,
     deps.names ?? TRACE_NAMES,
     deps.layer,
   );
   deps.commit(edit.label, edit.operations);
+  const [left, top] = scanCorner(now);
   return {
     blanks: found.blanks.map((blank, index) => ({
       id: edit.ids[index] as Id,
       box: {
-        x: round(blank.box.x + corner[0]),
-        y: round(blank.box.y + corner[1]),
+        x: round(blank.box.x + left),
+        y: round(blank.box.y + top),
         width: round(blank.box.width),
         height: round(blank.box.height),
       },

@@ -35,6 +35,19 @@ export interface RecoveryStore {
 }
 
 /**
+ * Removes a file. One that the system holds on to for a moment, as a virus scanner does
+ * on Windows, stays: a copy too many is offered back once more, while an error here kept
+ * the window from closing.
+ */
+function removed(file: string): void {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // The next copy takes its place.
+  }
+}
+
+/**
  * The copy in a file, readable and writable by the user alone: written beside it
  * first and then put in its place, so that a crash while it is written leaves the copy
  * before it whole.
@@ -53,7 +66,8 @@ export function recoveryFile(file: string): RecoveryStore {
         if (since !== cleared) {
           return false;
         }
-        await writeFile(part, made, { mode: 0o600 });
+        // Brought to the disk, so that a power cut leaves no empty file in its place.
+        await writeFile(part, made, { mode: 0o600, flush: true });
         if (since === cleared) {
           await rename(part, file);
           written = true;
@@ -63,10 +77,10 @@ export function recoveryFile(file: string): RecoveryStore {
       }
       // Dropped while it was written: no copy, not even a part of one.
       if (since !== cleared) {
-        rmSync(file, { force: true });
+        removed(file);
         written = false;
       }
-      rmSync(part, { force: true });
+      removed(part);
       return written;
     },
     load: () => {
@@ -78,7 +92,7 @@ export function recoveryFile(file: string): RecoveryStore {
     },
     clear: () => {
       cleared += 1;
-      rmSync(file, { force: true });
+      removed(file);
     },
     setAside: (keep = false) => {
       try {

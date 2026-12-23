@@ -84,7 +84,7 @@ function luminance(color: string): number {
 }
 
 /** The red, green and blue of a colour as #rrggbb; black for any other. */
-function rgbOf(color: string): [number, number, number] {
+export function rgbOf(color: string): [number, number, number] {
   const value = /^#[0-9a-f]{6}$/i.test(color)
     ? Number.parseInt(color.slice(1), 16)
     : 0;

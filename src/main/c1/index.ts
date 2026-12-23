@@ -1,15 +1,14 @@
 // The C1 as only the main process reaches it: HTTPS to its Connect services, whose
 // certificate of Let's Encrypt is checked against the roots of the system and must
-// name the C1 that was paired; UDP for mDNS to find it; and its record in a file, the
-// token encrypted where the system can. The unit tests cover the Cutter with fakes.
-import { createSocket } from "node:dgram";
+// name the C1 that was paired; UDP for mDNS to find it, as for the X1; and its record in
+// a file, the token encrypted where the system can. The unit tests cover the Cutter with fakes.
 import { Agent, request } from "node:https";
 import path from "node:path";
 import { checkServerIdentity, type PeerCertificate } from "node:tls";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import { recordStore, type Sealing } from "../device-record.ts";
 import type { Work } from "../work/jobs.ts";
-import type { Udp } from "../x1/discovery.ts";
+import { udp } from "../x1/index.ts";
 import { LaserError } from "../x1/link.ts";
 import {
   Cutter,
@@ -159,19 +158,6 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
     },
     host: () => seen,
     close: () => agent.destroy(),
-  };
-}
-
-function udp(): Udp {
-  const socket = createSocket({ type: "udp4", reuseAddr: true });
-  socket.on("error", () => socket.close());
-  socket.bind(0);
-  return {
-    send: (bytes, port, address) =>
-      socket.send(bytes, port, address, () => undefined),
-    listen: (message) =>
-      socket.on("message", (bytes, from) => message(bytes, from.address)),
-    close: () => socket.close(),
   };
 }
 

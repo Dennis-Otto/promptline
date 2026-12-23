@@ -28,6 +28,7 @@ import {
   newId,
   platesOf,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import { parsePath } from "./path-data.ts";
 import { plateLeft, plateOf, plateTop } from "./plates.ts";
@@ -599,20 +600,7 @@ export function inlayOperations(
   inlay: Inlay,
   names: InlayNames,
 ): InlayMade {
-  // Ids that neither the document nor this step has yet: the number to go on from by
-  // the prefix, as counting from 1 again for each took seconds for 2,000 shapes.
-  const numbers = new Map<string, number>();
-  const fresh = (prefix: string) => {
-    let n = numbers.get(prefix) ?? 1;
-    while (
-      document.objects[`${prefix}-${n}`] ||
-      document.groups?.[`${prefix}-${n}`]
-    ) {
-      n += 1;
-    }
-    numbers.set(prefix, n + 1);
-    return `${prefix}-${n}`;
-  };
+  const { next: fresh } = newIds(document);
   const plate = platesOf(document);
   const boxes = cuts.map(
     (cut) => boundsOf(outlinesOfData(cut.pocket).loops) as Bounds,

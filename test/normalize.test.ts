@@ -365,6 +365,29 @@ describe("cleaning up paths of other work", () => {
     );
   });
 
+  it("keeps a line that is made for one that only helps, or that a hidden layer holds", () => {
+    // Named or selected, both come: the upper of the two went, whatever the lower was.
+    const line = path("line", SQUARE);
+    for (const document of [
+      worked([{}, path("under", SQUARE, { helper: true }), line]),
+      worked([
+        {},
+        path("under", SQUARE, { helper: true, reserved: true }),
+        line,
+      ]),
+      worked([{ visible: false }, path("under", SQUARE)], [{}, line]),
+    ]) {
+      assert.equal(normalizeEdit(document, ["under", "line"]), null);
+    }
+    // Of two that only help, one is enough.
+    const helpers = worked([
+      {},
+      path("one", SQUARE, { helper: true }),
+      path("two", SQUARE, { helper: true }),
+    ]);
+    assert.deepEqual(normalizeEdit(helpers, ["one", "two"])?.removed, ["two"]);
+  });
+
   it("keeps an area whose sides others share, as a module inside a code", () => {
     const code = path("code", squares.join(" "), { style: BLACK });
     const apart = squares.map((d, at) => path(`m${at}`, d, { style: BLACK }));

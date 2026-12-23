@@ -26,12 +26,14 @@ import {
   HANDLE_END,
   HOLDER_COLOR,
   KEPT_PATHS,
+  keepPicturesOf,
   LAST_SHOWN,
   LIGHT,
   PROCESS_LINES,
   pathBounds,
   pictureBytes,
   pictureFailed,
+  picturesFor,
   picturesReady,
   RESERVED_TINT,
   ROTATE_GAP,
@@ -82,13 +84,16 @@ import {
 import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import type { DeviceTestsState } from "../src/shared/device-tests.ts";
-import { LOOKS } from "../src/shared/document/look.ts";
+import { rgbOf } from "../src/shared/document/compare.ts";
+import { LOOKS, type Look } from "../src/shared/document/look.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
   IDENTITY,
+  type Matrix,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import {
   apply,
@@ -98,6 +103,7 @@ import {
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
 import { packedModel } from "../src/shared/solid/packed.ts";
@@ -208,8 +214,8 @@ function fakeKit(
     setAlphaf(alpha: number) {
       this.color = `${this.color}@${alpha}`;
     }
-    setBlendMode(mode: string) {
-      this.color = `${this.color}&${mode}`;
+    setColorFilter(filter: string) {
+      this.color = `${this.color}&${filter}`;
     }
     delete() {
       deleted += 1;
@@ -218,7 +224,16 @@ function fakeKit(
   const kit = {
     Paint,
     PaintStyle: { Fill: "fill", Stroke: "stroke" },
-    BlendMode: { Multiply: "multiply" },
+    // A filter that burns a picture into a material, by its colour.
+    ColorFilter: {
+      MakeMatrix: (rows: number[]) =>
+        Object.assign(
+          new String(
+            `burn ${[4, 9, 14].map((at) => Math.round((rows[at] as number) * 255)).join(",")}`,
+          ),
+          { delete: () => calls.push("filter.delete") },
+        ),
+    },
     ClipOp: { Intersect: "intersect", Difference: "difference" },
     parseColorString: (color: string) => color,
     Color4f: (r: number, g: number, b: number, a: number) =>
@@ -290,8 +305,18 @@ function fakeKit(
     drawLine: record("line"),
     clipRect: record("clip"),
     getDeviceClipBounds: () => Int32Array.from(clip),
-    drawImageRect: (_image: unknown, from: number[], to: number[]) =>
-      calls.push(`image ${JSON.stringify(from)} ${JSON.stringify(to)}`),
+    drawImageRect: (
+      _image: unknown,
+      from: number[],
+      to: number[],
+      { color }: Paint,
+    ) => {
+      calls.push(`image ${JSON.stringify(from)} ${JSON.stringify(to)}`);
+      // How it is drawn, where not in its own colours.
+      if (color) {
+        calls.push(`image in ${color}`);
+      }
+    },
   } as unknown as Canvas;
   return { kit, canvas, calls, deleted: () => deleted };
 }
@@ -780,6 +805,103 @@ describe("drawDocument", () => {
     );
     assert.ok(plain.calls.some((call) => call.startsWith("image")));
     assert.ok(!plain.calls.some((call) => call.includes(ZONE_COLOR)));
+  });
+
+  it("veils the photo of the bed beyond the plate that it lies under, as large as that plate's machine", () => {
+    const document: Document = {
+      ...createDocument({ width: 304.8, height: 304.8, machine: "c1" }),
+      plates: 2,
+      plateMachines: ["", "x1"],
+      bed: {
+        shown: true,
+        kept: false,
+        plate: 1,
+        photo: {
+          src: "data:image/jpeg;base64,AAAAAA==",
+          x: 0,
+          y: 0,
+          width: 615,
+          height: 320,
+          taken: "2026-12-05T10:00:00.000Z",
+          camera: "far",
+          thickness: 3,
+        },
+      },
+    };
+    const fake = fakeKit();
+    drawDocument(
+      fake.kit,
+      fake.canvas,
+      document,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+      2,
+    );
+    const clips = fake.calls.filter((call) => call.startsWith("clip"));
+    assert.deepEqual(clips, ['clip [0,0,615,320] "difference" true']);
+  });
+
+  it("shows an object without a colour as a hairline where the machine makes it, not in a picture to engrave or print", () => {
+    const bare = { fill: null, stroke: null, strokeWidth: 3 };
+    const document = applyAll(createDocument(), [
+      ...(
+        [
+          ["cut", "cut"],
+          ["burnt", "engrave-vector"],
+          ["nothing", "none"],
+        ] as const
+      ).map(
+        ([id, process], index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object: {
+            id,
+            name: id,
+            kind: "ellipse",
+            transform: IDENTITY,
+            process,
+            style: bare,
+            radiusX: 1,
+            radiusY: index + 1,
+          },
+        }),
+      ),
+    ]).document;
+    const drawn = (colors = LIGHT, look = false) => {
+      const fake = fakeKit();
+      const { objects } = drawDocument(
+        fake.kit,
+        fake.canvas,
+        document,
+        view,
+        colors,
+        null,
+        false,
+        look ? (LOOKS.slate ?? null) : null,
+      );
+      return [objects, fake.calls.filter((call) => call.startsWith("oval"))];
+    };
+    assert.deepEqual(drawn(), [
+      3,
+      [
+        `oval [-1,-2,2,4] stroke:${PROCESS_LINES["engrave-vector"]}:0`,
+        // What is cut comes over what is engraved.
+        `oval [-1,-1,2,2] stroke:${PROCESS_LINES.cut}:0`,
+      ],
+    ]);
+    assert.deepEqual(drawn({ ...LIGHT, bare: false }), [3, []]);
+    assert.deepEqual(drawn(LIGHT, true), [
+      2,
+      [
+        `oval [-1,-2,2,4] stroke:${LOOKS.slate?.engrave}:0.15`,
+        `oval [-1,-1,2,2] stroke:${LOOKS.slate?.cut}:0.3`,
+      ],
+    ]);
   });
 
   it("outlines the object that a click would take, a picture by its frame", () => {
@@ -2122,6 +2244,182 @@ describe("pictures on the canvas", () => {
     }
   });
 
+  it("takes as many pixels of a stretched picture as its longer way needs", async () => {
+    const asked: string[] = [];
+    decodeOffPage({
+      decode: async (_src, width, height) => {
+        asked.push(`${width}x${height}`);
+        return null;
+      },
+      decoded: () => {},
+    });
+    try {
+      const png = encodePng({
+        width: 2048,
+        height: 2048,
+        rgba: new Uint8Array(2048 * 2048 * 4),
+      });
+      const src = `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+      // 20 mm across, four times as wide and a quarter as high: 1600 pixels across.
+      const stretched = picture("wide", "four");
+      const document = applyAll(createDocument(), [
+        {
+          ...stretched,
+          object: {
+            ...stretched.object,
+            src,
+            height: 20,
+            transform: [4, 0, 0, 0.25, 0, 0],
+          },
+        },
+      ]).document;
+      const fake = fakeKit();
+      drawDocument(fake.kit, fake.canvas, document, {
+        scale: 20,
+        offsetX: 0,
+        offsetY: 0,
+      });
+      assert.deepEqual(asked, ["2048x2048"]);
+      await new Promise((resolve) => setTimeout(resolve));
+    } finally {
+      decodeOffPage(null);
+    }
+  });
+
+  it("shows no picture of another tab while that of an object with the same id decodes", async () => {
+    const waiting: (() => void)[] = [];
+    decodeOffPage({
+      decode: (_src, width, height) =>
+        new Promise((resolve) =>
+          waiting.push(() =>
+            resolve({
+              width,
+              height,
+              rgba: new Uint8Array(width * height * 4),
+            }),
+          ),
+        ),
+      decoded: () => {},
+    });
+    try {
+      const fake = fakeKit();
+      Object.assign(fake.kit, {
+        ColorType: { RGBA_8888: "rgba" },
+        AlphaType: { Unpremul: "apart" },
+        ColorSpace: { SRGB: "srgb" },
+        MakeImage: ({ width, height }: { width: number; height: number }) => ({
+          width: () => width,
+          height: () => height,
+          delete: () => {},
+        }),
+      });
+      const drawn = (shade: number, tab: number) => {
+        const png = encodePng({
+          width: 3,
+          height: 2,
+          rgba: new Uint8Array(24).fill(shade),
+        });
+        const { object, ...step } = picture("photo", "four");
+        const src = `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+        fake.calls.length = 0;
+        picturesFor(tab);
+        drawDocument(
+          fake.kit,
+          fake.canvas,
+          applyAll(createDocument(), [{ ...step, object: { ...object, src } }])
+            .document,
+          { scale: 1, offsetX: 0, offsetY: 0 },
+        );
+        return fake.calls.some((call) => call.startsWith("image ["));
+      };
+      const settled = () => new Promise((resolve) => setTimeout(resolve));
+      assert.equal(drawn(1, 1), false);
+      waiting.pop()?.();
+      await settled();
+      assert.equal(drawn(1, 1), true);
+      // Its data changed, as once it was engraved: it shows what it showed until then.
+      assert.equal(drawn(2, 1), true);
+      // The object of another tab, whose id is the same, doesn't.
+      assert.equal(drawn(3, 2), false);
+      for (const answer of waiting) {
+        answer();
+      }
+      await settled();
+      assert.equal(drawn(3, 2), true);
+    } finally {
+      decodeOffPage(null);
+      picturesFor(undefined);
+    }
+  });
+
+  it("frees the pictures of a closed tab, but not those that the drawing shows", () => {
+    const fake = fakeKit();
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const other = applyAll(createDocument(), [
+      picture("photo", "of the tab closed"),
+      picture("both", "of both tabs", 30),
+    ]).document;
+    const shown: Document = {
+      ...applyAll(createDocument(), [
+        picture("both", "of both tabs"),
+        { ...picture("own", "of the tab shown", 30), index: 1 },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 2,
+          object: {
+            id: "ring",
+            name: "Ring",
+            kind: "ellipse",
+            transform: IDENTITY,
+            process: null,
+            style: DEFAULT_STYLE,
+            radiusX: 5,
+            radiusY: 5,
+          },
+        },
+      ]).document,
+      bed: {
+        shown: true,
+        kept: false,
+        photo: {
+          src: "data:image/jpeg;base64,b2YgdGhlIGJlZA==",
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          taken: "2026-12-05T10:00:00.000Z",
+          camera: "far",
+          thickness: 3,
+        },
+      },
+    };
+    const draw = (document: Document) => {
+      drawDocument(
+        fake.kit,
+        fake.canvas,
+        document,
+        view,
+        LIGHT,
+        null,
+        false,
+        null,
+        true,
+      );
+    };
+    // What the tests before left goes.
+    keepPicturesOf(createDocument());
+    assert.equal(pictureBytes(), 0);
+    draw(other);
+    draw(shown);
+    const each = pictureBytes() / 4;
+    assert.ok(each > 0);
+    fake.calls.length = 0;
+    keepPicturesOf(shown);
+    assert.equal(pictureBytes(), 3 * each);
+    assert.deepEqual(fake.calls, ["image.delete"]);
+  });
+
   it("decodes no picture that lies beyond what the canvas shows", () => {
     const fake = fakeKit(true, [0, 0, 100, 100]);
     let decoded = 0;
@@ -2479,6 +2777,7 @@ describe("mount", () => {
     reportProblem: async () => true,
     problemReport: async () => "No errors were recorded.",
     openIssue: async () => {},
+    openLink: async () => true,
     orderFiles: async () => null,
     quote: async () => {
       throw new Error("no quote in this test");
@@ -2786,7 +3085,13 @@ describe("mount", () => {
       onRun: () => {},
       answerRun: () => {},
     },
-    readClipboard: async () => ({ svg: null, picture: null, pdf: false }),
+    readClipboard: async () => ({
+      svg: null,
+      picture: null,
+      pdf: false,
+      files: [],
+    }),
+    pasteFile: async () => false,
     pastePdf: async () => false,
     writeClipboard: async () => true,
     fonts: async () => [],
@@ -3183,6 +3488,15 @@ describe("the chat", () => {
       '<li class="message failure" data-job="pictures-4">No pictures: No &lt;quota&gt;</li>',
     );
     assert.equal(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-6",
+        state: "failed",
+        why: "connect ECONNREFUSED 104.18.7.192:443",
+      }),
+      '<li class="message failure" data-job="pictures-6">No pictures: connect ECONNREFUSED 104.18.7.192:443</li>',
+    );
+    assert.equal(
       chatEventHtml({ type: "picture-job", id: "pictures-5", state: "failed" }),
       '<li class="message failure" data-job="pictures-5">No pictures: </li>',
     );
@@ -3378,6 +3692,65 @@ describe("the chat", () => {
       "<p>Paste:</p><pre>&lt;g&gt;\n  **a**</pre><p>Then save.</p>",
     );
     assert.equal(markdownHtml("```\nab"), "<p>```<br>ab</p>");
+    // Blank lines part no lines of code, and those after them are words again.
+    assert.equal(
+      markdownHtml("```\na *b* c\n\n- d\n```\n\nThen *e*.\n\n```\nf"),
+      "<pre>a *b* c\n\n- d</pre><p>Then <em>e</em>.</p><p>```<br>f</p>",
+    );
+  });
+
+  /** A link as the chat shows it, with the site that it leads to where its words don't say it. */
+  const linked = (href: string, words: string, site?: string) =>
+    `<a class="web-link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer">${words}</a>${site ? ` <span class="link-site">(${site})</span>` : ""}`;
+
+  it("links the pages that the agent names, and says which site its words lead to", () => {
+    assert.equal(
+      markdownHtml(
+        "It is 28 mm ([**NABU**, 2024](https://www.nabu.de/kasten?a=1&b=2)).",
+      ),
+      `<p>It is 28 mm (${linked("https://www.nabu.de/kasten?a=1&amp;b=2", "<strong>NABU</strong>, 2024", "nabu.de")}).</p>`,
+    );
+    // An address as it stands, without the mark of its sentence.
+    assert.equal(
+      markdownHtml("See https://nabu.de/kasten, or **https://nabu.de/**."),
+      `<p>See ${linked("https://nabu.de/kasten", "https://nabu.de/kasten")}, or <strong>${linked("https://nabu.de/", "https://nabu.de/")}</strong>.</p>`,
+    );
+    assert.equal(
+      markdownHtml("[nabu.de](https://nabu.de/a_(b))"),
+      `<p>${linked("https://nabu.de/a_(b)", "nabu.de")}</p>`,
+    );
+    // Words that name another site don't hide where they lead.
+    assert.equal(
+      markdownHtml("[https://bank.com](https://evil.example/)"),
+      `<p>${linked("https://evil.example/", "https://bank.com", "evil.example")}</p>`,
+    );
+    // The asterisks and the brackets of an address are its own.
+    assert.equal(
+      markdownHtml("*see* [a](https://a.de/*x*?q=[1]) *so*"),
+      `<p><em>see</em> ${linked("https://a.de/&#42;x&#42;?q=[1]", "a", "a.de")} <em>so</em></p>`,
+    );
+  });
+
+  it("leaves code, devices of the home network and markup within an address as they are written", () => {
+    assert.equal(
+      markdownHtml("`[a](https://a.de)` and `https://a.de`"),
+      "<p><code>&#91;a&#93;(https&#58;//a.de)</code> and <code>https&#58;//a.de</code></p>",
+    );
+    for (const words of [
+      "[go](https://192.168.1.20/move)",
+      "[go](http://xtool-x1.local/move)",
+      "[go](javascript:alert)",
+      "https://xtool-x1/move",
+    ]) {
+      assert.equal(markdownHtml(words), `<p>${words}</p>`);
+    }
+    // What would end the attribute ends the address.
+    const html = markdownHtml('[x](https://a.de/"onclick="y) https://a.de/"b');
+    assert.doesNotMatch(html, /onclick="y/);
+    assert.match(
+      html,
+      /^<p>\[x\]\(<a class="web-link" href="https:\/\/a\.de\/"/,
+    );
   });
 
   it("shows tables and headings of the agent", () => {
@@ -3522,6 +3895,149 @@ describe("the material preview", () => {
       plain.calls.some((call) => call.includes("@0.55")),
       false,
     );
+  });
+
+  it("burns a picture in the colour of the material's burn, and prints it in its own on the O1, on the C1 by its ink, and where a layer prints and cuts", () => {
+    const slate = LOOKS.slate as Look;
+    const burnt = `image in &burn ${rgbOf(slate.engrave).join(",")}`;
+    /** How the picture and a red square show made of slate. */
+    const shown = (
+      changes: Partial<Document>,
+      patch: Record<string, unknown> = {},
+      layer: Record<string, unknown> = {},
+    ) => {
+      const document = applyAll({ ...withPhoto(), ...changes }, [
+        { type: "update-object", id: "photo", patch },
+        { type: "update-layer", id: "photos", patch: layer },
+        {
+          type: "add-object",
+          layer: "photos",
+          index: 1,
+          object: {
+            id: "square",
+            name: "Square",
+            kind: "rect",
+            transform: (patch.transform as Matrix) ?? IDENTITY,
+            process: null,
+            style: { fill: "#ff0000", stroke: null, strokeWidth: 0 },
+            width: 7,
+            height: 7,
+            cornerRadius: 0,
+          },
+        },
+      ]).document;
+      const fake = fakeKit();
+      drawDocument(
+        fake.kit,
+        fake.canvas,
+        document,
+        view,
+        LIGHT,
+        null,
+        false,
+        slate,
+      );
+      assert.ok(fake.calls.some((call) => call.startsWith("image [")));
+      const square = fake.calls.find((call) =>
+        call.startsWith("rect [0,0,7,7]"),
+      );
+      return {
+        burnt: fake.calls.includes(burnt),
+        red: square?.includes("#ff0000") ?? false,
+      };
+    };
+    const laser = { burnt: true, red: false };
+    const ink = { burnt: false, red: true };
+    const board = (machine: string) => ({
+      artboard: { width: 300, height: 300, machine },
+    });
+    assert.deepEqual(shown({}), laser);
+    assert.deepEqual(shown(board("x1")), laser);
+    assert.deepEqual(shown(board("o1")), ink);
+    // What prints and is cut keeps its colours on every machine.
+    assert.deepEqual(shown({}, {}, { process: "print-and-cut" }), ink);
+    // On the C1 by the tool of the layer.
+    const engraves = { process: "engrave-vector" };
+    assert.deepEqual(shown(board("c1"), {}, engraves), ink);
+    assert.deepEqual(
+      shown(board("c1"), {}, { ...engraves, c1: { tool: "pen-fill" } }),
+      laser,
+    );
+    // Each object as the machine of its plate makes it.
+    const plates = {
+      ...board("x1"),
+      plates: 2,
+      plateMachines: ["", "o1"],
+    };
+    assert.deepEqual(shown(plates), laser);
+    const [x, y] = plateCornerOf({ ...withPhoto(), ...plates }, 1);
+    assert.deepEqual(shown(plates, { transform: [1, 0, 0, 1, x, y] }), ink);
+  });
+
+  it("knows the plate of a path and of an ellipse by their middle", () => {
+    const base = withPhoto();
+    const document: Document = {
+      ...base,
+      artboard: { width: 100, height: 100, machine: "x1" },
+      plates: 2,
+      plateMachines: ["", "o1"],
+    };
+    const [x, y] = plateCornerOf(document, 1);
+    const style = { fill: "#ff0000", stroke: null, strokeWidth: 0 };
+    const common = { process: null, style, name: "red" };
+    const shapes: DrawObject[] = [
+      {
+        ...common,
+        id: "star-2",
+        kind: "path",
+        d: "M1 2 L3 4",
+        transform: [1, 0, 0, 1, x, y],
+      },
+      {
+        ...common,
+        id: "circle-2",
+        kind: "ellipse",
+        radiusX: 5,
+        radiusY: 5,
+        transform: [1, 0, 0, 1, x + 20, y + 20],
+      },
+      {
+        ...common,
+        id: "words-2",
+        kind: "text",
+        text: "Words",
+        fontFamily: "Inter",
+        fontSize: 5,
+        transform: [1, 0, 0, 1, x + 20, y + 20],
+      },
+    ];
+    const reds = (pathParses: boolean) => {
+      const fake = fakeKit(pathParses);
+      drawDocument(
+        fake.kit,
+        fake.canvas,
+        applyAll(
+          document,
+          shapes.map((object, index) => ({
+            type: "add-object",
+            layer: "photos",
+            index,
+            object,
+          })),
+        ).document,
+        view,
+        LIGHT,
+        null,
+        false,
+        LOOKS.slate ?? null,
+      );
+      return fake.calls
+        .filter((call) => call.includes("fill:#ff0000"))
+        .map((call) => call.split(" ")[0]);
+    };
+    assert.deepEqual(reds(true), ["path", "oval"]);
+    // One whose path doesn't read draws nothing, wherever it lies.
+    assert.deepEqual(reds(false), ["oval"]);
   });
 
   it("draws a picture of the material, as a customer sees it", () => {

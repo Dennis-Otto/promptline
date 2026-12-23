@@ -430,7 +430,7 @@ export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
 
 /**
  * The arguments of `claude`: print mode with a stream of JSON, only the tools of
- * Promptline, Read where files go with the message, and with `web` its search of the
+ * Promptline, Read for the files of the chat, in `folder`, where some go with the message, and with `web` its search of the
  * web, whose pages read_web_page opens; and the session to go on with, if any. Its other
  * tools and its skills stay out, as the chat has no use for them and
  * they would make every request ten times as long; the effort sets how long the model
@@ -449,8 +449,9 @@ export function claudeArgs(
   lasting = false,
   thoughts = true,
   web = false,
+  folder = "",
 ): string[] {
-  const own = [...(web ? ["WebSearch"] : []), ...(read ? ["Read"] : [])];
+  const search = web ? ["WebSearch"] : [];
   return [
     "-p",
     ...(lasting ? ["--input-format", "stream-json"] : []),
@@ -465,10 +466,12 @@ export function claudeArgs(
     "--strict-mcp-config",
     // Without its search, Claude Code loads every tool of the server at once.
     "--tools",
-    ["ToolSearch", ...own].join(),
+    ["ToolSearch", ...search, ...(read ? ["Read"] : [])].join(),
+    // Read opens the files of the chat, and no other of the computer.
+    ...(read && folder ? ["--add-dir", folder] : []),
     "--disable-slash-commands",
     "--allowedTools",
-    [`mcp__${SERVER}`, ...own].join(),
+    [`mcp__${SERVER}`, ...search].join(),
     ...(model ? ["--model", model] : []),
     ...(effort ? ["--effort", effort] : []),
     ...(session ? ["--resume", session] : []),
@@ -653,6 +656,8 @@ export interface ClaudeTurn {
   readonly session: string | null;
   /** Whether files go with the message, which the tool Read opens. */
   readonly read: boolean;
+  /** The folder of the files of the chat, the only one beside its own that Read opens. */
+  readonly folder?: string;
   /** Whether it may search the web; not unless given. */
   readonly web?: boolean;
   /** An alias of a model, such as opus, or "" for the default of Claude Code. */
@@ -1094,6 +1099,7 @@ export class ClaudeChat {
         true,
         !this.#plain,
         turn.web,
+        turn.folder,
       ),
       turn.command,
     );

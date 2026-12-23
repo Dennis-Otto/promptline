@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -15,6 +15,8 @@ import {
   type Fetched,
   type ModelFiles,
   type ModelWords,
+  piecesOf,
+  STALL,
 } from "../src/main/depth-model.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -233,6 +235,62 @@ describe("the model of depth maps", () => {
     assert.equal(new DepthModelError("offline", "x").name, "DepthModelError");
   });
 
+  it("gives up a download that stands still, so that the next ask starts anew", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let cancelled = 0;
+    let stands = true;
+    const files = memoryFiles();
+    const model = new DepthModel(
+      "models",
+      async () =>
+        stands
+          ? {
+              ...answer([]),
+              body: new ReadableStream<Uint8Array>({
+                start: (controller) =>
+                  controller.enqueue(PIECES[0] as Uint8Array),
+                cancel: () => {
+                  cancelled += 1;
+                },
+              }),
+            }
+          : answer(PIECES),
+      () => SPEC,
+      files,
+    );
+    /** Lets what waits go on, past the piece that came. */
+    const settle = async () => {
+      for (let turn = 0; turn < 10; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    const told: number[] = [];
+    const failed: DepthModelError[] = [];
+    const asking = model
+      .bytes((received) => told.push(received))
+      .catch((error: DepthModelError) => failed.push(error));
+    await settle();
+    assert.deepEqual(told, [4]);
+    t.mock.timers.tick(STALL - 1);
+    await settle();
+    assert.equal(failed.length, 0);
+    t.mock.timers.tick(1);
+    await asking;
+    assert.equal(failed[0]?.reason, "offline");
+    assert.match(String(failed[0]?.message), /\(nothing came for 60 s\)/);
+    assert.equal(cancelled, 1);
+    stands = false;
+    assert.deepEqual(await model.bytes(), WHOLE);
+    // A whole one ends by itself, and leaves no timer behind.
+    const whole: number[] = [];
+    for await (const piece of piecesOf(
+      answer(PIECES).body as ReadableStream<Uint8Array>,
+    )) {
+      whole.push(...piece);
+    }
+    assert.deepEqual(whole, [...WHOLE]);
+  });
+
   it("says why in the words of the model that it downloads, such as that which makes pictures sharp", async () => {
     const words: ModelWords = {
       offline: (why) => `The sharp model is offline (${why}).`,
@@ -295,6 +353,10 @@ describe("the model of depth maps", () => {
       diskFiles.remove(file);
       diskFiles.remove(file);
       assert.equal(existsSync(file), false);
+      // A file that can't take its place leaves nothing beside it.
+      mkdirSync(path.join(file, "held"), { recursive: true });
+      assert.throws(() => diskFiles.write(file, WHOLE));
+      assert.equal(existsSync(`${file}.part`), false);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

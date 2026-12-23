@@ -227,22 +227,36 @@ const COUNTS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A shape or a part with one of its numbers set to a value, a count rounded to a
- * whole one; null where it has no such number, or where the value makes no shape.
+ * A shape or a part with some of its numbers set to values at once, a count rounded to a
+ * whole one; null where it has no such number, or where the values make no shape. At
+ * once, as one alone may make none, such as a wider screw before its wider nut.
  */
+export function generatorWithAll(
+  generator: Generator,
+  values: readonly (readonly [GeneratorKey, number])[],
+): Generator | null {
+  if (!values.every(([key]) => key in generator)) {
+    return null;
+  }
+  const next = {
+    ...generator,
+    ...Object.fromEntries(
+      values.map(([key, value]) => [
+        key,
+        COUNTS.has(key) ? Math.round(value) : tidy(value),
+      ]),
+    ),
+  } as Generator;
+  return generatorProblem(next) ? null : next;
+}
+
+/** A shape or a part with one of its numbers set to a value, as generatorWithAll. */
 export function generatorWith(
   generator: Generator,
   key: GeneratorKey,
   value: number,
 ): Generator | null {
-  if (!(key in generator)) {
-    return null;
-  }
-  const next = {
-    ...generator,
-    [key]: COUNTS.has(key) ? Math.round(value) : tidy(value),
-  } as Generator;
-  return generatorProblem(next) ? null : next;
+  return generatorWithAll(generator, [[key, value]]);
 }
 
 /** Why a part makes no shape, or null for one that does. */

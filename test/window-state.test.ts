@@ -68,6 +68,13 @@ describe("the place of the window", () => {
     }
   });
 
+  it("breaks nothing where it can't be written, as on a full disk", () => {
+    // A folder in the place of the file, which takes no file.
+    const folder = tempFolder("promptline-window-");
+    writePlacement(folder, { maximized: true });
+    assert.deepEqual(readPlacement(folder, []), { maximized: true });
+  });
+
   it("is kept in a file, which gives it back; a broken or missing file gives it maximized", () => {
     const folder = tempFolder("promptline-window-");
     const file = path.join(folder, "window.json");

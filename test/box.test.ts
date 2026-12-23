@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { boxSheetHtml, readBoxSheet } from "../src/renderer/box-sheet.ts";
+import { inZone } from "../src/shared/document/bed.ts";
 import {
   boxEdit,
   boxPanels,
   boxProblem,
   boxRebuild,
   boxRefusal,
+  type Panel,
   panelOutline,
   segmentsOf,
   widened,
@@ -96,6 +98,71 @@ describe("a box with finger joints", () => {
     });
     assert.match(front?.d ?? "", /^M0 0 L106 0 L106 5 L97\.8462 5 /);
     assert.match(left?.d ?? "", /^M3 0 L63 0 L63 5 /);
+  });
+
+  it("puts every spot of its walls into exactly one panel", () => {
+    // Each panel where it stands in the box of 106 × 86 mm and its height: its plane,
+    // by the axis across it and how far along that it begins, and its own two axes.
+    const t = 3;
+    for (const lid of [{}, { lid: true }, { lid: true, hinged: true }]) {
+      const size = { width: 100, depth: 80, height: 50, thickness: t, ...lid };
+      const panels = boxPanels(size);
+      const of = (name: string) => panels.find((panel) => panel.name === name);
+      const [wide, deep] = [106, 86];
+      const tall = of("front")?.height as number;
+      const outlines = new Map(
+        panels.map((panel) => [
+          panel.name,
+          (outlineOf(panel.d)?.points ?? []) as [number, number][],
+        ]),
+      );
+      /** Whether a panel fills a point of its own plane. */
+      const fills = (name: Panel["name"], u: number, v: number) =>
+        inZone([outlines.get(name) ?? []], [u, v]);
+      /** The panels that fill a point, x to the right, y to the back and z up from the bottom. */
+      const at = (x: number, y: number, z: number) => {
+        const down = tall - z;
+        return [
+          z < t && fills("bottom", x, y) ? "bottom" : null,
+          y < t && fills("front", x, down) ? "front" : null,
+          y > deep - t && fills("back", x, down) ? "back" : null,
+          x < t && fills("left", y, down) ? "left" : null,
+          x > wide - t && fills("right", y, down) ? "right" : null,
+          (z > tall - t && "lid" in lid && !("hinged" in lid)) || z > tall
+            ? fills("lid", x, y)
+              ? "lid"
+              : null
+            : null,
+        ].filter((name) => name !== null);
+      };
+      const steps = (length: number) =>
+        Array.from({ length: Math.round(length) }, (_, step) => step + 0.5);
+      for (const x of steps(wide)) {
+        for (const y of steps(deep)) {
+          for (const z of [1.5, tall - 1.5]) {
+            const wall = x < t || x > wide - t || y < t || y > deep - t;
+            const closed = z < t || ("lid" in lid && !("hinged" in lid));
+            assert.equal(
+              at(x, y, z).length,
+              wall || closed ? 1 : 0,
+              `${x} ${y} ${z} of ${JSON.stringify(lid)}: ${at(x, y, z)}`,
+            );
+          }
+        }
+      }
+      for (const z of steps(tall)) {
+        for (const [x, y] of [
+          [1.5, 1.5],
+          [wide - 1.5, 1.5],
+          [1.5, deep - 1.5],
+          [wide - 1.5, deep - 1.5],
+          [50, 1.5],
+          [1.5, 40],
+        ] as const) {
+          assert.equal(at(x, y, z).length, 1, `${x} ${y} ${z}: ${at(x, y, z)}`);
+        }
+      }
+    }
   });
 
   it("makes fingers and slots that fill a joint exactly once", () => {
@@ -285,6 +352,18 @@ describe("a box with finger joints", () => {
         ),
       /no layer gone/,
     );
+    // Fingers of a typo by the million are refused before any is drawn.
+    const started = performance.now();
+    assert.throws(
+      () =>
+        boxEdit(
+          createDocument(),
+          { width: 1e6, depth: 1e6, height: 1e6, thickness: 0.1, finger: 0.1 },
+          place,
+        ),
+      /at most 500 fingers/,
+    );
+    assert.ok(performance.now() - started < 1000);
     // One of an older Promptline opens, and takes no change that leaves it as it is.
     assert.equal(boxProblem(narrow), null);
     const made = boxEdit(createDocument(), { ...narrow, finger: 9 }, place);

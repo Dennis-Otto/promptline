@@ -281,7 +281,10 @@ export function outlinesToMake(
   return object.tabs ? tabbedPolylines(object, object.tabs) : polylines(object);
 }
 
-/** A name of a layer as DXF takes it: letters, digits, - and _, without spaces. */
+/**
+ * A name of a layer as DXF takes it: letters, digits, - and _, without spaces. Programs
+ * that read DXF don't tell its capitals from its small letters.
+ */
 export function dxfName(name: string): string {
   return name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 31) || "Layer";
 }
@@ -323,13 +326,15 @@ export function documentDxf(document: Document): {
   };
   const visible = document.layers.filter((layer) => layer.visible);
   const names = new Map<string, string>();
+  const taken = new Set<string>();
   for (const layer of visible) {
     let name = dxfName(layer.name);
     let number = 2;
-    while ([...names.values()].includes(name)) {
+    while (taken.has(name.toLowerCase())) {
       name = `${dxfName(layer.name).slice(0, 28)}_${number}`;
       number += 1;
     }
+    taken.add(name.toLowerCase());
     names.set(layer.id, name);
   }
   pair(0, "SECTION");

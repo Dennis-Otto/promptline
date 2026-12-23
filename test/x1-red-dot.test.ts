@@ -564,7 +564,8 @@ describe("a measurement of the height by the red dot", () => {
     assert.deepEqual(measured, {
       asked: 1,
       moves: 7,
-      requests: 28,
+      // The lid is asked for before each move.
+      requests: 35,
       ms: 2000,
     });
     // The fake X1 moves and measures at once, so its clock sees only the photo's
@@ -626,6 +627,76 @@ describe("a measurement of the height by the red dot", () => {
     x1.answers.set(MOVE, moved);
     assert.deepEqual(await laser.measureHeights([[150, 100]]), [59]);
     assert.deepEqual(moves[count], { v: 0 });
+    assert.equal(state.v, 0);
+  });
+
+  it("moves nothing any more once the user opens the lid in the middle of it, not even home", async () => {
+    /** A bench whose lid the user opens as it has moved so often. */
+    const opened = (after: number) => {
+      const made = bench();
+      made.x1.answers.set(LID, () => ({
+        code: 0,
+        data: { lidStatus: made.moves.length >= after ? 1 : 0 },
+      }));
+      return made;
+    };
+    // While the dot measures the block of the reference.
+    const early = opened(2);
+    await assert.rejects(
+      early.laser.measureHeights([[150, 100]]),
+      problem("lid-open"),
+    );
+    assert.deepEqual(early.moves, [{ v: 0 }, { x: 43.3, y: 0.8 }]);
+    // Measure mode goes off all the same, which moves nothing.
+    assert.equal(
+      early.x1.requests
+        .filter((request) => request.url === MEASURE_MODE)
+        .map((request) => (request.data as { action: string }).action)
+        .join(),
+      "on,off",
+    );
+    assert.equal(early.laser.status().busy, false);
+    // With the bed raised beneath the head at home: it stays up, and the error says so.
+    const raised = opened(5);
+    await assert.rejects(
+      raised.laser.measureHeights([[150, 100]]),
+      (error: unknown) =>
+        problem("bed-raised")(error) &&
+        /^The lid of the laser is open\. The bed of the X1 may still stand raised/.test(
+          (error as Error).message,
+        ),
+    );
+    assert.deepEqual(raised.moves.at(-1), { v: 87 });
+    assert.equal(raised.state.v, 87);
+    // Before the bed rises, it stays down, and nothing is said of it.
+    const down = opened(4);
+    await assert.rejects(
+      down.laser.measureHeights([[150, 100]]),
+      problem("lid-open"),
+    );
+    assert.equal(down.state.v, 0);
+  });
+
+  it("says that the bed may stand raised where it doesn't go down after a measurement that went well", async () => {
+    const { x1, laser, state } = bench({ v: 0 });
+    const moved = x1.answers.get(MOVE) as (request: Json) => Json;
+    x1.answers.set(MOVE, (request) =>
+      (request.data as { coor: { v?: number } }).coor.v === 0
+        ? { code: 7, message: "blocked" }
+        : moved(request),
+    );
+    await assert.rejects(
+      laser.measureHeights([[150, 100]]),
+      (error: unknown) =>
+        problem("bed-raised")(error) &&
+        /^The red dot measured, but the bed of the X1 may still stand raised/.test(
+          (error as Error).message,
+        ),
+    );
+    assert.deepEqual([state.x, state.y, state.v], [0, 0, 87]);
+    // The next measurement, which the user starts, lowers it first.
+    x1.answers.set(MOVE, moved);
+    assert.deepEqual(await laser.measureHeights([[150, 100]]), [59]);
     assert.equal(state.v, 0);
   });
 

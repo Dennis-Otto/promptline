@@ -198,6 +198,15 @@ export class PictureCache {
     this.#bytes = 0;
   }
 
+  /** Frees every picture but those of some data, as once a tab closed. */
+  keepOnly(srcs: ReadonlySet<string>): void {
+    for (const src of [...this.#kept.keys()]) {
+      if (!srcs.has(src)) {
+        this.#drop(src);
+      }
+    }
+  }
+
   #shown(src: string, levels: Map<number, Level>, found: Level, keep: boolean) {
     // Shown last: the last to go.
     this.#kept.delete(src);

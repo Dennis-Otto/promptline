@@ -18,7 +18,7 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -42,11 +42,13 @@ import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
+import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
+import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
@@ -507,7 +509,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -1223,9 +1225,7 @@ async function steps(page, app) {
       declinedMove.measured.value === null,
     `The question before the head moves came as ${JSON.stringify(declinedMove)}`,
   );
-  const allowedMove = await askedToMeasure((question) =>
-    question.click("#confirm button.default"),
-  );
+  const allowedMove = await askedToMeasure(sayYes);
   const questionsLeft = await app.evaluate(
     ({ BrowserWindow }) =>
       new Promise((resolve) => {
@@ -4333,7 +4333,9 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // It goes for good, so the window asks first.
   await page.click("#template-form [data-template-delete]");
+  await page.click('#alert[open] button[data-answer="0"]');
   await page.waitForSelector("#template-form .template-grid .template-note");
   expect(
     (await page.evaluate(() => window.app.templates())).length === 0,
@@ -4873,6 +4875,11 @@ async function steps(page, app) {
     name,
     { timeout: 5_000 },
   );
+  const tabNames = () =>
+    page.evaluate(async () =>
+      (await window.app.tabs()).tabs.map((tab) => tab.name).join(),
+    );
+  const openTabsFirst = await tabNames();
   await page.evaluate(() => window.app.project("new"));
   await page.waitForFunction(
     () => document.querySelector("#title")?.textContent === "Untitled",
@@ -4880,7 +4887,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   // A new document comes in a tab of its own, with a layer to cut and one to
-  // engrave; the project opened takes the place of that new tab.
+  // engrave; the project opened shows in the tab that has it, and the new one goes.
   const fresh = await page.$$eval("#layers .layer", (rows) => rows.length);
   expect(fresh === 2, `A new document has ${fresh} layers, not 2.`);
   await page.evaluate(() => window.app.project("open"));
@@ -4890,6 +4897,11 @@ async function steps(page, app) {
       document.querySelectorAll("#layers .layer").length === 2,
     name,
     { timeout: 5_000 },
+  );
+  const openTabsThen = await tabNames();
+  expect(
+    openTabsThen === openTabsFirst,
+    `The project opened again changed the tabs from ${openTabsFirst} to ${openTabsThen}.`,
   );
 
   // A picture of the project goes into the file as an entry of its own, its bytes
@@ -5821,6 +5833,58 @@ async function steps(page, app) {
     clipboardBefore,
   );
 
+  // Two drawings copied in a file manager paste one after the other, as a drop brings
+  // them in; undo takes each back. The clipboard of the system is left out of it.
+  const copiedFiles = ["Copied lid.svg", "Copied base.svg"].map((name) =>
+    path.join(runTemp, name),
+  );
+  for (const file of copiedFiles) {
+    writeFileSync(
+      file,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="1" y="2" width="5" height="4"/></svg>',
+    );
+  }
+  await app.evaluate(
+    ({ clipboard }, list) => {
+      globalThis.readClipboardBefore = clipboard.read;
+      clipboard.read = async () => [
+        { types: ["text/uri-list"], getType: async () => new Blob([list]) },
+      ];
+    },
+    copiedFiles.map((file) => pathToFileURL(file).href).join("\r\n"),
+  );
+  const layerNames = () =>
+    page.$$eval("#layers .layer .name", (names) =>
+      names.map((each) => each.textContent),
+    );
+  const layersBefore = await layerNames();
+  await page.keyboard.press(`${mod}+v`);
+  await page.waitForFunction(
+    (count) =>
+      document.querySelectorAll("#layers .layer .name").length === count,
+    layersBefore.length + copiedFiles.length,
+    { timeout: 10_000 },
+  );
+  const layersPasted = (await layerNames()).filter(
+    (name) => !layersBefore.includes(name),
+  );
+  expect(
+    layersPasted.sort().join() === "Copied base,Copied lid",
+    `Files copied in a file manager pasted as ${layersPasted.join()}`,
+  );
+  for (let left = copiedFiles.length - 1; left >= 0; left -= 1) {
+    await page.keyboard.press(`${mod}+z`);
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll("#layers .layer .name").length === count,
+      layersBefore.length + left,
+      { timeout: 5_000 },
+    );
+  }
+  await app.evaluate(({ clipboard }) => {
+    clipboard.read = globalThis.readClipboardBefore;
+  });
+
   // A drag on the empty canvas draws the selection rectangle, which selects what it
   // touches: across the whole artboard, every object.
   await page.keyboard.press("Escape");
@@ -6491,6 +6555,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await commandSteps(page);
   await keysSteps(page, app, { expect, recordMenus });
   await crowdedTabsSteps(page, app, { expect });
+  await oneAtATimeSteps(page, app, { expect });
   await pointerSteps(page, app);
   await bedSteps(page, app);
   await phoneLiveSteps(page, app);
@@ -8500,14 +8565,14 @@ async function reviewSteps(page) {
     .waitForFunction(
       () =>
         document.querySelector("#check-list .finding")?.textContent ===
-        "2 parts lie on each other.",
+        "2 parts lie on each other: move them apart.",
       null,
       { timeout: 5_000 },
     )
     .catch(() => {});
   const listed = await page.textContent("#check-list .finding");
   const lying =
-    listed === "2 parts lie on each other."
+    listed === "2 parts lie on each other: move them apart."
       ? []
       : await page.evaluate(async () => {
           const shown = await window.app.document();
@@ -8519,7 +8584,7 @@ async function reviewSteps(page) {
           );
         });
   expect(
-    listed === "2 parts lie on each other.",
+    listed === "2 parts lie on each other: move them apart.",
     `The check lists "${listed}"; the drawing holds ${JSON.stringify(lying)}.`,
   );
   await page.click("#check-list .finding");
@@ -8559,6 +8624,33 @@ async function reviewSteps(page) {
   await page.waitForSelector("#check-list .finding.warning");
   await page.click('#check-list .accept[data-accept="0"]');
   await page.waitForSelector("#check-list .accepted");
+  // A shape twice in one place goes by the button of its finding, by the keyboard too,
+  // which stays in the list as that is drawn anew.
+  await page.evaluate(
+    (operations) => window.app.edit("Probe twice", operations),
+    [
+      // Above the first one, which stays.
+      {
+        ...probeRect("probe-twice", "Probe twice", layers.cut, 20, 20, 40, 30),
+        index: 1,
+      },
+    ],
+  );
+  const doubles = await page.waitForSelector("#check-list .fix");
+  const fixing = await doubles.textContent();
+  await page.press("#check-list .fix", "Enter");
+  await page.waitForSelector("#check-list .fix", { state: "detached" });
+  const fixed = await page.evaluate(async () => ({
+    ids: Object.keys((await window.app.document()).objects),
+    held: document.activeElement?.closest("#check-list") !== null,
+  }));
+  expect(
+    fixing === "Remove Doubles" &&
+      fixed.held &&
+      fixed.ids.includes("probe-a") &&
+      !fixed.ids.includes("probe-twice"),
+    `After "${fixing}": ${JSON.stringify(fixed)}.`,
+  );
   await page.keyboard.press("Escape");
   await page.waitForSelector("#check-list", { state: "hidden" });
 
@@ -8648,7 +8740,8 @@ async function reviewSteps(page) {
   await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const kept = await page.textContent("#check-list .finding.error");
   expect(
-    kept === "1 object lies on an area kept free, or nearer to it than 1 mm.",
+    kept ===
+      "1 object lies on an area kept free, or nearer to it than 1 mm: move it away.",
     `The check of the clamp lists "${kept}".`,
   );
   await page.keyboard.press("Escape");
@@ -9995,14 +10088,13 @@ async function startScanSteps(page, app) {
       { timeout: 15_000 },
     );
     const asked = await question.evaluate(() => document.body.textContent);
-    await (yes
-      ? question.click("#confirm button.default")
-      : question.keyboard.press("Escape")
-    ).catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
+    await (yes ? sayYes(question) : question.keyboard.press("Escape")).catch(
+      (error) => {
+        if (!question.isClosed()) {
+          throw error;
+        }
+      },
+    );
     return { asked, result: await started };
   };
   const textOf = (answer) =>
@@ -10543,7 +10635,7 @@ async function thinWebSteps(page) {
     const text = await line.textContent();
     expect(
       text ===
-        "1 web of material between the cuts of a part is narrower than 2.55 mm, as between a hole and the edge: it breaks or burns through.",
+        "1 web of material between the cuts of a part is narrower than 2.55 mm, as between a hole and the edge: it breaks or burns through. Move the cuts apart, or make the hole smaller.",
       `The check list names the web as "${text}".`,
     );
     await line.click();
@@ -11934,7 +12026,16 @@ async function plateNamesSteps(page, app) {
       steps: 5,
     },
   );
+  await strayPointer(page, "#sketch-sheet .sketch-ink");
   await page.mouse.up();
+  // Neither another pointer nor the keys that redo elsewhere touch the stroke.
+  await page.keyboard.press("ControlOrMeta+Shift+KeyZ");
+  expect(
+    (await inkIn(page, "#sketch-sheet .sketch-ink", [0.8, 0.8, 0.2, 0.2])) ===
+      0 &&
+      (await inkIn(page, "#sketch-sheet .sketch-ink", [0, 0, 0.7, 0.7])) > 20,
+    "A second pointer drew into the stroke of the first, or Shift undid it.",
+  );
   await page.selectOption("#sketch-sheet [data-sketch-place]", "1");
   // The paper takes the shape of the plate, and the stroke stays on it.
   await page.waitForFunction(
@@ -13203,7 +13304,7 @@ async function multiDeviceSteps(page, app) {
       `A group of 40 said "${wrong}".`,
     );
     await page.fill('#offset-form input[name="x"]', "17");
-    await page.click("#offset-form [data-offset-keep]");
+    await page.press('#offset-form input[name="x"]', "Enter");
     await waitFor(
       () =>
         /Offset O1 → X1: X 0\.2, Y -0\.3 mm/.test(
@@ -14631,9 +14732,11 @@ async function fontListSteps(page, app) {
   );
   if (computer.length > 0) {
     const kept = JSON.parse(readFileSync(cache, "utf8"));
+    // A collection keeps several fonts in one file.
+    const names = Object.values(kept.files ?? {}).flatMap(({ fonts }) => fonts);
     expect(
-      kept.version === 1 && Object.keys(kept.files).length >= computer.length,
-      `The cache of the fonts keeps ${Object.keys(kept.files ?? {}).length} files for ${computer.length} fonts.`,
+      kept.version === 2 && names.length >= computer.length,
+      `The cache of the fonts, of version ${kept.version}, keeps ${names.length} names for ${computer.length} fonts.`,
     );
   }
   // The list of the inspector, opened again, offers them still.
@@ -17287,6 +17390,47 @@ async function model3dSteps(page, app) {
       { selector: sheet, yaw: first.yaw, distance: first.distance },
       { timeout: 5_000 },
     );
+    // Straight from above by its button, which shows the engraving of the lid, then
+    // turned and nearer by the keys.
+    await page.click('#model-sheet [data-view="top"]');
+    const [fromAbove] = await sample(page, sheet, [mark]);
+    const above = await state(page, sheet);
+    await page.focus(`${sheet} canvas`);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("+");
+    await frame(page);
+    const keyed = await state(page, sheet);
+    expect(
+      dark(fromAbove) &&
+        above.pitch > 1.5 &&
+        Math.abs(keyed.yaw - above.yaw - Math.PI / 12) < 1e-6 &&
+        Math.abs(keyed.distance * 1.2 - above.distance) < 1e-6,
+      `From above, the lid shows ${fromAbove}, at ${JSON.stringify(above)}, and after the keys the view is at ${JSON.stringify(keyed)}.`,
+    );
+    // The graphics card started again: the view draws itself anew without a turn.
+    const again = await page.evaluate(async (selector) => {
+      const stage = document.querySelector(selector);
+      const canvas = stage.querySelector("canvas");
+      const lose = canvas
+        .getContext("webgl2")
+        .getExtension("WEBGL_lose_context");
+      const { frames } = stage.model3d.state();
+      const back = new Promise((resolve) => {
+        canvas.addEventListener("webglcontextrestored", resolve, {
+          once: true,
+        });
+      });
+      lose.loseContext();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      lose.restoreContext();
+      await back;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return stage.model3d.state().frames - frames;
+    }, sheet);
+    expect(again > 0, "The 3D view stayed empty once its context came back.");
+    await page.click("#model-sheet [data-reset]");
+    await frame(page);
     // The slider takes the model apart, every part of each box the way it comes off: the
     // lid goes up, its engraving on it.
     const slide = (target, selector, value) =>
@@ -18647,6 +18791,26 @@ async function canvasSteps(page, app) {
         },
       });
     };
+    /**
+     * The whole drawing drawn anew at once: the outline view on and off again. Two of
+     * the same are alike to the pixel, unlike the one that the canvas made in parts as
+     * the project opened, each over the picture of those before: where the tips of two
+     * stars meet between two parts, the GPU smooths a pixel a shade otherwise, and how
+     * many parts it takes depends on how busy the computer is.
+     */
+    const drawnAnew = async () => {
+      await command("outline-view");
+      await page.waitForFunction(
+        () => document.querySelector("#canvas").dataset.outline === "true",
+      );
+      await command("outline-view");
+      await page.waitForFunction(
+        () =>
+          document.querySelector("#canvas").dataset.outline === "false" &&
+          document.querySelector("#canvas").dataset.picture === "",
+      );
+      await sharp();
+    };
     // The pointer rests on the canvas below the stars, where nothing lights up.
     const empty = await onPage(300, 312);
     const over = await page.evaluate(([x, y]) => {
@@ -18657,7 +18821,7 @@ async function canvasSteps(page, app) {
     }, empty);
     expect(!over, `Over the canvas below the stars lies ${over}.`);
     await page.mouse.move(...empty);
-    await sharp();
+    await drawnAnew();
     const first = await stars();
 
     // Select All, then Escape: the picture of the drawing as it was, to the pixel.
@@ -18685,18 +18849,57 @@ async function canvasSteps(page, app) {
       "The picture of the drawing kept for the selection differs from the drawing.",
     );
 
-    // A drag of one star by its right tip: the star over the picture of the others.
+    // A drag of one star by its right tip: the star over the picture of the others. In a
+    // small window, whose stars lie close, the press takes the one below the first.
     const tip = await onPage(13, 10);
+    const [pulledX, pulledY] = [40, 30];
+    /** The picture of where the star was and is, with the stars around it. */
+    const aroundStar = async () => {
+      const [x, y] = await onPage(5, 5);
+      const clip = {
+        x,
+        y,
+        width: tip[0] + pulledX + 20 - x,
+        height: tip[1] + pulledY + 20 - y,
+      };
+      expect(
+        await page.evaluate(({ x, y, width, height }) => {
+          const canvas = document.querySelector("#canvas");
+          return [0, 0.5, 1].every((across) =>
+            [0, 0.5, 1].every(
+              (down) =>
+                document.elementFromPoint(
+                  x + across * (width - 1),
+                  y + down * (height - 1),
+                ) === canvas,
+            ),
+          );
+        }, clip),
+        "Something lies over the canvas where the star was dragged.",
+      );
+      return page.screenshot({ clip });
+    };
+    const starBefore = await aroundStar();
     await page.mouse.move(...tip);
     await watchPictures();
     await page.mouse.down();
-    await page.mouse.move(tip[0] + 40, tip[1] + 30, { steps: 8 });
+    const star = await page.$eval("#canvas", (each) => each.dataset.selected);
+    expect(
+      /^star-\d+$/.test(star),
+      `The press on the tip of a star took "${star}".`,
+    );
+    await page.mouse.move(tip[0] + pulledX, tip[1] + pulledY, { steps: 8 });
     await page.mouse.up();
+    await documentWhen(
+      page,
+      (document) => document.objects[star].transform[4] > 0,
+      30_000,
+      "the step of the drag of a star",
+    );
     await page.waitForFunction(
-      async () =>
-        (await window.app.document()).objects["star-0"].transform[4] > 0,
+      () => document.querySelector("#canvas").dataset.picture === "stepped",
       null,
-      { timeout: 30_000 },
+      { timeout: 5_000 },
     );
     await sharp();
     const dragged = await pictures();
@@ -18708,62 +18911,67 @@ async function canvasSteps(page, app) {
         !afterDrag.includes(""),
       `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then the step drawn anew where it changed.`,
     );
-    // Drawn anew only where the star was and is, exactly as the whole drawn anew: the
-    // outline view on and off again.
-    const stepped = await stars();
-    await command("outline-view");
-    await page.waitForFunction(
-      () => document.querySelector("#canvas").dataset.outline === "true",
-    );
-    await command("outline-view");
-    await page.waitForFunction(
-      () =>
-        document.querySelector("#canvas").dataset.outline === "false" &&
-        document.querySelector("#canvas").dataset.picture === "",
-    );
-    await sharp();
-    // The GPU may smooth the edge of a line a shade otherwise inside a part drawn
-    // anew: a few pixels, where an object left out or drawn twice would be hundreds.
-    const otherPixels = await page.evaluate(
-      async ([a, b]) => {
-        // The page may fetch no data URL: the bytes, decoded as a PNG.
-        const pixelsOf = async (png) => {
-          const bytes = Uint8Array.from(atob(png), (character) =>
-            character.charCodeAt(0),
-          );
-          const image = await createImageBitmap(
-            new Blob([bytes], { type: "image/png" }),
-          );
-          const canvas = new OffscreenCanvas(image.width, image.height);
-          const context = canvas.getContext("2d");
-          context.drawImage(image, 0, 0);
-          return context.getImageData(0, 0, image.width, image.height).data;
-        };
-        const [one, two] = await Promise.all([pixelsOf(a), pixelsOf(b)]);
-        let other = one.length === two.length ? 0 : Number.POSITIVE_INFINITY;
-        for (let at = 0; at < one.length && other < 1e9; at += 4) {
-          if (
-            Math.abs(one[at] - two[at]) > 2 ||
-            Math.abs(one[at + 1] - two[at + 1]) > 2 ||
-            Math.abs(one[at + 2] - two[at + 2]) > 2
-          ) {
-            other += 1;
-          }
-        }
-        return other;
-      },
-      [stepped.toString("base64"), (await stars()).toString("base64")],
-    );
+    // Drawn anew only where the star was and is, and as it was everywhere else, exactly
+    // as the whole drawn anew.
+    const stepped = { rest: await stars(), star: await aroundStar() };
+    await drawnAnew();
     expect(
-      otherPixels <= 16,
-      `The drawing after the drag of a star differs from the same drawn anew in ${otherPixels} pixels.`,
+      (await stars()).equals(stepped.rest),
+      "The drag of a star changed the drawing away from the star.",
+    );
+    // Where the star was and is, the part drawn anew cuts the lines of the stars around
+    // it, whose edges are smoothed a shade otherwise there: up to a sixth of the way from
+    // black to white, in some thirty pixels along the cut where the canvas draws in
+    // software. A star left out or left behind is black on white, so only pixels more
+    // than a quarter apart count: none, where the smallest star is 17 of them.
+    const otherPixels = (one, other) =>
+      page.evaluate(
+        async ([a, b]) => {
+          // The page may fetch no data URL: the bytes, decoded as a PNG.
+          const pixelsOf = async (png) => {
+            const bytes = Uint8Array.from(atob(png), (character) =>
+              character.charCodeAt(0),
+            );
+            const image = await createImageBitmap(
+              new Blob([bytes], { type: "image/png" }),
+            );
+            const canvas = new OffscreenCanvas(image.width, image.height);
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            return context.getImageData(0, 0, image.width, image.height).data;
+          };
+          const [one, two] = await Promise.all([pixelsOf(a), pixelsOf(b)]);
+          let other = one.length === two.length ? 0 : Number.POSITIVE_INFINITY;
+          for (let at = 0; at < one.length && other < 1e9; at += 4) {
+            if (
+              Math.abs(one[at] - two[at]) > 64 ||
+              Math.abs(one[at + 1] - two[at + 1]) > 64 ||
+              Math.abs(one[at + 2] - two[at + 2]) > 64
+            ) {
+              other += 1;
+            }
+          }
+          return other;
+        },
+        [one.toString("base64"), other.toString("base64")],
+      );
+    const anew = await aroundStar();
+    const left = await otherPixels(stepped.star, anew);
+    expect(
+      left <= 4,
+      `The drawing after the drag of a star differs from the same drawn anew in ${left} pixels around the star.`,
+    );
+    const pulled = await otherPixels(starBefore, anew);
+    expect(
+      pulled > 20,
+      `The drag of a star changed only ${pulled} pixels around the star.`,
     );
     await page.evaluate(() => window.app.undo());
-    await page.waitForFunction(
-      async () =>
-        (await window.app.document()).objects["star-0"].transform[4] === 0,
-      null,
-      { timeout: 30_000 },
+    await documentWhen(
+      page,
+      (document) => document.objects[star].transform[4] === 0,
+      30_000,
+      "the drag of a star taken back",
     );
     await page.mouse.move(...empty);
     await sharp();
@@ -18789,17 +18997,9 @@ async function canvasSteps(page, app) {
         moved.at(-1) === "",
       `The zoom and the pan showed ${JSON.stringify(moved)}, not the picture scaled and then drawn sharp.`,
     );
-    // Sharp again, exactly as a drawing anew: the outline view on and off again.
+    // Sharp again, exactly as a drawing anew.
     const rested = await stars();
-    await command("outline-view");
-    await page.waitForFunction(
-      () => document.querySelector("#canvas").dataset.outline === "true",
-    );
-    await command("outline-view");
-    await page.waitForFunction(
-      () => document.querySelector("#canvas").dataset.outline === "false",
-    );
-    await sharp();
+    await drawnAnew();
     expect(
       (await stars()).equals(rested),
       "The drawing after the zoom and the pan differs from the same drawn anew.",
@@ -19064,6 +19264,22 @@ async function materialsSteps(page, app) {
         ?.dataset.material.startsWith("own-") &&
       document.activeElement?.getAttribute("name") === "name",
   );
+  // A value that is refused keeps the sheet and says why, also as Done leaves its field.
+  await page.fill('#materials-form [name="thickness"]', "0");
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  const stayed = await page.evaluate(() => ({
+    open: document.querySelector("#materials-sheet").open,
+    field: document.activeElement?.getAttribute("name"),
+    why: document.querySelector("#materials-form .material-refusal")
+      .textContent,
+  }));
+  expect(
+    stayed.open &&
+      stayed.field === "thickness" &&
+      stayed.why === "The thickness is above 0 and at most 60 mm.",
+    `A thickness of 0 and Done left the sheet at ${JSON.stringify(stayed)}.`,
+  );
+  await page.fill('#materials-form [name="thickness"]', "3");
   await page.fill('#materials-form [name="name"]', "Probe Kork");
   await page.press('#materials-form [name="name"]', "Enter");
   await page.waitForFunction(() =>
@@ -19074,6 +19290,29 @@ async function materialsSteps(page, app) {
   const id = await page.$eval(
     '.material-item[aria-selected="true"]',
     (item) => item.dataset.material,
+  );
+  // The arrow keys go through the list, which keeps the keyboard.
+  await page.focus('.material-item[aria-selected="true"]');
+  const chosen = () =>
+    page.evaluate(() => ({
+      id: document.querySelector('.material-item[aria-selected="true"]').dataset
+        .material,
+      focused: document.activeElement?.dataset.material,
+      name: document.querySelector('#materials-form [name="name"]').value,
+    }));
+  await page.keyboard.press("Home");
+  const first = await chosen();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  const last = await chosen();
+  expect(
+    first.id !== id &&
+      first.focused === first.id &&
+      last.id === id &&
+      last.focused === id &&
+      last.name === "Probe Kork",
+    `The keys of the list went to ${JSON.stringify({ first, last })}.`,
   );
   const png = await app.evaluate(({ nativeImage }) => {
     const size = 64;
@@ -21719,6 +21958,11 @@ async function pictureWorkSteps(page, app, client, home) {
     [0.1, 0.55],
     [0.22, 0.7],
   ]);
+  expect(
+    (await inkIn(page, "#region-sheet .region-ink", [0.8, 0.8, 0.2, 0.2])) ===
+      0,
+    "A second pointer drew into the mark of the first.",
+  );
   await page.fill("#region-sheet .region-prompt", "Make this spot red");
   delay([0]);
   const shows = await page.locator("#messages .slideshow").count();
@@ -23524,10 +23768,27 @@ async function sketchStroke(target, paper, points) {
   const [first, ...rest] = points.map(at);
   await target.mouse.move(...first);
   await target.mouse.down();
+  await strayPointer(target, paper);
   for (const point of rest) {
     await target.mouse.move(...point, { steps: 5 });
   }
   await target.mouse.up();
+}
+
+/** Another pointer that moves over the bottom right corner of a paper, such as the palm beside a pen. */
+async function strayPointer(target, paper) {
+  await target.locator(paper).evaluate((ink) => {
+    const { right, bottom } = ink.getBoundingClientRect();
+    ink.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 77,
+        pointerType: "touch",
+        clientX: right - 3,
+        clientY: bottom - 3,
+        bubbles: true,
+      }),
+    );
+  });
 }
 
 /** What the agent heard last in the chat of the window, as it was written. */
@@ -24829,18 +25090,39 @@ async function answerUndoSteps(page, app) {
           "#messages .turn-row:last-of-type .undo-answer",
           { timeout: 10_000 },
         );
-        // A step of the user lies after the answer: the phone asks too.
-        phone.once("dialog", (dialog) => void dialog.accept());
-        await phone.click("#messages .turn-row:last-of-type .undo-answer");
-        await page.waitForFunction(
-          () =>
-            document.querySelector("#canvas").dataset.objects === "0" &&
-            document.querySelector(
-              "#messages .turn-row:last-child .redo-answer",
-            ),
-          null,
-          { timeout: 10_000 },
-        );
+        // Each wait on its own, with what both show where one was in vain: a tap that
+        // the phone lost, a question that never came and an undo that the window didn't
+        // follow all ended in the same ten seconds.
+        const inVain = (what) => async (error) => {
+          const seen = {
+            phone: await row(phone),
+            toast: await phone.$eval("#toast", (line) => line.textContent),
+            window: await row(page),
+            drawn: await drawnParts(),
+            history: await history(),
+          };
+          throw new Error(`${what} ${JSON.stringify(seen)}`, { cause: error });
+        };
+        // A step of the user lies after the answer: the phone asks too. The yes comes with
+        // the question: a click that is still on its way holds on until it is answered.
+        await Promise.all([
+          phone
+            .waitForEvent("dialog", { timeout: 10_000 })
+            .then((question) => question.accept()),
+          phone.click("#messages .turn-row:last-of-type .undo-answer"),
+        ]).catch(inVain("The phone didn't ask about the later step:"));
+        await page
+          .waitForFunction(
+            () => document.querySelector("#canvas").dataset.objects === "0",
+            null,
+            { timeout: 10_000 },
+          )
+          .catch(inVain("The window didn't follow the undo of the phone:"));
+        await page
+          .waitForSelector("#messages .turn-row:last-child .redo-answer", {
+            timeout: 10_000,
+          })
+          .catch(inVain("The chat of the window offers no way back:"));
         await phone.waitForSelector(
           "#messages .turn-row:last-of-type .redo-answer",
           { timeout: 10_000 },

@@ -149,7 +149,7 @@ function fakeLaser() {
     },
     alignCamera: async (thickness) => {
       calls.push(["align", thickness]);
-      return { found: 3, of: 5, alignment: [67, 33], bedZ: -11 };
+      return { found: 3, of: 5, off: 0.2, alignment: [67, 33], bedZ: -11 };
     },
     // 3 mm plywood on the honeycomb, 2 mm higher right of 200 mm; nothing the dot
     // reaches beyond 500 mm.
@@ -627,7 +627,7 @@ describe("the calls of the window to the X1", () => {
     assert.equal(changes.length, 1);
     assert.deepEqual(await invoke("laser-align", 1.5), {
       ok: true,
-      value: { found: 3, of: 5, alignment: [67, 33], bedZ: -11 },
+      value: { found: 3, of: 5, off: 0.2, alignment: [67, 33], bedZ: -11 },
     });
     assert.deepEqual(calls, [
       ["capture", "near", 3],

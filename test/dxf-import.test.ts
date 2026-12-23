@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { documentDxf } from "../src/shared/document/dxf.ts";
-import { importDxf, splinePoints } from "../src/shared/document/dxf-import.ts";
+import { importDxf, splineCurves } from "../src/shared/document/dxf-import.ts";
 import { boxOfObjects } from "../src/shared/document/measure.ts";
-import type { DrawObject } from "../src/shared/document/model.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { outlinesOf } from "../src/shared/document/region.ts";
 import {
   type ImportedShape,
   MAX_ELEMENTS,
@@ -77,7 +83,7 @@ describe("the import of DXF", () => {
         "0 ARC 10 0 20 0 40 1 50 0 51 90",
         "0 ARC 10 0 20 0 40 0 50 90 51 90",
         "0 ELLIPSE 10 3 20 0 11 0 21 1 40 0.5 41 0 42 6.283185307179586",
-        "0 ELLIPSE 10 3 20 0 11 1 21 0 40 0.5 41 0 42 1",
+        "0 ELLIPSE 10 3 20 0 11 0 21 0 40 0.5",
         // A closed spline of degree 1, a value of it no number; one whose last
         // point lacks its y, which counts as 0; and one of fit points only.
         "0 SPLINE 70 9 71 1 40 0 40 0 40 1 40 1 10 0 20 0 10 1 20 x",
@@ -106,7 +112,7 @@ describe("the import of DXF", () => {
       "Spline 1",
       "Spline 2",
     ]);
-    assert.deepEqual(imported.skipped, ["elliptical arc", "spline", "text"]);
+    assert.deepEqual(imported.skipped, ["spline", "text"]);
     assert.equal(d("Line 1"), "M0 0 L25.4 0");
     assert.equal(byName["Line 1"]?.style.stroke, "#0000ff");
     assert.equal(byName["Polyline 1"]?.style.stroke, "#ff0000");
@@ -241,41 +247,478 @@ describe("the import of DXF", () => {
     );
   });
 
-  it("samples splines by their degree, knots and weights", () => {
-    // A quadratic one is a Bézier curve: its middle halfway to the middle control.
-    const curve = splinePoints(
-      2,
-      [0, 0, 0, 1, 1, 1],
+  it("takes splines apart into the curves that they are made of", () => {
+    const plain = (curves: ReturnType<typeof splineCurves>) =>
+      curves.map((curve) =>
+        curve.map((point) =>
+          point.map((value) => Math.round(value * 1e6) / 1e6),
+        ),
+      );
+    // One stretch between its knots is the curve of Bézier itself.
+    const quadratic: [number, number][] = [
+      [0, 0],
+      [1, 2],
+      [2, 0],
+    ];
+    assert.deepEqual(
+      plain(splineCurves(2, [0, 0, 0, 1, 1, 1], quadratic, [1, 1, 1])),
+      [
+        [
+          [0, 0, 1],
+          [1, 2, 1],
+          [2, 0, 1],
+        ],
+      ],
+    );
+    // A knot halfway parts it in two that meet in the middle of the two controls there.
+    assert.deepEqual(
+      plain(
+        splineCurves(
+          2,
+          [0, 0, 0, 1, 2, 2, 2],
+          [
+            [0, 0],
+            [0, 4],
+            [8, 4],
+            [8, 0],
+          ],
+        ),
+      ),
+      [
+        [
+          [0, 0, 1],
+          [0, 4, 1],
+          [4, 4, 1],
+        ],
+        [
+          [4, 4, 1],
+          [8, 4, 1],
+          [8, 0, 1],
+        ],
+      ],
+    );
+    // Knots at even steps to the end, as a closed spline has them: by hand, a stretch
+    // starts at a sixth of its first control, two thirds of the next and a sixth of the third.
+    const even = splineCurves(
+      3,
+      [0, 1, 2, 3, 4, 5, 6, 7],
       [
         [0, 0],
-        [1, 2],
-        [2, 0],
+        [6, 0],
+        [6, 6],
+        [0, 6],
       ],
-      [1, 1, 1],
     );
-    assert.equal(curve.length, 17);
-    assert.deepEqual(curve[8], [1, 1]);
-    assert.deepEqual(curve.at(-1), [2, 0]);
-    assert.deepEqual(splinePoints(0, [0, 1], [[0, 0]]), []);
+    assert.deepEqual(plain(even), [
+      [
+        [5, 1, 1],
+        [6, 2, 1],
+        [6, 4, 1],
+        [5, 5, 1],
+      ],
+    ]);
+    // Numbers that make no spline: no degree, a wrong number of knots, knots all at one
+    // place, a degree beyond any.
     const line: [number, number][] = [
       [0, 0],
       [1, 1],
     ];
-    assert.deepEqual(splinePoints(1, [0, 1], line), []);
-    // Knots all equal make a point, not a division by zero.
-    assert.deepEqual(splinePoints(1, [0, 0, 0, 0], line)[16], [0, 0]);
-    // Equal knots inside, as a spline with a corner has them.
-    const corner = splinePoints(
-      1,
-      [0, 0, 1, 1, 2, 2],
+    assert.deepEqual(splineCurves(0, [0, 1], [[0, 0]]), []);
+    assert.deepEqual(splineCurves(1.5, [0, 0, 1, 1], line), []);
+    assert.deepEqual(splineCurves(1, [0, 1], line), []);
+    assert.deepEqual(splineCurves(1, [0, 0, 0, 0], line), []);
+    const many = Array.from({ length: 31 }, (_, at): [number, number] => [
+      at,
+      0,
+    ]);
+    assert.deepEqual(
+      splineCurves(
+        30,
+        Array.from({ length: 62 }, (_, at) => (at < 31 ? 0 : 1)),
+        many,
+      ),
+      [],
+    );
+    // A weight of nothing counts as none given.
+    assert.deepEqual(
+      splineCurves(1, [0, 0, 1, 1], line, [0, 1]),
+      splineCurves(1, [0, 0, 1, 1], line),
+    );
+  });
+
+  it("draws splines as curves, true to their corners, and those with weights in fine lines", () => {
+    const drawn = (rows: string) => {
+      const [shape] = importDxf(dxf({ ENTITIES: [rows] })).shapes;
+      assert.ok(shape?.kind === "path");
+      return shape.d;
+    };
+    const controls = (points: readonly (readonly [number, number])[]) =>
+      points.map(([x, y]) => `10 ${x} 20 ${y}`).join(" ");
+    const knots = (values: readonly number[]) =>
+      values.map((value) => `40 ${value}`).join(" ");
+    assert.equal(
+      drawn(
+        `0 SPLINE 71 3 ${knots([0, 0, 0, 0, 1, 1, 1, 1])} ${controls([
+          [0, 0],
+          [0, 10],
+          [20, 10],
+          [20, 0],
+        ])}`,
+      ),
+      "M0 0 C0 -10 20 -10 20 0",
+    );
+    // Of degree 2, as the curve of degree 3 that draws the same.
+    assert.equal(
+      drawn(
+        `0 SPLINE 71 2 ${knots([0, 0, 0, 1, 1, 1])} ${controls([
+          [0, 0],
+          [3, 6],
+          [6, 0],
+        ])}`,
+      ),
+      "M0 0 C2 -4 4 -4 6 0",
+    );
+    // A corner between two knots that no even step of a sampling meets, and a gap,
+    // where a knot comes twice in a spline of degree 1.
+    assert.equal(
+      drawn(
+        `0 SPLINE 71 1 ${knots([0, 0, 0.123, 1, 1])} ${controls([
+          [0, 0],
+          [5, 5],
+          [10, 0],
+        ])}`,
+      ),
+      "M0 0 L5 -5 L10 0",
+    );
+    assert.equal(
+      drawn(
+        `0 SPLINE 71 1 ${knots([0, 0, 1, 1, 2, 2])} ${controls([
+          [0, 0],
+          [1, 1],
+          [2, 0],
+          [3, 1],
+        ])}`,
+      ),
+      "M0 0 L1 -1 L2 0 L3 -1",
+    );
+    // A quarter of a circle of 100 mm by its weights: every point lies on the circle,
+    // where 16 lines a stretch lay 0.12 mm inside it between them.
+    const half = Math.SQRT1_2;
+    const round = drawn(
+      `0 SPLINE 71 2 ${knots([0, 0, 0, 1, 1, 1])} 41 1 41 ${half} 41 1 ${controls(
+        [
+          [100, 0],
+          [100, 100],
+          [0, 100],
+        ],
+      )}`,
+    );
+    const points = round
+      .slice(1)
+      .split(" L")
+      .map((point) => point.split(" ").map(Number) as [number, number]);
+    assert.equal(points.length, 257);
+    for (const [at, [x, y]] of points.entries()) {
+      assert.ok(Math.abs(Math.hypot(x, y) - 100) < 1e-3, `${x} ${y}`);
+      const [nx, ny] = points[at + 1] ?? [x, y];
+      const inside = 100 - Math.hypot((x + nx) / 2, (y + ny) / 2);
+      assert.ok(inside < 0.002, `${inside} mm inside`);
+    }
+  });
+
+  it("draws arcs of ellipses, turned and mirrored", () => {
+    const placed = (rows: string) => {
+      const { shapes, skipped } = importDxf(
+        dxf({ ENTITIES: ["0 LINE 10 0 20 0 11 200 21 100", rows] }),
+      );
+      assert.deepEqual(skipped, []);
+      return shapes[1] as ImportedShape;
+    };
+    const quarter = Math.PI / 2;
+    // Of 40 × 20 mm about 100, 50, the quarter from its right to its top.
+    const arc = placed(
+      `0 ELLIPSE 10 100 20 50 11 40 21 0 40 0.5 41 0 42 ${quarter}`,
+    );
+    assert.deepEqual(boxOfShapes({ shapes: [arc] }), [100, 30, 40, 20]);
+    assert.ok(
+      arc.kind === "path" && arc.d.startsWith("M140 -50 A40 20 0 0 0 "),
+    );
+    assert.ok(arc.kind === "path" && arc.d.endsWith(" 100 -70"));
+    // The same from its top on over its left to its right, three quarters round.
+    assert.deepEqual(
+      boxOfShapes({
+        shapes: [
+          placed(`0 ELLIPSE 10 100 20 50 11 40 21 0 40 0.5 41 ${quarter} 42 0`),
+        ],
+      }),
+      [60, 30, 80, 40],
+    );
+    // Turned by a quarter, its first quarter goes from its top to its left.
+    assert.deepEqual(
+      boxOfShapes({
+        shapes: [
+          placed(`0 ELLIPSE 10 100 20 50 11 0 21 40 40 0.5 41 0 42 ${quarter}`),
+        ],
+      }),
+      [80, 10, 20, 40],
+    );
+    // Mirrored, it goes the other way round, from its right to its bottom.
+    assert.deepEqual(
+      boxOfShapes({
+        shapes: [
+          placed(
+            `0 ELLIPSE 10 100 20 50 11 40 21 0 230 -1 40 0.5 41 0 42 ${quarter}`,
+          ),
+        ],
+      }),
+      [100, 50, 40, 20],
+    );
+  });
+
+  it("ends with angles, numbers and polylines that a broken file has", () => {
+    const only = (rows: string) =>
+      importDxf(dxf({ ENTITIES: [rows] })).shapes[0];
+    // An angle so large that a turn more is the same number: it never ended.
+    assert.ok(only("0 ARC 10 0 20 0 40 5 50 1e20 51 0"));
+    assert.ok(only("0 ELLIPSE 10 0 20 0 11 5 21 0 40 0.5 41 1e20 42 0"));
+    // A whole circle as an arc, however its end is rounded.
+    for (const end of ["360", "360.0000001", "359.9999999"]) {
+      const whole = importDxf(
+        dxf({ ENTITIES: [`0 ARC 10 0 20 0 40 5 50 0 51 ${end}`] }),
+      );
+      assert.deepEqual(boxOfShapes(whole), [0, 0, 10, 10], end);
+    }
+    const line = only("0 LWPOLYLINE 10 x 20 0 42 y 10 5 20 5");
+    assert.equal(line?.kind === "path" && line.d, "M0 0 L5 -5");
+    // The control points of a polyline smoothed to a spline are no corners of it, and
+    // a mesh is no outline.
+    const smooth = only(
+      "0 POLYLINE 70 4 0 VERTEX 10 0 20 0 70 8 0 VERTEX 10 5 20 9 70 16 0 VERTEX 10 9 20 1 70 8 0 SEQEND",
+    );
+    assert.equal(smooth?.kind === "path" && smooth.d, "M0 0 L9 -1");
+    const mesh = importDxf(
+      dxf({
+        ENTITIES: [
+          "0 POLYLINE 70 16 0 VERTEX 10 0 20 0 0 VERTEX 10 5 20 9 0 SEQEND",
+        ],
+      }),
+    );
+    assert.deepEqual([mesh.shapes.length, mesh.skipped], [0, ["mesh"]]);
+  });
+
+  it("reads back a large drawing of its own, whose polylines have more vertices than an import takes entities", () => {
+    const circle: DrawObject = {
+      id: "wheel",
+      name: "Wheel",
+      kind: "ellipse",
+      radiusX: 1000,
+      radiusY: 1000,
+      transform: [1, 0, 0, 1, 1000, 1000],
+      style: DEFAULT_STYLE,
+      process: null,
+    };
+    const { dxf: written } = documentDxf(
+      applyAll(createDocument(), [
+        { type: "add-object", layer: "layer-1", index: 0, object: circle },
+      ]).document,
+    );
+    assert.ok(written.split("\nVERTEX\n").length > MAX_ELEMENTS);
+    const read = importDxf(written);
+    assert.equal(read.shapes.length, 1);
+    assert.deepEqual(read.size, { width: 2000, height: 2000 });
+  });
+
+  it("measures in the units of the file", () => {
+    for (const [units, mm] of [
+      [0, 1],
+      [2, 304.8],
+      [5, 10],
+      [9, 0.0254],
+      [10, 914.4],
+      [13, 0.001],
+      [14, 100],
+    ] as const) {
+      const read = importDxf(
+        dxf({
+          HEADER: [`9 $INSUNITS 70 ${units}`],
+          ENTITIES: ["0 LINE 10 0 20 0 11 1000 21 0"],
+        }),
+      );
+      assert.equal(read.size?.width, 1000 * mm, `${units}`);
+    }
+  });
+});
+
+describe("the blocks of a DXF", () => {
+  /** The boxes of the shapes of a file, measured from a line of 200 × 100 mm at its corner. */
+  const placed = (
+    blocks: readonly string[],
+    entities: readonly string[],
+    more: Record<string, readonly string[]> = {},
+  ) => {
+    const read = importDxf(
+      dxf({
+        ...more,
+        BLOCKS: blocks,
+        ENTITIES: ["0 LINE 10 0 20 0 11 200 21 100", ...entities],
+      }),
+    );
+    return {
+      ...read,
+      shapes: read.shapes.slice(1),
+      boxes: read.shapes
+        .slice(1)
+        .map((shape) => boxOfShapes({ shapes: [shape] })),
+    };
+  };
+  /** A block of a hole of 10 mm and a line from it to the right, about its base at 5, 5. */
+  const HOLE = [
+    "0 BLOCK 2 Hole 10 5 20 5 0 CIRCLE 10 5 20 5 40 5 0 LINE 10 10 20 5 11 20 21 5 0 ENDBLK",
+  ];
+
+  it("lie wherever the drawing inserts them", () => {
+    const { boxes, skipped, shapes } = placed(HOLE, [
+      "0 INSERT 2 Hole 10 50 20 60",
+      // A quarter round, the line goes up; its name in capitals is the same to DXF.
+      "0 INSERT 2 HOLE 10 100 20 50 50 90",
+      // Twice as large, whose line stays as thin as any other.
+      "0 INSERT 2 Hole 10 150 20 50 41 2 42 2",
+      // Mirrored across, the line goes to the left.
+      "0 INSERT 2 Hole 10 100 20 20 41 -1",
+      // Mirrored by a direction down out of the drawing, whose x counts the other way.
+      "0 INSERT 2 Hole 10 -100 20 20 210 0 220 0 230 -1",
+    ]);
+    assert.deepEqual(skipped, []);
+    assert.deepEqual(boxes, [
+      [45, 35, 10, 10],
+      [55, 40, 10, 0],
+      [95, 45, 10, 10],
+      [100, 35, 0, 10],
+      [140, 40, 20, 20],
+      [160, 50, 20, 0],
+      [95, 75, 10, 10],
+      [85, 80, 10, 0],
+      [95, 75, 10, 10],
+      [85, 80, 10, 0],
+    ]);
+    // The size lies in the lengths of the shape, not in its transform.
+    const large = shapes[4];
+    assert.equal(large?.kind === "ellipse" && large.radiusX, 10);
+    assert.deepEqual(large?.transform.slice(0, 4), [1, 0, 0, 1]);
+    assert.deepEqual(
+      shapes.slice(0, 4).map((shape) => shape.name),
+      ["Circle 1", "Line 2", "Circle 2", "Line 3"],
+    );
+  });
+
+  it("stretch by a scale of each way, as an oval of a hole", () => {
+    const { boxes, shapes } = placed(HOLE, [
+      "0 INSERT 2 Hole 10 100 20 50 41 4 42 1",
+    ]);
+    assert.deepEqual(boxes, [
+      [80, 45, 40, 10],
+      [120, 50, 40, 0],
+    ]);
+    const [oval] = shapes;
+    assert.ok(oval);
+    const [loop] = outlinesOf({
+      ...oval,
+      id: "o",
+      process: null,
+    } as DrawObject).loops;
+    assert.ok(loop && loop.length > 100);
+  });
+
+  it("stand in rows and columns, and in each other, at the units of the file", () => {
+    const { boxes } = placed(HOLE, [
+      "0 INSERT 2 Hole 10 50 20 50 70 3 71 2 44 20 45 30",
+    ]);
+    assert.deepEqual(
+      boxes.filter((_, at) => at % 2 === 0),
       [
-        [0, 0],
-        [1, 1],
-        [2, 0],
-        [3, 1],
+        [45, 45, 10, 10],
+        [65, 45, 10, 10],
+        [85, 45, 10, 10],
+        [45, 15, 10, 10],
+        [65, 15, 10, 10],
+        [85, 15, 10, 10],
       ],
     );
-    assert.deepEqual(corner[0], [0, 0]);
-    assert.deepEqual(corner.at(-1), [3, 1]);
+    // A plate of two holes, turned by a quarter as a whole and in cm.
+    const inches = importDxf(
+      dxf({
+        HEADER: ["9 $INSUNITS 70 5"],
+        BLOCKS: [
+          ...HOLE,
+          "0 BLOCK 2 Plate 10 0 20 0 0 INSERT 2 Hole 10 0 20 0 41 0.1 42 0.1 0 INSERT 2 Hole 10 4 20 0 41 0.1 42 0.1 0 ENDBLK",
+        ],
+        ENTITIES: ["0 INSERT 2 Plate 10 10 20 10 50 90"],
+      }),
+    );
+    // Holes of 1 cm, 4 cm apart upward, each with its line of 1 cm up from its edge.
+    assert.deepEqual(boxOfShapes(inches), [0, 0, 10, 60]);
+    assert.equal(inches.shapes.length, 4);
+  });
+
+  it("take the layer and the colour of what inserts them where they say so", () => {
+    const colours = (rows: string) =>
+      placed(
+        [
+          "0 BLOCK 2 Marks 0 LINE 8 0 10 0 20 0 11 1 21 1 0 LINE 8 0 62 0 10 0 20 0 11 1 21 1 0 LINE 8 Cut 62 256 10 0 20 0 11 1 21 1 0 LINE 8 0 62 3 10 0 20 0 11 1 21 1 0 ENDBLK",
+        ],
+        [rows],
+        {
+          TABLES: [
+            "0 TABLE 2 LAYER 0 LAYER 2 Cut 62 1 0 LAYER 2 Score 62 5 0 ENDTAB",
+          ],
+        },
+      ).shapes.map((shape) => shape.style.stroke);
+    // On the layer 0, the colour of the layer of the insert; by the block, that of the
+    // insert; on a layer of its own, that of it; and one of its own.
+    assert.deepEqual(colours("0 INSERT 8 Score 62 6 2 Marks 10 5 20 5"), [
+      "#0000ff",
+      "#ff00ff",
+      "#ff0000",
+      "#00ff00",
+    ]);
+    assert.deepEqual(colours("0 INSERT 8 Score 2 Marks 10 5 20 5"), [
+      "#0000ff",
+      "#0000ff",
+      "#ff0000",
+      "#00ff00",
+    ]);
+  });
+
+  it("stay out where they are missing, of another file or hold themselves, and can't make millions", () => {
+    const { shapes, skipped } = placed(
+      [
+        "0 BLOCK 2 Self 0 LINE 10 0 20 0 11 1 21 1 0 INSERT 2 Self 0 ENDBLK",
+        "0 BLOCK 2 Other 70 4 0 ENDBLK",
+        // One without an end or a name, as the file ends.
+        "0 BLOCK 0 LINE 10 0 20 0 11 1 21 1",
+      ],
+      ["0 INSERT 2 Self", "0 INSERT 2 Gone", "0 INSERT 2 Other", "0 INSERT"],
+    );
+    assert.equal(shapes.length, 2);
+    assert.deepEqual(skipped, ["insert"]);
+    // Ten blocks, each ten times the one before: ten thousand million holes.
+    const nested = Array.from(
+      { length: 10 },
+      (_, at) =>
+        `0 BLOCK 2 B${at} ${`0 INSERT 2 B${at - 1} `.repeat(at > 0 ? 10 : 0)}0 ENDBLK`,
+    );
+    for (const rows of ["0 INSERT 2 B9", "0 INSERT 2 B0 70 1e9 71 1e9"]) {
+      assert.throws(() => placed(nested, [rows]), /more than 20000 entities/);
+    }
+    // A scale of nothing, as only a broken file has it, counts as none.
+    assert.deepEqual(
+      placed(HOLE, ["0 INSERT 2 Hole 10 50 20 50 41 0 42 0"]).boxes[0],
+      [45, 45, 10, 10],
+    );
+    // One so small that nothing of it is left gives a point, not numbers that are none.
+    const [flat] = placed(HOLE, [
+      "0 INSERT 2 Hole 10 50 20 50 41 1e-12 42 1e-12",
+    ]).shapes;
+    assert.deepEqual(flat?.transform, [0, 0, 0, 0, 50, 50]);
   });
 });

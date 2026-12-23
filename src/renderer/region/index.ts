@@ -77,6 +77,8 @@ export function openRegionPad(
   }) as CanvasRenderingContext2D;
   let marks: readonly (readonly Mark[])[] = [[]];
   let drawing: Mark | null = null;
+  /** The pointer that draws: another one meanwhile, such as the palm beside a pen, draws nothing. */
+  let pointer = -1;
   let tool: RegionTool = "brush";
   let share = 0.06;
   let nothing = true;
@@ -170,16 +172,17 @@ export function openRegionPad(
     changed();
   };
   const down = (event: PointerEvent) => {
-    if (event.button !== 0) {
+    if (event.button !== 0 || (drawing && event.pointerId !== pointer)) {
       return;
     }
     event.preventDefault();
     ink.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
     drawing = { tool, width: lineWidth(), points: [pointOf(event)] };
     show();
   };
   const move = (event: PointerEvent) => {
-    if (!drawing) {
+    if (!drawing || event.pointerId !== pointer) {
       return;
     }
     const coalesced = event.getCoalescedEvents?.() ?? [event];
@@ -190,8 +193,8 @@ export function openRegionPad(
     };
     show();
   };
-  const up = () => {
-    if (!drawing) {
+  const up = (event: PointerEvent) => {
+    if (!drawing || event.pointerId !== pointer) {
       return;
     }
     const mark = drawing;
@@ -238,7 +241,11 @@ export function openRegionPad(
       return;
     }
     event.stopPropagation();
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "z"
+    ) {
       event.preventDefault();
       undo();
     }
@@ -256,7 +263,8 @@ export function openRegionPad(
       if (nothing) {
         return null;
       }
-      return (options.write ?? pageFile)(ink, "image/png");
+      // The marks as they are done, without the one that a finger still draws.
+      return (options.write ?? pageFile)(done, "image/png");
     },
     empty: () => nothing,
     close() {

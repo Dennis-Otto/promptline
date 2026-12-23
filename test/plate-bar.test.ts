@@ -315,6 +315,25 @@ describe("the plate that the window shows, on the phone", () => {
     );
   });
 
+  it("shows a plate of a machine of its own as large as that plate is", () => {
+    // The place of each plate is as large as the largest; the second is a small one.
+    const mixed = {
+      ...canvas,
+      width: 500,
+      height: 400,
+      plates: 2,
+      sizes: [
+        { width: 500, height: 400 },
+        { width: 100, height: 50 },
+      ],
+    };
+    const view = plateView({ width: 232, height: 348 }, mixed, 1);
+    const [left, top] = plateCorner(mixed, 1);
+    assert.equal(view.scale, 2);
+    assert.ok(Math.abs(view.x + left * 2 - 16) < 1e-9);
+    assert.ok(Math.abs(view.y + top * 2 - (348 + 16 - 100) / 2) < 1e-9);
+  });
+
   it("glides to the plate shown, whole in the middle with room for its name", () => {
     const box = { width: 400, height: 300 };
     const { width, height } = drawing.artboard;

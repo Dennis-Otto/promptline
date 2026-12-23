@@ -7,6 +7,8 @@
  */
 import type { Attachment } from "../shared/attachments.ts";
 import { MAX_ATTACHMENT_BYTES } from "../shared/attachments.ts";
+import { cutText } from "../shared/cut-text.ts";
+import { trimmedAddress } from "../shared/web-address.ts";
 import { type AtommLink, atommLink } from "./atomm.ts";
 
 /** The most addresses of one message that Promptline loads. */
@@ -34,29 +36,10 @@ export type LoadedLink =
   | { readonly url: string; readonly failure: string }
   | { readonly url: string; readonly atomm: AtommLink };
 
-/** The marks of a sentence, or of bold text, after an address. */
-const AFTER_LINK = /[.,;:!?*…’‘]+$/;
-
 /** The addresses of the web in a text, each once, without the quotes round them and the marks of the sentence after them. */
 export function addressesIn(text: string): string[] {
   const found = (text.match(/https?:\/\/[^\s<>"'`„“”«»]+/gi) ?? []).map(
-    (url) => {
-      let trimmed = url.replace(AFTER_LINK, "");
-      // A bracket that closes what the address didn't open belongs to the sentence.
-      for (const [open, close] of [
-        ["(", ")"],
-        ["[", "]"],
-        ["{", "}"],
-      ] as const) {
-        while (
-          trimmed.endsWith(close) &&
-          trimmed.split(open).length < trimmed.split(close).length
-        ) {
-          trimmed = trimmed.slice(0, -1).replace(AFTER_LINK, "");
-        }
-      }
-      return trimmed;
-    },
+    trimmedAddress,
   );
   return [...new Set(found)];
 }
@@ -424,7 +407,7 @@ export async function loadLink(
       title: page.title,
       text:
         page.text.length > MAX_LINK_TEXT
-          ? `${page.text.slice(0, MAX_LINK_TEXT)}\n[…]`
+          ? `${cutText(page.text, MAX_LINK_TEXT)}\n[…]`
           : page.text,
     };
   } catch (error) {

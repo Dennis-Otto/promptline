@@ -3,7 +3,7 @@
  * system can.
  */
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { recordStore, type Sealing } from "../src/main/device-record.ts";
@@ -85,7 +85,15 @@ describe("the record of a paired device", () => {
       },
     };
     assert.equal(recordStore<Kept>(file, locked).read(), null);
-    writeFileSync(file, "{ not json");
-    assert.equal(recordStore<Kept>(file, sealing).read(), null);
+    // A keychain that doesn't open it leaves the file, for the start on which it does.
+    assert.deepEqual(recordStore<Kept>(file, sealing).read(), RECORD);
+    // A file cut off is put aside rather than written over.
+    writeFileSync(file, '{ "ip": "192.0');
+    const broken = recordStore<Kept>(file, sealing);
+    assert.equal(broken.read(), null);
+    broken.write(RECORD);
+    const [record, aside] = readdirSync(path.dirname(file)).sort();
+    assert.equal(record, "x1.json");
+    assert.match(String(aside), /^x1\.json\.broken-/);
   });
 });

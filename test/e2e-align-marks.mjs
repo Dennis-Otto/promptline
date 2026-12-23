@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
+import { sayYes } from "./e2e-question.mjs";
 import { removeFolder } from "./remove-folder.mjs";
 
 /**
@@ -82,11 +83,7 @@ export async function alignMarksSteps(
       { timeout: 15_000 },
     );
     const asked = await question.evaluate(() => document.body.textContent);
-    await question.click("#confirm button.default").catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
+    await sayYes(question);
     return { asked, result: await started };
   };
   // The titles that the canvas shows as the marks are looked for.

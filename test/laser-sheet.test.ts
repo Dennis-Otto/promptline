@@ -1314,12 +1314,20 @@ describe("the sheet of the X1", () => {
       "2 Materialstücke gefunden: 123,5 cm² zum Platzieren.",
     );
     assert.equal(
-      alignedText({ found: 4, of: 5, alignment: [0, 0], bedZ: 0 }),
-      "Found 4 of 5 crosses; the camera is aligned.",
+      alignedText({ found: 4, of: 5, off: 0.3, alignment: [0, 0], bedZ: 0 }),
+      "Found 4 of 5 crosses; the camera is aligned, each cross within 0.3 mm.",
     );
     assert.match(
-      alignedText({ found: 0, of: 5, alignment: [0, 0], bedZ: 0 }),
-      /No cross found/,
+      alignedText(
+        { found: 4, of: 5, off: 0.3, alignment: [0, 0], bedZ: 0 },
+        "de",
+      ),
+      /ausgerichtet, jedes Kreuz auf 0,3 mm genau/,
+    );
+    // One cross has no other that says how exact it is.
+    assert.equal(
+      alignedText({ found: 1, of: 5, off: 0, alignment: [0, 0], bedZ: 0 }),
+      "Found 1 of 5 crosses; the camera is aligned.",
     );
   });
 
@@ -1460,6 +1468,16 @@ describe("the sheet of the C1", () => {
     assert.match(
       laserProblemText({ ok: false, problem: "no-scan", message: "" }, "en"),
       /The C1 has no scan yet/,
+    );
+    // A camera without a calibration, and a photo without crosses, say what to do, not
+    // that a picture didn't arrive.
+    assert.match(
+      laserProblemText({ ok: false, problem: "calibration", message: "" }),
+      /^The camera of the X1 has no calibration.*Open the X1 once in xTool Studio/,
+    );
+    assert.match(
+      laserProblemText({ ok: false, problem: "no-cross", message: "" }),
+      /^Too few crosses found.*so it stays as it was/,
     );
     // The O1 that didn't go home says what to check, and the way through xTool Studio.
     const home = {

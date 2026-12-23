@@ -306,6 +306,9 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("report-problem", problem),
     problemReport: (): Promise<unknown> => ipcRenderer.invoke("problem-report"),
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
+    // An address that an answer of the agent leads to, once the user said so.
+    openLink: (address: string): Promise<unknown> =>
+        ipcRenderer.invoke("open-link", address),
     orderFiles: (plates: unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("order-files", plates),
     // The quote of the open document, and its PDF saved where the user chooses.
@@ -392,6 +395,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.send("alert-answer", id, response),
     // The clipboard of the system, which other drawing programs share.
     readClipboard: (): Promise<unknown> => ipcRenderer.invoke("read-clipboard"),
+    pasteFile: (at: number): Promise<unknown> =>
+        ipcRenderer.invoke("paste-file", at),
     pastePdf: (): Promise<unknown> => ipcRenderer.invoke("paste-pdf"),
     copyText: (text: string): Promise<unknown> =>
         ipcRenderer.invoke("copy-text", text),

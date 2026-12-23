@@ -70,7 +70,7 @@ export function providerKeysHtml(
     const control = listed[provider]
       ? `<span class="key-saved">${iconSvg(KeyRound)}<span>${escapeHtml(text("keys.saved"))}</span></span>` +
         `<button type="button" data-remove-key="${provider}" title="${escapeHtml(text("keys.removeNamed", { name: label }))}">${iconSvg(Trash2)}<span>${escapeHtml(text("keys.remove"))}</span></button>`
-      : `<span class="key-field"><input type="password" id="key-${provider}" name="key" autocomplete="off" spellcheck="false"${listed.available ? "" : " disabled"}${own ? ' aria-invalid="true"' : ""}>` +
+      : `<span class="key-field"><input type="password" id="key-${provider}" name="key" autocomplete="off" spellcheck="false" aria-describedby="key-${provider}-refusal"${listed.available ? "" : " disabled"}${own ? ' aria-invalid="true"' : ""}>` +
         `<button type="submit"${listed.available ? "" : " disabled"}>${escapeHtml(text("keys.save"))}</button></span>`;
     const page = `<button type="button" class="key-page" data-key-page="${provider}" title="${escapeHtml(text("keys.getNamed", { name: label }))}">${iconSvg(ExternalLink)}<span>${escapeHtml(text("keys.get"))}</span></button>`;
     const extra =
@@ -82,8 +82,8 @@ export function providerKeysHtml(
       `<form class="setting key-form" data-provider="${provider}">` +
       `<label for="key-${provider}">${escapeHtml(label)}</label>${control}${extra}${page}` +
       (why
-        ? `<p class="refusal">${escapeHtml(text(why))}</p>`
-        : '<p class="refusal" hidden></p>') +
+        ? `<p class="refusal" id="key-${provider}-refusal"${own ? ' role="alert"' : ""}>${escapeHtml(text(why))}</p>`
+        : `<p class="refusal" id="key-${provider}-refusal" hidden></p>`) +
       "</form>"
     );
   }).join("");
@@ -145,12 +145,12 @@ function budgetHtml(
   return (
     '<form class="setting budget-form" data-setting="pictureBudget">' +
     `<label for="setting-pictureBudget">${escapeHtml(text("settings.pictureBudget"))}</label>` +
-    `<span class="with-unit"><input name="pictureBudget" id="setting-pictureBudget" inputmode="decimal" placeholder="–" autocomplete="off" value="${escapeHtml(value)}"${refused ? ' aria-invalid="true"' : ""}><span class="unit">$</span></span>` +
-    `<p class="hint">${escapeHtml(text("keys.budgetHint", { date: PRICED }))}</p>` +
+    `<span class="with-unit"><input name="pictureBudget" id="setting-pictureBudget" aria-describedby="setting-pictureBudget-hint setting-pictureBudget-refusal" inputmode="decimal" placeholder="–" autocomplete="off" value="${escapeHtml(value)}"${refused ? ' aria-invalid="true"' : ""}><span class="unit">$</span></span>` +
+    `<p class="hint" id="setting-pictureBudget-hint">${escapeHtml(text("keys.budgetHint", { date: PRICED }))}</p>` +
     `<p class="spent">${escapeHtml(month)}</p>` +
     (refused
-      ? `<p class="refusal">${escapeHtml(text("takes.pictureBudget"))}</p>`
-      : '<p class="refusal" hidden></p>') +
+      ? `<p class="refusal" id="setting-pictureBudget-refusal" role="alert">${escapeHtml(text("takes.pictureBudget"))}</p>`
+      : '<p class="refusal" id="setting-pictureBudget-refusal" hidden></p>') +
     "</form>"
   );
 }

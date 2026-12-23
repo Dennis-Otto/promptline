@@ -474,6 +474,14 @@ export interface PhoneState {
   readonly extras: PhoneExtras;
 }
 
+/** The size of the objects that the phone points at, in mm, as the window measures its selection. */
+export interface PhoneSize {
+  readonly width: number;
+  readonly height: number;
+  /** How far apart their outlines are where they are two parts: 0 where they overlap. */
+  readonly gap?: number;
+}
+
 /** What the phone asks the app to do besides a message. */
 export type PhoneAction =
   | { readonly type: "keep" }

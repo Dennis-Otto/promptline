@@ -273,7 +273,15 @@ svg {
   background: var(--accent);
   color: #ffffff;
 }
+.library-buttons button:where(:disabled),
+.sketch-open:where(:disabled) {
+  opacity: 0.4;
+}
 
+/* The projects and the steps of the last turn, a bar each. */
+.bars {
+  flex: none;
+}
 /* The projects in the tabs of the window, where there is more than one. */
 .projects {
   padding: 6px 14px;
@@ -553,6 +561,10 @@ body[data-shown="chat"] .turn-bar .before {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A message on its way to Promptline, faint until it is there. */
+.steer.sending {
+  opacity: 0.7;
+}
 .steer-state,
 .message.user .steer-note {
   font-size: 12px;
@@ -582,6 +594,14 @@ body[data-shown="chat"] .turn-bar .before {
 }
 .message.agent > :last-child {
   margin-bottom: 0;
+}
+/* A link of an answer, and the site that it leads to behind words that say another. */
+.web-link {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+.link-site {
+  color: var(--muted);
 }
 .message.agent table {
   border-collapse: collapse;
@@ -1004,14 +1024,30 @@ body[data-shown="chat"] .turn-bar .before {
   }
 }
 
-/* The objects that a tap points at, framed, and the button that goes on to the chat
-   to write what to do with them. */
+/* The objects that a tap points at, framed, their size, and the button that goes on to
+   the chat to write what to do with them. */
 .drawing-view .pick {
   fill: rgb(10 132 255 / 12%);
   stroke: var(--accent);
   stroke-width: 2px;
   stroke-dasharray: 6 4;
   vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.pick-size {
+  position: absolute;
+  left: 12px;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 1;
+  max-width: calc(100% - 84px);
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
   pointer-events: none;
 }
 .ask {
@@ -1216,9 +1252,15 @@ body[data-paired="false"] .tabs {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.model3d-reset {
+.model3d-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.model3d-reset,
+.model3d-view {
   height: 44px;
-  padding: 0 20px;
+  padding: 0 16px;
   border: 0;
   border-radius: 22px;
   background: var(--agent);
@@ -2670,8 +2712,8 @@ body[data-paired="false"] .tabs {
 /* The step of the guided test of the devices, read beside the machine: large words, and
    its answers as large as a thumb. */
 .test-card {
-  flex: none;
-  max-height: 72vh;
+  flex: 0 1 auto;
+  max-height: 72dvh;
   overflow-y: auto;
   padding: 10px 14px 14px;
   border-bottom: 1px solid var(--line);
@@ -2713,11 +2755,17 @@ body[data-paired="false"] .tabs {
   font: inherit;
   font-size: 16px;
 }
+/* At the foot of the card, in reach however long its words are. */
 .test-card .test-answers {
+  position: sticky;
+  bottom: -14px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+  margin: 4px -14px -14px;
+  padding: 8px 14px 14px;
+  background: var(--panel);
+  box-shadow: 0 -10px 10px -10px rgb(0 0 0 / 25%);
 }
 .test-card .test-answers button {
   flex: 1 1 40%;
@@ -2737,4 +2785,155 @@ body[data-paired="false"] .tabs {
 }
 .test-card .test-answers .fails {
   color: var(--failure);
+}
+
+/* On a phone of an ordinary height, an open card takes the room of the bars and of the
+   choices of the chat, so that its answers and the field stay on the screen. */
+@media (max-height: 800px) {
+  body:has(.test-card[open]:not([hidden]))
+    :is(.bars, .replies, .picture-options, .install) {
+    display: none;
+  }
+  body:has(.test-card[open]:not([hidden])) .panel {
+    flex: 1 0 140px;
+  }
+}
+
+/* A low screen: a phone held across, or upright with its keyboard open. What stands
+   around the chat, the canvas and the video takes a line at most, the choices go while
+   the field is written in, and the buttons of the canvas and of the video lie side by
+   side with them. */
+@media (max-height: 430px) {
+  .bar {
+    padding-block: 4px;
+  }
+  .bars {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .bars > * {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-block: 4px;
+    border-bottom: 0;
+  }
+  .bars > .turn-bar {
+    flex: 2 1 0;
+    flex-wrap: nowrap;
+  }
+  .bars .turn-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  body[data-shown="live"] .bars,
+  body:has(#composer textarea:focus)
+    :is(.bars, .install, .replies, .picture-options) {
+    display: none;
+  }
+  .away {
+    margin-top: 4px;
+    padding-block: 4px;
+  }
+  .composer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 4px 10px;
+    padding-block: 6px calc(6px + env(safe-area-inset-bottom));
+  }
+  .composer > .photos {
+    flex: 1 0 100%;
+    margin-bottom: 0;
+  }
+  .composer > .photos:empty {
+    display: none;
+  }
+  .composer > .row {
+    flex: 1 1 320px;
+    /* Never wider than the screen, however wide the letters of the field are. */
+    min-width: 0;
+  }
+  .composer > .picture-options {
+    flex-wrap: nowrap;
+    align-items: center;
+    min-height: 40px;
+    margin-top: 0;
+  }
+  .picture-options > .picture-style {
+    max-width: 130px;
+  }
+  .canvas-tools {
+    flex-direction: row-reverse;
+  }
+  .live-panel {
+    display: grid;
+    grid-template-rows: repeat(4, auto) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding-block: 8px calc(8px + env(safe-area-inset-bottom));
+  }
+  .live-stage {
+    grid-row: 1 / -1;
+  }
+  .live-panel > :not(.live-stage) {
+    grid-column: 2;
+    max-width: 220px;
+  }
+  .live-tools {
+    flex-direction: column;
+  }
+  .live-tools button {
+    flex: none;
+  }
+  /* The picture of a step of a guide on the left, its words beside it. */
+  .guide-bar {
+    min-height: 44px;
+  }
+  .guide-progress {
+    padding-block: 4px 6px;
+  }
+  .guide-body {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .guide-stage {
+    grid-row: 1 / -1;
+    height: auto;
+  }
+  .guide-thumbs {
+    grid-column: 2;
+  }
+  .guide-step {
+    grid-row: 2;
+    grid-column: 2;
+    overflow-y: auto;
+  }
+  .guide-stage[hidden] ~ .guide-step {
+    grid-column: 1 / -1;
+  }
+  .guide-nav {
+    padding-block: 6px calc(6px + env(safe-area-inset-bottom));
+  }
+  .guide-back,
+  .guide-tick,
+  .guide-next {
+    min-height: 44px;
+  }
+  body:has(.test-card[open]:not([hidden])) .panel {
+    flex-basis: 84px;
+  }
+  .test-card .test-answers {
+    flex-wrap: nowrap;
+  }
+  .test-card .test-answers button {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
 }

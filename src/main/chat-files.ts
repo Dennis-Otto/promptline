@@ -22,6 +22,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,8 +69,17 @@ export interface ChatFilesSystem {
 
 const NODE: ChatFilesSystem = {
   exists: existsSync,
-  copy: (from, to) =>
-    cpSync(from, to, { recursive: true, preserveTimestamps: true }),
+  // Beside its place first, so that a copy cut off, as by a full disk, never counts as one.
+  copy: (from, to) => {
+    const part = `${to}.part`;
+    try {
+      rmSync(part, { recursive: true, force: true });
+      cpSync(from, part, { recursive: true, preserveTimestamps: true });
+      renameSync(part, to);
+    } finally {
+      rmSync(part, { recursive: true, force: true });
+    }
+  },
 };
 
 export interface ChatFolders {
@@ -90,7 +101,8 @@ export interface ChatFolders {
   sent(files: readonly Attachment[]): string[];
   /**
    * Where a file of the chat lies now: a file of a temporary folder of before in its
-   * copy, which is made the first time; any other file where it is.
+   * copy, which is made the first time; any other file where it is, and one whose folder
+   * can't be copied now, such as onto a full disk, until it can.
    */
   relocated(file: string): string;
   /**
@@ -155,7 +167,11 @@ export function chatFolders(
       const moved = path.join(root, KINDS[prefix], ...(parts as string[]));
       const copy = path.join(root, KINDS[prefix], folder);
       if (!system.exists(copy) && system.exists(path.join(temp, folder))) {
-        system.copy(path.join(temp, folder), copy);
+        try {
+          system.copy(path.join(temp, folder), copy);
+        } catch {
+          // A project opens all the same; its chat reads the file where it still lies.
+        }
       }
       return system.exists(moved) ? moved : file;
     },

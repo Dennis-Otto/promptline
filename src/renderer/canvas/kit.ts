@@ -15,6 +15,11 @@ export interface Shader {
   delete(): void;
 }
 
+/** What changes the colours of a picture as a paint draws it. */
+export interface ColorFilter {
+  delete(): void;
+}
+
 export interface Paint {
   /** The opacity of the colour of the paint, from 0 to 1. */
   setAlphaf(alpha: number): void;
@@ -23,8 +28,7 @@ export interface Paint {
   setColor(color: Value): void;
   setStyle(style: Value): void;
   setStrokeWidth(width: number): void;
-  /** How the paint mixes with what is under it. */
-  setBlendMode(mode: Value): void;
+  setColorFilter(filter: ColorFilter | null): void;
   delete(): void;
 }
 
@@ -125,7 +129,13 @@ export interface Canvas {
 export interface Kit {
   Paint: new () => Paint;
   PaintStyle: { Fill: Value; Stroke: Value };
-  BlendMode: { Multiply: Value };
+  ColorFilter: {
+    /**
+     * The red, green, blue and alpha of a pixel, each from 0 to 1 and without its alpha
+     * multiplied in, by four rows of five numbers, the last of which is added.
+     */
+    MakeMatrix(rows: readonly number[]): ColorFilter;
+  };
   ClipOp: { Intersect: Value; Difference: Value };
   FilterMode?: { Linear: Value; Nearest: Value };
   MipmapMode?: { Linear: Value; None: Value };

@@ -9,6 +9,7 @@ import { availableParallelism } from "node:os";
 import type { AsJson } from "../../shared/as-json.ts";
 import type { Laid } from "../../shared/camera/mosaic.ts";
 import { DocumentError } from "../../shared/document/model.ts";
+import type { Refusal } from "../../shared/refusal.ts";
 import {
   inlineWork,
   JOBS,
@@ -26,12 +27,22 @@ export interface WorkRequest {
   readonly input: unknown;
 }
 
+/** An error of the thread as it goes to the main process, which a copy of it would lose the parts of. */
+interface ErrorWords {
+  readonly name: string;
+  readonly message: string;
+  /** What the window says instead, of a DocumentError. */
+  readonly refusal?: Refusal;
+  /** Which error of the system it was, such as ENOENT. */
+  readonly code?: string;
+}
+
 /** The thread's answer to a job: what it gave, or why it failed, or how far it is. */
 export type WorkReply =
   | { readonly id: number; readonly output: unknown }
   | {
       readonly id: number;
-      readonly error: { readonly name: string; readonly message: string };
+      readonly error: ErrorWords;
     }
   | { readonly id: number; readonly progress: unknown };
 
@@ -50,8 +61,16 @@ export function answer(
     ) => unknown;
     return { id: request.id, output: run(request.input, progress) };
   } catch (error) {
-    const { name, message } = error as Error;
-    return { id: request.id, error: { name, message } };
+    const { name, message, refusal, code } = error as Error & ErrorWords;
+    return {
+      id: request.id,
+      error: {
+        name,
+        message,
+        ...(refusal ? { refusal } : {}),
+        ...(code ? { code } : {}),
+      },
+    };
   }
 }
 
@@ -124,10 +143,10 @@ export function transferOf(reply: WorkReply): ArrayBuffer[] {
 }
 
 /** The error of a job that failed in the thread, as the job would have thrown it here. */
-function errorOf(failed: { name: string; message: string }): Error {
-  return failed.name === "DocumentError"
-    ? new DocumentError(failed.message)
-    : Object.assign(new Error(failed.message), { name: failed.name });
+function errorOf({ name, message, refusal, code }: ErrorWords): Error {
+  return name === "DocumentError"
+    ? new DocumentError(message, refusal)
+    : Object.assign(new Error(message), { name, ...(code ? { code } : {}) });
 }
 
 /** What the main process needs of a thread, as node:worker_threads gives it. */

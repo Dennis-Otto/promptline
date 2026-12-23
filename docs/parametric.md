@@ -8,9 +8,13 @@ A design in Promptline keeps its relations, not only its numbers, so that "make 
 
 ## Parameters and formulas
 
-The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. Every field of a number in the inspector takes a formula that starts with `=`, such as `=width/2 - kerf`. A formula has `+ - * / ^`, brackets, `pi`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan`, in degrees, and `min` and `max`, whose values a semicolon parts, as a comma writes a decimal number: `max(10; width/2)`. The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop.
+The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. In the inspector, the place, the size, the corners and the stroke of an object and the numbers of a [parametric shape](#parametric-shapes-and-parts) take a formula that starts with `=`, such as `=width/2 - kerf`. Every other number takes a sum without parameters, such as `90/2`, and keeps what it makes.
 
-The numbers of a parametric shape or part take formulas too: the sides and the radius of a polygon, the points of a star, the length and the width of a slot, the teeth of a gear, and every other number of a part of the + menu. The outline is drawn again from them; a count, such as the teeth, is rounded to a whole number, and a value that makes no shape is refused.
+A formula has `+ - * / ^`, brackets, `pi`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan`, in degrees, and `min` and `max`, whose values a semicolon parts, as a comma writes a decimal number: `max(10; width/2)`.
+
+The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop. So is a value that a field can't take, such as a width of 0 mm, also where a parameter would make one: the message names the object, and nothing changes.
+
+The numbers of a parametric shape or part take formulas too: the sides and the radius of a polygon, the points of a star, the length and the width of a slot, the teeth of a gear, and every other number of a part of the + menu. The outline is drawn again from them; a count, such as the teeth, is rounded to a whole number, and a value that makes no shape is refused. The numbers that follow a parameter change together, such as the screw and the wider nut of a T-slot.
 
 Agents use `set_parameter`, and write formulas with `update_object`.
 
@@ -62,7 +66,7 @@ In the inspector, *Follow a side* waits for a click on a side of a path or a rec
 
 *Spread along the side* makes a row of them: the object and copies of it, as many as its count says, evenly along the side, each at the middle of its share and each following the side, so that the row keeps its spacing when the side changes.
 
-An object can follow one that follows, a few rounds deep; a ring of them stops there. A path never moves for its follower: this is a relation, not a constraint of the solver.
+An object can follow one that follows, a few rounds deep; those that follow each other in a ring stay where they are put. Where the path is deleted, its followers stay where they are; they never go over to a shape drawn after it. A path never moves for its follower: this is a relation, not a constraint of the solver.
 
 Agents use `follow_side` with `path`, `side`, `at`, `offset` and `turn`, and without `path` to let go, and `spread_along_side` with a `count`.
 
@@ -103,7 +107,7 @@ Agents read the same tree with `get_feature_tree` before they change a design th
 
 A template of the library keeps the parameters that its formulas need. Those that are numbers are its fields: putting it in, you give each a value or keep its own, and every field that names it is computed from that. Where the drawing has a parameter of the name already, the template brings its own as `width_2`, and its formulas name that one. A template moved to another place lets go of its formulas of x and y, which would put it back.
 
-Agents use `list_templates`, `insert_template` and `save_template`.
+Agents use `list_templates`, `insert_template`, `save_template` and `rename_template`, which deletes one too.
 
 ## Helpers
 

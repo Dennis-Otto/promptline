@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
 import { base64Bytes, bytesBase64 } from "../base64.ts";
 import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
+import type { MessageKey } from "../i18n.ts";
 import type { Assembly } from "./assembly.ts";
 import type { Bed } from "./bed.ts";
 import { namesOf } from "./formula.ts";
@@ -74,8 +75,11 @@ const JSON_LEVEL = 1;
 /** The types whose bytes are packed already, which the zip stores as they are. */
 const PACKED = /^image\/(png|jpeg|webp|gif)$/;
 
-function refuse(why: string): never {
-  throw new DocumentError(`The file is no project of Promptline: ${why}`);
+/** Refuses a file: why, for an agent, and what the window says. */
+function refuse(why: string, key: MessageKey = "file.broken"): never {
+  throw new DocumentError(`The file is no project of Promptline: ${why}`, {
+    key,
+  });
 }
 
 /**
@@ -216,9 +220,8 @@ export function documentFrom(data: unknown): Document {
       // The step of the parameter says what is wrong with its expression.
     }
     for (const name of names) {
-      const other = parameters[name];
-      if (other) {
-        visit(other, [...path, parameter.name]);
+      if (Object.hasOwn(parameters, name)) {
+        visit(parameters[name] as Parameter, [...path, parameter.name]);
       }
     }
     ordered.push(parameter);
@@ -463,6 +466,42 @@ function blobPlacer(
   return placed;
 }
 
+/**
+ * What a project file holds that didn't come in though it opened, which a save over the
+ * file takes away for good.
+ */
+export interface LeftBehind {
+  /** The version of the newer Promptline that wrote it, where it holds what this one doesn't know. */
+  readonly newer?: string;
+  /** Whether bytes of it aren't those that Promptline wrote, as after a copy that lost some. */
+  readonly damaged?: true;
+  /** Whether its chat couldn't be read. */
+  readonly chat?: true;
+}
+
+/** Whether a version of Promptline, such as 1.49.0, is newer than another. */
+function isNewer(theirs: string, ours: string): boolean {
+  const parts = (version: string) =>
+    version.split(".", 3).map((part) => Number.parseInt(part, 10));
+  const [mine, other] = [parts(ours), parts(theirs)];
+  const at = other.findIndex((part, index) => part !== mine[index]);
+  return (other[at] as number) > (mine[at] as number);
+}
+
+/**
+ * Whether the data of a document holds something that the document made of it lacks, such
+ * as what a newer Promptline added; nothing that says nothing, as no groups or one plate.
+ */
+function holdsMore(raw: unknown, document: Document): boolean {
+  return Object.entries(raw as Record<string, unknown>).some(
+    ([key, value]) =>
+      !(key in document) &&
+      value !== null &&
+      !(key === "plates" && value === 1) &&
+      !(typeof value === "object" && Object.keys(value).length === 0),
+  );
+}
+
 /** What an entry of the file says in JSON; a DocumentError where it lacks it, or it is no JSON. */
 function json(files: Record<string, Uint8Array>, name: string): unknown {
   const file = files[name];
@@ -484,22 +523,33 @@ export function unpackProject(bytes: Uint8Array): Document {
 /**
  * The document of a project file and its chat; a DocumentError says what is wrong with
  * the file. A file without a chat, or with one that is no JSON, has an empty chat, as
- * the chat is no part of the drawing.
+ * the chat is no part of the drawing. What the file holds that didn't come in is `left`;
+ * `app` is the version of this Promptline, which tells that a newer one wrote the file.
  */
-export function unpackProjectFile(bytes: Uint8Array): {
+export function unpackProjectFile(
+  bytes: Uint8Array,
+  app?: string,
+): {
   document: Document;
   chat: ChatLog;
+  left?: LeftBehind;
 } {
   let files: Record<string, Uint8Array>;
+  const damaged = new Set<string>();
   try {
-    files = unzipped(bytes);
+    files = unzipped(bytes, damaged);
   } catch {
     return refuse("it is no zip.");
   }
   const manifest = json(files, "manifest.json") as Partial<Manifest> | null;
   if (manifest?.format !== "promptline") {
-    refuse("its manifest names another format.");
+    refuse("its manifest names another format.", "file.noProject");
   }
+  const writer = manifest.app;
+  const newer =
+    app !== undefined && typeof writer === "string" && isNewer(writer, app)
+      ? writer
+      : undefined;
   // The pictures of the format 3 in their places; a file of an older format has none.
   const types = manifest.blobs;
   const made = new Set<string>();
@@ -508,8 +558,17 @@ export function unpackProjectFile(bytes: Uint8Array): {
       ? blobPlacer(files, types, made)
       : (value: unknown) => value;
   const raw = placed(json(files, "document.json"));
-  const document = withVouched(made, () => documentFrom(raw));
+  let document: Document;
+  try {
+    document = withVouched(made, () => documentFrom(raw));
+  } catch (error) {
+    // What a newer Promptline draws and this one doesn't know is no fault of the file.
+    throw newer === undefined
+      ? error
+      : new DocumentError((error as Error).message, { key: "file.newer" });
+  }
   let chat = EMPTY_CHAT;
+  let chatless = false;
   try {
     if (files["chat.json"]) {
       const said = placed(json(files, "chat.json"));
@@ -517,6 +576,16 @@ export function unpackProjectFile(bytes: Uint8Array): {
     }
   } catch {
     // A chat that is no JSON, or names a picture that the file lacks, is no chat.
+    chatless = true;
   }
-  return { document, chat };
+  const left: LeftBehind = {
+    ...(newer !== undefined && holdsMore(raw, document) ? { newer } : {}),
+    ...(damaged.size > 0 ? { damaged: true } : {}),
+    ...(chatless ? { chat: true } : {}),
+  };
+  return {
+    document,
+    chat,
+    ...(Object.keys(left).length > 0 ? { left } : {}),
+  };
 }

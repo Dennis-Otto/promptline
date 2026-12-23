@@ -4,7 +4,7 @@
  * opening a drawing of 10,000 paths took before it reached the window: here an entry
  * that is stored as it is stays a view of the file, and node:zlib unpacks the others.
  */
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { strFromU8, unzipSync } from "fflate";
 
 /** The signatures of the end of a zip, of an entry of its directory and of the entry itself. */
@@ -18,6 +18,13 @@ const END_MOST = END_SIZE + 0xffff;
 
 /** What stands in the fields of a zip that is too large for them, whose sizes stand elsewhere. */
 const ELSEWHERE = 0xffffffff;
+
+/**
+ * The most bytes that the entries of a file unpack to together: far more than any
+ * project, whose pictures lie in it as they are, and less than what a broken entry could
+ * fill the memory with.
+ */
+export const MOST_UNPACKED = 2 * 1024 ** 3;
 
 /** Where the end of a zip starts, looked for from its last byte; an error for none. */
 function endOf(view: DataView): number {
@@ -34,9 +41,14 @@ function endOf(view: DataView): number {
 /**
  * The files in a zip by their names; an error for what is no zip. A stored one is a
  * view of the bytes given, which stay as they are. A zip of more than 4 GB, or of more
- * than 65,534 files, is left to fflate.
+ * than 65,534 files, is left to fflate. The names of the entries whose bytes aren't those
+ * that the zip was written with, as after a copy that lost some, go into `damaged`.
  */
-export function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
+export function unzipped(
+  bytes: Uint8Array,
+  damaged: Set<string> = new Set(),
+  most: number = MOST_UNPACKED,
+): Record<string, Uint8Array> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = endOf(view);
   const count = view.getUint16(end + 10, true);
@@ -45,6 +57,7 @@ export function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
     return unzipSync(bytes);
   }
   const files: Record<string, Uint8Array> = {};
+  let room = most;
   for (let entry = 0; entry < count; entry += 1) {
     const start = view.getUint32(at + 42, true);
     if (
@@ -68,7 +81,16 @@ export function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
     if (data.length !== size || (packing !== 0 && packing !== 8)) {
       throw new Error(`The zip holds no ${name} that can be read.`);
     }
-    files[name] = packing === 0 ? data : inflateRawSync(data);
+    // Never no room at all, which zlib takes for no limit.
+    const file =
+      packing === 0
+        ? data
+        : inflateRawSync(data, { maxOutputLength: Math.max(1, room) });
+    room -= packing === 0 ? 0 : file.length;
+    if (crc32(file) !== view.getUint32(at + 16, true)) {
+      damaged.add(name);
+    }
+    files[name] = file;
     at = named + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
   }
   return files;

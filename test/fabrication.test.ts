@@ -335,6 +335,40 @@ describe("details finer than the kerf", () => {
     );
   });
 
+  it("finds an outline finer as a whole, too short to be far along itself", () => {
+    // A speck, a slit and a small ring beside each other, at a kerf of 0.2 mm.
+    const ring = (id: string, x: number, across: number): Line => ({
+      id,
+      closed: true,
+      points: Array.from({ length: 24 }, (_, at): Point => {
+        const angle = (at / 24) * 2 * Math.PI;
+        return [
+          x + (across / 2) * Math.cos(angle),
+          (across / 2) * Math.sin(angle),
+        ];
+      }),
+    });
+    const lines = [
+      box("speck", 0, 0, 0.1, 0.1),
+      box("slit", 5, 0, 0.1, 0.6),
+      ring("dot", 10, 0.15),
+      // As wide as the kerf and wider, a dot without a size, and a part with a speck.
+      box("hole", 15, 0, 0.2, 0.2),
+      ring("wide", 20, 0.3),
+      box("point", 25, 0, 0, 0),
+      box("part", 30, 0, 10, 10),
+      box("part", 35, 5, 0.1, 0.1),
+    ];
+    assert.deepEqual(finerThan(lines, 0.2), ["speck", "slit", "dot", "part"]);
+    const [speck] = narrowSpots(lines, 0.2);
+    assert.deepEqual(speck, { id: "speck", other: "speck", at: [0.05, 0.05] });
+    // An open line is no outline that is cut out.
+    assert.deepEqual(
+      finerThan([{ ...box("open", 0, 0, 0.1, 0.1), closed: false }], 0.2),
+      [],
+    );
+  });
+
   it("finds a spike sharper than the kerf takes", () => {
     assert.deepEqual(
       finerThan(

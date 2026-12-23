@@ -73,8 +73,9 @@ The check for the machine looks at the drawing after each step and names what wo
   <img src="images/screenshots/check.png" alt="Four findings of the check in a gearbox, the first chosen: a red ring where two wheels lie 0.4 mm apart, and the answer of the chat." width="1280">
 </picture>
 
-- open outlines to cut, and lines that two objects share, which the laser would follow twice;
-- parts whose outlines cross or lie too close to cut apart, and anything beyond the working area;
+- open outlines to cut, and what would be cut or engraved twice, each with a button that fixes it;
+- parts whose outlines cross, such as the letters of a script, or lie too close to cut apart, and anything beyond the working area, off the material or over a hole in it;
+- materials that no laser may burn, such as PVC;
 - details finer than the machine makes, and webs of material too thin to hold, as between a hole and the edge;
 - holes that don't fit the axle or pin placed through them in 3D;
 - engravings that the assembled piece hides, turns inward or shows upside down.

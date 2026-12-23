@@ -78,12 +78,12 @@ describe("the search of commands", () => {
     const labels = entries.map((entry) => entry.label);
     assert.ok(labels.includes("Box mit Fingerzinken"));
     assert.ok(labels.includes("Chat zeigen"));
-    // Paste can't run now; Undo always, once.
-    assert.ok(
-      !entries.some(
-        (entry) => entry.kind === "command" && entry.id === "paste",
-      ),
-    );
+    // Promptline copied nothing yet, which could go back where it was; what another
+    // program copied shows only once Paste asks for it. Undo is there always, once.
+    const has = (id: string) =>
+      entries.some((entry) => entry.kind === "command" && entry.id === id);
+    assert.equal(has("paste-in-place"), false);
+    assert.equal(has("paste"), true);
     const undo = entries.filter(
       (entry) => entry.kind === "command" && entry.id === "undo",
     );

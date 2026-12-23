@@ -30,23 +30,26 @@ type Node =
       readonly args: readonly Node[];
     };
 
-const FUNCTIONS: Record<
+const FUNCTIONS = new Map<
   string,
   { arity: 1 | "many"; run: (...args: number[]) => number }
-> = {
-  sqrt: { arity: 1, run: Math.sqrt },
-  abs: { arity: 1, run: Math.abs },
-  round: { arity: 1, run: Math.round },
-  floor: { arity: 1, run: Math.floor },
-  ceil: { arity: 1, run: Math.ceil },
-  sin: { arity: 1, run: (degrees) => Math.sin((degrees * Math.PI) / 180) },
-  cos: { arity: 1, run: (degrees) => Math.cos((degrees * Math.PI) / 180) },
-  tan: { arity: 1, run: (degrees) => Math.tan((degrees * Math.PI) / 180) },
-  min: { arity: "many", run: Math.min },
-  max: { arity: "many", run: Math.max },
-};
+>([
+  ["sqrt", { arity: 1, run: Math.sqrt }],
+  ["abs", { arity: 1, run: Math.abs }],
+  ["round", { arity: 1, run: Math.round }],
+  ["floor", { arity: 1, run: Math.floor }],
+  ["ceil", { arity: 1, run: Math.ceil }],
+  ["sin", { arity: 1, run: (degrees) => Math.sin((degrees * Math.PI) / 180) }],
+  ["cos", { arity: 1, run: (degrees) => Math.cos((degrees * Math.PI) / 180) }],
+  ["tan", { arity: 1, run: (degrees) => Math.tan((degrees * Math.PI) / 180) }],
+  ["min", { arity: "many", run: Math.min }],
+  ["max", { arity: "many", run: Math.max }],
+]);
 
-const CONSTANTS: Record<string, number> = { pi: Math.PI };
+const CONSTANTS: ReadonlyMap<string, number> = new Map([["pi", Math.PI]]);
+
+/** The value of a name that is a number of its own, in either case; undefined for any other. */
+const constantOf = (name: string) => CONSTANTS.get(name.toLowerCase());
 
 /** The tokens of a formula: numbers, names, operators, brackets and semicolons. */
 function tokens(text: string): string[] {
@@ -189,7 +192,17 @@ export function namesOf(text: string): string[] {
       names.add(node.name);
     }
   }
-  return [...names].filter((name) => !(name.toLowerCase() in CONSTANTS));
+  return [...names].filter((name) => constantOf(name) === undefined);
+}
+
+/**
+ * Every name that a formula reads, that of a constant too, such as Pi: where a parameter
+ * has that name, its value counts, as evaluate takes it.
+ */
+export function readsOf(text: string): string[] {
+  return [...partsOf(parseFormula(text))].flatMap((node) =>
+    node.kind === "name" ? [node.name] : [],
+  );
 }
 
 /**
@@ -202,7 +215,7 @@ export function checkWritten(text: string): void {
     if (
       node.kind === "call" &&
       node.args.length < 2 &&
-      FUNCTIONS[node.name.toLowerCase()]?.arity === "many"
+      FUNCTIONS.get(node.name.toLowerCase())?.arity === "many"
     ) {
       throw new FormulaError(
         `${node.name} takes two values or more, parted with a semicolon: ${node.name}(10; 5).`,
@@ -221,8 +234,7 @@ export function evaluate(
       case "number":
         return node.value;
       case "name": {
-        const value =
-          values.get(node.name) ?? CONSTANTS[node.name.toLowerCase()];
+        const value = values.get(node.name) ?? constantOf(node.name);
         if (value === undefined) {
           throw new FormulaError(`The document has no parameter ${node.name}.`);
         }
@@ -249,7 +261,7 @@ export function evaluate(
         }
       }
       case "call": {
-        const fn = FUNCTIONS[node.name.toLowerCase()];
+        const fn = FUNCTIONS.get(node.name.toLowerCase());
         if (!fn) {
           throw new FormulaError(`The formula has no function ${node.name}.`);
         }
@@ -286,6 +298,10 @@ export function parameterValues(
       return;
     }
     if (visiting.includes(name)) {
+      // One named as a constant that comes back to itself reads the constant there.
+      if (namesOf(name).length === 0) {
+        return;
+      }
       const loop = [...visiting.slice(visiting.indexOf(name)), name];
       throw new FormulaError(
         `The parameters refer to each other in a loop: ${loop.join(" → ")}.`,
@@ -294,7 +310,7 @@ export function parameterValues(
     // Only the names of the map come here, which each have an expression.
     const expression = expressions.get(name) as string;
     visiting.push(name);
-    for (const each of namesOf(expression)) {
+    for (const each of readsOf(expression)) {
       if (expressions.has(each)) {
         visit(each);
       }

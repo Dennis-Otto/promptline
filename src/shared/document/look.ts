@@ -176,23 +176,63 @@ function shade(color: string, look: Look): string {
   return mixColour(look.sheet, look.engrave, 1 - luminance(color) / 255);
 }
 
+/** How wide the beam of the laser burns the line of an engraving, in mm. */
+export const BEAM = 0.15;
+
+/** How an object looks made, kept for it as long as it is made the same way. */
+const looked = new WeakMap<
+  DrawObject,
+  {
+    readonly process: Process;
+    readonly look: Look;
+    readonly printed: boolean;
+    readonly made: DrawObject | null;
+  }
+>();
+
 /**
- * An object as it looks made: its style in the colours of the look by its process, or
- * null for one that isn't made, a helper or one of no process.
+ * An object as it looks made: its style in the colours of the look by its process, or as
+ * it is drawn where an ink prints it (`printed`), as the O1 does; null for one that isn't
+ * made: a helper, one of no process, or a picture to cut or to score, of which no machine
+ * makes anything.
  */
 export function lookedObject(
   object: DrawObject,
   process: Process,
   look: Look,
+  printed = false,
+): DrawObject | null {
+  const known = looked.get(object);
+  if (
+    known?.process === process &&
+    known.look === look &&
+    known.printed === printed
+  ) {
+    return known.made;
+  }
+  const made = madeObject(object, process, look, printed);
+  looked.set(object, { process, look, printed, made });
+  return made;
+}
+
+function madeObject(
+  object: DrawObject,
+  process: Process,
+  look: Look,
+  printed: boolean,
 ): DrawObject | null {
   if (object.helper || process === "none") {
     return null;
   }
+  const lined = process === "cut" || process === "score";
   if (object.kind === "image") {
+    return lined ? null : object;
+  }
+  if (printed && !lined) {
     return object;
   }
   const { style } = object;
-  if (process === "cut" || process === "score") {
+  if (lined) {
     return {
       ...object,
       style: {
@@ -218,7 +258,7 @@ export function lookedObject(
       style: {
         fill: style.fill === null ? null : shade(style.fill, look),
         stroke: style.stroke === null ? null : shade(style.stroke, look),
-        strokeWidth: Math.max(style.strokeWidth, 0.15),
+        strokeWidth: Math.max(style.strokeWidth, BEAM),
         ...(gradient
           ? {
               gradient: {
@@ -233,23 +273,22 @@ export function lookedObject(
       },
     };
   }
-  // An engraving: its area and its line in the colour of the burn; a light colour,
-  // white by the custom of the workshop, stays the material, as over another engraving.
+  // An engraving as the laser makes it, which goes by the layer and never by the colour:
+  // an area burns whole, a white one like a black one, without the line round it, and a
+  // shape without an area as a line as thin as the beam, however wide it is drawn.
   // A gradient that was taken away leaves null, and no area where there is no fill.
   const filled = style.fill !== null || Boolean(style.gradient);
-  const burn = (color: string | null) =>
-    color !== null && light(color) ? look.sheet : look.engrave;
   return {
     ...object,
     style: {
-      fill: filled ? burn(style.fill) : null,
-      stroke: style.stroke === null ? null : burn(style.stroke),
-      strokeWidth: Math.max(style.strokeWidth, 0.15),
+      fill: filled ? look.engrave : null,
+      stroke: filled ? null : look.engrave,
+      strokeWidth: BEAM,
     },
   };
 }
 
-/** Whether a colour as #rrggbb is light, as white and near it, which the laser leaves. */
+/** Whether a colour as #rrggbb is light, as white and near it, which looks like bare material on the canvas. */
 export function light(color: string): boolean {
   return luminance(color) > 0.8 * 255;
 }

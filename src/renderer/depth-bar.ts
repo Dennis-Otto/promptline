@@ -231,6 +231,12 @@ export function depthLookText(
         detail: text("tabs.keptWhy"),
         busy: false,
       };
+    case "closing":
+      return {
+        title: text("leave.closing"),
+        detail: text("leave.closingWhy"),
+        busy: true,
+      };
     default:
       return {
         title: text("depth.look.failed"),

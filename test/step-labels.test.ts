@@ -127,7 +127,7 @@ describe("the names of the steps in German", () => {
       ["Move the layer Cut", "Ebene Cut verschieben"],
       ["Move 3 object(s) to Cut", "3 Objekt(e) nach Cut verschieben"],
       ["Move Title", "Title verschieben"],
-      ["Rotate Title by 67.19°", "Title um 67.19° drehen"],
+      ["Rotate Title by 67.19°", "Title um 67,19° drehen"],
       ["Scale 2 objects", "2 Objekte skalieren"],
       ["Flip Star", "Star spiegeln"],
       ["Add the layer Gravur", "Ebene Gravur hinzufügen"],
@@ -147,6 +147,10 @@ describe("the names of the steps in German", () => {
       ["Remove the parameter W", "Parameter W entfernen"],
       ["Remove the formula of the width", "Formel von Breite entfernen"],
       ["Remove 2 object(s)", "2 Objekt(e) entfernen"],
+      ["Remove 1 doubled object(s)", "1 doppeltes Objekt entfernen"],
+      ["Remove 2 doubled object(s)", "2 doppelte Objekte entfernen"],
+      ["Close 1 outline(s)", "1 Kontur schließen"],
+      ["Close 2 outline(s)", "2 Konturen schließen"],
       ["Set the cornerRadius by a formula", "Eckenradius per Formel setzen"],
       [
         "Set the artboard to 615 × 320 mm",
@@ -243,7 +247,17 @@ describe("the names of the steps in German", () => {
       ],
       ["Set the process of Cut to none", "Prozess von Cut entfernen"],
       ["Set the process of Gravur", "Prozess von Gravur setzen"],
-      ["Set the kerf of Cut to 0.1 mm", "Fuge von Cut auf 0.1 mm setzen"],
+      ["Set the kerf of Cut to 0.1 mm", "Fuge von Cut auf 0,1 mm setzen"],
+      [
+        "Set the laser of Cut to 60 % at 12.5 mm/s",
+        "Laser von Cut auf 60 % bei 12,5 mm/s setzen",
+      ],
+      [
+        "Make the crystal 50.5 × 50 × 80 mm",
+        "Kristall von 50,5 × 50 × 80 mm anlegen",
+      ],
+      // A name with a point stays as it is.
+      ["Move Plan 1.2", "Plan 1.2 verschieben"],
       ["Take the kerf of Cut away", "Fuge von Cut entfernen"],
       ["Show Cut", "Cut einblenden"],
       ["Hide Cut", "Cut ausblenden"],

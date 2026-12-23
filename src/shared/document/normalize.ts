@@ -10,7 +10,7 @@
  * engraved area for the outlines round it. Plain functions, for the window and the
  * chat alike.
  */
-import { JOIN_TOLERANCE, joinParts, worldParts } from "./join.ts";
+import { joinParts, worldParts } from "./join.ts";
 import {
   type Document,
   type DrawObject,
@@ -29,6 +29,7 @@ import {
   toPathData,
 } from "./path-data.ts";
 import { type Bounds, boundsOf, toSegment } from "./region.ts";
+import { JOIN_TOLERANCE } from "./rings.ts";
 import { evenOddParts } from "./winding.ts";
 
 /** The widest angle in degrees between two lines at which one still runs along the other. */
@@ -43,9 +44,10 @@ const MOST_POINTS = 400_000;
 
 /**
  * What is done with a path, as far as its lines take the place of others: only lines of
- * the same key do. `lines` where the laser or the blade follows them, so that one line of
- * several is enough; `paint` where they are drawn, so that the upper covers the lower;
- * `area` where what they enclose is made, which other outlines round it never make.
+ * the same key do, which tells what is made from what only helps. `lines` where the
+ * laser or the blade follows them, so that one line of several is enough; `paint` where
+ * they are drawn, so that the upper covers the lower; `area` where what they enclose is
+ * made, which other outlines round it never make.
  */
 interface Work {
   readonly key: string;
@@ -57,20 +59,24 @@ interface Work {
 /** What is done with a path of a document. */
 function workOf(document: Document, path: DrawObject): Work {
   const process = processOf(document, path.id);
+  const { cutMode, visible } = layerHolding(document, path.id);
+  // A helper, an area kept free and what lies on a hidden layer are never made, so that
+  // none of them takes the place of a line that is.
+  const unmade = path.reserved ? "reserved " : path.helper ? "helper " : "";
+  const work = `${visible ? "" : "hidden "}${unmade}${process}`;
   const fixed = path.locked === true;
   if (process === "cut" || process === "score") {
     // Whatever their colours; but a kiss cut isn't one through the backing.
-    const { cutMode } = layerHolding(document, path.id);
-    return { key: `${process} ${cutMode ?? ""}`, kind: "lines", fixed };
+    return { key: `${work} ${cutMode ?? ""}`, kind: "lines", fixed };
   }
   const { fill, stroke, strokeWidth, gradient } = path.style;
   const filled = fill !== null || Boolean(gradient);
   if (process === "engrave-vector" && !filled) {
-    return { key: process, kind: "lines", fixed };
+    return { key: work, kind: "lines", fixed };
   }
   const style = [fill, stroke, strokeWidth, gradient ?? null];
   return {
-    key: `${process} ${JSON.stringify(style)}`,
+    key: `${work} ${JSON.stringify(style)}`,
     kind: filled ? "area" : process === "none" ? "lines" : "paint",
     fixed,
   };

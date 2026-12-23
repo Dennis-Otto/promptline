@@ -34,6 +34,7 @@ const EXACT: Record<string, string> = {
   "Change the layout of the text": "Textlayout ändern",
   "Change the gradient": "Farbverlauf ändern",
   "Remove the gradient": "Farbverlauf entfernen",
+  "Remove the doubled lines": "Doppelte Linien entfernen",
   "Change the size": "Größe ändern",
   "Clear the guides": "Hilfslinien entfernen",
   "Set the guides": "Hilfslinien setzen",
@@ -271,6 +272,15 @@ const count = (many: string, noun: string, plural = "e") =>
 
 /** Names with the name of an object or a number, by their pattern, the first that fits. */
 const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
+  [
+    /^Remove (\d+) doubled object\(s\)$/,
+    (a) =>
+      `${a} ${a === "1" ? "doppeltes Objekt" : "doppelte Objekte"} entfernen`,
+  ],
+  [
+    /^Close (\d+) outline\(s\)$/,
+    (a) => `${count(a, "Kontur", "en")} schließen`,
+  ],
   [/^Add plate (\d+)$/, (a) => `Platte ${a} hinzufügen`],
   [/^Remove plate (\d+)$/, (a) => `Platte ${a} entfernen`],
   [/^Name plate (\d+)$/, (a) => `Platte ${a} benennen`],
@@ -634,6 +644,12 @@ const COUNTS: readonly [RegExp, string][] = [
   [/\b(\d+) SVG files\b/g, "$1 SVG-Dateien"],
 ];
 
+/** A number or numbers alone, such as 67.19 or 12.5 × 40, with the comma that German writes; anything else as it is. */
+const germanNumber = (part: string) =>
+  /^-?\d+(?:\.\d+)?(?: [×x] -?\d+(?:\.\d+)?)*$/.test(part)
+    ? part.replaceAll(".", ",")
+    : part;
+
 /** The name of a step in the language of the window; as it is in English, or where none fits. */
 export function stepLabel(label: string, locale: Locale): string {
   if (locale !== "de") {
@@ -650,7 +666,7 @@ export function stepLabel(label: string, locale: Locale): string {
   for (const [pattern, german] of PATTERNS) {
     const found = pattern.exec(counted);
     if (found) {
-      return german(...found.slice(1));
+      return german(...found.slice(1).map(germanNumber));
     }
   }
   return counted;

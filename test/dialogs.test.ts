@@ -165,6 +165,45 @@ describe("the dialogs of the project", () => {
     });
   });
 
+  it("ask what to do with a file that was changed elsewhere, and cancel where nothing was answered", async () => {
+    for (const [response, answer] of [
+      [0, "save-as"],
+      [1, "over"],
+      [2, "cancel"],
+      [7, "cancel"],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(dialog, () => window);
+      assert.equal(await dialogs.over("Box"), answer);
+      const [box] = calls;
+      assert.ok(box);
+      const asked = box[1] as Record<string, unknown>;
+      assert.match(String(asked.message), /^Box was changed elsewhere since/);
+      assert.deepEqual(asked.buttons, ["Save As…", "Save Over It", "Cancel"]);
+      assert.deepEqual([asked.defaultId, asked.cancelId], [0, 2]);
+    }
+  });
+
+  it("offer the version kept of a project that doesn't open", async () => {
+    for (const [response, opens] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(dialog, () => null);
+      assert.equal(await dialogs.earlier("No", "Why"), opens);
+      assert.deepEqual(calls[0]?.[0], {
+        type: "error",
+        noLink: true,
+        message: "No",
+        detail: "Why",
+        buttons: ["Open Earlier Version", "Cancel"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+    }
+  });
+
   it("ask in the page where it can, and in a message box where it can't", async () => {
     const asked: unknown[] = [];
     const inPage =

@@ -881,7 +881,7 @@ export function c1Pace(
     return null;
   }
   const value = (key: "speed" | "passes" | "spacing") =>
-    settings[key] ?? (c1Default(tool, key) as number);
+    settings[key] ?? (runsWith(tool, settings, key) as number);
   return {
     speed: value("speed"),
     passes: value("passes"),
@@ -963,7 +963,9 @@ export function c1Read(
     pressure: values.cutValue ?? values.brushValue,
     speed: values.speed,
     passes:
-      "cut_times" in (STARTS[type] ?? {}) ? values.cut_times : values.repeat,
+      "cut_times" in { ...(STARTS[type] ?? STARTS.DQ_ULTRA_KNIFE) }
+        ? values.cut_times
+        : values.repeat,
     foil: named(FOIL_VALUES, values.foilColor),
     tip: named(TIP_VALUES, values.press),
     temperature: values.temperature_c,

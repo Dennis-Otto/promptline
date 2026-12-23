@@ -1,13 +1,15 @@
 /**
  * The clipboard of the system, which other programs share: what Promptline copies goes
  * there as SVG too, so that Inkscape or Illustrator paste it, and what they copied
- * comes from there, as the SVG of shapes, as a picture, or as a PDF, such as a file
- * copied in Explorer or the Finder. The main process reads it, as the page of the
- * window reaches nothing of the system.
+ * comes from there, as the SVG of shapes, as a picture, as a PDF, or as files copied in
+ * Explorer or the Finder, which a paste takes as a drop onto the window does. The main
+ * process reads it, as the page of the window reaches nothing of the system: the page
+ * hears the names of the files, never their paths.
  */
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureMm, pictureSize } from "../shared/document/image.ts";
-import { isPdf, PDF_FILE } from "./pdf-read.ts";
+import { isPdf } from "./pdf-read.ts";
 
 /** An entry of the clipboard, as Electron reads it: its types and their payloads. */
 export interface ClipboardEntry {
@@ -36,8 +38,10 @@ export interface Pasted {
     readonly width: number;
     readonly height: number;
   } | null;
-  /** Whether it holds a PDF that a paste imports: a file, or the data of one where no SVG comes with it. */
+  /** Whether it holds the data of a PDF that a paste imports, where no SVG comes with it. */
   readonly pdf: boolean;
+  /** The names of the files copied in a file manager that a paste takes, in their order. */
+  readonly files: readonly string[];
 }
 
 /** The most that the clipboard gives or takes, as an import takes. */
@@ -46,13 +50,13 @@ export const MAX_CLIPBOARD = 20 * 1024 * 1024;
 const isSvg = (text: string) =>
   text.length <= MAX_CLIPBOARD && /<svg[\s>]/i.test(text);
 
-/** The payload of an entry of a type as text or as bytes; null without one. */
+/** The payload of an entry of a type as text or as bytes; null without one, or where it went meanwhile. */
 async function payload(
   entries: readonly ClipboardEntry[],
   type: string,
 ): Promise<Blob | null> {
   const entry = entries.find((each) => each.types.includes(type));
-  const data = entry ? await entry.getType(type) : null;
+  const data = await entry?.getType(type).catch(() => null);
   return data instanceof Blob && data.size <= MAX_CLIPBOARD ? data : null;
 }
 
@@ -63,34 +67,47 @@ async function payload(
 const PDF_TYPE =
   /^application\/pdf$|format="?(application\/pdf|com\.adobe\.pdf|portable document format|pdf)"?$/i;
 
-/** A PDF on the clipboard: a file copied in a file manager, by its path, or the data of one that a program copied. */
-export type ClipboardPdf =
-  { readonly file: string } | { readonly bytes: Uint8Array };
+/** The path of a file by its address; null for an address of anything else, or of no path here. */
+function pathOf(address: string): string | null {
+  try {
+    return fileURLToPath(address);
+  } catch {
+    return null;
+  }
+}
 
-/** The PDF that the clipboard holds, a file before data; null without one. */
+/**
+ * The files that the clipboard holds as a file manager copied them, by their paths, of
+ * those that `takes` says Promptline takes, each once.
+ */
+export async function clipboardFiles(
+  entries: readonly ClipboardEntry[],
+  takes: (file: string) => boolean,
+): Promise<string[]> {
+  const list = await payload(entries, "text/uri-list");
+  const lines = list ? (await list.text()).split(/\r?\n/) : [];
+  return [...new Set(lines.map((line) => pathOf(line.trim())))].filter(
+    (file) => file !== null && takes(file),
+  ) as string[];
+}
+
+/** The data of the PDF that the clipboard holds; null without one. */
 export async function clipboardPdf(
   entries: readonly ClipboardEntry[],
-): Promise<ClipboardPdf | null> {
-  const list = await payload(entries, "text/uri-list");
-  const url = list
-    ? (await list.text())
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find((line) => /^file:/i.test(line) && PDF_FILE.test(line))
-    : undefined;
-  if (url) {
-    return { file: fileURLToPath(url) };
-  }
+): Promise<Uint8Array | null> {
   const type = entries
     .flatMap((entry) => entry.types)
     .find((each) => PDF_TYPE.test(each));
   const data = type ? await payload(entries, type) : null;
   const bytes = data ? new Uint8Array(await data.arrayBuffer()) : null;
-  return bytes && isPdf(bytes) ? { bytes } : null;
+  return bytes && isPdf(bytes) ? bytes : null;
 }
 
-/** What the clipboard holds: SVG where it has one, a picture where it has one, and whether a PDF. */
-export async function readClipboard(clipboard: ClipboardLike): Promise<Pasted> {
+/** What the clipboard holds: SVG and a picture where it has one, whether a PDF, and files that `takes` names. */
+export async function readClipboard(
+  clipboard: ClipboardLike,
+  takes: (file: string) => boolean,
+): Promise<Pasted> {
   const entries = await clipboard.read().catch(() => []);
   const svgBlob = await payload(entries, "image/svg+xml");
   const text = svgBlob
@@ -99,9 +116,10 @@ export async function readClipboard(clipboard: ClipboardLike): Promise<Pasted> {
   const pngBlob = await payload(entries, "image/png");
   const png = pngBlob ? new Uint8Array(await pngBlob.arrayBuffer()) : null;
   const size = png ? pictureSize(png) : null;
-  const pdf = await clipboardPdf(entries);
+  const files = await clipboardFiles(entries, takes);
   return {
-    pdf: pdf !== null && ("file" in pdf || !isSvg(text)),
+    files: files.map((file) => path.basename(file)),
+    pdf: !isSvg(text) && (await clipboardPdf(entries)) !== null,
     svg: isSvg(text) ? text : null,
     picture:
       png && size

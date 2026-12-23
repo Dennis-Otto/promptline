@@ -98,7 +98,11 @@ import {
 import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { importDxf } from "../../shared/document/dxf-import.ts";
-import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
+import {
+  type LeftBehind,
+  packProject,
+  unpackProjectFile,
+} from "../../shared/document/file.ts";
 import {
   type FitOptions,
   type FitsLaid,
@@ -342,14 +346,29 @@ export interface XsMade {
 }
 
 /**
- * The digest of a design for xTool Studio: of the document as JSON, and of the inks of
- * its print where it prints passes, as Promptline notes it beside each file it wrote.
+ * What xsFiles makes of a design, counted up with each change of it, so that a file that
+ * an older Promptline wrote, with what was wrong in it, isn't opened again for the design.
  */
-export function designOf(document: Document, inks?: PassInks): string {
+const XS_EXPORT = 2;
+
+/**
+ * The digest of a design for xTool Studio: of the document, of the modules of the X1 that
+ * run the layers which name none, and of the inks of its print where it prints passes, as
+ * Promptline notes it beside each file it wrote.
+ */
+export function designOf({
+  document,
+  modules,
+  inks,
+}: Pick<XsAsk, "document" | "modules" | "inks">): string {
   return digestOf(
     new TextEncoder().encode(
-      JSON.stringify(document) +
-        (inks ? JSON.stringify([...inks.passes, ...inks.depths]) : ""),
+      JSON.stringify([
+        XS_EXPORT,
+        document,
+        modules,
+        inks ? [...inks.passes, ...inks.depths] : [],
+      ]),
     ),
   );
 }
@@ -357,7 +376,7 @@ export function designOf(document: Document, inks?: PassInks): string {
 /** The design and the files of a project of xTool Studio, each id new. */
 export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
   return {
-    design: designOf(document, inks),
+    design: designOf({ document, modules, inks }),
     ...xsFiles(document, name, now, randomUUID, modules, inks),
   };
 }
@@ -497,20 +516,28 @@ export const JOBS = {
    * what is asked of it first, which the main process asks for next by the number of
    * the opening.
    */
-  open: (
-    file: string,
-  ): {
+  open: ({
+    file,
+    app,
+  }: {
+    readonly file: string;
+    /** The version of this Promptline, which tells whether a newer one wrote the file. */
+    readonly app?: string;
+  }): {
     readonly json: AsJson<Uint8Array>;
     readonly chat: AsJson<Uint8Array>;
     readonly opening: number;
+    /** What the file holds that didn't come in, where anything. */
+    readonly left?: LeftBehind;
   } => {
-    const { document, chat } = unpackProjectFile(readFileSync(file));
+    const { document, chat, left } = unpackProjectFile(readFileSync(file), app);
     openings += 1;
     opened = { opening: openings, document };
     return {
       json: inBytes(asJson(document)),
       chat: inBytes(asJson(chat)),
       opening: openings,
+      ...(left ? { left } : {}),
     };
   },
   /**
@@ -1061,7 +1088,6 @@ export type JobProgress<Name extends JobName> = Parameters<
   ? Value
   : never;
 
-/** Who runs the jobs: a thread of its own in the app, or the main process itself. */
 /** The pixels of a picture, or the bytes of a PNG that the thread reads itself. */
 export type PassSource = Pixels | { readonly png: Uint8Array };
 
@@ -1230,6 +1256,7 @@ export interface PassPreviewMade {
   readonly onScan: boolean;
 }
 
+/** Who runs the jobs: a thread of its own in the app, or the main process itself. */
 export interface Work {
   run<Name extends JobName>(
     job: Name,

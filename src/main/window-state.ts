@@ -86,7 +86,15 @@ export function readPlacement(
   return placement(kept, areas);
 }
 
-/** Keeps the placement of the window for its next start. */
+/**
+ * Keeps the placement of the window for its next start. Where the disk takes no file, as
+ * a full one, the next start does without: an error here, in the event of a window that
+ * closes, let it close without the question about its changes.
+ */
 export function writePlacement(file: string, kept: Placement): void {
-  writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`, { mode: 0o600 });
+  try {
+    writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`, { mode: 0o600 });
+  } catch {
+    // It opens maximized again.
+  }
 }

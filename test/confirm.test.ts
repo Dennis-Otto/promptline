@@ -10,6 +10,7 @@ import {
   confirmBounds,
   SHOW_WAIT,
   windowConfirms,
+  YES_WAIT,
 } from "../src/main/confirm.ts";
 
 type Listener = (...args: unknown[]) => unknown;
@@ -72,9 +73,11 @@ function fakeConfirms(
   const opened: ReturnType<typeof fakeWindow>[] = [];
   const owners: unknown[] = [];
   const waits: [() => void, number][] = [];
+  const clock = { now: 1000 };
   let loads: Promise<void> = Promise.resolve();
   const confirm = windowConfirms({
     ipc,
+    now: () => clock.now,
     accent: () => (options.accent === undefined ? "#ff2d55" : options.accent),
     open: (owner) => {
       owners.push(owner);
@@ -90,8 +93,13 @@ function fakeConfirms(
       : { wait: (run: () => void, ms: number) => waits.push([run, ms]) }),
   });
   const event = (id: number) => ({ sender: { id } });
+  const answer = (id: number, response: unknown) =>
+    channels.get("confirm-answer")?.(event(id), response);
+  const fit = (id: number, height: unknown) =>
+    channels.get("confirm-fit")?.(event(id), height);
   return {
     confirm,
+    clock,
     opened,
     owners,
     waits,
@@ -103,10 +111,14 @@ function fakeConfirms(
       loads.catch(() => {});
     },
     request: (id: number) => handlers.get("confirm-request")?.(event(id)),
-    fit: (id: number, height: unknown) =>
-      channels.get("confirm-fit")?.(event(id), height),
-    answer: (id: number, response: unknown) =>
-      channels.get("confirm-answer")?.(event(id), response),
+    fit,
+    answer,
+    /** The user reads the question, then presses its default button. */
+    yes: (id: number) => {
+      fit(id, 200);
+      clock.now += YES_WAIT;
+      answer(id, 0);
+    },
   };
 }
 
@@ -160,7 +172,7 @@ describe("the window of a question", () => {
     fake.answer(99, 0);
     assert.equal(made.state.shown, 0);
     assert.deepEqual(made.state.sizes, []);
-    fake.answer(10, 0);
+    fake.yes(10);
     assert.equal(await asked, 0);
     assert.equal(made.state.closed, 1);
     // Answered, the window asks nothing more.
@@ -182,7 +194,7 @@ describe("the window of a question", () => {
     } as unknown as Electron.BrowserWindow;
     const asked = fake.confirm(above, question);
     assert.deepEqual(fake.owners, [main]);
-    fake.answer(10, 0);
+    fake.yes(10);
     assert.equal(await asked, 0);
   });
 
@@ -220,7 +232,7 @@ describe("the window of a question", () => {
     assert.equal(made.state.shown, 0);
     fake.waits[0]?.[0]();
     assert.equal(made.state.shown, 1);
-    fake.answer(10, 0);
+    fake.yes(10);
     assert.equal(await asked, 0);
     // Answered before the wait ends, it never shows.
     const early = fake.confirm(main, question);
@@ -240,6 +252,63 @@ describe("the window of a question", () => {
     assert.equal(third.state.closed, 0);
   });
 
+  it("takes a yes only once it has shown for a moment, as the user may still type to the chat", async () => {
+    const fake = fakeConfirms();
+    let answered: number | null | undefined;
+    const asked = fake.confirm(main, question).then((response) => {
+      answered = response;
+    });
+    const made = fake.opened[0] as ReturnType<typeof fakeWindow>;
+    /** Whether a yes, given now, still leaves the question open. */
+    const stays = async () => {
+      fake.answer(10, question.defaultId);
+      await new Promise((resolve) => setImmediate(resolve));
+      return answered === undefined && made.state.closed === 0;
+    };
+    // Hidden yet, however long, and in the moment that it shows.
+    fake.clock.now += 10_000;
+    assert.equal(await stays(), true);
+    fake.fit(10, 200);
+    assert.equal(await stays(), true);
+    fake.clock.now += YES_WAIT - 1;
+    assert.equal(await stays(), true);
+    // Growing later doesn't begin the moment anew.
+    fake.fit(10, 240);
+    fake.clock.now += 1;
+    assert.equal(await stays(), false);
+    await asked;
+    assert.equal(answered, question.defaultId);
+    // Cancel counts at once.
+    const declined = fake.confirm(main, question);
+    fake.fit(11, 200);
+    fake.answer(11, question.cancelId);
+    assert.equal(await declined, question.cancelId);
+  });
+
+  it("measures the moment by the clock of the system without one of its own", async (t) => {
+    let now = 50;
+    t.mock.method(performance, "now", () => now);
+    const channels = new Map<string, Listener>();
+    const made = fakeWindow(10);
+    const asked = windowConfirms({
+      ipc: {
+        handle: () => undefined,
+        on: (channel: string, listener: Listener) =>
+          channels.set(channel, listener),
+      } as unknown as Pick<Electron.IpcMain, "handle" | "on">,
+      accent: () => null,
+      open: () => made.window,
+      wait: () => undefined,
+    })(main, question);
+    const event = { sender: { id: 10 } };
+    channels.get("confirm-fit")?.(event, 200);
+    channels.get("confirm-answer")?.(event, 0);
+    assert.equal(made.state.closed, 0);
+    now += YES_WAIT;
+    channels.get("confirm-answer")?.(event, 0);
+    assert.equal(await asked, 0);
+  });
+
   it("waits by the clock of the system without a wait of its own", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const fake = fakeConfirms({ wait: false });
@@ -249,7 +318,7 @@ describe("the window of a question", () => {
     assert.equal(made.state.shown, 0);
     t.mock.timers.tick(1);
     assert.equal(made.state.shown, 1);
-    fake.answer(10, 0);
+    fake.yes(10);
     assert.equal(await asked, 0);
   });
 

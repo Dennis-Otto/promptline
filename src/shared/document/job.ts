@@ -11,7 +11,7 @@ import { boxOf, boxSeen } from "./check.ts";
 import { DOTS_PER_MM, linesOf } from "./dither.ts";
 import { outlineLength } from "./length.ts";
 import { type Machine, machineOf } from "./machines.ts";
-import type { Laser } from "./materials.ts";
+import { type Laser, laserOn } from "./materials.ts";
 import {
   type Document,
   type DrawObject,
@@ -128,7 +128,7 @@ function timeOf(document: Document, own: readonly Machine[]): JobTime {
       if (process === "none" || !box) {
         continue;
       }
-      const laser = layer.laser ?? START[process];
+      const laser = laserOn(layer, process) ?? START[process];
       // An area is engraved line by line; a line is run along.
       const area =
         process === "engrave-raster" ||

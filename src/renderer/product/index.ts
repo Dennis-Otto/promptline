@@ -4,7 +4,10 @@
  * photographs what they sell: the piece in the colour and the grain of its material,
  * its engravings burnt in and its prints in their colours, in the soft light of a
  * studio (RoomEnvironment through PMREMGenerator) with a key light whose soft shadow
- * falls on an unseen floor, and a gentle contact shadow where the piece stands on it;
+ * falls on an unseen floor, sharp where the piece touches it and softer the farther it
+ * falls, and a gentle contact shadow where the piece stands on it. The studio stands
+ * still round the camera, as the piece turns on its table, so that each side is lit
+ * alike, and lights it so that a side toward the light shows the colours of the design;
  * on white, on light grey with a soft gradient, or clear. No edges drawn, no arrows,
  * no colour of new parts. Each frame is drawn one after another: a picture becomes a
  * JPEG or a PNG, each frame of a GIF goes to the main process as its pixels, and each
@@ -18,7 +21,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   DirectionalLight,
-  DoubleSide,
+  Euler,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -30,6 +33,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
+  Quaternion,
   RepeatWrapping,
   Scene,
   ShaderMaterial,
@@ -47,11 +51,13 @@ import type { Text } from "../../shared/i18n.ts";
 import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
 import type { FaceLayer, ModelPart } from "../../shared/solid/model.ts";
 import {
+  burnIn,
   formatKind,
   GRAIN_MM,
   GRAIN_PIXELS,
   grainOffset,
   grainTile,
+  HERO_TURN,
   type ProductFinish,
   type ProductRequest,
   VIDEO_FPS,
@@ -109,8 +115,82 @@ const FINISHES: Readonly<
   wood: { roughness: 0.74, metalness: 0 },
   matte: { roughness: 0.86, metalness: 0 },
   gloss: { roughness: 0.16, metalness: 0 },
-  metal: { roughness: 0.36, metalness: 0.55 },
+  metal: { roughness: 0.42, metalness: 0.2 },
 };
+
+/**
+ * How bright the room round the piece and the key light are: so that a side toward the
+ * light shows a colour of the design, such as that of the wood or of a print, as it is,
+ * not washed out, and a side turned away a shade darker.
+ */
+const ROOM_LIGHT = 0.6;
+const KEY_LIGHT = 1.3;
+
+/** The view that the room is set up for, whose heading is that of the first picture unless asked. */
+const ROOM_TURN = (HERO_TURN * Math.PI) / 180;
+
+/** How the room stands round the piece for a camera of a heading: upright, turned along with the camera. */
+function roomRotation(yaw: number): Euler {
+  return new Euler().setFromQuaternion(
+    new Quaternion()
+      .setFromAxisAngle(new Vector3(0, 0, 1), -(yaw + ROOM_TURN))
+      .multiply(
+        new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2),
+      ),
+  );
+}
+
+/**
+ * The shadow of the key light on the floor, as wide as a lamp of a studio throws it: its
+ * edge grows with the way from what casts it. How far that is comes from the map of the
+ * shadow, which says only whether something lies nearer to the light than a depth: asked
+ * at a few depths, and then across a disc as wide as the lamp makes it from there. The
+ * map covers four times the reach in depth and twice in width (productDrawn), so that a
+ * step of its depth is twice as far as one of its width.
+ */
+const SOFT_SHADOW = `
+const float LAMP = 0.42;
+float softShadow() {
+  vec3 at = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
+  at.z += directionalLightShadows[ 0 ].shadowBias;
+  if ( any( lessThan( at, vec3( 0.0 ) ) ) || any( greaterThan( at, vec3( 1.0 ) ) ) ) return 1.0;
+  float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
+  float away = 0.0;
+  for ( int step = 0; step < 6; step ++ ) {
+    float deep = ( float( step ) + 0.5 ) * 0.07;
+    for ( int i = 0; i < NEAR_SAMPLES; i ++ ) {
+      vec2 near = vogelDiskSample( i, NEAR_SAMPLES, phi ) * LAMP * ( deep + 0.035 );
+      away += 1.0 - texture( directionalShadowMap[ 0 ], vec3( at.xy + near, at.z - deep ) );
+    }
+  }
+  float wide = LAMP * max( away * 0.07 / float( NEAR_SAMPLES ), 0.012 );
+  float lit = 0.0;
+  for ( int i = 0; i < WIDE_SAMPLES; i ++ ) {
+    lit += texture( directionalShadowMap[ 0 ], vec3( at.xy + vogelDiskSample( i, WIDE_SAMPLES, phi ) * wide, at.z ) );
+  }
+  return lit / float( WIDE_SAMPLES );
+}
+`;
+
+/**
+ * The unseen floor, which shows only the soft shadow of the key light on it: `fine` as a
+ * picture takes it, and with half the looks at the map for each frame of an animation,
+ * which a computer without a graphics card draws sooner.
+ */
+function softFloor(fine: boolean): ShadowMaterial {
+  const floor = new ShadowMaterial({ color: "#000000", opacity: 0.2 });
+  floor.defines = {
+    ...floor.defines,
+    NEAR_SAMPLES: fine ? 12 : 6,
+    WIDE_SAMPLES: fine ? 48 : 24,
+  };
+  floor.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", `${SOFT_SHADOW}\nvoid main() {`)
+      .replace("getShadowMask()", "softShadow()");
+  };
+  return floor;
+}
 
 /** The light grey of the background, lighter at the top, and the glow behind the piece. */
 const GREY_TOP = "#f5f5f4";
@@ -214,6 +294,8 @@ async function videoMaker(
     const frames: EncodedFrame[] = [];
     // The parameter sets of H.264, which an MP4 keeps apart from the frames.
     let description: Uint8Array | null = null;
+    // Why the encoder stopped, which its next call says only as its state.
+    let stopped: DOMException | null = null;
     const encoder = new VideoEncoder({
       output: (chunk, metadata) => {
         const data = new Uint8Array(chunk.byteLength);
@@ -234,8 +316,9 @@ async function videoMaker(
             : new Uint8Array(made).slice();
         }
       },
-      // The error comes again from flush(), which done() waits on.
-      error: () => undefined,
+      error: (error) => {
+        stopped = error;
+      },
     });
     encoder.configure(config);
     const close = () => {
@@ -250,6 +333,9 @@ async function videoMaker(
             encoder.addEventListener("dequeue", resolve, { once: true }),
           );
         }
+        if (stopped) {
+          throw stopped;
+        }
         const frame = new VideoFrame(canvas, {
           timestamp: Math.round((at * 1e6) / VIDEO_FPS),
           duration: Math.round(1e6 / VIDEO_FPS),
@@ -258,7 +344,9 @@ async function videoMaker(
         frame.close();
       },
       done: async (count) => {
-        await encoder.flush();
+        await encoder.flush().catch((error: unknown) => {
+          throw stopped ?? error;
+        });
         close();
         const track = {
           width,
@@ -286,6 +374,24 @@ async function videoMaker(
     };
   }
   return null;
+}
+
+/** A picture as the laser burns it into a material: in the colour of the burn, as opaque as it is dark. */
+function burntPicture(
+  image: ImageBitmap | HTMLImageElement,
+  burn: string,
+): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const context = canvas.getContext("2d", {
+    willReadFrequently: true,
+  }) as CanvasRenderingContext2D;
+  context.drawImage(image, 0, 0);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+  burnIn(pixels.data, burn);
+  context.putImageData(pixels, 0, 0);
+  return canvas;
 }
 
 /** The tile of the grain of wood as a canvas, to multiply the wood with. */
@@ -445,10 +551,9 @@ async function productDrawn(
   const room = new RoomEnvironment();
   scene.environment = kept(pmrem.fromScene(room, 0.04)).texture;
   room.dispose();
-  scene.environmentRotation.set(Math.PI / 2, 0, 0);
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = ROOM_LIGHT;
   // A key light above and to the left of the camera, whose soft shadow falls behind.
-  const lamp = new DirectionalLight("#fffaf2", 1.7);
+  const lamp = new DirectionalLight("#fffaf2", KEY_LIGHT);
   lamp.castShadow = true;
   const shadowPixels = plan.frames.length > 1 ? 2048 : 4096;
   lamp.shadow.mapSize.set(shadowPixels, shadowPixels);
@@ -457,7 +562,7 @@ async function productDrawn(
   scene.add(lamp, lamp.target);
   const floor = new Mesh(
     kept(new PlaneGeometry(1, 1)),
-    kept(new ShadowMaterial({ color: "#000000", opacity: 0.16 })),
+    kept(softFloor(plan.frames.length === 1)),
   );
   floor.receiveShadow = true;
   scene.add(floor);
@@ -478,7 +583,6 @@ async function productDrawn(
         map: contactTarget.texture,
         transparent: true,
         depthWrite: false,
-        side: DoubleSide,
       }),
     ),
   );
@@ -531,7 +635,8 @@ async function productDrawn(
    * The picture of a face: the wood, its marks from the bottom up, an engraved picture
    * burnt in (its light the wood, its dark the burn), a printed one in its colours, and
    * the grain over all of it, as the grain shows through an engraving; null for a face
-   * without marks, which takes the tile of the grain itself.
+   * without marks, which takes the tile of the grain itself. A mark that doesn't load
+   * fails the picture: a piece without its engraving isn't what the user makes.
    */
   const faceTexture = async (
     layers: readonly FaceLayer[] | null,
@@ -570,7 +675,9 @@ async function productDrawn(
     );
     for (const { layer, image, placed } of marks) {
       if (!image) {
-        continue;
+        throw new Error(
+          `${layer.kind === "picture" ? `the picture ${layer.id}` : "a drawing"} on ${part.name} didn't load`,
+        );
       }
       if (!placed) {
         drawing.drawImage(image, 0, 0, pixels[0], pixels[1]);
@@ -578,18 +685,19 @@ async function productDrawn(
       }
       drawing.save();
       drawing.setTransform(...placed.matrix);
-      if (layer.kind === "picture" && burnt.has(layer.id)) {
-        drawing.filter = "grayscale(1)";
-        drawing.globalCompositeOperation = "multiply";
-        drawing.drawImage(image, 0, 0, layer.width, layer.height);
-        drawing.filter = "none";
-        drawing.globalCompositeOperation = "lighten";
-        drawing.fillStyle = look.burn;
-        drawing.fillRect(0, 0, layer.width, layer.height);
-      } else {
-        drawing.drawImage(image, 0, 0, layer.width, layer.height);
-      }
+      drawing.drawImage(
+        layer.kind === "picture" && burnt.has(layer.id)
+          ? burntPicture(image, look.burn)
+          : image,
+        0,
+        0,
+        layer.width,
+        layer.height,
+      );
       drawing.restore();
+      if (image instanceof ImageBitmap) {
+        image.close();
+      }
     }
     if (grain) {
       const pattern = drawing.createPattern(grain, "repeat") as CanvasPattern;
@@ -855,14 +963,17 @@ async function productDrawn(
     camera.far = shot.distance + whole.radius * 4;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    scene.environmentRotation.copy(roomRotation(frame.yaw));
     // The key light above, a little to the left of the camera and in front of the
     // piece, so that its shadow falls softly behind and to the right.
     const up = new Vector3(0, 0, 1);
     const left = new Vector3().crossVectors(eye, up).normalize();
+    // Lower where the camera looks up at the piece, so that its underside isn't dark.
+    const lift = eye.z < 0 ? 1.35 + 2.7 * eye.z : 1.35;
     const way = eye
       .clone()
       .multiplyScalar(0.55)
-      .addScaledVector(up, 1.35)
+      .addScaledVector(up, lift)
       .addScaledVector(left, 0.75)
       .normalize();
     lamp.target.position.copy(whole.middle);

@@ -17,7 +17,12 @@ import {
   namesOf,
   parameterValues,
   parseFormula,
+  readsOf,
 } from "../src/shared/document/formula.ts";
+import {
+  type Generator,
+  generatorPath,
+} from "../src/shared/document/generator.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   type Document,
@@ -173,6 +178,12 @@ describe("formulas", () => {
       String(parameterEdit(welcomeDocument(), "a", "a")),
       String(parameterEdit(welcomeDocument(), "a", "max(1)")),
       "The shape takes no sides of 1.",
+      "Slot makes no shape of screw 8, nut 6.",
+      String(formulaEdit(welcomeDocument(), ["star"], "width", "5")),
+      String(formulaEdit(welcomeDocument(), ["circle"], "cornerRadius", "5")),
+      String(formulaEdit(welcomeDocument(), ["frame"], "width", "-5")),
+      String(formulaEdit(welcomeDocument(), ["frame"], "height", "0")),
+      String(formulaEdit(welcomeDocument(), ["frame"], "cornerRadius", "-1")),
     ];
     for (const message of messages) {
       assert.equal(formulaRefusal(message, "en"), message);
@@ -222,6 +233,30 @@ describe("formulas", () => {
       () => parameterValues(new Map([["a", "zz"]])),
       /no parameter zz/,
     );
+  });
+
+  it("take a parameter named as a constant for it, in whatever order they come", () => {
+    for (const order of [
+      ["round", "Pi"],
+      ["Pi", "round"],
+    ]) {
+      const all: Record<string, string> = { round: "Pi * 2", Pi: "3" };
+      const computed = parameterValues(
+        new Map(order.map((name) => [name, all[name] as string])),
+      );
+      assert.equal(computed.get("round"), 6, order.join());
+    }
+    // One that comes back to itself reads the constant, as a file of before may have it.
+    assert.equal(
+      parameterValues(new Map([["pi", "pi / 2"]])).get("pi"),
+      Math.PI / 2,
+    );
+    assert.deepEqual(readsOf("=Breite * PI + max(Breite; pi)"), [
+      "Breite",
+      "PI",
+      "Breite",
+      "pi",
+    ]);
   });
 });
 
@@ -277,6 +312,153 @@ describe("parameters and formulas in the document", () => {
         ?.Breite?.description,
       "Die Breite",
     );
+  });
+
+  it("take a name that every object of JavaScript has a value under, and undo it", () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      const history = new History(welcome);
+      const commit = (edit: ReturnType<typeof parameterEdit>) => {
+        assert.ok(edit && typeof edit !== "string", String(edit));
+        history.commit({ ...edit, author: { kind: "user" } });
+      };
+      assert.equal(parameterEdit(welcome, name, null), null);
+      commit(parameterEdit(welcome, name, "5"));
+      commit(parameterEdit(history.document, "twice", `${name} * 2`));
+      assert.deepEqual(
+        [...valuesOf(history.document)],
+        [
+          [name, 5],
+          ["twice", 10],
+        ],
+      );
+      // The file keeps both, whichever comes first in it.
+      const raw = JSON.parse(JSON.stringify(history.document));
+      raw.parameters = Object.fromEntries(
+        Object.entries(raw.parameters).reverse(),
+      );
+      assert.equal(valuesOf(documentFrom(raw)).get("twice"), 10);
+      history.undo();
+      history.undo();
+      assert.deepEqual([...valuesOf(history.document)], []);
+    }
+    assert.throws(() => evaluate("constructor(1)", values), /no function/);
+    assert.throws(() => evaluate("constructor", values), /no parameter/);
+  });
+
+  it("set the numbers of a part together, in whatever order they make one", () => {
+    const slot = {
+      type: "tslot",
+      screw: 3,
+      screwLength: 16,
+      nut: 6,
+      nutThickness: 2.5,
+      nutAt: 8,
+    } as Generator;
+    const layer = welcome.layers[0]?.id as string;
+    let document = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer,
+        index: 0,
+        object: {
+          ...(welcome.objects.star as DrawObject),
+          id: "slot",
+          name: "Slot",
+          generator: slot,
+          d: generatorPath(slot),
+        } as DrawObject,
+      },
+    ]).document;
+    document = step(document, parameterEdit(document, "m", "3"));
+    for (const [key, formula] of [
+      ["screw", "m"],
+      ["nut", "2 * m"],
+      ["nutThickness", "m * 0.8"],
+    ] as const) {
+      document = step(document, formulaEdit(document, ["slot"], key, formula));
+    }
+    const made = () => {
+      const { generator, d } = document.objects.slot as DrawObject & {
+        generator: Record<string, number>;
+        d: string;
+      };
+      assert.equal(d, generatorPath(generator as never));
+      return [generator.screw, generator.nut, generator.nutThickness];
+    };
+    assert.deepEqual(made(), [3, 6, 2.4]);
+    // A screw wider than the old nut, and back to a nut no wider than the old screw.
+    document = step(document, parameterEdit(document, "m", "8"));
+    assert.deepEqual(made(), [8, 16, 6.4]);
+    document = step(document, parameterEdit(document, "m", "3"));
+    assert.deepEqual(made(), [3, 6, 2.4]);
+    // Numbers that make no part are refused together, and nothing changes.
+    assert.equal(
+      parameterEdit(document, "m", "12"),
+      "Slot makes no shape of screw 12, nut 24, nutThickness 9.6.",
+    );
+    // One of another shape that a formula was left from counts for nothing.
+    const left = applyAll(document, [
+      {
+        type: "update-object",
+        id: "slot",
+        patch: { formulas: { screw: "m", sides: "m" } },
+      },
+    ]).document;
+    assert.equal(typeof parameterEdit(left, "m", "4"), "object");
+  });
+
+  it("refuse a value that a field can't take, and say of which object", () => {
+    assert.equal(
+      formulaEdit(welcome, ["star"], "width", "20"),
+      "A formula of the size takes a rectangle, an ellipse or a picture.",
+    );
+    assert.equal(
+      formulaEdit(welcome, ["circle"], "cornerRadius", "2"),
+      "A formula of the corner radius takes a rectangle.",
+    );
+    const name = welcome.objects.frame?.name;
+    assert.equal(
+      formulaEdit(welcome, ["frame"], "height", "-2.5"),
+      `${name} would be -2.5 mm high; a height is more than 0.`,
+    );
+    let document = step(welcome, parameterEdit(welcome, "gap", "20"));
+    for (const [key, formula] of [
+      ["width", "100 - gap"],
+      ["cornerRadius", "30 - gap"],
+      ["height", "50"],
+    ] as const) {
+      document = step(document, formulaEdit(document, ["frame"], key, formula));
+    }
+    assert.equal(
+      parameterEdit(document, "gap", "100"),
+      `${name} would be 0 mm wide; a width is more than 0.`,
+    );
+    assert.equal(
+      parameterEdit(document, "gap", "31"),
+      `${name} would have corners of -1 mm; a radius is 0 or more.`,
+    );
+    // Formulas from before that say nothing, or no size, hold no other change up.
+    const old = applyAll(document, [
+      {
+        type: "update-object",
+        id: "star",
+        patch: { formulas: { width: "gap" } },
+      },
+      { type: "update-object", id: "circle", patch: { formulas: { x: "5" } } },
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { formulas: { width: "-5", height: "gap" } },
+      },
+    ]).document;
+    assert.equal(typeof parameterEdit(old, "gap", "30"), "object");
+    // Parameters of a file that go round in a loop are put right by one of them.
+    const loop = {
+      ...old,
+      parameters: { gap: { name: "gap", expression: "gap" } },
+    };
+    assert.match(String(parameterEdit(loop, "gap", "0")), /would be 0 mm high/);
+    assert.equal(typeof parameterEdit(loop, "gap", "7"), "object");
   });
 
   it("change nothing where a parameter stays as it is, or a missing one goes", () => {

@@ -57,6 +57,25 @@ export function canvasTakes(key: KeyPressed, focus: KeyFocus): boolean {
   return focus !== "held" || key.key === "Escape" || key.ctrlKey || key.metaKey;
 }
 
+/** The commands of the keys that show another drawing: a new one, one opened, or another tab. */
+const LEAVE: readonly string[] = [
+  "new",
+  "open",
+  "new-tab",
+  "close-tab",
+  "reopen-tab",
+  "next-tab",
+  "previous-tab",
+];
+
+/**
+ * Whether the command of a key shows another drawing, which no key does under a sheet:
+ * the sheet works on the drawing behind it, whose ids name other objects in the next.
+ */
+export function leavesDrawing(command: string | null): boolean {
+  return command !== null && LEAVE.includes(command);
+}
+
 /**
  * Whether Enter starts what it starts on the canvas, such as the points of the selected
  * shape: on any control with the focus, a click left it there or not, it presses that.

@@ -6,6 +6,7 @@
  * id was looked for from 1.
  */
 import type { Document, Id, Layer } from "./model.ts";
+import { goneIds } from "./named-ids.ts";
 import { Draft, type Operation } from "./operations.ts";
 
 /** A document that grows by operations, and the operations that it took. */
@@ -31,7 +32,9 @@ export function running(start: Document): Running {
   const draft = new Draft(start);
   const operations: Operation[] = [];
   const layers = () => draft.now.layers;
+  const gone = goneIds(start);
   const taken = (id: Id) =>
+    gone.has(id) ||
     Boolean(draft.now.objects[id] || draft.now.groups?.[id]) ||
     layers().some((layer) => layer.id === id);
   // The number to look on from for each kind of id: every one below it is taken, but

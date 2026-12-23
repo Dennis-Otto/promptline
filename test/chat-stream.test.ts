@@ -43,6 +43,9 @@ describe("the words of the agent as they stream", () => {
     // The blank lines before the first word and after the last close no block.
     assert.deepEqual(lastBlank("One\n\nTwo\n\n"), { start: 3, cut: 5 });
     assert.deepEqual(lastBlank("\n\nOne"), { start: 0, cut: 0 });
+    // Nor those within lines of code, once a line closes them.
+    assert.deepEqual(lastBlank("A\n\n```\nb\n\nc"), { start: 8, cut: 10 });
+    assert.deepEqual(lastBlank("A\n\n```\nb\n\nc\n```"), { start: 1, cut: 3 });
   });
 
   it("draws no empty paragraph for a message of spaces alone", () => {
@@ -96,6 +99,25 @@ describe("the words of the agent as they stream", () => {
     assert.equal(step.tail, "<p>words</p>");
   });
 
+  it("draws all of it anew where the last block turns out to start within lines of code", () => {
+    // The second line of three marks closes the code, whose blank line parted two blocks
+    // before; the blank line after it comes with the same piece.
+    const pieces = ["Lid\n```\n\n`", "``\n\n`", "``\n"];
+    const text = pieces.join("");
+    assert.equal(
+      streamed(pieces.slice(0, 1)).html,
+      "<p>Lid<br>```</p><p>`</p>",
+    );
+    assert.equal(markdownHtml(text), "<p>Lid</p><pre></pre><p>```</p>");
+    assert.equal(streamed(pieces).html, markdownHtml(text));
+    const step = grownStep(
+      { source: pieces[0] as string, cut: 9, blocks: 1 },
+      pieces.slice(0, 2).join(""),
+    );
+    assert.equal(step.whole, true);
+    assert.equal(step.kept, 0);
+  });
+
   it("shows what the whole message shows, in whatever pieces it comes", () => {
     const word = fc.constantFrom(
       "Lid",
@@ -139,6 +161,7 @@ describe("the words of the agent as they stream", () => {
           );
         },
       ),
+      { numRuns: 1000 },
     );
   });
 

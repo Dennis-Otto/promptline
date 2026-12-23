@@ -28,6 +28,7 @@ import {
   type PhoneOlder,
   type PhonePictures,
   type PhoneShortcut,
+  type PhoneSize,
   type PhoneState,
   pictureAddress,
   pictureSaveAddress,
@@ -69,8 +70,17 @@ import {
   thumbsHtml,
   tickedHere,
 } from "./guide.ts";
+import {
+  ANSWER_WITHIN,
+  AppLink,
+  type LinkState,
+  type LinkStream,
+  TAP_WITHIN,
+  tapWithin,
+} from "./link.ts";
 import { phoneLiveView } from "./live/index.ts";
 import { handoverCodeOf } from "./live/safari.ts";
+import { PNG_MOST, packedAs } from "./photo.ts";
 import {
   type Box,
   canvasPictureAt,
@@ -90,6 +100,7 @@ import {
   photoPlate,
   photosHtml,
   pickAt,
+  pickSizeText,
   picksSvg,
   picturesToLoad,
   plateFrame,
@@ -161,8 +172,6 @@ const BUILD =
     ?.content ?? "";
 /** Where the page keeps the newer build that it loaded already, so that it loads each once. */
 const BUILD_LOADED = "promptline-build-loaded";
-/** How long the page goes without the app before it says so, in ms: a short break, as the phone wakes, says nothing. */
-const AWAY_AFTER = 1500;
 
 let locale: Locale = navigator.language.toLowerCase().startsWith("de")
   ? "de"
@@ -270,7 +279,21 @@ function localize() {
   pairWrong.textContent = text("phone.pairWrong");
   pairExpired.textContent = text("phone.handoverExpired");
   showInstall();
+  showLink();
   liveView.localize();
+}
+
+/** What the dot in the bar says by its colour, for a screen reader too. */
+const LINK_KEYS = {
+  connecting: "phone.linkConnecting",
+  on: "phone.linkOn",
+  off: "phone.linkOff",
+} as const;
+function showLink() {
+  link.setAttribute(
+    "aria-label",
+    text(LINK_KEYS[link.dataset.state as LinkState]),
+  );
 }
 
 // The tabs: the chat, the canvas, or the X1's live video.
@@ -307,6 +330,10 @@ const olderWaiting = () => chat !== null && firstHeld() > chat.first;
 let writing = "";
 /** The rows of the chat as the page drew them last, each one element of #messages. */
 let drawnRows: readonly string[] = [];
+/** The message whose offered answer was sent: its buttons go at once, so that a second tap sends none. */
+let replied: PhoneEntry | null = null;
+/** The messages that take a while to Promptline, which the end of the chat shows until they are there. */
+let slow: readonly Draft[] = [];
 
 /**
  * Draws the rows of the chat: only those between the first and the last that changed,
@@ -341,6 +368,17 @@ function drawRows(rows: readonly string[]) {
 }
 
 /**
+ * Whether the chat is read at its end, where it stays as rows come, as their pictures
+ * load, and as the bars or the keyboard take room from it.
+ */
+let atEnd = true;
+/** Where the chat was scrolled to as it last moved. */
+let readAt = 0;
+function toChatEnd() {
+  messages.scrollTop = messages.scrollHeight;
+}
+
+/**
  * The words that the agent writes, a few more each moment: their row alone drawn
  * anew, ten times a second at most, the rest of the chat as it is. Each drawing lays
  * out the chat again, which a phone of a few years ago can't do for every word.
@@ -365,15 +403,13 @@ function drawWriting() {
     showChat();
     return;
   }
-  const atEnd =
-    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   const html = writingRowHtml(writing);
   row.outerHTML = html;
   const rows = [...drawnRows];
   rows[at] = html;
   drawnRows = rows;
   if (atEnd) {
-    messages.scrollTop = messages.scrollHeight;
+    toChatEnd();
   }
 }
 
@@ -386,8 +422,6 @@ function showChat() {
   if (!chat) {
     return;
   }
-  const atEnd =
-    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   const top = messages.getBoundingClientRect().top;
   const anchor = atEnd
     ? undefined
@@ -405,6 +439,10 @@ function showChat() {
         older: olderWaiting(),
         ...(extras?.turns ? { turns: extras.turns } : {}),
         writing,
+        sending: slow.map(({ prompt, files }) => ({
+          prompt,
+          files: files.map((file) => file.name),
+        })),
       },
       extras?.jobs,
       Date.now(),
@@ -413,7 +451,8 @@ function showChat() {
   if (marked && Date.now() < marked.until) {
     pictureInChat(marked.key)?.classList.add("found");
   }
-  replies.innerHTML = phoneRepliesHtml(chat);
+  replies.innerHTML =
+    replied && replied === chat.entries.at(-1) ? "" : phoneRepliesHtml(chat);
   // The rows of the tools pulse only while the agent works.
   messages.toggleAttribute("data-working", chat.working);
   working.hidden = !chat.working;
@@ -422,7 +461,7 @@ function showChat() {
     ? messages.querySelector(`:scope > [data-entry="${anchor.dataset.entry}"]`)
     : null;
   if (atEnd) {
-    messages.scrollTop = messages.scrollHeight;
+    toChatEnd();
   } else if (again) {
     messages.scrollTop += again.getBoundingClientRect().top - place;
   }
@@ -441,8 +480,6 @@ function takeChat(next: PhoneChat) {
       // The phone has the entries from where the patch starts, as the app sent them:
       // those from there on change; at the end of the chat, it keeps as many as the
       // app sends, the oldest of them to load again as older ones.
-      const atEnd =
-        messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
       let entries = [
         ...chat.entries.slice(0, Math.max(0, next.start - chat.start)),
         ...next.entries,
@@ -457,10 +494,10 @@ function takeChat(next: PhoneChat) {
     }
     return;
   }
-  const atEnd =
-    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   if (chat?.chat !== next.chat) {
     older = [];
+    // Another chat opens at its newest message.
+    atEnd = true;
   } else if (older.length > 0 || !atEnd) {
     const held = [...older, ...chat.entries];
     const from = firstHeld();
@@ -519,6 +556,19 @@ function showToEnd() {
 messages.addEventListener(
   "scroll",
   () => {
+    // Hidden behind another tab, the chat keeps the place that it had.
+    if (messages.clientHeight === 0) {
+      return;
+    }
+    // Only a move up leaves the end: where the chat grows or its room shrinks, it lies
+    // further down all the same, and this may hear of a move from before.
+    const { scrollTop, scrollHeight, clientHeight } = messages;
+    if (scrollHeight - scrollTop - clientHeight < 80) {
+      atEnd = true;
+    } else if (scrollTop < readAt) {
+      atEnd = false;
+    }
+    readAt = scrollTop;
     showToEnd();
     if (messages.scrollTop < messages.clientHeight / 2) {
       void loadOlder();
@@ -526,6 +576,16 @@ messages.addEventListener(
   },
   { passive: true },
 );
+// Its room changes, as the keyboard opens, a bar comes or the phone turns, or a picture
+// loads: read at its end, the chat stays there.
+function keepAtEnd() {
+  if (atEnd && messages.clientHeight > 0) {
+    toChatEnd();
+  }
+  showToEnd();
+}
+new ResizeObserver(keepAtEnd).observe(messages);
+messages.addEventListener("load", keepAtEnd, true);
 toEndRow.addEventListener("click", () => {
   messages.scrollTo({
     top: messages.scrollHeight,
@@ -587,6 +647,11 @@ function showCanvas() {
   }
   drawn = { canvas, locale, look: looking ? lookVersion : null };
   drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : waitingPictures(canvasSvg(canvas))}<g class="picks"></g>`;
+  if (looking) {
+    lookButton.setAttribute("aria-busy", "true");
+  } else {
+    lookButton.removeAttribute("aria-busy");
+  }
   showPlateNames(looking ? null : canvas);
   placeCanvas();
   showPicks();
@@ -603,7 +668,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
  */
 function takeCanvasChange(change: PhoneCanvasChange) {
   if (!canvas || canvas.version !== change.base) {
-    connect();
+    appLink.listen();
     return;
   }
   const before = canvasLines ?? canvas.svg.split("\n");
@@ -793,7 +858,50 @@ function showPicks() {
   }
   ask.hidden = picked.length === 0;
   ask.textContent = text("phone.ask", { count: picked.length });
+  void showPickSize();
   showPhotos();
+}
+
+/**
+ * The size of what is pointed at, over the button that goes on to the chat, as the
+ * window says it of its selection: the app measures it, of the drawing as it is now.
+ */
+const pickSize = $<HTMLElement>(".pick-size");
+/** The objects measured last with the version of their canvas, "" for none, and the ask on its way. */
+let measured = "";
+let measuring: AbortController | null = null;
+async function showPickSize() {
+  const now =
+    picked.length > 0 ? `${canvas?.version} ${picked.join("\n")}` : "";
+  if (now === measured) {
+    return;
+  }
+  measured = now;
+  measuring?.abort();
+  measuring = null;
+  if (!now) {
+    pickSize.hidden = true;
+    return;
+  }
+  const asked = new AbortController();
+  measuring = asked;
+  let size: PhoneSize | null = null;
+  try {
+    const answer = await fetch(
+      `/api/size?${new URLSearchParams(picked.map((id) => ["id", id]))}`,
+      { signal: asked.signal },
+    );
+    size = answer.ok ? ((await answer.json()) as PhoneSize) : null;
+  } catch {
+    // Without the app, no size: the next look at what is pointed at asks again.
+    if (measuring === asked) {
+      measured = "";
+    }
+  }
+  if (measuring === asked) {
+    pickSize.hidden = size === null;
+    pickSize.textContent = size ? pickSizeText(size, text) : "";
+  }
 }
 
 /** The chips of the next message: the objects pointed at, then the photos. */
@@ -1010,6 +1118,35 @@ function take(part: Partial<PhoneState>) {
   }
 }
 
+const lookButton = $<HTMLButtonElement>('[data-act="look"]');
+/** The canvas as the drawing looks lasered, whose picture the window draws, or plain. */
+function setLooking(on: boolean) {
+  looking = on;
+  lookVersion += 1;
+  lookButton.setAttribute("aria-pressed", String(on));
+  showCanvas();
+}
+// Its button pulses until the picture is there; where none comes, the drawing shows again.
+drawing.addEventListener(
+  "load",
+  (event) => {
+    if ((event.target as Element).matches(".look")) {
+      lookButton.removeAttribute("aria-busy");
+    }
+  },
+  true,
+);
+drawing.addEventListener(
+  "error",
+  (event) => {
+    if ((event.target as Element).matches(".look")) {
+      setLooking(false);
+      toast(text("phone.lookFailed"));
+    }
+  },
+  true,
+);
+
 /** The window draws the look anew a moment after the drawing stops changing. */
 function lookSoon() {
   window.clearTimeout(lookTimer);
@@ -1046,6 +1183,7 @@ const library = $<HTMLDialogElement>("#library");
 const libraryButton = $<HTMLButtonElement>("#composer .library");
 const shortcutList = $<HTMLUListElement>("#library .shortcuts");
 const shortcutFields = $<HTMLElement>("#library .shortcut-fields");
+const libraryRun = $<HTMLButtonElement>("#library .library-run");
 let shortcut: PhoneShortcut | null = null;
 function showLibrary() {
   const shortcuts = extras?.shortcuts ?? [];
@@ -1074,15 +1212,24 @@ function runShortcut(chosen: PhoneShortcut) {
       (field) => [field.dataset.field, field.value],
     ),
   );
-  library.close();
+  // What was typed stays in the sheet until Promptline took it.
+  const typed = chosen.fields.length > 0;
+  libraryRun.disabled = typed;
+  if (!typed) {
+    library.close();
+  }
   void act({
     type: "run",
     kind: chosen.kind,
     shortcut: chosen.id,
     values,
   }).then((acted) => {
+    libraryRun.disabled = false;
     if (!acted.ok) {
       return;
+    }
+    if (shortcut === chosen) {
+      library.close();
     }
     // A recipe goes on in the chat, a template lies on the canvas.
     if (chosen.kind === "template") {
@@ -1195,7 +1342,11 @@ async function act(
   action: PhoneAction,
   failed: MessageKey | null = null,
 ): Promise<Acted> {
-  const acted: Acted = await post("/api/act", action)
+  const acted: Acted = await post(
+    "/api/act",
+    action,
+    AbortSignal.timeout(tapWithin(action.type)),
+  )
     .then((answer) => {
       if (!answer.ok) {
         throw new Error(`${answer.status}`);
@@ -1213,7 +1364,9 @@ async function act(
 }
 /** Asks the app for a step that needs no answer, such as Undo; a line says where it can't be reached. */
 async function step(path: string) {
-  await post(path).catch(() => toast(text("phone.failed")));
+  await post(path, null, AbortSignal.timeout(TAP_WITHIN)).catch(() =>
+    toast(text("phone.failed")),
+  );
 }
 /**
  * Takes back the steps of an answer as one step, as in the window: where steps came
@@ -1307,6 +1460,7 @@ function showPaired(paired: boolean) {
   pairSection.hidden = paired;
   if (paired) {
     pairExpired.hidden = true;
+    pairWrong.hidden = true;
   }
   showInstall();
 }
@@ -1340,11 +1494,16 @@ $<HTMLButtonElement>(".install-close").addEventListener("click", () => {
 // dot in its title until it is again. The push of Home Assistant tells a phone whose
 // page is closed or behind another app, as the app on the computer sends it.
 let audio: AudioContext | null = null;
-document.addEventListener("pointerdown", () => {
-  // A browser lets a page sound only after a tap.
-  audio ??= new AudioContext();
-  void audio.resume();
-});
+// A browser lets a page sound only after a tap: of a finger, its end counts, of a mouse
+// or a key, its start. A call or the sleep of the phone ends the sound until the next one.
+for (const name of ["pointerup", "pointerdown", "keydown"] as const) {
+  document.addEventListener(name, () => {
+    audio ??= new AudioContext();
+    if (audio.state !== "running") {
+      void audio.resume().catch(() => undefined);
+    }
+  });
+}
 function showBell() {
   bell.setAttribute(
     "aria-pressed",
@@ -1396,15 +1555,11 @@ function seen() {
   );
 }
 // The network back, as after the phone changed it: the page listens anew at once.
-window.addEventListener("online", () => connect());
+window.addEventListener("online", () => appLink.listen());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     document.title = TITLE;
-    // Back in front, as after Promptline was started on the computer or the phone
-    // slept: at once, not only at the next try.
-    if (link.dataset.state !== "on" || Date.now() - heard > QUIET) {
-      connect();
-    }
+    appLink.front();
   }
   seen();
 });
@@ -1457,112 +1612,46 @@ function loadNewer() {
     .finally(() => location.reload());
 }
 
-/** The stream of the app, the next try where it broke off, and the note that waits. */
-let events: EventSource | null = null;
-let again: ReturnType<typeof setTimeout> | undefined;
-let awayAfter: ReturnType<typeof setTimeout> | undefined;
-
 /**
- * Whether the page hears the app, as the dot in the bar shows; and whether the app
- * answers at all, as it does to a phone that isn't paired. After a moment without an
- * answer the page says that Promptline on the computer can't be reached, as while it
- * is closed or the computer is off; it tries again by itself.
+ * The address of the events, with the version of the canvas that the phone has, which
+ * the app sends not again where it is the same.
  */
-function reached(on: boolean, answers = on) {
-  link.dataset.state = on ? "on" : "off";
-  if (answers) {
-    clearTimeout(awayAfter);
-    awayAfter = undefined;
-    away.hidden = true;
-  } else if (away.hidden && awayAfter === undefined) {
-    awayAfter = setTimeout(() => {
-      awayAfter = undefined;
-      away.hidden = false;
-    }, AWAY_AFTER);
-  }
-}
-
-/**
- * When the page last heard the app, a part or its heartbeat (every 25 s): a stream that
- * heard nothing for QUIET, as of a phone that slept or changed its network, listens
- * anew at once as the page comes to the front, not only once the browser notices.
- */
-let heard = 0;
-const QUIET = 40_000;
-/** The tries in a row that failed, after which the browser tries no more by itself, which saves the battery. */
-let failed = 0;
-const TRIES = 5;
-const TRY_LATER = 15_000;
-/** As soon as the browser would try again, by the retry that the app gives it. */
-const RETRY_AFTER = 1000;
-
-/**
- * Listens to the app; a phone that isn't paired is asked to scan the QR code or type
- * the code. The canvas that the page has goes along by its version: the app sends it
- * not again where it is the same.
- */
-/** The address of the events, with the version of the canvas that the phone has. */
 const eventsAddress = () =>
   canvas?.version === undefined
     ? "/api/events"
     : `/api/events?canvas=${canvas.version}`;
-function connect() {
-  clearTimeout(again);
-  events?.close();
-  const source = new EventSource(eventsAddress());
-  events = source;
-  source.addEventListener("open", () => {
-    heard = Date.now();
-    failed = 0;
-    reached(true);
-    showPaired(true);
-    seen();
-  });
-  source.addEventListener("beat", () => {
-    heard = Date.now();
-  });
-  source.addEventListener("message", (event) => {
-    heard = Date.now();
-    take(JSON.parse((event as MessageEvent<string>).data));
-  });
-  source.addEventListener("error", () => {
-    reached(false);
-    failed += 1;
-    if (source.readyState !== EventSource.CLOSED && failed >= TRIES) {
-      // The app is away, as the computer sleeps: the page tries again now and then,
-      // and at once as it comes to the front or the network comes back.
-      source.close();
-      again = setTimeout(connect, TRY_LATER);
-    } else if (
-      source.readyState !== EventSource.CLOSED &&
-      !source.url.endsWith(eventsAddress())
-    ) {
-      // The browser would try again by the address it had, with the canvas of then:
-      // the page tries by the one of now, so that a canvas it has comes not again.
-      source.close();
-      again = setTimeout(connect, RETRY_AFTER);
-    } else if (source.readyState === EventSource.CLOSED) {
-      // The server said no: is the phone still paired?
-      void fetch("/api/hello").then(
-        (answer) => {
-          if (answer.status === 401) {
-            reached(false, true);
-            showPaired(false);
-          } else {
-            again = setTimeout(connect, 3000);
-          }
-        },
-        () => {
-          again = setTimeout(connect, 3000);
-        },
-      );
-    }
-  });
-}
-$<HTMLButtonElement>(".away-retry").addEventListener("click", () => {
-  link.dataset.state = "connecting";
-  connect();
+/** Listens to the app; a phone that isn't paired is asked to scan the QR code or type the code. */
+const appLink = new AppLink({
+  address: eventsAddress,
+  open(address): LinkStream {
+    const source = new EventSource(address);
+    source.addEventListener("open", seen);
+    source.addEventListener("message", (event) =>
+      take(JSON.parse((event as MessageEvent<string>).data)),
+    );
+    return source;
+  },
+  hello: async () =>
+    (await fetch("/api/hello", { signal: AbortSignal.timeout(ANSWER_WITHIN) }))
+      .status,
+  show(state) {
+    link.dataset.state = state;
+    showLink();
+  },
+  away(on) {
+    away.hidden = !on;
+  },
+  paired: showPaired,
+  front: () => !document.hidden,
+  now: () => Date.now(),
+  later(run, ms) {
+    const timer = window.setTimeout(run, ms);
+    return () => window.clearTimeout(timer);
+  },
 });
+$<HTMLButtonElement>(".away-retry").addEventListener("click", () =>
+  appLink.again(),
+);
 
 async function pair() {
   // A link that the app on the home screen of an iPhone opened in Safari: it pairs this
@@ -1580,13 +1669,23 @@ async function pair() {
   const code = pairCodeOf(location.hash);
   if (code) {
     history.replaceState(null, "", "/");
-    await fetch("/api/pair", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code }),
-    }).catch(() => undefined);
+    await pairBy(code);
   }
-  connect();
+  appLink.listen();
+}
+/** Pairs the phone by a code; where that fails, a line under the field says why. */
+async function pairBy(code: string): Promise<boolean> {
+  // What the try before said is no word about this one.
+  pairWrong.hidden = true;
+  const answer = await post(
+    "/api/pair",
+    { code },
+    AbortSignal.timeout(TAP_WITHIN),
+  ).catch(() => null);
+  const paired = answer?.ok === true;
+  pairWrong.textContent = text(answer ? "phone.pairWrong" : "phone.failed");
+  pairWrong.hidden = paired;
+  return paired;
 }
 
 async function post(
@@ -1608,28 +1707,26 @@ pairForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const code = typedCode(pairInput.value);
   if (!code) {
+    pairWrong.textContent = text("phone.pairWrong");
     pairWrong.hidden = false;
     return;
   }
-  void post("/api/pair", { code }).then(
-    (answer) => {
-      pairWrong.hidden = answer.ok;
-      if (answer.ok) {
-        pairInput.value = "";
-        connect();
-      }
-    },
-    () => {
-      pairWrong.hidden = false;
-    },
-  );
+  void pairBy(code).then((paired) => {
+    if (paired) {
+      pairInput.value = "";
+      appLink.listen();
+    }
+  });
 });
 
 // An answer that the agent offered goes as a message, as if it were typed.
 replies.addEventListener("click", (event) => {
   const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
   if (reply?.textContent) {
-    void send({ prompt: reply.textContent, files: [], objects: [] });
+    const prompt = reply.textContent;
+    replied = chat?.entries.at(-1) ?? null;
+    replies.innerHTML = "";
+    void send({ prompt, files: [], objects: [] });
   }
 });
 
@@ -1694,6 +1791,20 @@ function showViewed() {
   viewerStyle.disabled = false;
   viewerStyle.textContent = text("chat.styleReferenceSet");
 }
+// A link of an answer opens once the user has seen where it leads, as in the window.
+messages.addEventListener("click", (event) => {
+  const link = (event.target as Element).closest<HTMLAnchorElement>(
+    "a.web-link",
+  );
+  if (
+    link &&
+    !confirm(
+      `${text("chat.link.ask", { site: link.hostname })}\n\n${link.href}`,
+    )
+  ) {
+    event.preventDefault();
+  }
+});
 messages.addEventListener("click", (event) => {
   const tile = (event.target as Element).closest<HTMLElement>("[data-picture]");
   if (!tile?.dataset.picture) {
@@ -1840,6 +1951,7 @@ viewerFind.addEventListener("click", async () => {
   viewer.close();
   mediaSheet.close();
   $<HTMLButtonElement>('[data-tab="chat"]').click();
+  atEnd = false;
   tile.scrollIntoView({
     block: "center",
     behavior: toEndBehavior(
@@ -1878,7 +1990,9 @@ function clockJobs() {
         ".picture-job .job-time",
       )) {
         const row = time.closest<HTMLElement>(".picture-job");
-        time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
+        time.textContent = jobTime(
+          Math.max(0, Date.now() - Number(row?.dataset.started)),
+        );
       }
     }, 1000);
   } else if (!running && jobClock !== undefined) {
@@ -2029,6 +2143,7 @@ viewerRegion.addEventListener("click", async () => {
   try {
     await image.decode();
   } catch {
+    toast(text("phone.failed"));
     return;
   }
   regionKey = key;
@@ -2095,12 +2210,16 @@ regionForm.addEventListener("submit", async (event) => {
     return;
   }
   try {
-    const answer = await post("/api/act", {
-      type: "region-edit",
-      key: regionKey,
-      mask: base64Of(mask),
-      prompt: field.value,
-    });
+    const answer = await post(
+      "/api/act",
+      {
+        type: "region-edit",
+        key: regionKey,
+        mask: base64Of(mask),
+        prompt: field.value,
+      },
+      AbortSignal.timeout(tapWithin("region-edit")),
+    );
     const acted = (await answer.json()) as PhoneActed;
     if (acted.ok) {
       closeRegion();
@@ -2313,7 +2432,13 @@ async function keepAwake() {
     return;
   }
   try {
-    awake = await navigator.wakeLock.request("screen");
+    const lock = await navigator.wakeLock.request("screen");
+    if (guideSheet.open) {
+      awake = lock;
+    } else {
+      // The guide closed while the browser made up its mind.
+      void lock.release();
+    }
   } catch {
     // The browser keeps the screen on for no page now, such as with the battery low.
     awake = null;
@@ -2340,6 +2465,8 @@ function showGuide() {
     steps,
     text,
   );
+  // A step without a picture shows none, not that of the step before.
+  guideStage.hidden = !name;
   if (name && guidePicture.dataset.name !== `${key}/${name}`) {
     zoomGuide.reset();
     guidePicture.src = guidePictureAddress(key, name);
@@ -2380,7 +2507,9 @@ function guideMoved(progress: GuideProgress) {
   }
   if (progress.at !== guide.progress.at) {
     guide.picture = 0;
+    // Its words from their start, which scroll by themselves on a low screen.
     $<HTMLElement>(".guide-body").scrollTop = 0;
+    guideWords.scrollTop = 0;
   }
   guide.progress = progress;
   try {
@@ -2405,11 +2534,12 @@ async function openGuide(key: string) {
   try {
     const answer = await fetch(guideAddress(key));
     if (!answer.ok) {
-      throw new Error(`${answer.status}`);
+      toast(text("guide.gone"));
+      return;
     }
     shown = (await answer.json()) as PhoneGuide;
   } catch {
-    toast(text("guide.gone"));
+    toast(text("phone.failed"));
     return;
   }
   let kept: string | null = null;
@@ -2558,6 +2688,8 @@ const messageId = () =>
 let sending = 0;
 /** How long a message with its photos may take to Promptline, in ms. */
 const SEND_WITHIN = 60_000;
+/** How long one takes before the chat shows that it is on its way, in ms. */
+const SHOWN_AFTER = 500;
 /**
  * Sends a message. One that didn't go, as Promptline answered with a no or not at all,
  * comes back into the field with its photos and its objects, and a line says why. Sent
@@ -2568,18 +2700,33 @@ async function send(draft: Draft) {
   const id = unsent && sameDraft(unsent.draft, draft) ? unsent.id : messageId();
   unsentLine.hidden = true;
   sending += 1;
+  // One that takes a while, as large photos in a poor Wi-Fi do, shows that it is on its way.
+  const soon = window.setTimeout(() => {
+    slow = [...slow, draft];
+    showChat();
+  }, SHOWN_AFTER);
   const answer = await post(
     "/api/chat",
     { ...draft, id },
     AbortSignal.timeout(SEND_WITHIN),
   ).catch(() => null);
   sending -= 1;
+  window.clearTimeout(soon);
+  if (slow.includes(draft)) {
+    slow = slow.filter((each) => each !== draft);
+    showChat();
+  }
   if (answer?.ok) {
     unsent = null;
     loadNewer();
     return;
   }
   unsent = { id, draft };
+  if (replied) {
+    // The answers offered come back with it.
+    replied = null;
+    showChat();
+  }
   setDraft(returnedDraft(draft, draftNow()));
   unsentLine.textContent = text(unsentKey(answer?.status ?? null));
   unsentLine.hidden = false;
@@ -2629,7 +2776,13 @@ input.addEventListener("input", growInput);
 input.addEventListener("blur", loadNewer);
 stopButton.addEventListener("click", () => void step("/api/stop"));
 
-/** A photo of the phone, shrunk to at most 2048 pixels, as JPEG. */
+/** The picture of a canvas packed as a file; null where the browser can't. */
+const packed = (paper: HTMLCanvasElement, type: string) =>
+  new Promise<Blob | null>((done) => paper.toBlob(done, type, 0.85));
+/**
+ * A photo of the phone, shrunk to at most 2048 pixels, as JPEG; a picture that is clear
+ * somewhere, such as a logo, as PNG, so that it stays clear there and not black.
+ */
 async function shrink(file: File): Promise<{ name: string; data: string }> {
   // Decoded, packed and turned to text by the browser beside the page, which stays
   // free to scroll and type meanwhile.
@@ -2638,18 +2791,36 @@ async function shrink(file: File): Promise<{ name: string; data: string }> {
   const paper = document.createElement("canvas");
   paper.width = size.width;
   paper.height = size.height;
-  paper.getContext("2d")?.drawImage(bitmap, 0, 0, size.width, size.height);
+  const pen = paper.getContext("2d") as CanvasRenderingContext2D;
+  pen.drawImage(bitmap, 0, 0, size.width, size.height);
   bitmap.close();
-  const packed = await new Promise<Blob | null>((done) =>
-    paper.toBlob(done, "image/jpeg", 0.85),
-  );
-  const url = await new Promise<string>((done) => {
+  let type = packedAs(file.type, () => ({
+    ...size,
+    rgba: new Uint8Array(
+      pen.getImageData(0, 0, size.width, size.height).data.buffer,
+    ),
+  }));
+  let picture = await packed(paper, type);
+  if (type === "image/png" && (picture?.size ?? PNG_MOST) >= PNG_MOST) {
+    // Too large to send clear: on white paper instead.
+    pen.globalCompositeOperation = "destination-over";
+    pen.fillStyle = "#ffffff";
+    pen.fillRect(0, 0, size.width, size.height);
+    type = "image/jpeg";
+    picture = await packed(paper, type);
+  }
+  if (!picture) {
+    throw new Error("The browser packed no picture.");
+  }
+  const file64 = picture;
+  const url = await new Promise<string>((done, failed) => {
     const reader = new FileReader();
     reader.onload = () => done(reader.result as string);
-    reader.readAsDataURL(packed ?? new Blob());
+    reader.onerror = () => failed(reader.error);
+    reader.readAsDataURL(file64);
   });
   return {
-    name: `${file.name.replace(/\.[^.]*$/, "") || "photo"}.jpg`,
+    name: `${file.name.replace(/\.[^.]*$/, "") || "photo"}.${type === "image/png" ? "png" : "jpg"}`,
     data: url.slice(url.indexOf(",") + 1),
   };
 }
@@ -2715,6 +2886,9 @@ photoList.addEventListener("click", (event) => {
 // does, with the part of the artboard that it lies over.
 const sketchSheet = $<HTMLDialogElement>("#sketch");
 const sketchForm = $<HTMLFormElement>("#sketch-form");
+const sketchOpen = $<HTMLButtonElement>(".sketch-open");
+/** What the pad shows behind the strokes, as its list names it. */
+let sketchShown = "";
 let sketchPad: SketchPad | null = null;
 /** A plate of the drawing as the phone shows it, drawn as large as the pad; null where it can't be. */
 async function drawingPicture(
@@ -2924,6 +3098,19 @@ async function sketchGround(value: string): Promise<PadGround | null> {
  * list offers each plate, the photo of the bed, and the newest pictures of the chat.
  */
 async function openSketch(start?: { key: string; still: SketchStill | null }) {
+  // What the pad shows loads first, which takes a while in a poor Wi-Fi: another tap
+  // meanwhile opens no second pad over the first, on which the user may draw already.
+  if (sketchOpen.disabled) {
+    return;
+  }
+  sketchOpen.disabled = true;
+  try {
+    await fillSketch(start);
+  } finally {
+    sketchOpen.disabled = false;
+  }
+}
+async function fillSketch(start?: { key: string; still: SketchStill | null }) {
   sketchStill = start?.still ?? null;
   // The plate that the canvas shows in its middle, of a drawing of several, which the
   // user may change in the sheet.
@@ -2958,10 +3145,12 @@ async function openSketch(start?: { key: string; still: SketchStill | null }) {
       group: text("sketch.pictures"),
     })),
   ];
+  sketchShown =
+    ground.picture && "key" in ground.picture ? place : String(plate);
   sketchForm.innerHTML = sketchSheetHtml(text, {
     drawing: ground.background !== null,
     places,
-    place: ground.picture && "key" in ground.picture ? place : String(plate),
+    place: sketchShown,
     ...(ground.label ? { ground: ground.label } : {}),
   });
   const add = sketchForm.querySelector(
@@ -2976,7 +3165,7 @@ async function openSketch(start?: { key: string; still: SketchStill | null }) {
   });
   sketchSheet.showModal();
 }
-$<HTMLButtonElement>(".sketch-open").addEventListener("click", () => {
+sketchOpen.addEventListener("click", () => {
   if (roomForFile()) {
     void openSketch();
   }
@@ -3004,9 +3193,18 @@ sketchForm.addEventListener("change", async (event) => {
     return;
   }
   const pad = sketchPad;
-  const ground = await sketchGround(select.value);
-  if (ground && pad === sketchPad) {
+  const place = select.value;
+  const ground = await sketchGround(place);
+  // The last one chosen shows, whichever loads first.
+  if (pad !== sketchPad || select.value !== place) {
+    return;
+  }
+  if (ground) {
+    sketchShown = place;
     pad.setGround(ground);
+  } else {
+    select.value = sketchShown;
+    toast(text("phone.failed"));
   }
 });
 /**
@@ -3027,8 +3225,10 @@ sketchForm.addEventListener("click", (event) => {
 // Add to Chat: the sketch waits as a chip for the message, which the user writes.
 sketchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const made = await sketchPad?.picture();
-  if (!made) {
+  const pad = sketchPad;
+  const made = await pad?.picture();
+  // Once, however often it was tapped while the picture was made.
+  if (!made || pad !== sketchPad) {
     return;
   }
   closeSketch();
@@ -3127,16 +3327,17 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
     if (act === "fit") {
       fitCanvas();
     } else if (act === "look") {
-      looking = !looking;
-      lookVersion += 1;
-      button.setAttribute("aria-pressed", String(looking));
-      showCanvas();
+      setLooking(!looking);
     } else if (act === "bed-photo") {
       // The X1 takes its photo with the far camera; the canvas shows it once it is there.
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
       toast(text("phone.bedPhotoTaking"));
-      void post("/api/act", { type: "bed-photo" })
+      void post(
+        "/api/act",
+        { type: "bed-photo" },
+        AbortSignal.timeout(tapWithin("bed-photo")),
+      )
         .then((answer) => answer.json() as Promise<PhoneActed>)
         .then(
           (acted) =>

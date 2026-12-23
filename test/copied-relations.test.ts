@@ -12,6 +12,7 @@ import {
   duplicateEdit,
   freeName,
   layerCopyEdit,
+  pasteEdit,
 } from "../src/shared/document/copies.ts";
 import {
   dimensionEdit,
@@ -194,6 +195,86 @@ describe("the relations of copies", () => {
     const kept = committed(document, still.operations);
     assert.equal(kept.objects[still.ids[0] as Id]?.centres?.id, "plaque");
     assert.equal(kept.objects[still.ids[1] as Id]?.follows?.id, "plaque");
+  });
+
+  it("hold to nothing of another drawing that they are pasted into, whatever its ids", () => {
+    const words: TextObject = {
+      id: "words",
+      kind: "text",
+      name: "words",
+      transform: [1, 0, 0, 1, 30, 30],
+      style: DEFAULT_STYLE,
+      process: null,
+      text: "RING",
+      fontFamily: "Boxes",
+      fontSize: 10,
+      arcFrom: { id: "plaque", offset: 2 },
+    };
+    const from = applyAll(plaque(), [
+      { type: "add-object", layer: "layer-1", index: 3, object: words },
+    ]).document;
+    const copied = copyOf(from, ["label", "slot", "words"]);
+    // The other drawing has a plaque of its own, elsewhere.
+    const other = drawing(rect("plaque", 300, 200, 90, 90));
+    for (const offset of [0, 5]) {
+      const made = pasteEdit(other, copied, offset, true);
+      assert.ok(made);
+      const after = committed(other, made.edit.operations);
+      const [label, slot, text] = made.ids as [Id, Id, Id];
+      assert.deepEqual(middle(after, label), [50 + offset, 35 + offset]);
+      assert.deepEqual(middle(after, slot), [50 + offset, 20 + offset]);
+      assert.equal(after.objects[label]?.centres, undefined);
+      assert.equal(after.objects[slot]?.follows, undefined);
+      assert.equal((after.objects[text] as TextObject).arcFrom, undefined);
+    }
+    // In its own drawing, a text goes on taking the radius of the original.
+    const here = pasteEdit(from, copied, 5);
+    assert.ok(here);
+    const kept = applyAll(from, here.edit.operations).document;
+    assert.equal(
+      (kept.objects[here.ids[2] as Id] as TextObject).arcFrom?.id,
+      "plaque",
+    );
+  });
+
+  it("come as a group into another drawing where all of it was copied", () => {
+    const grouped = applyAll(plaque(), [
+      { type: "add-group", group: { id: "sign", name: "Sign 1" } },
+      ...PLAQUE.map(
+        (id): Operation => ({
+          type: "update-object",
+          id,
+          patch: { group: "sign" },
+        }),
+      ),
+    ]).document;
+    const pasted = (ids: Id[], into: Document) => {
+      const made = pasteEdit(into, copyOf(grouped, ids), 0, true);
+      assert.ok(made);
+      const after = committed(into, made.edit.operations);
+      return {
+        groups: made.ids.map((id) => after.objects[id]?.group),
+        names: Object.values(after.groups ?? {}).map((group) => group.name),
+      };
+    };
+    const empty = drawing();
+    assert.deepEqual(pasted(PLAQUE, empty), {
+      groups: ["group-1", "group-1", "group-1"],
+      names: ["Sign 1"],
+    });
+    // Some of a group come loose, though the other drawing has a group of its id as large.
+    const alike = applyAll(
+      drawing(rect("a", 0, 0, 1, 1), rect("b", 0, 0, 1, 1)),
+      [
+        { type: "add-group", group: { id: "sign", name: "Other" } },
+        { type: "update-object", id: "a", patch: { group: "sign" } },
+        { type: "update-object", id: "b", patch: { group: "sign" } },
+      ],
+    ).document;
+    assert.deepEqual(pasted(["plaque", "label"], alike), {
+      groups: [undefined, undefined],
+      names: ["Other"],
+    });
   });
 
   it("leave the formulas of a place, which would put a duplicate back", () => {
@@ -688,8 +769,9 @@ describe("the new ids of a step", () => {
     });
     const ids = Array.from({ length: 5000 }, () => counted.next("path"));
     assert.equal(ids.at(-1), "path-5003");
-    // Once for each number, those of the two objects among them; the group is no object.
-    assert.equal(looked, 5003);
+    // Once for each number, those of the two objects among them, the group no object, and
+    // once at the start for each of the two, for what it names.
+    assert.equal(looked, 5005);
   });
 
   it("gives the copies of a paste onto a locked or missing layer the top open one", () => {

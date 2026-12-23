@@ -69,7 +69,7 @@ export function slotsSheetHtml(
       text("slots.fitKeep"),
     ) +
     `</div><p class="hint">${escapeHtml(text("slots.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-slots="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("slots.make"))}</button></div>`
   );

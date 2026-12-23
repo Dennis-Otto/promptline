@@ -318,6 +318,34 @@ describe("pictures made another size off the page", () => {
     await settle();
   });
 
+  it("gives nothing where no worker starts, and goes on where a picture can't move to it", async () => {
+    let starts = 0;
+    const none = resizeRunner(() => {
+      starts += 1;
+      throw new Error("no workers");
+    });
+    assert.equal(await none.decode("data:image/png;base64,AAAA", 1, 1), null);
+    assert.equal(await none.encode(pixels(1, 1)), null);
+    await assert.rejects(none.resize(pixels(1, 1), 2, 2, false));
+    assert.equal(starts, 3);
+    const { resizer, workers, timers } = harness();
+    const first = resizer.encode(pixels(1, 1));
+    const worker = workers[0] as FakeWorker;
+    const post = worker.postMessage.bind(worker);
+    worker.postMessage = () => {
+      throw new Error("the pixels moved elsewhere");
+    };
+    assert.equal(await resizer.encode(pixels(1, 1)), null);
+    // The picture before it still comes, and the worker ends a while after.
+    assert.equal(timers.length, 0);
+    worker.postMessage = post;
+    const encoded = { bytes: new Uint8Array([9]), type: "image/png" as const };
+    worker.reply({ id: 1, encoded });
+    assert.equal(await first, encoded);
+    assert.equal(timers.length, 1);
+    assert.equal(worker.ended, 0);
+  });
+
   it("waits half a minute by default", () => {
     assert.equal(RESIZE_IDLE, 30_000);
     const worker = new FakeWorker();

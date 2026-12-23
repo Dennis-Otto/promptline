@@ -45,7 +45,7 @@ function markText(constraint: SideConstraint, locale: Locale): string {
     case "distance":
       return `⟷ ${point} ${number(constraint.length as number)} mm`;
     case "symmetric":
-      return `⇋ ${point} S${(constraint.axis ?? 0) + 1}`;
+      return `⇋ ${point} S${(constraint.axis as number) + 1}`;
     case "tangent":
       return "⌒";
     case "horizontal":

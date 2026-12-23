@@ -135,9 +135,10 @@ export function parsePath(d: string): Draft[] | null {
     }
     const values: number[] = [];
     for (let at = index; at < index + count; at += 1) {
-      // A letter among the numbers isn't one, nor the rest of a flag that isn't.
+      // A letter among the numbers isn't one, nor the rest of a flag that isn't, nor one
+      // too large to be a place, as 1e400, which no path data could be written of again.
       const value = numbers[at] as number;
-      if ((kinds[at] as number) > EXPONENT || Number.isNaN(value)) {
+      if ((kinds[at] as number) > EXPONENT || !Number.isFinite(value)) {
         return null;
       }
       values.push(value);

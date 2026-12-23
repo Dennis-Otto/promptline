@@ -73,7 +73,12 @@ import {
   sizedSvg,
   svgUrl,
 } from "./controls.ts";
-import { Gestures, wheelGesture } from "./gestures.ts";
+import {
+  type Gesture,
+  Gestures,
+  keyGesture,
+  wheelGesture,
+} from "./gestures.ts";
 import { type PartMesh, partMesh, placedMatrix, worldBounds } from "./mesh.ts";
 import { type MeshShape, type MeshWorker, mesher } from "./mesher.ts";
 import { apartOffsets, flyInApart, poseMatrices } from "./motion.ts";
@@ -82,6 +87,7 @@ import {
   eyeOf,
   FOV,
   fitOrbit,
+  type ModelViewName,
   type Orbit,
   panned,
   turned,
@@ -532,8 +538,8 @@ function stillCamera(
  * Pictures of the model, one for each plan of src/shared/solid/stills.ts, as the steps
  * of an assembly guide show them: the parts on a white floor, lit from above with soft
  * shadows so that their depth shows, their edges drawn in a fine line, the marks of
- * their faces as the plates show them; the new parts in orange, lifted out of place
- * with a red arrow to where they go, and the parts that hide them see-through. Each
+ * their faces as the plates show them; the new parts in blue, lifted out of place with
+ * a dark arrow to where they go, and the parts that hide them see-through. Each
  * part and the picture of each face is made once for all the plans.
  */
 export async function renderStills(
@@ -586,6 +592,17 @@ export async function renderStills(
   const kept = <T extends { dispose(): void }>(made: T): T => {
     disposables.push(made);
     return made;
+  };
+  /** Lets all of it go, the context too: a page has few of them, and past those the oldest goes, such as that of the canvas. */
+  const letGo = () => {
+    for (const made of disposables) {
+      made.dispose();
+    }
+    floor.geometry.dispose();
+    (floor.material as Material).dispose();
+    lamp.shadow.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
   };
   const standard = (parameters: MeshStandardMaterialParameters) =>
     kept(
@@ -730,7 +747,10 @@ export async function renderStills(
         );
         parts.set(part.id, { mesh, edges, looks, corners });
       }),
-  );
+  ).catch((error: unknown) => {
+    letGo();
+    throw error;
+  });
   // Flat, unlit, as a drawn arrow of a manual, not a shiny thing in the scene.
   const arrowMaterial = kept(new MeshBasicMaterial({ color: ARROW }));
   const arrows: Mesh[] = [];
@@ -906,14 +926,7 @@ export async function renderStills(
     }
     return { pictures, sheet: await jpegOf(sheet) };
   } finally {
-    for (const made of disposables) {
-      made.dispose();
-    }
-    floor.geometry.dispose();
-    (floor.material as Material).dispose();
-    lamp.shadow.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
+    letGo();
   }
 }
 
@@ -926,6 +939,11 @@ export function mountModel(
 ): ModelView {
   const canvas = document.createElement("canvas");
   canvas.className = "model3d-canvas";
+  canvas.tabIndex = 0;
+  canvas.setAttribute(
+    "aria-label",
+    options.text(options.touch ? "model3d.hintTouch" : "model3d.hint"),
+  );
   // A system without WebGL, as a server without a graphics card, gets a reason in words.
   const attributes: WebGLContextAttributes = {
     antialias: true,
@@ -938,7 +956,6 @@ export function mountModel(
   }
   stage.replaceChildren(canvas);
   const renderer = new WebGLRenderer({ canvas, context, ...attributes });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 1000);
   camera.up.set(0, 0, 1);
@@ -979,6 +996,10 @@ export function mountModel(
   let moved = 0;
   let orbit: Orbit = fitOrbit(model.min, model.max, 1);
   let fitted = false;
+  /** Where the view looks from as it is fitted next. */
+  let from: ModelViewName = "corner";
+  /** Whether each part lies where it shows; not once the model, a joint or the slider moved one. */
+  let placed = false;
   let apart = 0;
   let pose: Record<string, number> = {};
   let frames = 0;
@@ -1009,8 +1030,13 @@ export function mountModel(
     const started = performance.now();
     const { width, height } = size();
     if (!fitted) {
-      orbit = fitOrbit(model.min, model.max, width / height);
+      orbit = fitOrbit(model.min, model.max, width / height, from);
       fitted = true;
+    }
+    // As sharp as the screen that the window is on now, which may be another since.
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (ratio !== renderer.getPixelRatio()) {
+      renderer.setPixelRatio(ratio);
     }
     // A new size only where it changed: a canvas sized anew drops what it drew.
     if (width !== drawnSize[0] || height !== drawnSize[1]) {
@@ -1024,6 +1050,20 @@ export function mountModel(
     camera.position.set(...eyeOf(orbit));
     camera.lookAt(...orbit.target);
     camera.updateProjectionMatrix();
+    if (!placed) {
+      place();
+      placed = true;
+    }
+    renderer.render(scene, camera);
+    frames += 1;
+    drawMs += performance.now() - started;
+  };
+
+  /**
+   * Puts each part where its joints and the slider have it. A turn of the view moves only
+   * the camera: at ten thousand parts, this takes nine milliseconds of a frame.
+   */
+  const place = () => {
     const matrices = poseMatrices(model, pose);
     const offsets = apartOffsets(drawn, apart);
     moved = 0;
@@ -1041,9 +1081,6 @@ export function mountModel(
         batch?.setMatrixAt(part.instance, matrix);
       }
     }
-    renderer.render(scene, camera);
-    frames += 1;
-    drawMs += performance.now() - started;
   };
 
   /** Draws the next frame, once however often something asks. */
@@ -1222,6 +1259,7 @@ export function mountModel(
   /** Shows a part whose shape is made: as a mesh of its own, or in the batch; the part that it replaces goes. */
   const show = (part: DrawnPart) => {
     const { made } = part;
+    placed = false;
     if (part.marked) {
       const mesh = new Mesh(made.geometry as BufferGeometry, part.materials);
       mesh.matrixAutoUpdate = false;
@@ -1331,6 +1369,7 @@ export function mountModel(
     const started = performance.now();
     const before = drawn;
     drawn = new Map();
+    placed = false;
     const used = new Set<string>();
     const pictured = new Set<string>();
     const wanted: ShapeMade[] = [];
@@ -1556,11 +1595,15 @@ export function mountModel(
       pose = { ...pose, [input.dataset.joint ?? ""]: value };
       showJoint(input, value);
     }
+    placed = false;
     redraw();
   };
   const onClick = (event: Event) => {
     const target = event.target as HTMLElement;
-    if (target.closest("[data-reset]")) {
+    const chosen = target.closest<HTMLElement>("[data-view]")?.dataset.view;
+    if (chosen) {
+      lookFrom(chosen as ModelViewName);
+    } else if (target.closest("[data-reset]")) {
       view.reset();
     } else if (target.closest("[data-assemble]")) {
       options.assemble?.();
@@ -1568,6 +1611,24 @@ export function mountModel(
   };
   controls.addEventListener("input", onInput);
   controls.addEventListener("click", onClick);
+
+  /** Shows the model whole from one of the views. */
+  const lookFrom = (name: ModelViewName) => {
+    from = name;
+    fitted = false;
+    redraw();
+  };
+
+  /** What a gesture of the hands or a key does to the camera. */
+  const moveBy = (gesture: Gesture) => {
+    orbit =
+      gesture.kind === "turn"
+        ? turned(orbit, gesture.dx, gesture.dy)
+        : gesture.kind === "pan"
+          ? panned(orbit, gesture.dx, gesture.dy, size().height)
+          : zoomed(orbit, gesture.factor);
+    redraw();
+  };
 
   const gestures = new Gestures();
   const onDown = (event: PointerEvent) => {
@@ -1585,28 +1646,24 @@ export function mountModel(
     );
   };
   const onMove = (event: PointerEvent) => {
-    const { height } = size();
     for (const gesture of gestures.move(
       event.pointerId,
       event.clientX,
       event.clientY,
     )) {
-      orbit =
-        gesture.kind === "turn"
-          ? turned(orbit, gesture.dx, gesture.dy)
-          : gesture.kind === "pan"
-            ? panned(orbit, gesture.dx, gesture.dy, height)
-            : zoomed(orbit, gesture.factor);
-      redraw();
+      moveBy(gesture);
     }
   };
   const onUp = (event: PointerEvent) => gestures.up(event.pointerId);
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
-    const gesture = wheelGesture(event.deltaY, event.deltaMode === 1);
-    if (gesture.kind === "zoom") {
-      orbit = zoomed(orbit, gesture.factor);
-      redraw();
+    moveBy(wheelGesture(event.deltaY, event.deltaMode === 1));
+  };
+  const onKey = (event: KeyboardEvent) => {
+    const gesture = keyGesture(event);
+    if (gesture) {
+      event.preventDefault();
+      moveBy(gesture);
     }
   };
   const onMenu = (event: Event) => event.preventDefault();
@@ -1616,8 +1673,22 @@ export function mountModel(
   canvas.addEventListener("pointercancel", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("contextmenu", onMenu);
+  canvas.addEventListener("keydown", onKey);
+  // The system took the drawing away for a while, as when its GPU started again: three.js
+  // sets its context up anew, and nothing else would draw before the next turn.
+  canvas.addEventListener("webglcontextrestored", redraw);
   const resized = new ResizeObserver(redraw);
   resized.observe(stage);
+  // Another screen may have other pixels while the view stays as large as it was: each
+  // query tells once that the screen is no longer the one that it asks for.
+  let screen: MediaQueryList | null = null;
+  const watchScreen = () => {
+    screen?.removeEventListener("change", watchScreen);
+    screen = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    screen.addEventListener("change", watchScreen);
+    redraw();
+  };
+  watchScreen();
 
   /** How many shapes are being made. */
   const meshing = () => {
@@ -1680,8 +1751,7 @@ export function mountModel(
       redraw();
     },
     reset() {
-      fitted = false;
-      redraw();
+      lookFrom("corner");
     },
     flyIn() {
       cancelAnimationFrame(flight);
@@ -1689,6 +1759,7 @@ export function mountModel(
       const step = (now: number) => {
         started ??= now;
         apart = flyInApart(now - started);
+        placed = false;
         const slider = controls.querySelector<HTMLInputElement>("[data-apart]");
         if (slider) {
           slider.value = String(Math.round(apart * 100));
@@ -1706,6 +1777,7 @@ export function mountModel(
       cancelAnimationFrame(pending);
       cancelAnimationFrame(flight);
       resized.disconnect();
+      screen?.removeEventListener("change", watchScreen);
       controls.removeEventListener("input", onInput);
       controls.removeEventListener("click", onClick);
       maker.dispose();

@@ -19,6 +19,7 @@ import {
   type Layer,
   processLayer,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import { SINGLE_LINE_STROKE, singleLineFont } from "./single-line.ts";
 import { type OutlineFont, textOutline } from "./text.ts";
@@ -213,18 +214,7 @@ export function layeredEdit(
   };
   const cutting = layerOf("cut", names.cut);
   const engraving = layerOf("engrave-vector", names.engrave);
-  // Ids that neither the document nor this step has yet.
-  const taken = new Set<string>();
-  const fresh = (prefix: string) => {
-    let n = 1;
-    const free = (id: string) =>
-      !(taken.has(id) || document.objects[id] || document.groups?.[id]);
-    while (!free(`${prefix}-${n}`)) {
-      n += 1;
-    }
-    taken.add(`${prefix}-${n}`);
-    return `${prefix}-${n}`;
-  };
+  const { next: fresh } = newIds(document);
   // Below the picture, where its corners reach lowest, in rows across the artboard.
   const [a, b, c, d, e, f] = picture.transform;
   const corners = [

@@ -876,6 +876,26 @@ describe("the sheet of a sticker sheet", () => {
       ),
       { ...DEFAULT_STICKER_SHEET, size: "a5", cut: "kiss" },
     );
+    // A wrong border of a sheet that is kiss cut hides, and stops nothing.
+    assert.deepEqual(
+      readStickerSheet(
+        { size: "a5", gap: "3", cut: "kiss", peel: "border", border: "x" },
+        true,
+      ),
+      {
+        ...DEFAULT_STICKER_SHEET,
+        size: "a5",
+        cut: "kiss",
+        peel: "border",
+      },
+    );
+    assert.equal(
+      typeof readStickerSheet(
+        { size: "a5", gap: "3", cut: "through", peel: "border", border: "x" },
+        true,
+      ),
+      "string",
+    );
     assert.match(
       readStickerSheet(
         {

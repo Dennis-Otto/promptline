@@ -65,20 +65,22 @@
           <path class="off" d="m3 3 18 18" />
         </svg>
       </button>
-      <span class="link" data-state="connecting" role="status"></span>
+      <span class="link" data-state="connecting" role="img" aria-label="Connecting to Promptline …"></span>
     </header>
     <p class="away" role="status" hidden>
       <span class="away-text">Promptline on the computer can't be reached.</span>
       <button type="button" class="away-retry">Try Again</button>
     </p>
-    <div class="projects" hidden>
-      <select aria-label="Project"></select>
-    </div>
-    <div class="turn-bar" hidden>
-      <span class="turn-text"></span>
-      <button type="button" class="before">Before</button>
-      <button type="button" class="keep">Keep</button>
-      <button type="button" class="discard">Discard</button>
+    <div class="bars">
+      <div class="projects" hidden>
+        <select aria-label="Project"></select>
+      </div>
+      <div class="turn-bar" hidden>
+        <span class="turn-text"></span>
+        <button type="button" class="before">Before</button>
+        <button type="button" class="keep">Keep</button>
+        <button type="button" class="discard">Discard</button>
+      </div>
     </div>
     <!-- The step of the guided test of the devices that the window shows, to read beside
          the machine, with its answers. docs/phone.md -->
@@ -155,6 +157,7 @@
       </form>
     </section>
     <section id="canvas" class="panel" role="tabpanel" hidden>
+      <p class="pick-size" role="status" hidden></p>
       <button type="button" class="ask" hidden></button>
       <svg id="drawing" class="drawing-view" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" role="img" aria-label="Canvas"></svg>
       <div class="plate-names" aria-hidden="true"></div>

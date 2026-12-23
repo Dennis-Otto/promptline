@@ -329,6 +329,10 @@ export function vinylEdit(
       .map((object) => object.id);
     for (const id of own) {
       steps.run({ type: "move-object", id, layer, index: steps.end(layer) });
+      // A process of its own, such as a print, would keep the shape from being cut.
+      if (document.objects[id]?.process) {
+        steps.run({ type: "update-object", id, patch: { process: null } });
+      }
     }
     for (const operation of movedBy(laid, own, by, down)) {
       steps.run(operation);

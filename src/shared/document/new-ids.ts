@@ -4,6 +4,7 @@
  * thousands of copies, on a document that each copy made anew, took the window seconds.
  */
 import type { Document, Id } from "./model.ts";
+import { goneIds } from "./named-ids.ts";
 
 /** Gives the ids of a step, and takes note of the objects that the step takes away. */
 export interface NewIds {
@@ -18,10 +19,14 @@ export interface NewIds {
 
 /** The new ids of a step on a document. */
 export function newIds(document: Document): NewIds {
-  const layers = new Set(document.layers.map((layer) => layer.id));
+  // The layers, and what something still names though it is gone: never free here.
+  const others = new Set(goneIds(document));
+  for (const { id } of document.layers) {
+    others.add(id);
+  }
   const gone = new Set<Id>();
   const taken = (id: Id) =>
-    layers.has(id) ||
+    others.has(id) ||
     (!gone.has(id) && Boolean(document.objects[id] || document.groups?.[id]));
   // The number to look on from for each kind: every one below it is taken, but for
   // those that the step freed since.
@@ -47,9 +52,13 @@ export function newIds(document: Document): NewIds {
       if (number < (numbers.get(prefix) ?? 1)) {
         const list = freed.get(prefix) ?? [];
         freed.set(prefix, list);
-        // The smallest first, as newId finds it.
-        const at = list.findIndex((each) => each > number);
-        list.splice(at < 0 ? list.length : at, 0, number);
+        // The smallest first, as newId finds it, and each once, however often it is told.
+        const at = list.findIndex((each) => each >= number);
+        if (at < 0) {
+          list.push(number);
+        } else if (list[at] !== number) {
+          list.splice(at, 0, number);
+        }
       }
     },
   };

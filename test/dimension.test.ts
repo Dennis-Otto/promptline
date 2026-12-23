@@ -99,6 +99,19 @@ describe("dimension lines", () => {
     assert.equal(twice.layers.length, done.layers.length);
     assert.equal(twice.layers.at(-1)?.objects.length, 8);
     assert.notEqual(again.group, made.group);
+    // On a layer that is hidden, they show it again: else nothing would be seen of them.
+    const hidden = applyAll(done, [
+      {
+        type: "update-layer",
+        id: layer?.id as string,
+        patch: { visible: false },
+      },
+    ]).document;
+    const shown = applyAll(
+      hidden,
+      dimensionEdit(hidden, ["star"], outline, figure).operations,
+    ).document;
+    assert.equal(shown.layers.at(-1)?.visible, true);
     assert.equal(
       stepLabel("Add the dimensions 120 × 80", "de"),
       "Maße 120 × 80 hinzufügen",

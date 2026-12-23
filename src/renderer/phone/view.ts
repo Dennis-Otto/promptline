@@ -13,7 +13,7 @@ import {
   platesSize,
   plateUnder,
 } from "../../shared/document/model.ts";
-import { plateTitle, type Text } from "../../shared/i18n.ts";
+import { numberText, plateTitle, type Text } from "../../shared/i18n.ts";
 import {
   type CanvasHunk,
   linkKey,
@@ -25,6 +25,7 @@ import {
   type PhoneJob,
   type PhoneMedia,
   type PhoneShortcut,
+  type PhoneSize,
   type PhoneWaiting,
   phonePictureSize,
   pictureAddress,
@@ -271,6 +272,22 @@ export interface PhoneChatShown {
   readonly older?: boolean;
   /** The words that the agent writes now, as they stream, after the entries; none where it writes none. */
   readonly writing?: string;
+  /** The messages on their way to Promptline that take a while. */
+  readonly sending?: readonly PhoneSending[];
+}
+
+/** A message on its way to Promptline: its words and the names of its files. */
+export interface PhoneSending {
+  readonly prompt: string;
+  readonly files: readonly string[];
+}
+
+/** A message on its way to Promptline, at the end of the chat until it is there. */
+export function sendingRowHtml(message: PhoneSending, text: Text): string {
+  const words = [message.prompt, ...message.files]
+    .filter((each) => each !== "")
+    .join("\n");
+  return `<li class="steer sending"><span class="steer-text">${escapeHtml(words)}</span><span class="steer-state">${escapeHtml(text("phone.sending"))}</span></li>`;
 }
 
 /**
@@ -385,7 +402,7 @@ export function phoneChatRows(
         break;
     }
   });
-  const { start, writing } = shown;
+  const { start, writing, sending = [] } = shown;
   return [
     ...(shown.older
       ? [
@@ -400,6 +417,7 @@ export function phoneChatRows(
     ...(writing?.trim() ? [writingRowHtml(writing)] : []),
     ...jobs.map((job) => jobRowHtml(job, text, now)),
     ...waiting.map((said, at) => steerHtml(`waiting-${at}`, said.prompt, text)),
+    ...sending.map((message) => sendingRowHtml(message, text)),
   ];
 }
 
@@ -468,19 +486,20 @@ export function plateView(
   canvas: PhoneCanvas,
   at: number,
 ): View {
-  const [left, top] = plateCorner(canvas, at);
+  // As large as the plate is itself, where it is made on a machine of its own.
+  const { x: left, y: top, width, height } = plateFrame(canvas, at);
   const margin = 16;
   const named = 16;
   const scale = clamp(
     Math.min(
-      (box.width - 2 * margin) / canvas.width,
-      (box.height - 2 * margin - named) / canvas.height,
+      (box.width - 2 * margin) / width,
+      (box.height - 2 * margin - named) / height,
     ),
   );
   return {
     scale,
-    x: (box.width - canvas.width * scale) / 2 - left * scale,
-    y: (box.height + named - canvas.height * scale) / 2 - top * scale,
+    x: (box.width - width * scale) / 2 - left * scale,
+    y: (box.height + named - height * scale) / 2 - top * scale,
   };
 }
 
@@ -1136,6 +1155,18 @@ export function picksSvg(boxes: readonly Box[], view: View): string {
         `<rect class="pick" x="${mm((box.left - view.x) / view.scale)}" y="${mm((box.top - view.y) / view.scale)}" width="${mm(box.width / view.scale)}" height="${mm(box.height / view.scale)}"/>`,
     )
     .join("");
+}
+
+/** The size of what the phone points at, as the inspector of the window says it of a selection. */
+export function pickSizeText(size: PhoneSize, text: Text): string {
+  const mm = (value: number) => numberText(text, Math.round(value * 100) / 100);
+  const sides = { width: mm(size.width), height: mm(size.height) };
+  if (size.gap === undefined) {
+    return text("inspector.size", sides);
+  }
+  return size.gap === 0
+    ? text("inspector.sizeOverlap", sides)
+    : text("inspector.sizeApart", { ...sides, gap: mm(size.gap) });
 }
 
 /** The objects that go with the next message, each with a button that takes it off. */

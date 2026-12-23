@@ -10,7 +10,7 @@ import { readKept, writeWholeSync } from "./write-whole.ts";
 export const MAX_RECENT = 10;
 
 /** Whether two paths name one file: without regard to case on Windows and macOS. */
-function sameFile(a: string, b: string, platform: string): boolean {
+export function sameFile(a: string, b: string, platform: string): boolean {
   return platform === "linux" ? a === b : a.toLowerCase() === b.toLowerCase();
 }
 

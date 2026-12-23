@@ -32,7 +32,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 - **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches. A group is selected as a whole. With the canvas in focus, Tab goes from object to object.
 - **Move** with a drag. Lines show what an object lines up with, and the distance shows beside it. Type a number while you drag, and Enter moves it exactly that far.
 - **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
-- **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. Every number takes a [formula](parametric.md) that starts with `=`.
+- **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. A number can be a sum, such as `90/2 + 5`, and a length one of cm or inches, such as `9 cm` or `3/8 in`. The place, the size, the corners and the stroke of an object, and the numbers of a [parametric shape](parametric.md#parametric-shapes-and-parts), also take a [formula](parametric.md) that starts with `=` and follows its parameters. A value that a field can't take stays there in red, and the line below it says why. Of several objects, the inspector changes the fill, the stroke and its width at once, and says *Mixed* where they differ.
 - **Nudge** with the arrow keys, 1 mm a press and 10 mm with Shift, unless you change it in the settings.
 - **Alike.** *Select Same Colors* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
 
@@ -41,7 +41,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 - **Rectangle and ellipse:** drag. Shift makes a square or a circle, Alt starts from the middle.
 - **Pen:** a click sets a corner, a drag a smooth point with its handles. A click on the first point closes the path; Enter, Escape or a double click ends an open one. Shift keeps a line at 0, 45 or 90°, and Backspace takes the last point away.
 - **Text:** click where it should stand and type. Escape, Enter or a click elsewhere keeps the words. A double click on a text gives them to type over. The inspector has the font, the size or the height of the capitals, the spacing, and under *More… → Shape* the bend of a text.
-- **Fonts.** Inter, the fonts of your computer, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter.
+- **Fonts.** Inter, the fonts of your computer, those that come several in one file (`.ttc`) among them, such as Helvetica Neue, Cambria and Microsoft YaHei, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter.
 - **Points:** a double click on a shape, or *Edit Points* in its context menu, shows its points. Drag a point or a handle; Alt moves one handle alone. A double click makes a corner a curve or a curve a corner, or adds a point on a line. Delete takes a point away, Escape ends it.
 - **Measure:** drag from one point to another, and the status bar says the distance and the angle. *Add Dimensions* in the inspector draws the width and the height of the selection as lines that no export takes.
 
@@ -62,7 +62,7 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 
 - **Icons** are those of Lucide, free under the ISC licence. A word in English or German, such as *Herz*, finds them.
 - **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
-- **Files.** *Import…* in the menu, a drop onto the window or a paste brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). [The concept](concept.md#fabrication) says what comes in how.
+- **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). [The concept](concept.md#fabrication) says what comes in how.
 
 ## Arrange
 
@@ -93,7 +93,7 @@ A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, 
   <img src="images/screenshots/look.png" alt="The panel Layers beside the material preview: the material at the top, and each layer with its process, its preset and its power, speed and passes." width="1280">
 </picture>
 
-- **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own.
+- **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own. The previews show your own as its name says, such as *Slate round*, *Oak 4 mm* or *Black acrylic*: stones, metals, plastics, leather, card and common woods, in English and German.
 - **Presets.** A layer has a menu of presets, such as *Standard* and your own *Dark*. *Save as Preset…* keeps the values that work.
 - **Handle a layer.** The eye hides it, the lock keeps it from changes, a double click on its name renames it, and a drag moves it. A hidden layer stays out of the export. A right click has *Select Its Objects*, *Duplicate Layer* and *Merge Down*.
 - **Objects in the panel.** A click selects one, a drag moves it above another, into a group or onto another layer.
@@ -108,17 +108,19 @@ The buttons of the status bar switch the views; the same are in the context menu
 - **Grid and snapping.** The grid follows the zoom unless you set its spacing. With snapping on, the pointer catches corners, points and middles of other objects first, then the grid.
 - **Guides.** Drag one out of a ruler; objects snap to it. Drag it back into the ruler to remove it.
 - **Outline View** shows every shape as a thin line, as the laser follows it.
-- **Material Preview** shows the design as it comes off the bed, in the colour and the grain of its material. *Save the Material Preview…* in the context menu keeps it as a picture.
+- **Material Preview** shows the design as it comes off the bed, in the colour and the grain of its material: an engraved area burnt whatever its colour, a line without an area as thin as the beam, a picture as deep as it is dark, light on slate and acrylic, and what the O1 prints in its own colours. *Save the Material Preview…* in the context menu keeps it as a picture.
 
 ## Templates and recipes
 
-- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template, the bin deletes it.
+- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template. The bin deletes it for good, and saving under a name that a template has already replaces that one; both ask first.
 - **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
 
 ## Projects, tabs and files
 
-- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
+- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next, though not under an open sheet, which works on the drawing behind it. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
 - **One file.** *Save* writes a `.promptline`, which holds the drawing, its pictures and its chats. A double click opens it.
+- **One tab for a file.** A project that is open already shows in its tab, with its changes, however you open it again. Where its file was changed elsewhere since, such as on another computer through a synced folder, *Save* asks first: under another name, over it, or not at all.
+- **Earlier versions.** *Save* also keeps what it wrote in the data of Promptline on this computer, and what lay in the file before where another computer or an older Promptline wrote it. *Earlier Versions* in the menu *File* lists them by day and time. One opens in a tab of its own, without a file, so that the project stays as it is until you save over it. The last five saves all stay, of older ones the last of each hour and then of each day, up to 1 GB for all projects together. They go once you haven't saved the project for a month. Where a project no longer opens, Promptline offers the last version.
 - **After a crash.** Promptline keeps a copy of changes that aren't saved every two minutes. If it closed without saving, as after a crash or a power cut, the next start asks *Restore the changes that weren't saved?* and opens the copy without a file, for you to save where you want.
 - **Hand over.** *Open in xTool Studio* opens the plate that you see. *Save xTool Files…* writes a file for each plate, and *Export…* an SVG, a DXF or a PNG.
 

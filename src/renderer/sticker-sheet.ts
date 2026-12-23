@@ -99,7 +99,7 @@ export function stickerSheetHtml(
     length("border", text("stickerSheet.border"), start.border, "border") +
     `<label class="setting"><span>${escapeHtml(text("stickerSheet.marks"))}</span><input type="checkbox" role="switch" name="marks"${start.marks ? " checked" : ""}></label></div>` +
     `<p class="hint">${escapeHtml(stickerSheetHint(values, locale))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-sticker-sheet="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("stickerSheet.make"))}</button></div>`
   );
@@ -123,7 +123,10 @@ export function readStickerSheet(
     gap,
     cut: values.cut as CutMode,
     peel: values.peel as Peel,
-    border: values.peel === "border" ? border : DEFAULT_STICKER_SHEET.border,
+    // Only where its field shows: a wrong one that a kiss cut hides stops nothing.
+    border: stickerSheetShown(values).border
+      ? border
+      : DEFAULT_STICKER_SHEET.border,
     marks,
   };
   return stickerSheetProblem(sheet) === null
