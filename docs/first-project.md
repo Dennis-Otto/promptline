@@ -21,6 +21,8 @@ A box with finger joints and an engraved lid, from an empty tab to the job in xT
 
 Start Promptline. At the first start, one sheet has everything chosen already: the language, your machine, and whether Claude Code and ChatGPT through Codex are ready. *Check again* looks once more after you signed in. *Get started* closes it.
 
+Where Claude Code is missing or not signed in, *Install…* or *Sign In…* beside it opens a terminal that does it with the commands of Anthropic. Follow it and your browser; the sheet turns to *Ready* by itself.
+
 *Pair a device…* links your X1, O1 or C1, so that a photo or a scan of the material lies under the drawing. It is optional, and you find it again under *xTool Devices…* in the menu ([xTool devices](xtool-devices.md)).
 
 ## 2. Say what you want

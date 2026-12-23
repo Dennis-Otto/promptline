@@ -103,7 +103,12 @@ export type ChatEntry =
     }
   | { readonly type: "tool-result"; readonly id: string; readonly ok: boolean }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
-  | { readonly type: "error"; readonly message: string }
+  | {
+      readonly type: "error";
+      readonly message: string;
+      /** Whether the setup of the agents helps, which its row then opens. */
+      readonly setup?: true;
+    }
   /** A word of the app between the messages, such as that a job of pictures was cancelled. */
   | { readonly type: "note"; readonly text: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
@@ -383,7 +388,13 @@ export function entryFrom(raw: unknown): ChatEntry | null {
     }
     case "error": {
       const message = text(entry.message);
-      return message === null ? null : { type: "error", message };
+      return message === null
+        ? null
+        : {
+            type: "error",
+            message,
+            ...(entry.setup === true ? { setup: true as const } : {}),
+          };
     }
     case "note": {
       const said = text(entry.text);

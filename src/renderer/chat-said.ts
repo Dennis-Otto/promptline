@@ -6,7 +6,7 @@
  */
 import type { ChatEntry } from "../shared/chat-log.ts";
 import type { Text } from "../shared/i18n.ts";
-import type { ChatEvent } from "./page.ts";
+import { type ChatEvent, statusText } from "./page.ts";
 
 /** The words of the agent on one line, without the marks of its Markdown. */
 function spoken(words: string): string {
@@ -31,6 +31,9 @@ export function chatSaid(
       return entry.ok ? null : entry.text || text("chat.stopped");
     case "stalled":
       return text("chat.stalled", { seconds: entry.seconds });
+    // The first try again is news; those after it only count on.
+    case "status":
+      return (entry.attempt ?? 1) > 1 ? null : statusText(entry, text);
     case "limit":
       return text("limit.stopped", {
         agent: entry.agent === "codex" ? "Codex" : "Claude Code",

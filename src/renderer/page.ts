@@ -43,7 +43,7 @@ import type {
   ReferenceKind,
 } from "../shared/attachments.ts";
 import type { Box } from "../shared/camera/samples.ts";
-import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { ChatMessage } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
@@ -119,7 +119,7 @@ import type { Image3dProgress } from "./image3d.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 import type { PaperMadeShown } from "./papercraft-sheet.ts";
-import type { AgentReadiness } from "./setup-sheet.ts";
+import type { AgentReadiness, AgentSetupStep } from "./setup-sheet.ts";
 
 /** What the main process tells the page about the system. */
 export interface Appearance {
@@ -549,6 +549,11 @@ export interface AppApi {
   deleteTemplate(id: string): Promise<TemplateView[] | { refused: string }>;
   /** Whether Claude Code and Codex are there and signed in, for the setup of the first start. */
   agentReadiness(): Promise<NonNullable<AgentReadiness>>;
+  /**
+   * Installs an agent, updates it or signs in to it, in a terminal that the user sees;
+   * false where none opens.
+   */
+  agentSetup(agent: ChatAgent, step: AgentSetupStep): Promise<boolean>;
   /** Keeps an error of the page with those of the app, scrubbed of the user's data. */
   reportProblem(problem: { message: string; stack?: string }): Promise<boolean>;
   /** The report of the last errors, as Markdown for an issue. */
@@ -828,6 +833,14 @@ export type ChatEvent =
   | { readonly type: "review"; readonly count: number }
   /** The turn said nothing for so many seconds, which the user may try again or stop. */
   | { readonly type: "stalled"; readonly seconds: number }
+  /** What the agent waits for: its service, tried again, or its summary of a long chat. */
+  | {
+      readonly type: "status";
+      readonly status: "retry" | "compacting";
+      readonly agent: ChatAgent;
+      readonly attempt?: number;
+      readonly most?: number;
+    }
   | {
       readonly type: "tool";
       readonly id: string;
@@ -841,7 +854,12 @@ export type ChatEvent =
       readonly text: string;
     }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
-  | { readonly type: "error"; readonly message: string }
+  | {
+      readonly type: "error";
+      readonly message: string;
+      /** Whether the setup of the agents helps, which the row then opens. */
+      readonly setup?: true;
+    }
   /** The agent read a message that the user wrote while it worked, the one of the id. */
   | {
       readonly type: "steered";
@@ -1361,6 +1379,24 @@ export function markdownBlockHtml(block: string): string {
   return html;
 }
 
+/** What the agent waits for, in words: the nth try of its service, or its summary of the chat. */
+export function statusText(
+  event: Extract<ChatEvent, { type: "status" }>,
+  text: Text,
+): string {
+  const agent = agentName(event.agent);
+  if (event.status === "compacting") {
+    return text("chat.compacting", { agent });
+  }
+  return event.attempt === undefined || event.most === undefined
+    ? text("chat.serviceWait", { agent })
+    : text("chat.serviceRetry", {
+        agent,
+        attempt: event.attempt,
+        most: event.most,
+      });
+}
+
 /**
  * What the chat shows of an event, as HTML, or null for one that it shows nowhere,
  * such as the session or the thinking, whose sign index.ts shows instead.
@@ -1378,7 +1414,7 @@ export function chatEventHtml(
     case "calling":
       return toolRowHtml(event.id, event.name, undefined, text);
     case "error":
-      return `<li class="message failure">${escapeHtml(event.message)}</li>`;
+      return `<li class="message failure">${escapeHtml(event.message)}${event.setup ? `<button type="button" class="chat-setup">${escapeHtml(text("chat.openSetup"))}</button>` : ""}</li>`;
     case "steered":
       return userMessageHtml(event.prompt, event.chips, text, true);
     case "cost":
@@ -1397,6 +1433,8 @@ export function chatEventHtml(
         : `<li class="message failure">${escapeHtml(event.text || text("chat.stopped"))}</li>`;
     case "review":
       return `<li class="message note">${escapeHtml(text("chat.review", { count: event.count }))}</li>`;
+    case "status":
+      return `<li class="stall-row" role="status"><span>${escapeHtml(statusText(event, text))}</span><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "stalled":
       return `<li class="stall-row" role="status"><span>${escapeHtml(text("chat.stalled", { seconds: event.seconds }))}</span><button type="button" class="stall-retry">${escapeHtml(text("chat.stallRetry"))}</button><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "pictures":

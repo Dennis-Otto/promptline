@@ -30,8 +30,15 @@ import {
   systemPreferences,
 } from "electron";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
+import {
+  claudeProgram,
+  type ProgramSystem,
+  pathBeside,
+  programFile,
+} from "./agents/programs.ts";
+import { setupScript, terminalStart } from "./agents/setup.ts";
 import { ProcessWatch } from "./agents/watch.ts";
-import { startApp } from "./app.ts";
+import { type AgentHost, startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
 import { chatFolders } from "./chat-files.ts";
 import { dataPaths } from "./data-paths.ts";
@@ -130,17 +137,26 @@ const watch = new ProcessWatch(
 );
 void watch.sweep();
 
+/** Where the programs of the agents are looked for: on the PATH, and where their installers put them. */
+const system: ProgramSystem = {
+  platform: process.platform,
+  env: process.env,
+  home: app.getPath("home"),
+  exists: existsSync,
+};
+
 /**
  * Starts Claude Code by the command that the settings name, `claude` unless the user
- * changed it. On Windows it is a .cmd that only cmd.exe runs; its arguments are
+ * changed it, which is looked for beyond the PATH too. On Windows it is a .cmd that only cmd.exe runs; its arguments are
  * flags, a path and a session id, and the prompt goes in on stdin, so no text of the
  * user reaches the command line.
  */
 function spawnClaude(
   args: readonly string[],
-  command: string,
+  named: string,
   environment: Readonly<Record<string, string>> = {},
 ): AgentProcess {
+  const command = claudeProgram(named, system);
   // A tool of Promptline may take minutes, such as the pictures that Codex makes or a
   // view of a large model in SolidCraft, which sends nothing until it is done: Claude
   // Code would give up on a tool that is quiet for 5 minutes. Codex in the chat gets the
@@ -150,6 +166,7 @@ function spawnClaude(
     stdio: "pipe" as const,
     env: {
       ...process.env,
+      ...pathBeside(command, system),
       MCP_TOOL_TIMEOUT: "900000",
       CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "900000",
       ...environment,
@@ -190,6 +207,47 @@ function spawnClaude(
   return withTreeKill(child, process.platform, (pid) => {
     spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
   }) as unknown as AgentProcess;
+}
+
+/**
+ * Opens the terminal of the system with a script that installs an agent, updates it or
+ * signs in to it, which the user sees and answers; false where none opens. With
+ * PROMPTLINE_NO_TERMINAL, as in the end-to-end test, the script is only written.
+ */
+function setUp(
+  ...[step, agent, program, text]: Parameters<NonNullable<AgentHost["setUp"]>>
+): Promise<boolean> {
+  const script = setupScript(
+    step,
+    agent,
+    claudeProgram(program, system),
+    process.platform,
+    text,
+  );
+  const file = path.join(agentFolder(), script.name);
+  writeFileSync(file, script.content, { mode: 0o700 });
+  if (process.env.PROMPTLINE_NO_TERMINAL) {
+    return Promise.resolve(true);
+  }
+  const start = terminalStart(file, process.platform, (name) =>
+    programFile(name, system),
+  );
+  if (!start) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    const child = spawn(start.program, [...start.args], {
+      cwd: app.getPath("home"),
+      // On Windows, only the window of the terminal shows, not that of the command that opens it.
+      windowsHide: true,
+      windowsVerbatimArguments: start.verbatim === true,
+      detached: process.platform !== "win32",
+      stdio: "ignore",
+    });
+    child.on("spawn", () => resolve(true));
+    child.on("error", () => resolve(false));
+    child.unref();
+  });
 }
 
 /** A file of the folder that the agents run in, which only the user may read: the configuration of MCP unless named. */
@@ -364,6 +422,8 @@ startApp(
   undefined,
   {
     spawn: spawnClaude,
+    programFile: (name) => programFile(name, system),
+    setUp,
     configFile,
     attachments: chatFolders(data.chatFiles).sent,
     usage: true,

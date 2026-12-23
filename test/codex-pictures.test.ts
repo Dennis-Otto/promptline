@@ -147,6 +147,16 @@ describe("the pictures of Codex", () => {
     );
     assert.equal(await codexProgram("linux", {}, exists, none), null);
     assert.equal(await codexProgram("darwin", {}, () => false, none), null);
+    // The command-line tool, where no app of Codex is, as on Linux.
+    const tool = () => "/home/ada/.local/bin/codex";
+    assert.equal(
+      await codexProgram("linux", {}, () => false, none, tool),
+      "/home/ada/.local/bin/codex",
+    );
+    assert.equal(
+      await codexProgram("darwin", {}, exists, none, tool),
+      "/Applications/Codex.app/Contents/Resources/codex",
+    );
   });
 
   it("asks Windows for the folder of the app, and lives without it", async () => {

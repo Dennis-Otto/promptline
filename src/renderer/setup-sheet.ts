@@ -16,8 +16,26 @@ import type { Settings } from "../shared/settings.ts";
 import { escapeHtml } from "./html.ts";
 import { machineName } from "./inspector.ts";
 
-/** Not there, there but not signed in, or ready for the chat. */
-export type AgentState = "missing" | "signed-out" | "ready";
+/** Not there, there but not signed in, too old, or ready for the chat. */
+export type AgentState = "missing" | "signed-out" | "outdated" | "ready";
+
+/** What the setup does for an agent, in a terminal that the user sees. */
+export type AgentSetupStep = "install" | "sign-in" | "update";
+
+/** The step that an agent needs by how it stands; none where it is ready. */
+const STEP: Readonly<Partial<Record<AgentState, AgentSetupStep>>> = {
+  missing: "install",
+  "signed-out": "sign-in",
+  outdated: "update",
+};
+
+/**
+ * How the steps that the user began stand: `waiting` for the terminal to be done with
+ * it, or `refused` where no terminal opened, and the row says the command instead.
+ */
+export type AgentSetups = {
+  readonly [agent in "claude" | "codex"]?: "waiting" | "refused";
+};
 
 /** Whether the agents of the chat are ready; null while it is asked. */
 export type AgentReadiness = {
@@ -30,6 +48,7 @@ export function setupSheetHtml(
   settings: Pick<Settings, "language" | "startMachine">,
   agents: AgentReadiness,
   locale: Locale = "en",
+  setups: AgentSetups = {},
 ): string {
   const text = textOf(locale);
   const option = (value: string, label: string, chosen: string) =>
@@ -47,10 +66,18 @@ export function setupSheetHtml(
   ).join("");
   const agent = (id: "claude" | "codex") => {
     const state = agents?.[id] ?? "checking";
+    const step = agents ? STEP[agents[id]] : undefined;
+    const begun = step ? setups[id] : undefined;
+    const said = begun
+      ? `setup.${begun === "waiting" ? "waiting" : `${id}.byHand`}`
+      : `setup.${id}.${state}`;
+    const button = step
+      ? `<button type="button" class="setup-step-button" data-setup="agent" data-step="${step}">${escapeHtml(text(`setup.${id}.${step}` as MessageKey))}</button>`
+      : "";
     return (
       `<li class="setup-agent" data-agent="${id}" data-state="${state}"><span class="setup-dot" aria-hidden="true"></span>` +
       `<strong>${escapeHtml(text(`setup.${id}` as MessageKey))}</strong>` +
-      `<span class="setup-state">${escapeHtml(text(`setup.${id}.${state}` as MessageKey))}</span></li>`
+      `<span class="setup-state" role="status">${escapeHtml(text(said as MessageKey))}</span>${button}</li>`
     );
   };
   return (
