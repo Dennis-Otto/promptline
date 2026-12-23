@@ -6,6 +6,7 @@
  * ends of an open part. Plain functions on the points of a path, for the window and
  * the chat alike.
  */
+import { heldPins } from "./constraints.ts";
 import { followedAnew } from "./follow.ts";
 import { worldStyle } from "./join.ts";
 import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
@@ -147,5 +148,8 @@ export function roundEdit(
   });
   return operations.length === 0
     ? null
-    : { label: `Round ${rounded} corner(s)`, operations };
+    : {
+        label: `Round ${rounded} corner(s)`,
+        operations: heldPins(document, operations),
+      };
 }

@@ -269,4 +269,61 @@ describe("a path whose transform scales it", () => {
     const joined = joinEdit(document, ["one", "two"]);
     assert.equal(width(joined?.edit ?? null)(joined?.id ?? ""), 2);
   });
+
+  it("leaves the points of other paths that are pinned on it where they lie, on no other point of it", () => {
+    const start = createDocument();
+    const path = (id: string, d: string, constraints?: object[]) => ({
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id,
+        kind: "path",
+        name: id,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: DEFAULT_STYLE,
+        process: null,
+        d,
+        ...(constraints ? { constraints } : {}),
+      },
+    });
+    const pin = (id: string, from: number) => ({
+      kind: "pin",
+      from,
+      at: from === 0 ? [20, 20] : [40, 40],
+      on: { id, point: 2 },
+      offset: [0, 0],
+    });
+    const document = applyAll(start, [
+      path("frame", "M0 0 L20 0 L20 20 L0 20 Z"),
+      path("other", "M0 0 L5 0 L5 5"),
+      path("pinned", "M20 20 L40 40", [pin("frame", 0), pin("other", 1)]),
+    ] as never).document;
+    const made = roundEdit(document, ["frame"], 2);
+    assert.ok(made);
+    const { pinned } = applyAll(document, made.operations).document.objects;
+    assert.ok(pinned?.kind === "path");
+    assert.deepEqual(
+      pinned.constraints?.map(({ on }) => on?.id),
+      [undefined, "other"],
+    );
+    // Rounded as well, the pinned path has its points anew and keeps none of them.
+    const both = roundEdit(
+      applyAll(document, [
+        {
+          type: "update-object",
+          id: "pinned",
+          patch: { d: "M20 20 L40 20 L40 40" },
+        },
+      ]).document,
+      ["frame", "pinned"],
+      2,
+    );
+    assert.equal(
+      both?.operations.filter(
+        (each) => each.type === "update-object" && each.id === "pinned",
+      ).length,
+      1,
+    );
+  });
 });

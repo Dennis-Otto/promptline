@@ -30,3 +30,4 @@
 - Applying a new kerf to the design names the inlays that keep their old one.
 - *Before* under an answer shows the drawing without it while you hold Space or Enter on it, too, and the arrows look at another part of the picture in *Compare…*. Both took the pointer alone.
 - As Windows signs you out, restarts or shuts down, the copy of what isn't saved is kept at once. The last one could be two minutes old.
+- A point pinned on the corner of another path stays where it lies as that path is rounded, smoothed or cleaned up. It jumped to another point of it at the next change.

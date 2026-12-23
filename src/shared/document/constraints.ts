@@ -321,6 +321,36 @@ export function pinsAfterRemove(
   });
 }
 
+/**
+ * A step that gives paths other points, as where their corners are rounded, with the
+ * changes of the other paths that are pinned on those: each point is held where it lies,
+ * rather than pinned on whichever point has the number now. The paths of the step itself
+ * lose their constraints with it.
+ */
+export function heldPins(
+  document: Document,
+  operations: readonly Operation[],
+): Operation[] {
+  const anew = new Set(
+    operations.flatMap((each) =>
+      each.type === "update-object" && "constraints" in each.patch
+        ? [each.id]
+        : [],
+    ),
+  );
+  const pins = pinnedPaths(document.objects).flatMap((id): Operation[] => {
+    const kept = pathConstraints(document.objects[id]);
+    const constraints = kept.map((each) => {
+      const { on, offset: _offset, ...held } = each;
+      return on && anew.has(on.id) ? held : each;
+    });
+    return !anew.has(id) && constraints.some((each, at) => each !== kept[at])
+      ? [{ type: "update-object", id, patch: { constraints } }]
+      : [];
+  });
+  return [...operations, ...pins];
+}
+
 /** A step of the points of a path with the pins of other paths on them; null for no step. */
 export function withPins<
   Edit extends { readonly operations: readonly Operation[] },

@@ -7,6 +7,7 @@
  * bends that turn one way and back the other, as stairs do, which a smooth line has
  * none of. Plain functions, for the window and the chat alike.
  */
+import { heldPins } from "./constraints.ts";
 import { followedAnew } from "./follow.ts";
 import { worldParts, worldStyle } from "./join.ts";
 import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
@@ -526,7 +527,7 @@ export function smoothEdit(
   }
   return {
     label: `Smooth ${paths.length} path(s)`,
-    operations,
+    operations: heldPins(document, operations),
     done: {
       smoothed,
       kept,
