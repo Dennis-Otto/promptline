@@ -30,9 +30,17 @@ import { faceFrame } from "./unfold.ts";
 export const PAPER_MACHINES = ["c1", "x1", "o1"] as const;
 export type PaperMachine = (typeof PAPER_MACHINES)[number];
 
-/** The sheets: the 12-inch mat of the C1, A4 and A3. */
-export const PAPER_SHEETS = ["mat", "a4", "a3"] as const;
+/** The sheets: the 12-inch mat of the C1, A4, A3, and the Letter of the United States. */
+export const PAPER_SHEETS = ["mat", "a4", "a3", "letter"] as const;
 export type PaperSheet = (typeof PAPER_SHEETS)[number];
+
+/** The short and the long side of each sheet, in mm. */
+const SHEET_SIDES: Readonly<Record<PaperSheet, readonly [number, number]>> = {
+  mat: [304.8, 304.8],
+  a4: [210, 297],
+  a3: [297, 420],
+  letter: [215.9, 279.4],
+};
 
 /** How the folds are made: pressed or engraved lightly (score), or cut in dashes (perforate). */
 export const FOLD_LINES = ["score", "perforate"] as const;
@@ -62,7 +70,7 @@ export interface PaperOptions {
 /** Why options of the paper don't go together, or null where they do. */
 export function paperProblem(options: PaperOptions): string | null {
   if (options.sheet === "mat" && options.machine !== "c1") {
-    return "The mat is the C1's: choose A4 or A3 for the X1 and the O1.";
+    return "The mat is the C1's: choose A4, A3 or Letter for the X1 and the O1.";
   }
   if (options.print !== "none" && options.machine === "x1") {
     return "The X1 doesn't print: choose the C1 or the O1 to print the faces, or print none.";
@@ -76,15 +84,14 @@ export function paperProblem(options: PaperOptions): string | null {
 }
 
 /**
- * The artboard of a sheet for a machine: the mat of the C1, or A4 or A3, upright on the
+ * The artboard of a sheet for a machine: the mat of the C1, A4, A3 or Letter, upright on the
  * C1 and the O1, across on the X1, whose bed is wider than deep.
  */
 export function sheetArtboard(
   machine: PaperMachine,
   sheet: PaperSheet,
 ): Artboard {
-  const [short, long] =
-    sheet === "mat" ? [304.8, 304.8] : sheet === "a4" ? [210, 297] : [297, 420];
+  const [short, long] = SHEET_SIDES[sheet];
   return machine === "x1"
     ? { width: long, height: short, machine }
     : { width: short, height: long, machine };
