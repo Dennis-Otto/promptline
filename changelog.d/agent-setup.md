@@ -12,3 +12,4 @@
 - An error of the service shows once, not twice, and one of Codex no longer names Claude Code.
 - A 3D model sent while Claude Code works reaches it as a file, not as 100,000 letters of broken text that used up your plan.
 - The models of ChatGPT come into the list once you signed in to Codex, without a new start of Promptline.
+- **Aligning to marks** lays the cut onto the print also where you moved the design while the camera looked. It lay beside the print before, without a word.
