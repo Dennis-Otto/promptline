@@ -3,8 +3,9 @@
  * dots of black and white that a laser burns or leaves, by error diffusion (Floyd and
  * Steinberg, Atkinson, Jarvis, Judice and Ninke, Stucki), by an ordered pattern (Bayer),
  * in round dots of a halftone or at a threshold, at the lines per mm of the machine. On pixels in
- * RGBA, as CanvasKit reads them, so that the tests run without a page; what is clear
- * counts as white, the colour of the material that the laser leaves.
+ * RGBA, as CanvasKit reads them, so that the tests run without a page; what is clear,
+ * as the background of a cut-out, the laser leaves, however the greys are adjusted, and
+ * also where they are inverted.
  */
 
 export const RASTER_MODES = [
@@ -164,11 +165,15 @@ export function rasterProblem(raster: unknown): string | null {
   return null;
 }
 
-/** The grey of each pixel, 0 black to 255 white, a clear pixel white. */
+/**
+ * The grey of each pixel, 0 black to 255 white, a clear one as what lies behind it,
+ * which is white unless another grey is given.
+ */
 export function greys(
   rgba: Uint8Array,
   width: number,
   height: number,
+  behind = 255,
 ): Float32Array {
   const grey = new Float32Array(width * height);
   for (let at = 0; at < grey.length; at += 1) {
@@ -176,9 +181,9 @@ export function greys(
     const g = rgba[at * 4 + 1] as number;
     const b = rgba[at * 4 + 2] as number;
     const a = (rgba[at * 4 + 3] as number) / 255;
-    // The luminance of Rec. 709, over white where the pixel is clear.
+    // The luminance of Rec. 709, over what lies behind where the pixel is clear.
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    grey[at] = luminance * a + 255 * (1 - a);
+    grey[at] = luminance * a + behind * (1 - a);
   }
   return grey;
 }
@@ -201,17 +206,28 @@ export function adjust(grey: Float32Array, raster: Raster): Float32Array {
   return grey;
 }
 
+/** Whether a pixel is wholly clear, as the background of a cut-out: no part of the picture. */
+const isClear = (rgba: Uint8Array, at: number): boolean =>
+  rgba[at * 4 + 3] === 0;
+
 /**
  * The greys stretched to the whole range, in place: the darkest half percent goes to
- * black and the lightest to white, the others between; a picture of one grey stays.
+ * black and the lightest to white, the others between; a picture of one grey stays. By
+ * the greys of the picture alone: the pixels that are clear in it, where it is given,
+ * don't count.
  */
-export function levelled(grey: Float32Array): Float32Array {
+export function levelled(grey: Float32Array, rgba?: Uint8Array): Float32Array {
   const counts = new Uint32Array(256);
+  let drawn = 0;
   for (let at = 0; at < grey.length; at += 1) {
+    if (rgba && isClear(rgba, at)) {
+      continue;
+    }
     const bin = Math.max(0, Math.min(255, Math.round(grey[at] as number)));
     counts[bin] = (counts[bin] as number) + 1;
+    drawn += 1;
   }
-  const cut = grey.length * 0.005;
+  const cut = drawn * 0.005;
   let low = 0;
   for (let seen = counts[0] as number; seen <= cut && low < 255; ) {
     low += 1;
@@ -469,17 +485,25 @@ export function engrave(
   height: number,
   raster: Raster,
 ): Uint8Array {
-  // Stretched and sharpened first, then the gamma, the contrast and the brightness.
-  const read = greys(rgba, width, height);
+  // Stretched and sharpened first, then the gamma, the contrast and the brightness. What
+  // is clear in part, as the edge of a cut-out, goes over to what the laser leaves: to
+  // white, or to the black that becomes it where the greys are inverted.
+  const read = greys(rgba, width, height, raster.invert ? 0 : 255);
   const grey = adjust(
     sharpened(
-      raster.levels ? levelled(read) : read,
+      raster.levels ? levelled(read, rgba) : read,
       width,
       height,
       raster.sharpen ?? 0,
     ),
     raster,
   );
+  // What is clear stays so: no setting burns the background of a cut-out.
+  for (let at = 0; at < grey.length; at += 1) {
+    if (isClear(rgba, at)) {
+      grey[at] = 255;
+    }
+  }
   const neighbours = Object.hasOwn(DIFFUSION, raster.mode)
     ? DIFFUSION[raster.mode as keyof typeof DIFFUSION]
     : null;

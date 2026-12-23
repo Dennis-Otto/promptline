@@ -20,7 +20,7 @@ export function failureMessage(reason: unknown): string {
 export const LATER_SHOWN = 15_000;
 
 /** The reason without the words of Electron around one of the main process. */
-function plainReason(reason: unknown): string {
+export function plainReason(reason: unknown): string {
   return failureMessage(reason).replace(
     /^Error invoking remote method '[^']*': (?:\w*Error: )?/,
     "",

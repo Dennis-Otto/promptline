@@ -41,17 +41,25 @@ const known = new Map<string, OutlineFont>();
 
 /**
  * A font parsed from its bytes, once for each key, its letters as they are asked for: a
- * font of Chinese with all its letters takes a second and tens of megabytes.
+ * font of Chinese with all its letters takes a second and tens of megabytes. Its bytes
+ * are asked for only then, as each step looks for the font of each text along a curve.
  */
-export function parsedOnce(key: string, bytes: Uint8Array): OutlineFont {
+export function parsedOnce(key: string, bytes: () => Uint8Array): OutlineFont {
   let parsed = known.get(key);
   if (!parsed) {
-    parsed = opentype.parse(new Uint8Array(bytes).buffer, {
+    parsed = opentype.parse(new Uint8Array(bytes()).buffer, {
       lowMemory: true,
     }) as OutlineFont;
     known.set(key, parsed);
   }
   return parsed;
+}
+
+/** A font that a document keeps in its data URL, parsed once. */
+export function keptFont({ src }: { readonly src: string }): OutlineFont {
+  return parsedOnce(src, () =>
+    Buffer.from(src.slice(src.indexOf(",") + 1), "base64"),
+  );
 }
 
 /**
@@ -71,12 +79,7 @@ export function knownFont(
     return single;
   }
   const kept = document.fonts?.[family];
-  return kept
-    ? parsedOnce(
-        kept.src,
-        Buffer.from(kept.src.slice(kept.src.indexOf(",") + 1), "base64"),
-      )
-    : (known.get(`system:${family}`) ?? null);
+  return kept ? keptFont(kept) : (known.get(`system:${family}`) ?? null);
 }
 
 /**
@@ -84,14 +87,14 @@ export function knownFont(
  * length, as the same font comes again with each plan that the sheet asks for.
  */
 export function jobFont(family: string, bytes: Uint8Array): OutlineFont {
-  return parsedOnce(`job:${family}:${bytes.byteLength}`, bytes);
+  return parsedOnce(`job:${family}:${bytes.byteLength}`, () => bytes);
 }
 
 /** Keeps a font of this computer that the main process read, for the texts along a curve. */
 export function learnFont(family: string, bytes: Uint8Array | null): void {
   if (bytes) {
     try {
-      parsedOnce(`system:${family}`, bytes);
+      parsedOnce(`system:${family}`, () => bytes);
     } catch {
       // A file that is no font draws no text; the window says so.
     }

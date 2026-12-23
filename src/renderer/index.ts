@@ -51,10 +51,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
-import type {
-  GuidePictureChoice,
-  GuidePictureRef,
-} from "../main/guide-edit.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
@@ -133,6 +129,7 @@ import {
   type Place,
   seedBoxes,
 } from "../shared/document/check.ts";
+import { fixEdit } from "../shared/document/check-fix.ts";
 import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
@@ -156,6 +153,8 @@ import {
   pathConstraints,
   pathFreedom,
   pins,
+  pinsAfterInsert,
+  pinsAfterRemove,
   pointIndex,
   pointsOf,
   previousPoint,
@@ -164,6 +163,7 @@ import {
   type Solver,
   smoothed,
   unconstrainEdit,
+  withPins,
 } from "../shared/document/constraints.ts";
 import { isCrystal } from "../shared/document/crystal.ts";
 import {
@@ -242,6 +242,7 @@ import {
   modulesEdit,
   presetEdit,
   renamedPreset,
+  valuesOfProcess,
   withoutPreset,
   withoutSample,
   withPreset,
@@ -285,6 +286,7 @@ import { normalizeEdit } from "../shared/document/normalize.ts";
 import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
+import { documentLook } from "../shared/document/own-look.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
   greyBoard,
@@ -402,12 +404,9 @@ import { modulesOn } from "../shared/document/x1-rotary.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
-  type Locale,
   type MessageKey,
   plateTitle,
   resolveLocale,
-  type Text,
-  textOf,
 } from "../shared/i18n.ts";
 import type {
   CreditLook,
@@ -448,12 +447,12 @@ import {
 } from "../shared/sketch.ts";
 import { modelReader } from "../shared/solid/model-delta.ts";
 import { limitsText } from "../shared/usage-text.ts";
+import { webLink } from "../shared/web-address.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { accentProperties } from "./accent.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
-import { alertHtml } from "./alert.ts";
-import { AlertTurns } from "./alert-turns.ts";
+import { askPage, tell } from "./alerts/index.ts";
 import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
@@ -476,11 +475,13 @@ import {
   drawSelection,
   drawSnapMark,
   forgetKit,
+  keepPicturesOf,
   LINE_PIXELS,
   type PointsOverlay,
   pathBounds,
   pictureBytes,
   pictureFailed,
+  picturesFor,
   ROTATE_GAP,
   RULER_GUIDE_COLOR,
   type Shown,
@@ -634,7 +635,12 @@ import {
   tabsHtml,
 } from "./doc-tabs.ts";
 import { DocumentStream, framePace, typesInField } from "./document-stream.ts";
-import { failureMessage, showFailure, showLaterFailure } from "./failure.ts";
+import {
+  failureMessage,
+  plainReason,
+  showFailure,
+  showLaterFailure,
+} from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
@@ -653,27 +659,7 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
-import {
-  changedGuide,
-  coverHtml,
-  draftOf,
-  type EditorGuide,
-  editorOf,
-  editorRefusals,
-  editRefusalText,
-  movedStep,
-  ordered,
-  type Picking,
-  picked,
-  pickerHtml,
-  pictureUrlOf,
-  stepDropPlace,
-  stepsHtml,
-  typed,
-  unpictured,
-  withNewStep,
-  withoutStep,
-} from "./guide-editor.ts";
+import { editGuide } from "./guide-sheet/index.ts";
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
@@ -723,7 +709,9 @@ import {
   HeldFocus,
   type KeyFocus,
   keyFocus,
+  leavesDrawing,
 } from "./keys.ts";
+import { locale, speak, text } from "./language.ts";
 import { LargerPictures } from "./larger-kept.ts";
 import {
   alignedText,
@@ -826,6 +814,7 @@ import {
   laserText,
   materialDetailHtml,
   materialListHtml,
+  materialStep,
   materialsSheetHtml,
   presetAdded,
   presetNameFree,
@@ -952,7 +941,7 @@ import {
 } from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { languagesOf, readTextIn } from "./read-text.ts";
-import { redrawn, rewritten } from "./redraw-form.ts";
+import { redrawn, relisted, rewritten } from "./redraw-form.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -972,7 +961,7 @@ import {
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { SliderHold } from "./slider-hold.ts";
-import { sliderSteps } from "./slider-steps.ts";
+import { MOVED_TRIES, sliderSteps } from "./slider-steps.ts";
 import { type SmoothWorker, smoothOffPage, stillAsked } from "./smoother.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
@@ -1423,8 +1412,7 @@ for (const [name, value] of Object.entries(
 document.body.dataset.platform = appearance.platform;
 
 // The language of the interface: the system's until the settings are read.
-let locale: Locale = resolveLocale("system", navigator.language);
-let text: Text = textOf(locale);
+speak(resolveLocale("system", navigator.language));
 
 // A failure as the page starts shows in the window, and marks it for the E2E test;
 // each error of the page goes into the report of problems as well.
@@ -1797,6 +1785,23 @@ const previewPace = new PreviewPace(() => void showSheetPreview(), {
   },
 });
 let sheetPreviewBase: Document | null = null;
+/**
+ * The sheets that work on the drawing shown by the ids of its objects and its layers,
+ * which name others in every other drawing.
+ */
+const drawingSheets = new Set<HTMLDialogElement>();
+/** Closes them as another drawing takes the place of theirs, without a step. */
+function closeDrawingSheets() {
+  endSheetPreview(false);
+  // The view that they bring back as they close was of that drawing too.
+  inlayViewBefore = undefined;
+  orderShown = 0;
+  for (const sheet of drawingSheets) {
+    if (sheet.open) {
+      sheet.close();
+    }
+  }
+}
 // Whether the slider of a bent text or of the adjustments of a picture moves, while the
 // inspector stays as it is and the canvas shows the text or the picture so far.
 const sliderHold = new SliderHold();
@@ -2033,8 +2038,7 @@ const nearBox = (object: DrawObject) => {
 };
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
-locale = resolveLocale(settings.language, navigator.language);
-text = textOf(locale);
+speak(resolveLocale(settings.language, navigator.language));
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
 /** The style that Copy Style took, which Paste Style gives the selection. */
@@ -2167,6 +2171,8 @@ const plateBar = document.querySelector("#plate-bar") as HTMLElement;
 const plateTags = document.querySelector("#plate-tags") as HTMLElement;
 /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
 let plateShown = 0;
+/** Counts the plates chosen and asked for, so that an answer from before a choice counts no more. */
+let plateAsks = 0;
 /** How many plates the drawing of the tab had; null for a tab chosen again, which keeps its view. */
 let platesSeen: number | null = 1;
 /**
@@ -2400,6 +2406,7 @@ function showPlate(at: number, glideTo = true, byAgent = false) {
     return;
   }
   plateShown = Math.min(Math.max(at, 0), platesOf(current) - 1);
+  plateAsks += 1;
   if (!byAgent) {
     void window.app.plate(plateShown);
   }
@@ -2494,6 +2501,7 @@ function namePlateIn(button: HTMLElement, holder: HTMLElement) {
   button.replaceWith(field);
   field.focus();
   field.select();
+  const tab = currentTab;
   let done = false;
   const end = (keep: boolean) => {
     if (done) {
@@ -2505,7 +2513,9 @@ function namePlateIn(button: HTMLElement, holder: HTMLElement) {
     delete holder.dataset.shown;
     field.remove();
     if (current) {
-      const edit = keep ? namePlateEdit(current, at, value) : null;
+      // Another tab chosen meanwhile has a plate of its own there.
+      const edit =
+        keep && currentTab === tab ? namePlateEdit(current, at, value) : null;
       if (edit) {
         void commit(edit);
       } else if (view) {
@@ -2737,18 +2747,17 @@ let blurred = false;
  * The objects that the canvas shows of a document, where it shows a part of it only,
  * as one plate of many or zoomed in: the drawing leaves out the others, which would
  * draw nothing on it. Null where it shows the whole, as after opening, which needs no
- * box of every object; and made of its material, where an object may look larger.
+ * box of every object.
  */
 function shownOnly(document: Document, shown: View): Shown | null {
   const area = wholeArea(document);
   const left = -shown.offsetX / shown.scale;
   const top = -shown.offsetY / shown.scale;
   if (
-    materialView ||
-    (area.x >= left &&
-      area.y >= top &&
-      area.x + area.width <= left + canvas.width / shown.scale &&
-      area.y + area.height <= top + canvas.height / shown.scale)
+    area.x >= left &&
+    area.y >= top &&
+    area.x + area.width <= left + canvas.width / shown.scale &&
+    area.y + area.height <= top + canvas.height / shown.scale
   ) {
     return null;
   }
@@ -2833,7 +2842,7 @@ function draw(shown: Document, frame: Frame = "whole") {
           }
         : null,
       outlineView,
-      materialView ? lookOf(documentMaterial(document)) : null,
+      materialView ? documentLook(document) : null,
       bedView,
       plates,
       part,
@@ -2890,7 +2899,7 @@ function draw(shown: Document, frame: Frame = "whole") {
       canvas.height,
       pictureFailed,
       before.drawn,
-      materialView ? lookOf(documentMaterial(shown)) : null,
+      materialView ? documentLook(shown) : null,
     );
     anew = step && { drawings: [], step };
   }
@@ -3059,9 +3068,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   // the step changed it; or none, drawn anew.
   const picture = scene ? "kept" : moved ? "under" : stepped ? "stepped" : "";
   canvas.dataset.picture = blurred ? "scaled" : picture;
-  canvas.dataset.look = materialView
-    ? lookOf(documentMaterial(shown)).material
-    : "";
+  canvas.dataset.look = materialView ? documentLook(shown).material : "";
   canvas.dataset.outline = String(outlineView);
   // How many pictures are still on their way from the worker that decodes them, and
   // the MB that the decoded ones and all of CanvasKit's memory take.
@@ -3239,8 +3246,15 @@ function showPanels(shown: Document, selected: readonly string[]) {
   panelsTook = performance.now() - now;
 }
 
+/** Whether a tab closed since the canvas drew, whose pictures it then frees. */
+let tabClosed = false;
 function paint(shown: Document) {
   current = shown;
+  if (tabClosed) {
+    tabClosed = false;
+    keepPicturesOf(shown);
+  }
+  picturesFor(shownTab);
   seeVariants(shown);
   seePlates(shown);
   showPlateComing(shown);
@@ -3788,9 +3802,10 @@ function showTabs(list: TabList) {
       }
     }
   }
-  // A tab that closed leaves its picture and its document behind.
+  // A tab that closed leaves its picture, its document and its decoded pictures behind.
   for (const id of knownTabs) {
     if (!list.tabs.some((tab) => tab.id === id)) {
+      tabClosed = true;
       pictures.forget(id);
       documents.forget(id);
       chats.forget(id);
@@ -3834,8 +3849,10 @@ function enterTab(id: number, shown: Document | undefined) {
   variantsSeen = kept?.view ? null : 0;
   platesSeen = kept?.view ? null : 1;
   // The plate that the project of the tab shows, drawn again only where it is another.
+  plateAsks += 1;
+  const asked = plateAsks;
   void window.app.plate().then((at) => {
-    if (at !== plateShown) {
+    if (asked === plateAsks && at !== plateShown) {
       plateShown = at;
       repaint();
     }
@@ -3871,16 +3888,8 @@ function endChoices() {
   constraintProblem = null;
   measuring = null;
   showMeasured();
-  followPicking = null;
-  followHover = null;
-  centrePicking = null;
-  arcFromPicking = null;
-  alongPicking = null;
-  pickHover = null;
-  // The choice of a place on the bed is of the machine, not of the drawing: it stays.
-  if (!(tracePicking || measurePicking)) {
-    showPickHint(null);
-  }
+  endPick();
+  endGuideDrag();
   pen.draft = null;
   pen.hover = null;
   pen.dragging = false;
@@ -3990,7 +3999,8 @@ function endTabDrag(event: PointerEvent) {
   if (!drag?.moved) {
     return;
   }
-  tabDragged = true;
+  // Only the end of a drag has a click after it, which chooses nothing.
+  tabDragged = event.type === "pointerup";
   const tabs = [...docTabs.querySelectorAll<HTMLElement>("[data-tab]")];
   const middles = tabs.map((tab) => {
     const box = tab.getBoundingClientRect();
@@ -4329,6 +4339,7 @@ const documents = new DocumentStream(
       openedProject = null;
       parts.drop(scenes);
       decodedSrcs = new Set();
+      closeDrawingSheets();
     }
     if (switched) {
       enterTab(message.tab as number, changed);
@@ -4485,6 +4496,21 @@ for (const type of ["keydown", "pointerdown", "pointerup"]) {
   );
 }
 
+/** Writes a list of buttons anew; the keyboard stays on the one that had it, by its data. */
+function writeList(list: HTMLElement, html: string, marks: readonly string[]) {
+  const before = document.activeElement as HTMLElement | null;
+  const again = relisted(
+    list,
+    () => {
+      list.innerHTML = html;
+    },
+    before,
+    marks,
+  );
+  if (before && again) {
+    heldFocus.passOn(before, again);
+  }
+}
 // The feature tree, while its panel shows: a click on an object selects it.
 const featureList = document.querySelector("#features") as HTMLUListElement;
 function showFeatures(shown: Document | undefined = current) {
@@ -4494,7 +4520,9 @@ function showFeatures(shown: Document | undefined = current) {
   ) {
     return;
   }
-  featureList.innerHTML = featuresHtml(featureTree(shown), selection, locale);
+  writeList(featureList, featuresHtml(featureTree(shown), selection, locale), [
+    "feature",
+  ]);
 }
 featureList.addEventListener("click", (event) => {
   const row = (event.target as Element).closest<HTMLElement>("[data-feature]");
@@ -4521,10 +4549,14 @@ async function showHistory(list?: HistoryList) {
   historyShown = shown;
   const steps = shown.done.length;
   leaveHeights(steps);
-  historyList.innerHTML = historyHtml(
-    shown,
-    locale,
-    historyWhole ? Number.POSITIVE_INFINITY : undefined,
+  writeList(
+    historyList,
+    historyHtml(
+      shown,
+      locale,
+      historyWhole ? Number.POSITIVE_INFINITY : undefined,
+    ),
+    ["step", "checkpoint"],
   );
   // A step that was just done comes in at the top.
   if (steps > shownSteps && shownSteps >= 0) {
@@ -4970,11 +5002,15 @@ addPanel.addEventListener("keydown", (event) => {
   }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
+    // Up from the field goes to the last tile, as down from it goes to the first.
+    const from = at < 0 && event.key === "ArrowUp" ? entries.length : at;
     const step = event.key === "ArrowDown" ? 1 : -1;
-    entries[(at + step + entries.length) % entries.length]?.focus();
+    entries[(from + step + entries.length) % entries.length]?.focus();
   } else if (event.key === "Escape") {
     event.stopPropagation();
     closeAddMenu();
+    // The keyboard goes on from the button that opened it.
+    document.querySelector<HTMLElement>('[data-command="add"]')?.focus();
   }
 });
 document.addEventListener("pointerdown", (event) => {
@@ -5059,19 +5095,6 @@ for (const type of ["pointerup", "pointercancel"]) {
   // The click comes with the end of the press, before the page does more.
   addEventListener(type, () => setTimeout(() => panelPress.end()));
 }
-// A press on the canvas leaves the field first, whose value is of the object selected
-// until then: the browser takes the focus away only once the press selected another.
-canvas.addEventListener(
-  "pointerdown",
-  () => {
-    const field = document.activeElement;
-    if (field instanceof HTMLInputElement && inspector.contains(field)) {
-      field.blur();
-    }
-  },
-  { capture: true },
-);
-
 // While the parameters are offered under a field, the arrow keys go through them, Enter
 // and Tab take the one marked and Escape closes them, before anything else takes the keys.
 addEventListener(
@@ -5238,7 +5261,8 @@ addEventListener("keydown", (event) => {
   if (settingsSheet.open || shortcutsSheet.open || event.defaultPrevented) {
     return;
   }
-  const forCanvas = canvasTakes(event, keyFocusAt(event.target));
+  const focus = keyFocusAt(event.target);
+  const forCanvas = canvasTakes(event, focus);
   // Space held over the canvas makes a drag move the view, whatever the tool, as in
   // every program of drawing, rather than move what lies under the pointer; meanwhile
   // it presses no button that has the focus.
@@ -5298,6 +5322,12 @@ addEventListener("keydown", (event) => {
     }
   }
   const file = fileForKey(keys, appearance.platform);
+  const tabCommand = tabForKey(keys, appearance.platform);
+  // A sheet works on the drawing behind it, which no key takes away under it.
+  if (focus === "sheet" && leavesDrawing(file ?? tabCommand)) {
+    event.preventDefault();
+    return;
+  }
   if (file) {
     event.preventDefault();
     if (file === "new" || file === "open") {
@@ -5306,7 +5336,6 @@ addEventListener("keydown", (event) => {
     void window.app.project(file);
     return;
   }
-  const tabCommand = tabForKey(keys, appearance.platform);
   if (tabCommand) {
     event.preventDefault();
     void endPath();
@@ -5336,6 +5365,12 @@ addEventListener("keydown", (event) => {
     void window.app[step]();
     return;
   }
+  // Escape puts back a guide that a drag moves.
+  if (event.key === "Escape" && guideDrag) {
+    endGuideDrag();
+    repaint();
+    return;
+  }
   // Escape ends cropping before it does anything else.
   if (event.key === "Escape" && cropping) {
     cancelGesture();
@@ -5343,12 +5378,7 @@ addEventListener("keydown", (event) => {
     return;
   }
   // While a side, a curve or an object is chosen, Escape gives that up alone.
-  const picking =
-    followPicking ||
-    centrePicking ||
-    alongPicking ||
-    arcFromPicking ||
-    tracePicking;
+  const picking = canvasPick || tracePicking || measurePicking;
   if (event.key === "Escape" && !picking && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
@@ -5567,8 +5597,9 @@ function setCropping(id: string | null) {
 /**
  * A step of a picture of the window whose pixels a worker works on, off the page: made
  * from the drawing as it is now, and taken where the picture is still as it was once
- * the work is done; `made` hears of it before, `none` where nothing came of it. The
- * step once taken, null where none was.
+ * the work is done; of one that was moved or changed meanwhile, made again from the
+ * picture as it is then. `made` hears of it before, `none` where nothing came of it. The
+ * step once taken, null where none was, or where the picture or its tab went.
  */
 async function pictureStep<Made extends Edit>(
   id: string,
@@ -5576,20 +5607,35 @@ async function pictureStep<Made extends Edit>(
   made: (step: Made) => void,
   none: () => void,
 ): Promise<Made | null> {
-  const shown = current;
-  const picture = shown?.objects[id];
-  const step =
-    shown && picture?.kind === "image" ? await make(shown, picture) : null;
-  if (!step) {
-    none();
-    return null;
+  const tab = currentTab;
+  for (let tries = 1; ; tries += 1) {
+    const shown = current;
+    const picture = shown?.objects[id];
+    const step =
+      shown && picture?.kind === "image" ? await make(shown, picture) : null;
+    const now = currentTab === tab ? current?.objects[id] : undefined;
+    if (!now) {
+      return null;
+    }
+    if (!step) {
+      none();
+      return null;
+    }
+    if (now === picture) {
+      made(step);
+      await commit(step);
+      return step;
+    }
+    if (tries === MOVED_TRIES) {
+      return null;
+    }
   }
-  if (current?.objects[id] !== picture) {
-    return null;
-  }
-  made(step);
-  await commit(step);
-  return step;
+}
+/** The step of a picture alone; null where a model said why there is none, as the bar above the canvas shows. */
+function stepOf(
+  made: Edit | { readonly unavailable: string } | null,
+): Edit | null {
+  return made && "unavailable" in made ? null : made;
 }
 /** The step that cuts a picture to a part in its own mm, engraved again where it was engraved, off the page; null where CanvasKit can't. */
 async function cropStep(
@@ -5841,6 +5887,17 @@ for (const [ruler, axis] of [
     }
   });
 }
+/** Ends the drag of a guide, which stays where it was. */
+function endGuideDrag() {
+  guideDrag = null;
+  delete document.body.dataset.guideDrag;
+}
+addEventListener("pointercancel", () => {
+  if (guideDrag) {
+    endGuideDrag();
+    repaint();
+  }
+});
 addEventListener("pointermove", (event) => {
   if (guideDrag) {
     guideDrag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
@@ -5852,8 +5909,7 @@ addEventListener("pointerup", (event) => {
     return;
   }
   const drag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
-  guideDrag = null;
-  delete document.body.dataset.guideDrag;
+  endGuideDrag();
   const edit = guideEdit(current, drag);
   if (edit) {
     void commit(edit);
@@ -6682,7 +6738,7 @@ async function savePreview() {
     return;
   }
   const shown = current;
-  const look = lookOf(documentMaterial(shown));
+  const look = documentLook(shown);
   const bytes =
     (await drawOffPage(shown, 200, {}, look)) ??
     rasterize(kit, shown, 200, look);
@@ -7329,6 +7385,24 @@ function openView(event: Event) {
     showMediaPicture(at);
   }
 }
+// A link of an answer, in the chat or in the notes of a release, opens in the browser of
+// the system once the user has seen where it leads: its address can come from a page that
+// others wrote, and can carry what the chat knows.
+document.addEventListener("click", (event) => {
+  const link = (event.target as Element).closest<HTMLAnchorElement>(
+    "a.web-link",
+  );
+  if (!link) {
+    return;
+  }
+  event.preventDefault();
+  const site = webLink(link.href)?.site ?? "";
+  void askPage(
+    text("chat.link.ask", { site }),
+    link.href,
+    text("chat.link.open"),
+  ).then((open) => open && window.app.openLink(link.href));
+});
 messages.addEventListener("click", openView);
 messages.addEventListener("keydown", openView);
 // The 3D model to turn, from its entry in the chat, the button under a view or the
@@ -8372,16 +8446,20 @@ window.addEventListener("drop", (event) => {
     return;
   }
   event.preventDefault();
-  void (async () => {
-    for (const file of files) {
-      const taken = await window.app.dropFile(file);
-      // A model of 3D waits in its sheet for how it comes apart.
-      if (typeof taken === "object") {
-        await openFlatSheet(taken.model);
-      }
-    }
-  })();
+  void takeFiles(files.map((file) => () => window.app.dropFile(file)));
 });
+/** Takes files dropped onto the window or pasted into it, one after the other. */
+async function takeFiles(
+  files: readonly (() => ReturnType<typeof window.app.dropFile>)[],
+) {
+  for (const take of files) {
+    const taken = await take();
+    // A model of 3D waits in its sheet for how it comes apart.
+    if (typeof taken === "object") {
+      await openFlatSheet(taken.model);
+    }
+  }
+}
 // The newest message stays in view where the list was at its end, as the field grows
 // by a line or the window gets smaller; read further up, it stays where it is.
 let pinned = true;
@@ -8439,6 +8517,9 @@ new ResizeObserver(() => {
   showToEnd();
   askOlder();
 }).observe(messages);
+// A picture makes its row higher once it loaded, which the observer of the list doesn't
+// see: the end stays in view all the same.
+messages.addEventListener("load", keepPinned, true);
 // The slideshow of new pictures: the arrows, the thumbnails, the arrow keys and the
 // digits show another; Use This One sends it to the agent as the user's choice, and the
 // quieter buttons keep it in the chat, or put it onto the drawing as it is.
@@ -8633,287 +8714,6 @@ messages.addEventListener("click", (event) => {
   }
 });
 
-// An assembly guide edited by hand, from Edit on its card: the title, the cover, and
-// each step's words, notes and pictures, which come from the pictures of the chat;
-// the steps dragged by their handles, or moved by the arrow keys on them, added and
-// deleted. Save makes a new version of the PDF by the rules of make_assembly_guide:
-// the sheet says why it can't, as the main process does. docs/mcp.md
-const guideEditor = document.querySelector(
-  "#guide-editor",
-) as HTMLDialogElement;
-const guideForm = guideEditor.querySelector(
-  ".guide-edit-form",
-) as HTMLFormElement;
-const guideTitle = guideForm.querySelector(
-  'input[name="title"]',
-) as HTMLInputElement;
-const guideList = guideEditor.querySelector(".guide-edit-list") as HTMLElement;
-const guideCover = guideEditor.querySelector(
-  ".guide-edit-cover-slot",
-) as HTMLElement;
-const guidePicker = guideEditor.querySelector(".guide-picker") as HTMLElement;
-const guideRefused = guideEditor.querySelector(
-  ".guide-edit-refused",
-) as HTMLElement;
-const guideSave = guideEditor.querySelector(
-  ".guide-edit-save",
-) as HTMLButtonElement;
-let guideEdited: EditorGuide | null = null;
-/** The guide as the editor opened with it. */
-let guideOpened: EditorGuide | null = null;
-/** The pictures of the guide edited by their names, and those of the chat to choose from. */
-let guideUrls: Readonly<Record<string, string>> = {};
-let guideChoices: readonly GuidePictureChoice[] = [];
-let guidePicking: Picking | null = null;
-const guideUrl = (picture: GuidePictureRef) =>
-  pictureUrlOf(picture, guideUrls, guideChoices);
-function showGuideEditor() {
-  if (!guideEdited) {
-    return;
-  }
-  guideCover.innerHTML = coverHtml(guideEdited, guideUrl, text);
-  guideList.innerHTML = stepsHtml(guideEdited, guideUrl, text);
-  guideEditor.dataset.steps = String(guideEdited.steps.length);
-}
-function guideSaid(message: string | null) {
-  guideRefused.hidden = message === null;
-  guideRefused.textContent = message ?? "";
-}
-async function editGuide(file: string, button: HTMLButtonElement) {
-  button.disabled = true;
-  try {
-    const [read, choices] = await Promise.all([
-      window.app.guideRead(file),
-      window.app.guidePictures(),
-    ]);
-    if (!read) {
-      button.title = text("guide.gone");
-      button.dataset.done = "gone";
-      return;
-    }
-    guideOpened = editorOf(file, read.source);
-    guideEdited = guideOpened;
-    guideUrls = read.pictures;
-    guideChoices = choices;
-    guidePicking = null;
-    guideTitle.value = guideEdited.title;
-    guidePicker.hidden = true;
-    guideSaid(null);
-    showGuideEditor();
-    guideEditor.showModal();
-  } finally {
-    button.disabled = false;
-  }
-}
-/** The place of the step of an element of the list, from 0; -1 for none. */
-function guideStepOf(element: Element): number {
-  const row = element.closest<HTMLElement>(".guide-edit-step");
-  return row
-    ? [...guideList.querySelectorAll(".guide-edit-step")].indexOf(row)
-    : -1;
-}
-function openGuidePicker(picking: Picking) {
-  if (!guideEdited) {
-    return;
-  }
-  guidePicking = picking;
-  guidePicker.innerHTML = pickerHtml(
-    guideChoices,
-    picking,
-    guideEdited,
-    guideUrl,
-    text,
-  );
-  guidePicker.hidden = false;
-  guidePicker.querySelector<HTMLButtonElement>(".guide-pick")?.focus();
-}
-guideTitle.addEventListener("input", () => {
-  if (guideEdited) {
-    guideEdited = { ...guideEdited, title: guideTitle.value };
-  }
-});
-guideList.addEventListener("input", (event) => {
-  const field = event.target as HTMLInputElement | HTMLTextAreaElement;
-  const step = guideStepOf(field);
-  if (
-    guideEdited &&
-    step >= 0 &&
-    (field.name === "text" || field.name === "tip" || field.name === "warning")
-  ) {
-    guideEdited = typed(guideEdited, step, field.name, field.value);
-  }
-});
-guideList.addEventListener("click", (event) => {
-  const target = event.target as Element;
-  const step = guideStepOf(target);
-  if (!guideEdited) {
-    return;
-  }
-  const swap = target.closest<HTMLElement>("[data-swap]");
-  const remove = target.closest<HTMLElement>("[data-remove]");
-  if (swap) {
-    openGuidePicker({ kind: "swap", step, at: Number(swap.dataset.swap) });
-  } else if (target.closest(".guide-edit-add-picture")) {
-    openGuidePicker({ kind: "add", step });
-  } else if (remove) {
-    guideEdited = unpictured(guideEdited, step, Number(remove.dataset.remove));
-    showGuideEditor();
-  } else if (target.closest(".guide-edit-delete")) {
-    guideEdited = withoutStep(guideEdited, step);
-    showGuideEditor();
-  } else if (target.closest(".guide-edit-add-step")) {
-    guideEdited = withNewStep(guideEdited);
-    showGuideEditor();
-    guideList
-      .querySelector<HTMLTextAreaElement>(
-        ".guide-edit-step:last-child textarea",
-      )
-      ?.focus();
-  }
-});
-guideCover.addEventListener("click", () => openGuidePicker({ kind: "cover" }));
-guidePicker.addEventListener("click", (event) => {
-  const pick = (event.target as Element).closest<HTMLElement>(".guide-pick");
-  if (!(pick && guideEdited && guidePicking)) {
-    return;
-  }
-  const choice = guideChoices[Number(pick.dataset.pick)];
-  guideEdited = picked(
-    guideEdited,
-    guidePicking,
-    pick.dataset.design ? null : choice ? { file: choice.file } : null,
-  );
-  guidePicking = null;
-  guidePicker.hidden = true;
-  showGuideEditor();
-});
-// A step goes up or down by the arrow keys on its handle, as a drag would move it.
-guideList.addEventListener("keydown", (event) => {
-  const handle = (event.target as Element).closest(".guide-edit-handle");
-  const step = guideStepOf(event.target as Element);
-  const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-  if (!(handle && guideEdited && by)) {
-    return;
-  }
-  event.preventDefault();
-  guideEdited = movedStep(guideEdited, step, step + by);
-  showGuideEditor();
-  guideList
-    .querySelectorAll<HTMLButtonElement>(".guide-edit-handle")
-    [Math.min(Math.max(step + by, 0), guideEdited.steps.length - 1)]?.focus();
-});
-// A step dragged by its handle: it moves in the list as the pointer passes the middle
-// of another, and the order is taken when it lets go.
-let guideDragged: HTMLElement | null = null;
-guideList.addEventListener("pointerdown", (event) => {
-  const handle = (event.target as Element).closest<HTMLElement>(
-    ".guide-edit-handle",
-  );
-  const row = handle?.closest<HTMLElement>(".guide-edit-step");
-  if (!(handle && row) || event.button !== 0) {
-    return;
-  }
-  event.preventDefault();
-  handle.setPointerCapture(event.pointerId);
-  guideDragged = row;
-  row.classList.add("dragging");
-});
-guideList.addEventListener("pointermove", (event) => {
-  const row = guideDragged;
-  if (!row) {
-    return;
-  }
-  const others = [
-    ...guideList.querySelectorAll<HTMLElement>(".guide-edit-step"),
-  ].filter((each) => each !== row);
-  const place = stepDropPlace(
-    others.map((each) => {
-      const box = each.getBoundingClientRect();
-      return box.top + box.height / 2;
-    }),
-    event.clientY,
-  );
-  const before = others[place] ?? null;
-  if (row.nextElementSibling !== before) {
-    row.parentElement?.insertBefore(row, before);
-  }
-});
-function guideDropped() {
-  const row = guideDragged;
-  guideDragged = null;
-  if (!(row && guideEdited)) {
-    return;
-  }
-  row.classList.remove("dragging");
-  guideEdited = ordered(
-    guideEdited,
-    [...guideList.querySelectorAll<HTMLElement>(".guide-edit-step")].map(
-      (each) => Number(each.dataset.id),
-    ),
-  );
-  showGuideEditor();
-}
-guideList.addEventListener("pointerup", guideDropped);
-guideList.addEventListener("pointercancel", guideDropped);
-/** Closes the editor, once the user agrees to lose what was changed in it. */
-async function leaveGuide() {
-  if (
-    !(guideOpened && guideEdited && changedGuide(guideOpened, guideEdited)) ||
-    (await askPage(
-      text("guide.leave"),
-      text("guide.leaveDetail"),
-      text("guide.leaveAct"),
-    ))
-  ) {
-    guideEditor.close();
-  }
-}
-guideEditor
-  .querySelector(".guide-edit-cancel")
-  ?.addEventListener("click", () => void leaveGuide());
-// Escape closes the picker first, then the sheet. By its key, as the browser closes a
-// sheet by a second Escape whatever the page says to its event cancel.
-guideEditor.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") {
-    return;
-  }
-  event.preventDefault();
-  if (guidePicker.hidden) {
-    void leaveGuide();
-  } else {
-    guidePicker.hidden = true;
-    guidePicking = null;
-  }
-});
-guideForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!guideEdited) {
-    return;
-  }
-  const refused = editorRefusals(guideEdited);
-  if (refused.length > 0) {
-    guideSaid(editRefusalText(refused, text));
-    return;
-  }
-  guideSave.disabled = true;
-  guideSave.textContent = text("guide.saving");
-  void window.app
-    .guideSave(draftOf(guideEdited))
-    .then(
-      (saved) => {
-        if ("file" in saved) {
-          guideEditor.close();
-        } else {
-          guideSaid(editRefusalText(saved.refused, text));
-        }
-      },
-      () => guideSaid(text("guide.refusedFailed")),
-    )
-    .finally(() => {
-      guideSave.disabled = false;
-      guideSave.textContent = text("guide.save");
-    });
-});
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
   const slideshow = target.closest<HTMLElement>(".slideshow");
@@ -9257,6 +9057,8 @@ function showPendingChat() {
   markTurns();
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
+  // Where the chat before stood says nothing of whether this one was moved up.
+  scrolledTo = 0;
   fillChat();
   // The search goes on in the chat shown now, as the media of its sheet.
   if (findInput.value.trim()) {
@@ -9904,6 +9706,22 @@ function leaveStart() {
   }
   startPage.hidden = true;
 }
+/** Deletes a recipe once the user agrees, as nothing brings it back. */
+async function removeRecipe(id: string) {
+  const recipe = recipes.find((each) => each.id === id);
+  if (
+    recipe &&
+    (await askPage(
+      text("materials.deleteAsk", { name: recipe.name }),
+      text("recipe.deleteDetail"),
+      text("materials.delete"),
+    ))
+  ) {
+    recipes = await window.app.deleteRecipe(id);
+    startShown = false;
+    repaint();
+  }
+}
 startPage.addEventListener("click", (event) => {
   const target = event.target as Element;
   const idea = target.closest<HTMLElement>("[data-idea]")?.dataset.idea;
@@ -9914,11 +9732,7 @@ startPage.addEventListener("click", (event) => {
   const gone = target.closest<HTMLElement>("[data-delete-recipe]")?.dataset
     .deleteRecipe;
   if (gone) {
-    void window.app.deleteRecipe(gone).then((left) => {
-      recipes = left;
-      startShown = false;
-      repaint();
-    });
+    void removeRecipe(gone);
     return;
   }
   if (idea) {
@@ -10275,10 +10089,10 @@ inspector.addEventListener("change", (event) => {
       key: slider,
       value: valueOfSlider(slider, Number(input.value)),
       joins: sliding.key,
+      tab: currentTab,
     });
     return;
   }
-  // The angle of a linear gradient, in degrees.
   // The adjustments of an engraved picture, which the page engraves anew.
   if (
     input.name === "threshold" ||
@@ -10302,7 +10116,7 @@ inspector.addEventListener("change", (event) => {
       return;
     }
     input.removeAttribute("aria-invalid");
-    void engraveAs(id, raster);
+    void engraveChosen(id, raster);
     return;
   }
   // How much more the radius of a text is than that of the object it takes it from.
@@ -10491,6 +10305,7 @@ inspector.addEventListener("change", (event) => {
     }
     return;
   }
+  // The angle of a linear gradient, in degrees.
   if (input.name === "gradientAngle") {
     const gradient = shownGradient();
     const angle = parseMm(input.value);
@@ -10582,10 +10397,71 @@ inspector.addEventListener("change", (event) => {
   }
 });
 inspector.addEventListener("submit", (event) => event.preventDefault());
+/**
+ * Says below each field of the inspector that refused its value why: the tooltip alone
+ * reaches only a mouse that rests on the field, and neither the keyboard nor a finger.
+ */
+function showRefusals() {
+  const refused = new Map(
+    [
+      ...inspector.querySelectorAll<HTMLInputElement>(
+        '.field input[aria-invalid="true"]',
+      ),
+    ].map((input) => {
+      // A field of a button beside it says only that its number isn't one, or is too small.
+      const why =
+        input.title ||
+        (parseMm(input.value) !== null
+          ? text("refused.size")
+          : input.closest(".field-mm")
+            ? text("refused.length", { example: formatNumber(locale, "12.5") })
+            : text("refused.number", { example: "90" }));
+      return [input.name, { input, why }] as const;
+    }),
+  );
+  for (const line of inspector.querySelectorAll<HTMLElement>(
+    ".field-refused",
+  )) {
+    const name = line.dataset.field ?? "";
+    if (refused.get(name)?.why === line.textContent) {
+      refused.delete(name);
+    } else {
+      line.remove();
+    }
+  }
+  for (const [name, { input, why }] of refused) {
+    const field = input.closest<HTMLElement>(".field") as HTMLElement;
+    const said = document.createElement("p");
+    said.className = "field-refused";
+    said.dataset.field = name;
+    said.setAttribute("role", "alert");
+    said.textContent = why;
+    // Below its row, whose other field, such as the height beside a width, stays there.
+    const beside = field.nextElementSibling;
+    (beside instanceof HTMLElement &&
+    beside.matches(".field") &&
+    beside.offsetTop === field.offsetTop
+      ? beside
+      : field
+    ).after(said);
+  }
+}
+// A press that left the field finds its button where it was, so the line waits for its end.
+new MutationObserver(() => {
+  if (!panelPress.holds("refusals", showRefusals)) {
+    showRefusals();
+  }
+}).observe(inspector, {
+  attributes: true,
+  attributeFilter: ["aria-invalid"],
+  subtree: true,
+});
 
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
 let copied: Copied[] = [];
+/** The tab of the drawing that they were copied from. */
+let copiedIn: number | null = null;
 /**
  * What the clipboard holds for what Promptline copied last, to know its own copy again:
  * its SVG, or what lay there before where that didn't fit onto it.
@@ -10617,6 +10493,7 @@ async function run(command: MenuCommand) {
         return;
       }
       copied = copyOf(current, selection);
+      copiedIn = shownTab;
       // Other drawing programs paste it as SVG.
       clipboardOwn = keepOnClipboard(clipboardSvg(current, selection)).catch(
         () => null,
@@ -10627,7 +10504,7 @@ async function run(command: MenuCommand) {
       return;
     case "paste-in-place": {
       // What Promptline copied, right where it was.
-      const made = pasteEdit(current, copied, 0);
+      const made = pasteEdit(current, copied, 0, copiedIn !== shownTab);
       if (made) {
         await commit(made.edit);
         selection = made.ids;
@@ -10643,6 +10520,13 @@ async function run(command: MenuCommand) {
       const pasted =
         command === "paste" ? await window.app.readClipboard() : null;
       const source = pasted ? pasteSource(pasted, own) : "own";
+      // Files copied in a file manager come in as those dropped onto the window do.
+      if (pasted && source === "files") {
+        await takeFiles(
+          pasted.files.map((_name, at) => () => window.app.pasteFile(at)),
+        );
+        return;
+      }
       // A PDF comes in as an import does, its paths true to size on layers by colour.
       if (source === "pdf") {
         await window.app.pastePdf();
@@ -10658,7 +10542,12 @@ async function run(command: MenuCommand) {
         command === "paste"
           ? foreign
             ? pastedEdit(current, foreign)
-            : pasteEdit(current, copied, settings.copyOffset)
+            : pasteEdit(
+                current,
+                copied,
+                settings.copyOffset,
+                copiedIn !== shownTab,
+              )
           : duplicateEdit(current, selection, settings.copyOffset);
       if (made) {
         await commit(made.edit);
@@ -10805,20 +10694,19 @@ async function run(command: MenuCommand) {
     case "cut-out-object": {
       // The object under the right click, as SAM sees it, alone on the picture.
       const only = stillThere(current, selection);
-      const picture = current.objects[only[0] as string];
+      const id = only[0] as string;
+      const picture = current.objects[id];
       const point =
         only.length === 1 && picture?.kind === "image" && menuPoint
           ? pointOnPicture(picture, menuPoint)
           : null;
-      const made = point
-        ? await objectStep(current, only[0] as string, point, "whole")
-        : null;
-      if (
-        made &&
-        !("unavailable" in made) &&
-        current?.objects[only[0] as string] === picture
-      ) {
-        await commit(made);
+      if (point) {
+        await pictureStep(
+          id,
+          async (shown) => stepOf(await objectStep(shown, id, point, "whole")),
+          () => {},
+          () => {},
+        );
       }
       return;
     }
@@ -10836,24 +10724,16 @@ async function run(command: MenuCommand) {
     }
     case "remove-background": {
       const only = stillThere(current, selection);
-      const picture = current.objects[only[0] as string];
-      const made =
-        only.length === 1
-          ? await backgroundStep(
-              current,
-              only[0] as string,
-              BACKGROUND_TOLERANCE,
-              1,
-            )
-          : null;
-      // Nothing where the picture changed while its background went; the bar says
-      // why ISNet cut nothing out.
-      if (
-        made &&
-        !("unavailable" in made) &&
-        current?.objects[only[0] as string] === picture
-      ) {
-        await commit(made);
+      const id = only[0] as string;
+      if (only.length === 1) {
+        // The bar says why ISNet cut nothing out.
+        await pictureStep(
+          id,
+          async (shown) =>
+            stepOf(await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1)),
+          () => {},
+          () => {},
+        );
       }
       return;
     }
@@ -11206,161 +11086,171 @@ document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
   );
 });
 
-// The object that waits for the click on a side of a path to follow, after its button,
-// and the mark of where it would go on the side under the pointer.
-let followPicking: string | null = null;
+// What the next click on the canvas takes for an object, after its button in the
+// inspector: a side of a path that it follows, another object whose centre it keeps, a
+// curve that a text runs along, or an object whose radius a text takes. One choice at a
+// time: another button, or a choice on the bed, takes the place of the one before.
+interface CanvasPick {
+  readonly kind: "follow" | "centre" | "along" | "arcFrom";
+  /** The object that waits for the click. */
+  readonly id: string;
+}
+let canvasPick: CanvasPick | null = null;
+/** Its button, and whether it was pressed before, as that of a text that runs along a curve is. */
+let pickButton: { button: HTMLElement; pressed: string | null } | null = null;
+/** The mark of where an object that follows would go on the side under the pointer. */
 let followHover: ConstraintMark | null = null;
-canvas.addEventListener("pointermove", (event) => {
-  const mark =
-    followPicking && view && current
-      ? pickMark(
-          current,
-          followPicking,
-          objectAt(
-            current,
-            pointIn(event, view),
-            (6 * window.devicePixelRatio) / view.scale,
-            measure,
-            boxKnown,
-          ),
-          pointIn(event, view),
-          locale,
-        )
+/** Begins a choice for the selected object, its button pressed until the click or Escape. */
+function pickOnCanvas(
+  kind: CanvasPick["kind"],
+  button: HTMLElement,
+  hint: MessageKey,
+) {
+  endPick();
+  endBedPick();
+  const id = current ? stillThere(current, selection)[0] : undefined;
+  canvasPick = id ? { kind, id } : null;
+  pickButton = { button, pressed: button.getAttribute("aria-pressed") };
+  button.setAttribute("aria-pressed", "true");
+  showPickHint(text(hint));
+}
+/** Ends the choice for an object, where one waits for its click. */
+function endPick() {
+  canvasPick = null;
+  followHover = null;
+  pickHover = null;
+  if (pickButton?.pressed) {
+    pickButton.button.setAttribute("aria-pressed", pickButton.pressed);
+  } else {
+    pickButton?.button.removeAttribute("aria-pressed");
+  }
+  pickButton = null;
+  // The choice of a place on the bed is of the machine, not of the drawing: it stays.
+  if (!(tracePicking || measurePicking)) {
+    showPickHint(null);
+  }
+}
+/** Gives up the choice of a place on the bed: of a blank to trace, or of where the red dot measures. */
+function endBedPick() {
+  tracePicking = false;
+  measurePicking = false;
+  measurePoints = null;
+  delete canvas.dataset.measuring;
+}
+/** The object under the pointer for a choice, within 6 pixels of its outline at every zoom. */
+function pickHit(event: PointerEvent): string | null {
+  return view && current
+    ? objectAt(
+        current,
+        pointIn(event, view),
+        (6 * window.devicePixelRatio) / view.scale,
+        measure,
+        boxKnown,
+      )
+    : null;
+}
+/** The step that a click on an object at a point makes of a choice; null where it takes none. */
+function pickedStep(
+  shown: Document,
+  { kind, id }: CanvasPick,
+  hit: string,
+  point: [number, number],
+): Edit | null {
+  if (kind === "follow") {
+    const side = nearestSide(shown.objects[hit] as DrawObject, point);
+    return side
+      ? {
+          label: "Keep an object on a side",
+          operations: [
+            {
+              type: "update-object",
+              id,
+              patch: { follows: { id: hit, side: side.side, at: side.at } },
+            },
+          ],
+        }
       : null;
-  if (JSON.stringify(mark) !== JSON.stringify(followHover)) {
+  }
+  if (kind === "centre") {
+    return {
+      label: "Keep an object on the centre of another",
+      operations: [
+        {
+          type: "update-object",
+          id,
+          patch: { centres: { id: hit }, follows: undefined },
+        },
+      ],
+    };
+  }
+  if (kind === "along") {
+    // The middle of the text goes where the curve was clicked.
+    const at = shareAt(shown, { id: hit }, point);
+    return at === null ? null : alongTo(id, { id: hit, at });
+  }
+  const object = shown.objects[id];
+  return object?.kind === "text"
+    ? radiusFrom(shown, id, {
+        id: hit,
+        ...((object.arc ?? 0) < 0 ? { down: true } : {}),
+      })
+    : null;
+}
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(canvasPick && view && current && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const hit = pickHit(event);
+    const made =
+      hit && hit !== canvasPick.id
+        ? pickedStep(current, canvasPick, hit, pointIn(event, view))
+        : null;
+    // A click on nothing that it takes leaves the choice as it is.
+    if (made) {
+      endPick();
+      void commit(made);
+    }
+  },
+  true,
+);
+// The object under the pointer that a click would take lights up: a side, a curve with a
+// radius, any curve, or any other object; with the mark of where one that follows goes.
+canvas.addEventListener("pointermove", (event) => {
+  const pick = canvasPick;
+  if (!(pick && view && current)) {
+    return;
+  }
+  const shown = current;
+  const hit = pickHit(event);
+  const takes = (id: string) =>
+    pick.kind === "arcFrom"
+      ? radiusOf(shown, id) !== null
+      : pick.kind === "along"
+        ? curveOf(shown, { id }) !== null
+        : pick.kind === "follow"
+          ? nearestSide(shown.objects[id] as DrawObject, [0, 0]) !== null
+          : true;
+  const next = hit && hit !== pick.id && takes(hit) ? hit : null;
+  const mark =
+    pick.kind === "follow"
+      ? pickMark(shown, pick.id, hit, pointIn(event, view), locale)
+      : null;
+  if (
+    next !== pickHover ||
+    JSON.stringify(mark) !== JSON.stringify(followHover)
+  ) {
+    pickHover = next;
     followHover = mark;
     repaint();
   }
 });
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(followPicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const follower = followPicking;
-    const point = pointIn(event, view);
-    const hit = objectAt(
-      current,
-      point,
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    const path = hit && hit !== follower ? current.objects[hit] : undefined;
-    const side = path ? nearestSide(path, point) : null;
-    if (!(path && side)) {
-      return;
-    }
-    followPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    followHover = null;
-    void commit({
-      label: "Keep an object on a side",
-      operations: [
-        {
-          type: "update-object",
-          id: follower,
-          patch: { follows: { id: path.id, side: side.side, at: side.at } },
-        },
-      ],
-    });
-  },
-  true,
-);
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && followPicking) {
-    followPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    followHover = null;
-    repaint();
-  }
-  if (event.key === "Escape" && centrePicking) {
-    centrePicking = null;
-    pickHover = null;
-    showPickHint(null);
-    repaint();
-  }
-});
-
-// While a side, a curve or another object is chosen, the one under the pointer that a
-// click would take lights up: a curve with a radius, any curve, a side, or any other.
-canvas.addEventListener("pointermove", (event) => {
-  const chooser =
-    arcFromPicking ?? alongPicking ?? followPicking ?? centrePicking;
-  const hit =
-    chooser && view && current
-      ? objectAt(
-          current,
-          pointIn(event, view),
-          (6 * window.devicePixelRatio) / view.scale,
-          measure,
-          boxKnown,
-        )
-      : null;
-  const takes = (id: string) => {
-    const shown = current as Document;
-    const object = shown.objects[id] as DrawObject;
-    return arcFromPicking
-      ? radiusOf(shown, id) !== null
-      : alongPicking
-        ? curveOf(shown, { id }) !== null
-        : followPicking
-          ? nearestSide(object, [0, 0]) !== null
-          : true;
-  };
-  const next = hit && hit !== chooser && takes(hit) ? hit : null;
-  if (next !== pickHover) {
-    pickHover = next;
-    repaint();
-  }
-});
-
-// The text that waits for the click on an object to take its radius.
-let arcFromPicking: string | null = null;
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(arcFromPicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const text = arcFromPicking;
-    const hit = objectAt(
-      current,
-      pointIn(event, view),
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    const object = current.objects[text];
-    const made =
-      hit && hit !== text && object?.kind === "text"
-        ? radiusFrom(current, text, {
-            id: hit,
-            ...((object.arc ?? 0) < 0 ? { down: true } : {}),
-          })
-        : null;
-    if (!made) {
-      return;
-    }
-    arcFromPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    void commit(made);
-  },
-  true,
-);
-addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && arcFromPicking) {
-    arcFromPicking = null;
-    pickHover = null;
-    showPickHint(null);
+  if (event.key === "Escape" && canvasPick) {
+    endPick();
     repaint();
   }
 });
@@ -11397,86 +11287,6 @@ addEventListener("keydown", (event) => {
     showPickHint(null);
   }
 });
-
-// The text that waits for the click on a curve to run along.
-let alongPicking: string | null = null;
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(alongPicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const text = alongPicking;
-    const point = pointIn(event, view);
-    const hit = objectAt(
-      current,
-      point,
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    // The middle of the text goes where the curve was clicked.
-    const at =
-      hit && hit !== text ? shareAt(current, { id: hit }, point) : null;
-    const made = hit && at !== null ? alongTo(text, { id: hit, at }) : null;
-    if (!made) {
-      return;
-    }
-    alongPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    void commit(made);
-  },
-  true,
-);
-addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && alongPicking) {
-    alongPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    repaint();
-  }
-});
-
-// The object that waits for the click on another object to keep its centre on.
-let centrePicking: string | null = null;
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(centrePicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const centred = centrePicking;
-    const hit = objectAt(
-      current,
-      pointIn(event, view),
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    if (!hit || hit === centred) {
-      return;
-    }
-    centrePicking = null;
-    pickHover = null;
-    showPickHint(null);
-    void commit({
-      label: "Keep an object on the centre of another",
-      operations: [
-        {
-          type: "update-object",
-          id: centred,
-          patch: { centres: { id: hit }, follows: undefined },
-        },
-      ],
-    });
-  },
-  true,
-);
 
 // A right click selects what is under the pointer, as a left click does, unless it is
 // selected already, and opens the menu of the selection, or of the canvas.
@@ -11681,7 +11491,7 @@ function engraveMode(shown: Document, mode: string) {
               ? { ...before, [mode]: !before[mode] }
               : null
             : ({ ...before, mode } as Raster);
-  void engraveAs(id, raster);
+  void engraveChosen(id, raster);
 }
 
 // "More …" opens or closes below the buttons, and stays so for the next selection.
@@ -11828,8 +11638,10 @@ async function changeLetters(
   button.setAttribute("aria-busy", "true");
   try {
     const chosen = selection;
+    const tab = currentTab;
     let shown = current;
-    while (shown) {
+    // In the drawing of another tab, the same ids name other objects.
+    while (shown && currentTab === tab) {
       const made = await make(shown, stillThere(shown, chosen));
       if (current === shown) {
         if (typeof made === "string") {
@@ -12060,9 +11872,7 @@ inspector.addEventListener("click", (event) => {
       setCropping(stillThere(current, selection)[0] ?? null);
     } else if (what === "follow:pick") {
       // The next click on a side of a path takes it; Escape gives it up.
-      followPicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("follow.pickHint"));
+      pickOnCanvas("follow", act, "follow.pickHint");
     } else if (what === "follow:spread") {
       const id = stillThere(current, selection)[0] as string;
       const made = spreadEdit(current, id, Number(spreadCount.trim()));
@@ -12076,9 +11886,7 @@ inspector.addEventListener("click", (event) => {
       void commit(made);
     } else if (what === "centre:pick") {
       // The next click on another object takes it; Escape gives it up.
-      centrePicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("centre.pickHint"));
+      pickOnCanvas("centre", act, "centre.pickHint");
     } else if (what === "centre:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -12134,9 +11942,7 @@ inspector.addEventListener("click", (event) => {
       });
     } else if (what === "arcFrom:pick") {
       // The next click on a circle, an ellipse or a path takes its radius.
-      arcFromPicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("arcFrom.pickHint"));
+      pickOnCanvas("arcFrom", act, "arcFrom.pickHint");
     } else if (what === "arcFrom:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -12147,9 +11953,7 @@ inspector.addEventListener("click", (event) => {
       });
     } else if (what === "along:pick") {
       // The next click on a path, a rectangle or a circle takes it; Escape gives it up.
-      alongPicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("along.pickHint"));
+      pickOnCanvas("along", act, "along.pickHint");
     } else if (what === "along:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit(unbent(current, id));
@@ -12319,10 +12123,8 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       void pictureStep(
         id,
-        async (shown) => {
-          const made = await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1);
-          return made && "unavailable" in made ? null : made;
-        },
+        async (shown) =>
+          stepOf(await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1)),
         () => {},
         () => {
           act.title = text("inspector.removeBackgroundNothing");
@@ -12547,7 +12349,8 @@ inspector.addEventListener("click", (event) => {
       field,
       field === "stop" ? (pick.dataset.color ?? "") : (input?.value ?? ""),
       locale,
-      field === "fill"
+      // Of several objects, whose fills may differ, the picker takes a colour alone.
+      field === "fill" && current && stillThere(current, selection).length === 1
         ? ((
             inspector.querySelector<HTMLElement>(
               '.gradient-kind [aria-pressed="true"]',
@@ -12712,8 +12515,7 @@ function applySettings(next: Settings) {
   // A new language takes effect at once: the page, its lists, and an open sheet.
   const language = resolveLocale(next.language, navigator.language);
   if (language !== locale) {
-    locale = language;
-    text = textOf(locale);
+    speak(language);
     localizePage();
     if (tabList) {
       showTabs(tabList);
@@ -13377,7 +13179,9 @@ function showLayers(shown: Document, stepped = false) {
   // thousands, and lists them once it shows.
   const shows = !layersPanel.hidden;
   treesWaiting = !shows;
-  if (!layerList.querySelector("input.rename")) {
+  // The list of another tab takes the place of a name that was being typed in this one.
+  const another = layersTab !== shownTab;
+  if (another || !layerList.querySelector("input.rename")) {
     // After a step, the rows without the selection, which the drawing that follows marks
     // in them: so a step of a large selection, such as a nudge, finds the rows the same.
     const rows = layerRows(
@@ -13392,9 +13196,9 @@ function showLayers(shown: Document, stepped = false) {
       shows && treePartsShown,
       modulesHere(),
     );
-    if (!stepped || rows !== rowsShown()) {
+    if (!stepped || another || rows !== rowsShown()) {
       shownRows = rows;
-      drawPanel(layersRedraw, layerList, layersTab === shownTab, () => {
+      drawPanel(layersRedraw, layerList, !another, () => {
         layerList.innerHTML = rows;
       });
       layersTab = shownTab;
@@ -13664,8 +13468,12 @@ layerList.addEventListener("input", (event) =>
   layersRedraw.typed(event.target),
 );
 layerList.addEventListener("change", (event) => {
-  // The browser takes the value of a field that a redraw takes away, typed by half.
-  if (layersRedraw.drawing) {
+  // The browser takes the value of a field that a redraw takes away, typed by half. A
+  // name being typed is taken by its own keys, and marked by them where another has it.
+  if (
+    layersRedraw.drawing ||
+    (event.target as HTMLElement).matches("input.rename")
+  ) {
     return;
   }
   layersRedraw.taken();
@@ -13758,10 +13566,19 @@ layerList.addEventListener("change", (event) => {
     void choosePreset(id, select.value);
     return;
   }
+  // With what the drawing's material says for the process, never the values of the one before.
   if (current && id && select.dataset.act === "process") {
+    const process = select.value as Document["layers"][number]["process"];
     void commit(
       layerPatchEdit(current, id, {
-        process: select.value as Document["layers"][number]["process"],
+        process,
+        ...valuesOfProcess(
+          current,
+          current.layers.find((layer) => layer.id === id) ?? null,
+          process,
+          modulesHere(),
+          library.materials,
+        ),
       }),
     );
   }
@@ -14050,6 +13867,8 @@ const phoneButton = document.querySelector(
   '#titlebar [data-command="phone"]',
 ) as HTMLElement;
 let phoneTimer: number | undefined;
+/** The wait for a new code after wrong ones ended the last, one at a time. */
+let phonePause: number | undefined;
 /** Asks how the phones stand, with a code that pairs one only while the sheet shows it. */
 function askPhone() {
   void window.app.phone.status(phoneSheet.open).then(showPhone);
@@ -14077,7 +13896,8 @@ function showPhone(status: PhoneStatus) {
     }
     // A new code comes a moment after wrong ones ended the last.
     if (status.paused) {
-      window.setTimeout(askPhone, 5_000);
+      window.clearTimeout(phonePause);
+      phonePause = window.setTimeout(askPhone, 5_000);
     }
   }
 }
@@ -14749,29 +14569,6 @@ async function applyMaterialKerf(from: "test" | "drawing") {
     await applyKerf(material, from === "drawing");
   }
 }
-/**
- * A question of the page as an alert: what, why, and the button that does it beside
- * Cancel; true where the user chose it.
- */
-function askPage(
-  message: string,
-  detail: string,
-  button: string,
-): Promise<boolean> {
-  return new Promise((resolve) =>
-    alertTurns.ask(
-      {
-        kind: "warning",
-        message,
-        detail,
-        buttons: [button, text("file.cancel")],
-        defaultId: 0,
-        cancelId: 1,
-      },
-      (response) => resolve(response === 0),
-    ),
-  );
-}
 // The sheet of the materials: the library on the left, the one chosen on the right,
 // each change of a field kept at once; a new one starts from the one shown.
 const materialsSheet = document.querySelector(
@@ -14825,7 +14622,11 @@ function showMaterialsSheet() {
     materialShown = library.materials[0]?.id ?? null;
   }
   const material = shownMaterial();
+  const inList = list.contains(document.activeElement);
   list.innerHTML = materialListHtml(library, materialShown, locale);
+  if (inList) {
+    list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }
   (
     materialsForm.querySelector(
       '[data-materials-act="delete"]',
@@ -14871,6 +14672,17 @@ function detailValues(): Record<string, string> {
   }
   return values;
 }
+/**
+ * The change of a field on its way to the library, which a button pressed right after
+ * waits for: each keeps the whole material, so it would take the change back.
+ */
+let materialKept: Promise<unknown> = Promise.resolve();
+/** The field of the details whose value was refused, and still is; null for none. */
+function refusedField(): HTMLElement | null {
+  return materialsForm.querySelector<HTMLElement>(
+    ".materials-detail [aria-invalid]",
+  );
+}
 /** Keeps the material shown as its fields say it, or marks the field that is wrong. */
 function keepShownMaterial() {
   const material = shownMaterial();
@@ -14889,12 +14701,24 @@ function keepShownMaterial() {
     return;
   }
   refuseMaterial("");
-  void keepMaterial(window.app.saveMaterial(read.material));
+  materialKept = keepMaterial(window.app.saveMaterial(read.material)).catch(
+    sayFailure,
+  );
 }
 materialsForm.addEventListener("change", (event) => {
-  if ((event.target as HTMLElement).closest(".materials-detail")) {
-    keepShownMaterial();
+  const field = event.target as HTMLInputElement | HTMLSelectElement;
+  if (!field.closest(".materials-detail")) {
+    return;
   }
+  // No price leaves no amount behind, which would ask what it is for.
+  if (field.name === "price-per" && field.value === "") {
+    for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
+      '.materials-detail input[name^="price-"]',
+    )) {
+      input.value = "";
+    }
+  }
+  keepShownMaterial();
 });
 // Enter in a field keeps it, as leaving it does, and leaves the sheet open.
 materialsForm.addEventListener("keydown", (event) => {
@@ -14902,6 +14726,16 @@ materialsForm.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && field.matches(".materials-detail input")) {
     event.preventDefault();
     keepShownMaterial();
+  } else if (field.matches(".material-item")) {
+    // The arrow keys go through the list, as through any list to choose from.
+    const items = [
+      ...materialsForm.querySelectorAll<HTMLElement>(".material-item"),
+    ];
+    const to = materialStep(event.key, items.indexOf(field), items.length);
+    if (to !== null) {
+      event.preventDefault();
+      items[to]?.click();
+    }
   }
 });
 materialsForm.addEventListener("submit", (event) => event.preventDefault());
@@ -14909,13 +14743,26 @@ materialsForm.addEventListener("click", (event) => {
   void materialsClick(event.target as HTMLElement);
 });
 async function materialsClick(target: HTMLElement) {
-  const item = target.closest<HTMLElement>("[data-material]");
-  if (item?.classList.contains("material-item")) {
+  // The details name their material too, but a click in them chooses none.
+  const named = target.closest<HTMLElement>("[data-material]");
+  const item = named?.classList.contains("material-item") ? named : null;
+  const act = target.closest<HTMLElement>("[data-materials-act]")?.dataset
+    .materialsAct;
+  // A value refused as this very press left its field stays to be read and changed,
+  // where the sheet would close or show another material without it; Escape lets it go.
+  const refused = refusedField();
+  if (refused && (item || act === "done")) {
+    refused.focus();
+    return;
+  }
+  if (item) {
     materialShown = item.dataset.material as string;
     refuseMaterial("");
     showMaterialsSheet();
     return;
   }
+  // With what was typed a moment before, whose save ends first.
+  await materialKept;
   const material = shownMaterial();
   const added = target.closest<HTMLElement>("[data-preset-add]")?.dataset
     .presetAdd as MaterialProcess | undefined;
@@ -14948,9 +14795,7 @@ async function materialsClick(target: HTMLElement) {
     );
     return;
   }
-  switch (
-    target.closest<HTMLElement>("[data-materials-act]")?.dataset.materialsAct
-  ) {
+  switch (act) {
     case "new": {
       const made = await window.app.addMaterial(
         text("materials.newName"),
@@ -15053,6 +14898,7 @@ layerList.addEventListener("dblclick", (event) => {
   name.replaceWith(field);
   field.focus();
   field.select();
+  const tab = currentTab;
   let done = false;
   const end = (keep: boolean) => {
     if (done) {
@@ -15061,7 +14907,8 @@ layerList.addEventListener("dblclick", (event) => {
     done = true;
     const value = field.value.trim();
     field.remove();
-    if (current) {
+    // Another tab chosen meanwhile has its own layers in the list already.
+    if (current && currentTab === tab) {
       showLayers(current);
       if (keep && value && value !== layer.name) {
         void commit(layerPatchEdit(current, layer.id, { name: value }));
@@ -15120,13 +14967,14 @@ layerList.addEventListener("dragover", (event) => {
   }
 });
 layerList.addEventListener("drop", (event) => {
-  event.preventDefault();
   const place = dropPlace(event);
   const id = draggedLayer;
   clearDropMarks();
+  // A file from outside goes on to the window, which opens it or brings it in.
   if (!(current && id && place !== null)) {
     return;
   }
+  event.preventDefault();
   const rows = [...layerList.querySelectorAll<HTMLElement>("li.layer")];
   const from = rows.findIndex((row) => row.dataset.layer === id);
   void commit(moveLayerEdit(current, id, place > from ? place - 1 : place));
@@ -15138,49 +14986,6 @@ layerList.addEventListener("dragend", () => {
     row.classList.remove("dragging");
   }
 });
-
-// An alert of the main process, as a sheet of the page: a button answers it, Escape
-// answers Cancel, Enter the default button, which has the focus.
-const alertSheet = document.querySelector("#alert") as HTMLDialogElement;
-// The questions of the main process and those of the page take turns in it, each until
-// it is answered; the main process asking anew answers its question before with Cancel.
-const alertTurns = new AlertTurns((request) => {
-  if (!request) {
-    alertSheet.close();
-    return;
-  }
-  alertSheet.innerHTML = alertHtml(request);
-  if (!alertSheet.open) {
-    alertSheet.showModal();
-  }
-  alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
-});
-alertSheet.addEventListener("click", (event) => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
-    "button[data-answer]",
-  );
-  if (button) {
-    alertTurns.answered(Number(button.dataset.answer));
-  }
-});
-alertSheet.addEventListener("cancel", (event) => {
-  event.preventDefault();
-  alertTurns.answered();
-});
-// Chromium may close it on Escape without a cancel event: that answers Cancel too. The
-// event of a sheet closed here comes later, when it may show the next alert already.
-alertSheet.addEventListener("close", () => {
-  if (!alertSheet.open) {
-    alertTurns.answered();
-  }
-});
-window.app.onAlert((alert) =>
-  alertTurns.ask(
-    alert,
-    (response) => window.app.answerAlert(alert.id, response),
-    true,
-  ),
-);
 
 // The frame of the selection, which scales and turns it.
 /** The box around the boxes, or null without any. */
@@ -15298,12 +15103,41 @@ async function engraveAs(
   return edit !== null;
 }
 
+/** The last engraving that the user chose for each picture, which one before it doesn't take the place of. */
+const engravingChosen = new Map<string, Raster | null>();
+/**
+ * Engraves a picture as the user chose it, or brings it back; one that was moved or
+ * changed while its dots were made, again as it is then, so that the last choice stays.
+ */
+async function engraveChosen(id: string, raster: Raster | null) {
+  const tab = currentTab;
+  engravingChosen.set(id, raster);
+  for (
+    let tries = 0;
+    tries < MOVED_TRIES &&
+    currentTab === tab &&
+    engravingChosen.get(id) === raster;
+    tries += 1
+  ) {
+    const picture = current?.objects[id];
+    if (
+      (await engraveAs(id, raster)) ||
+      !current?.objects[id] ||
+      current.objects[id] === picture
+    ) {
+      return;
+    }
+  }
+}
+
 /** A slider of the adjustments let go, and the step that it joins. */
 interface SliderStep {
   readonly id: string;
   readonly key: SliderKey;
   readonly value: number;
   readonly joins: string;
+  /** The tab of the picture, as another drawing has another object of its id. */
+  readonly tab: number | undefined;
 }
 /**
  * Engraves a picture as a slider was let go, as one step, on top of the step of the
@@ -15313,11 +15147,12 @@ interface SliderStep {
  * is engraved again on the picture as it is now.
  */
 const commitSlider = sliderSteps<SliderStep>(
-  async ({ id, key, value, joins }) => {
-    const picture = current?.objects[id];
+  async ({ id, key, value, joins, tab }) => {
+    const picture = currentTab === tab ? current?.objects[id] : undefined;
     if (!(picture?.kind === "image" && picture.raster)) {
       return "nothing";
     }
+    engravingChosen.delete(id);
     if (await engraveAs(id, { ...picture.raster, [key]: value }, joins)) {
       return "made";
     }
@@ -15475,6 +15310,7 @@ async function combineShown(
   if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
     return booleanEdit(asked, ids, op, geometry);
   }
+  const tab = currentTab;
   let next = Number.NEGATIVE_INFINITY;
   let edit: Edit | null = null;
   const beat = window.setInterval(alive, COMBINE_BEAT);
@@ -15486,7 +15322,8 @@ async function combineShown(
         chat,
       );
       const now = performance.now();
-      if (made.done < made.total && now < next) {
+      // Another tab chosen meanwhile shows its own drawing.
+      if ((made.done < made.total && now < next) || currentTab !== tab) {
         return;
       }
       looking = combineLook(asked, made.order, made.shapes);
@@ -15497,7 +15334,9 @@ async function combineShown(
     });
   } finally {
     clearInterval(beat);
-    looking = null;
+    if (currentTab === tab) {
+      looking = null;
+    }
     showNestLook(null, chat);
     if (!edit) {
       repaint();
@@ -15600,13 +15439,26 @@ function showFindings(shown: Document, found: Finding[], accepted = 0) {
     ? String(count)
     : "";
   if (!checkList.hidden) {
-    checkList.innerHTML = checkListHtml(
-      findings,
-      shown,
-      text,
-      locale,
-      checkState,
-    );
+    drawCheckList(shown);
+  }
+}
+/** Draws the list of the findings, the keyboard on the button at the place where it was. */
+function drawCheckList(shown: Document) {
+  const buttons = () => [...checkList.querySelectorAll("button")];
+  const held = buttons().indexOf(document.activeElement as HTMLButtonElement);
+  checkList.innerHTML = checkListHtml(
+    findings,
+    shown,
+    text,
+    locale,
+    checkState,
+  );
+  if (held >= 0) {
+    (
+      buttons()
+        .slice(0, held + 1)
+        .at(-1) ?? checkButton
+    ).focus();
   }
 }
 function closeCheck() {
@@ -15648,13 +15500,7 @@ checkButton.addEventListener("click", (event) => {
     return;
   }
   if (current) {
-    checkList.innerHTML = checkListHtml(
-      findings,
-      current,
-      text,
-      locale,
-      checkState,
-    );
+    drawCheckList(current);
   }
   checkList.hidden = false;
   checkButton.setAttribute("aria-expanded", "true");
@@ -15677,6 +15523,13 @@ checkList.addEventListener("click", (event) => {
     void commit(acknowledgeEdit(shown, findingKeys([standing]), [standing]));
     return;
   }
+  // What needs no eye for the design is fixed at once, as one step that undo takes back.
+  const fix = target.closest<HTMLElement>("[data-fix]");
+  const fixed = fix && findings[Number(fix.dataset.fix)];
+  if (fixed) {
+    void commit(fixEdit(shown, fixed));
+    return;
+  }
   const button = target.closest<HTMLElement>("[data-finding]");
   const index = Number(button?.dataset.finding);
   const finding = button && findings[index];
@@ -15694,13 +15547,7 @@ checkList.addEventListener("click", (event) => {
     ...checkState,
     shown: nextPlace(checkState.shown, index, finding.places.length),
   };
-  checkList.innerHTML = checkListHtml(
-    findings,
-    shown,
-    text,
-    locale,
-    checkState,
-  );
+  drawCheckList(shown);
   showPlace(shown, finding.places[checkState.shown?.place ?? 0] as Place);
 });
 document.addEventListener("click", () => {
@@ -15924,10 +15771,12 @@ layerList.addEventListener("dblclick", (event) => {
   name.replaceWith(field);
   field.focus();
   field.select();
+  const tab = currentTab;
   let done = false;
   /** Takes the name, or says why not and keeps the field open. */
   const end = (keep: boolean) => {
-    if (done || !current) {
+    // Another tab chosen meanwhile has its own objects in the list already.
+    if (done || !current || currentTab !== tab) {
       return;
     }
     const edit = keep
@@ -16061,7 +15910,7 @@ function showMarks(ratio: number) {
     // Without points: where each selected object that follows a side keeps its centre.
     const shown = view;
     // While a side is being chosen, also where the object would go on the one under the pointer.
-    const picking = followPicking && followHover ? [followHover] : [];
+    const picking = canvasPick && followHover ? [followHover] : [];
     const follows =
       shown && current
         ? [...followMarks(current, selection, locale), ...picking]
@@ -16271,16 +16120,17 @@ canvas.addEventListener("dblclick", (event) => {
     const added = insertPoint(points.parts, local, tolerance * 1.5);
     if (added) {
       points.selected = added.ref;
+      const at = pointIndex(added.parts, added.ref.part, added.ref.index);
       void commit(
-        pointsEdit(
-          current,
-          points.id,
-          added.parts,
-          "Add a point",
-          constraintsAfterInsert(
-            pathConstraints(object),
-            pointIndex(added.parts, added.ref.part, added.ref.index),
+        withPins(
+          pointsEdit(
+            current,
+            points.id,
+            added.parts,
+            "Add a point",
+            constraintsAfterInsert(pathConstraints(object), at),
           ),
+          pinsAfterInsert(current, points.id, at),
         ),
       );
     }
@@ -16379,17 +16229,21 @@ addEventListener(
       const next = removePoint(points.parts, selected);
       points.selected = null;
       if (next) {
+        const at = pointIndex(points.parts, selected.part, selected.index);
         void commit(
-          pointsEdit(
-            current,
-            points.id,
-            next,
-            "Delete a point",
-            constraintsAfterRemove(
-              points.parts,
-              pathConstraints(current.objects[points.id]),
-              pointIndex(points.parts, selected.part, selected.index),
+          withPins(
+            pointsEdit(
+              current,
+              points.id,
+              next,
+              "Delete a point",
+              constraintsAfterRemove(
+                points.parts,
+                pathConstraints(current.objects[points.id]),
+                at,
+              ),
             ),
+            pinsAfterRemove(current, points.id, at),
           ),
         );
       } else {
@@ -16881,13 +16735,7 @@ const exportPicture = async (
   view: Parameters<typeof drawOffPage>[2],
 ) =>
   (drawsOffPage(look, view) ? await drawOffPage(asked, dpi, view) : null) ??
-  rasterizeReady(
-    kit,
-    asked,
-    dpi,
-    look ? lookOf(documentMaterial(asked)) : null,
-    view,
-  );
+  rasterizeReady(kit, asked, dpi, look ? documentLook(asked) : null, view);
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
 // pictures whole for an export, and at the size that it shows them, decoded off the
@@ -17781,7 +17629,7 @@ async function openCompare(
   }
   compareRuns += 1;
   const run = compareRuns;
-  const tint: Tint = lookOf(documentMaterial(asked));
+  const tint: Tint = documentLook(asked);
   const raster = compareBase(picture.raster, tint);
   const machine = machineLines(asked);
   const lines = linesOf(raster, { linesPerMm: machine ?? DOTS_PER_MM });
@@ -18005,7 +17853,7 @@ compareForm.addEventListener("click", (event) => {
   // The method that the picture has already takes no step.
   const picture = current?.objects[id];
   if (!(picture?.kind === "image" && picture.raster?.mode === raster.mode)) {
-    void engraveAs(id, raster);
+    void engraveChosen(id, raster);
   }
 });
 
@@ -18092,7 +17940,7 @@ async function showLayeredPreview() {
           outlines,
           picture.width + 2 * choice.frame,
           picture.height + 2 * choice.frame,
-          lookOf(current ? documentMaterial(current) : null),
+          current ? documentLook(current) : lookOf(null),
         )
       : "";
 }
@@ -18141,6 +17989,7 @@ function previewSheet(
   made: () => SheetMade | Promise<SheetMade>,
 ): () => void {
   sheet.classList.add("previews");
+  drawingSheets.add(sheet);
   // What the fields said as the preview was asked for last.
   let said = "";
   const says = () => fieldsSay(form.elements as Iterable<HTMLInputElement>);
@@ -18206,6 +18055,17 @@ function endSheetPreview(repaintNow = true) {
       repaint();
     }
   }
+}
+// These preview nothing on the canvas, and name objects or layers of the drawing too.
+for (const sheet of [
+  seriesSheet,
+  presetSheet,
+  vectorSheet,
+  layeredSheet,
+  compareSheet,
+  document.querySelector("#icon-sheet") as HTMLDialogElement,
+]) {
+  drawingSheets.add(sheet);
 }
 /**
  * The end of a sheet's button: why it can't, in the sheet, or the step, which the
@@ -18534,11 +18394,18 @@ async function laserCall<T>(
     message: text(doing, values),
     failed: false,
   });
-  const answer = await call().finally(() => {
-    if (laserState) {
-      laserState = { ...laserState, busy: false };
-    }
-  });
+  let answer: LaserAnswer<T>;
+  try {
+    answer = await call();
+  } catch (error) {
+    // The sheet says what failed, and its buttons work again.
+    keepProblem(error);
+    showLaser({ busy: false, message: plainReason(error), failed: true });
+    return null;
+  }
+  if (laserState) {
+    laserState = { ...laserState, busy: false };
+  }
   const statuses = await deviceStatuses();
   showLaser(
     answer.ok
@@ -19163,6 +19030,14 @@ laserForm.addEventListener("change", (event) => {
     });
   }
 });
+// Enter in the address searches there, as its button does; in the thickness it takes the
+// value. The browser would close the sheet, as its form has one field to type into.
+laserForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (laserState?.adding && !laserState.busy) {
+    runLaser("search");
+  }
+});
 laserForm.addEventListener("click", (event) => {
   const action = (event.target as HTMLElement).closest<HTMLElement>(
     "[data-laser]",
@@ -19331,6 +19206,8 @@ function runLaser(action: string) {
     // The next click on a blank on the scan under the drawing traces it exactly; the
     // sheet gives way to the canvas until then.
     laserSheet.close();
+    endPick();
+    endBedPick();
     tracePicking = true;
     showPickHint(text("laser.o1TraceClick"));
   } else if (action === "board-scan") {
@@ -19411,6 +19288,8 @@ function runLaser(action: string) {
     laserState = { ...laserState, ...laserFields() };
     laserSheet.close();
     leaveStart();
+    endPick();
+    endBedPick();
     measurePicking = true;
     measurePoints = action === "measure-points" ? [] : null;
     canvas.dataset.measuring = "true";
@@ -19526,12 +19405,14 @@ function runLaser(action: string) {
         });
         return;
       }
+      const tab = currentTab;
       void laserCall(
         "laser.capturingMeasured",
         () => window.app.laser.captureMeasured(thickness),
         (shot) => measuredShotText(shot, locale),
       ).then(async (shot) => {
-        if (!shot || !current) {
+        // The design is of the drawing that it began in, not of a tab chosen since.
+        if (!shot || !current || currentTab !== tab) {
           return;
         }
         leaveStart();
@@ -19553,8 +19434,17 @@ function runLaser(action: string) {
           return;
         }
         selection = design;
-        await commit(laid);
+        const placed = await commit(laid);
         fitArtboard();
+        if (!placed) {
+          // Not on the material, it doesn't go to the laser either.
+          showLaser({
+            ...measuredShotChanges(shot),
+            message: `${measuredShotText(shot, locale)} ${text("laser.onMaterialRefused")}`,
+            failed: true,
+          });
+          return;
+        }
         showLaser({
           ...measuredShotChanges(shot),
           message: `${measuredShotText(shot, locale)} ${text(
@@ -19629,9 +19519,7 @@ function showMeasureHint() {
 }
 /** Ends the choice of the points; the sheet comes back as it was. */
 function endMeasurePick() {
-  measurePicking = false;
-  measurePoints = null;
-  delete canvas.dataset.measuring;
+  endBedPick();
   showPickHint(null);
   repaint();
   if (laserState && !laserSheet.open) {
@@ -19811,9 +19699,12 @@ function codeOfForm(): { code: Code; drawing: CodeDrawing } | string {
 }
 /** The code that the sheet makes, with its id, or why it can't. */
 function codeMade(): (Edit & { ids: string[] }) | string | null {
-  const layer = current && topOpenLayer(current);
-  if (!(current && layer)) {
+  if (!current) {
     return null;
+  }
+  const layer = topOpenLayer(current);
+  if (!layer) {
+    return text("icons.locked");
   }
   const made = codeOfForm();
   if (typeof made === "string") {
@@ -20278,21 +20169,6 @@ function placeMarks() {
       text("marks.noRoom", { by: formatNumber(locale, placed.by) }),
     );
   }
-}
-
-/** A note of the page that what it was asked can't be done, as an alert with OK. */
-function tell(message: string, detail: string) {
-  alertTurns.ask(
-    {
-      kind: "error",
-      message,
-      detail,
-      buttons: [text("file.ok")],
-      defaultId: 0,
-      cancelId: 0,
-    },
-    () => {},
-  );
 }
 
 // Peel tabs for die-cut stickers: each selected closed shape gets its tab, cut
@@ -21137,6 +21013,20 @@ function showTemplates(listed: TemplateView[] | { refused: string }) {
     .querySelector<HTMLInputElement>('input[name="template-rename"]')
     ?.select();
 }
+/** Deletes a template once the user agrees, as nothing brings it back. */
+async function removeTemplate(id: string) {
+  const template = templatesShown.find((each) => each.id === id);
+  if (
+    template &&
+    (await askPage(
+      text("materials.deleteAsk", { name: template.name }),
+      text("templates.deleteDetail"),
+      text("materials.delete"),
+    ))
+  ) {
+    showTemplates(await window.app.deleteTemplate(id));
+  }
+}
 async function saveTemplate() {
   const field = templateForm.querySelector(
     'input[name="template-name"]',
@@ -21147,10 +21037,22 @@ async function saveTemplate() {
     field.focus();
     return;
   }
-  const saved = await window.app.saveTemplate(
-    name,
-    stillThere(current, selection),
+  const chosen = stillThere(current, selection);
+  // A template of that name goes for good, so the user agrees first.
+  const same = templatesShown.find(
+    (each) => each.name.toLowerCase() === name.toLowerCase(),
   );
+  if (
+    same &&
+    !(await askPage(
+      text("templates.replaceAsk", { name: same.name }),
+      text("templates.replaceDetail"),
+      text("templates.replace"),
+    ))
+  ) {
+    return;
+  }
+  const saved = await window.app.saveTemplate(name, chosen);
   if (Array.isArray(saved)) {
     field.value = "";
   }
@@ -21345,7 +21247,7 @@ templateForm.addEventListener("click", (event) => {
     templateRenaming = renamed;
     showTemplates(templatesShown);
   } else if (deleted) {
-    void window.app.deleteTemplate(deleted).then(showTemplates);
+    void removeTemplate(deleted);
   }
 });
 // Enter saves in the name, renames in a name being changed, and puts the template in
@@ -21414,9 +21316,15 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
   let made: ReturnType<typeof boxEdit> | string;
   try {
     made =
-      typeof size === "string" || !layer
-        ? String(size)
-        : boxEdit(current, size, { x: boxAt[0], y: boxAt[1], layer: layer.id });
+      typeof size === "string"
+        ? size
+        : !layer
+          ? text("icons.locked")
+          : boxEdit(current, size, {
+              x: boxAt[0],
+              y: boxAt[1],
+              layer: layer.id,
+            });
   } catch {
     // Only its numbers make no box.
     made = text("refused.box");
@@ -21500,9 +21408,12 @@ topperForm.addEventListener("input", () => {
 async function topperMade(): Promise<
   (Edit & { path: string }) | string | null
 > {
-  const layer = current && topOpenLayer(current);
-  if (!(current && layer)) {
+  if (!current) {
     return null;
+  }
+  const layer = topOpenLayer(current);
+  if (!layer) {
+    return text("icons.locked");
   }
   const values: Record<string, string | boolean> = {};
   for (const field of topperForm.querySelectorAll<
@@ -21666,7 +21577,7 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
     }
     const layer = topOpenLayer(current);
     if (!layer) {
-      return null;
+      return text("icons.locked");
     }
     const [x, y] =
       mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);
@@ -22446,24 +22357,6 @@ offsetForm.addEventListener("click", (event) => {
               },
         );
       });
-  } else if (target.closest("[data-offset-keep]")) {
-    showOffsetSheet();
-    const kept = offsetKept(offsetState, settings.deviceOffsets, locale);
-    if (kept.offset) {
-      void window.app.setSettings({
-        deviceOffsets: offsetsWith(
-          settings.deviceOffsets,
-          offsetState.pair,
-          kept.offset,
-        ),
-      });
-    }
-    showOffsetSheet({
-      x: kept.offset ? "" : offsetState.x,
-      y: kept.offset ? "" : offsetState.y,
-      message: kept.message,
-      failed: kept.offset === null,
-    });
   } else if (target.closest("[data-offset-forget]")) {
     void window.app.setSettings({
       deviceOffsets: offsetsWith(
@@ -22475,6 +22368,30 @@ offsetForm.addEventListener("click", (event) => {
     showOffsetSheet({ message: text("offset.forgotten"), failed: false });
   } else if (target.closest("[data-offset-close]")) {
     offsetSheet.close();
+  }
+});
+// The numbers read make the offset, by the button or by Enter in their fields.
+offsetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  showOffsetSheet();
+  const kept = offsetKept(offsetState, settings.deviceOffsets, locale);
+  if (kept.offset) {
+    void window.app.setSettings({
+      deviceOffsets: offsetsWith(
+        settings.deviceOffsets,
+        offsetState.pair,
+        kept.offset,
+      ),
+    });
+  }
+  showOffsetSheet({
+    x: kept.offset ? "" : offsetState.x,
+    y: kept.offset ? "" : offsetState.y,
+    message: kept.message,
+    failed: kept.offset === null,
+  });
+  if (!kept.offset) {
+    offsetForm.querySelector<HTMLInputElement>('input[name="x"]')?.select();
   }
 });
 

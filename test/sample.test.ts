@@ -72,7 +72,12 @@ async function sampleAt(now: number, zone: string, epoch?: string) {
     return await sampleProject("en", epoch);
   } finally {
     mock.timers.reset();
-    process.env.TZ = before;
+    // Unset again where it was: as a text, undefined is a time zone that no system has.
+    if (before === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = before;
+    }
   }
 }
 

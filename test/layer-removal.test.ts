@@ -283,7 +283,7 @@ describe("the layers from the chat", () => {
     call("add_layer", { name: "Top", process: "cut" });
     assert.throws(
       () => call("remove_layer", { id: "Top" }),
-      /2 layers have the name Top: layer-2, layer-3/,
+      /2 layers have the name Top: layer-2 \(cut\), layer-3 \(cut\)/,
     );
   });
 

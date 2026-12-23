@@ -10,6 +10,7 @@
  *   carry the drawing or the words of the chat to whoever reads it.
  */
 import { BlockList, isIP } from "node:net";
+import { OWN_NAMES } from "../../shared/web-address.ts";
 import { WEB_SEARCH } from "../agents/claude.ts";
 import { addressesIn } from "../links.ts";
 
@@ -44,10 +45,6 @@ export function publicAddress(address: string): boolean {
   const family = isIP(address);
   return family !== 0 && !CLOSED.check(address, family === 4 ? "ipv4" : "ipv6");
 }
-
-/** The endings of the names that a home network or a firm gives its own devices. */
-const OWN_NAMES =
-  /(^|\.)(local|localhost|localdomain|internal|intranet|lan|home|corp|home\.arpa)$/;
 
 /** Why an address is none that the agent reads, by its words alone; null where it may be one. */
 export function addressProblem(address: string): string | null {

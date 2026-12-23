@@ -78,6 +78,13 @@ export function dimensionEdit(
       },
       index: document.layers.length,
     });
+  } else if (!existing.visible) {
+    // New dimension lines on a hidden layer would show nothing.
+    operations.push({
+      type: "update-layer",
+      id: layer,
+      patch: { visible: true },
+    });
   }
   const { x, y, width, height } = box;
   const group = fresh.next("group");

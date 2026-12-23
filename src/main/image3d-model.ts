@@ -30,6 +30,7 @@ import {
   type DepthModelSpec,
   type Fetched,
   type ModelWords,
+  piecesOf,
 } from "./depth-model.ts";
 
 /** The page of the export of TripoSR to ONNX, which names its licence, MIT, and the model it comes from. */
@@ -624,13 +625,8 @@ export class LargeModel<Part extends string> {
     const sink = this.#files.begin(file);
     let received = 0;
     let told = -1;
-    const reader = response.body.getReader();
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
+      for await (const value of piecesOf(response.body)) {
         sink.add(value);
         hash.update(value);
         received += value.length;

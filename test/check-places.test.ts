@@ -1021,6 +1021,57 @@ describe("the findings that stand", () => {
 describe("the check of an agent's work", () => {
   const before = design({ cut: [rect("far", 300, 10, 20, 10)] });
 
+  it("tells the agent what the laser makes otherwise than the canvas shows it, and what helps", () => {
+    const drawn = (
+      id: string,
+      process: "engrave-vector" | "score",
+      more: Record<string, unknown>,
+      x: number,
+    ) => ({
+      type: "add-object" as const,
+      layer: "layer-1",
+      index: 1,
+      object: {
+        ...rect(id, x, 100, 5, 5),
+        process,
+        ...more,
+      } as unknown as DrawObject,
+    });
+    const after = applyAll(before, [
+      drawn(
+        "frame",
+        "engrave-vector",
+        { style: { fill: null, stroke: "#000000", strokeWidth: 2 } },
+        10,
+      ),
+      drawn(
+        "ground",
+        "engrave-vector",
+        { style: { fill: "#ffffff", stroke: null, strokeWidth: 0 } },
+        30,
+      ),
+      drawn(
+        "photo",
+        "score",
+        { kind: "image", src: "data:image/png;base64,AAAA" },
+        50,
+      ),
+    ]).document;
+    const said = reviewPrompt(newProblems(before, after), after);
+    assert.match(
+      said,
+      /frame \(frame\) is a line to engrave drawn 1 mm wide or wider.*outline_stroke.*\[wide-line:frame\]/,
+    );
+    assert.match(
+      said,
+      /ground \(ground\) is a white or light area to engrave.*combine_shapes.*\[light-area:ground\]/,
+    );
+    assert.match(
+      said,
+      /photo \(photo\) is a picture to be cut or scored.*\[picture-line:photo\]/,
+    );
+  });
+
   it("finds only the new problems that spoil a part, each with its new places", () => {
     assert.deepEqual(newProblems(before, before), []);
     // The part beyond the artboard was there before; a hidden layer is a note.
@@ -1092,7 +1143,16 @@ describe("the check of an agent's work", () => {
           process: "print-and-cut",
         }),
         said({ kind: "double-line" }),
+        said({
+          kind: "double-line",
+          places: [{ key: "k", ids: ["far", "gone"] }],
+        }),
         said({ kind: "crossing" }),
+        said({
+          kind: "crossing",
+          places: [{ key: "k", ids: ["far", "gone"] }],
+        }),
+        said({ kind: "unsafe-material", material: "PVC 3 mm" }),
         said({ kind: "too-fine", size: 0.1 }),
         said({ kind: "tiny" }),
         said({ kind: "off-blank" }),
@@ -1120,11 +1180,14 @@ describe("the check of an agent's work", () => {
       ],
       [
         "- gone is an open line on a layer that cuts [k]",
-        "- gone lie exactly on each other and would be cut twice [k]",
+        "- gone lie exactly on each other and would be cut or engraved twice [k]",
         "- gone reaches beyond the working area of the xTool X1 [k]",
         "- gone has the process print-and-cut, which the xTool X1 doesn't offer [k]",
-        "- gone share a line, which the machine would follow twice [k]",
-        "- gone cross each other as parts to cut, so that both come out in pieces [k]",
+        "- gone has lines on each other, which the machine would follow twice: normalize_paths takes them away [k]",
+        "- far (far) and gone share a line, which the machine would follow twice [k]",
+        "- gone has outlines to cut that cross each other, so that it comes out in pieces: join the letters of a text with weld_letters, unite the parts of a path [k]",
+        "- far (far) and gone cross each other as parts to cut, so that both come out in pieces [k]",
+        "- The drawing is made of PVC 3 mm, which no laser may burn: it gives off toxic gas, eats the machine or catches fire. Tell the user, and propose another material or the C1 [k]",
         "- gone has a detail or a gap narrower than 0.1 mm, which the laser burns away [k]",
         "- gone is a part smaller than 0.5 mm, which the laser doesn't cut cleanly [k]",
         "- gone lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over [k]",
@@ -1236,7 +1299,7 @@ describe("the list of the check", () => {
         text,
         "de",
       ),
-      /1 Objekt liegt auf einer freigehaltenen Fläche oder näher als 1 mm daran\./,
+      /1 Objekt liegt auf einer freigehaltenen Fläche oder näher als 1 mm daran: Schieb es weg\./,
     );
   });
 });

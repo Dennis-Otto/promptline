@@ -3,9 +3,10 @@
  * of the app's data, the token of its pairing sealed by the keychain of the system.
  * Where the system has none, as a Linux without a keyring, the token never reaches the
  * file: the pairing then holds until the app closes, and the device asks for its
- * button again after that.
+ * button again after that. The file is written whole or not at all, as the other files
+ * of the app's data are (write-whole.ts): one cut off lost the pairing.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 
 /** Seals the token of a pairing where the system can, and opens it again. */
 export interface Sealing {
@@ -33,15 +34,22 @@ export function recordStore<Kept extends { readonly token: string }>(
 ): RecordStore<Kept> {
   let kept: { readonly record: Kept | null } | null = null;
   const read = (): Kept | null => {
+    const written = readKept(
+      file,
+      (text) => JSON.parse(text) as { readonly secret?: string } | null,
+      null,
+    );
+    if (!written) {
+      return null;
+    }
     try {
-      const { secret, ...record } = JSON.parse(readFileSync(file, "utf8")) as {
-        readonly secret?: string;
-      };
+      const { secret, ...record } = written;
       return {
         ...record,
         token: secret ? sealing.open(secret) : "",
       } as unknown as Kept;
     } catch {
+      // The keychain doesn't open the token now: the file stays as it is.
       return null;
     }
   };
@@ -54,13 +62,12 @@ export function recordStore<Kept extends { readonly token: string }>(
       if (record) {
         const { token, ...rest } = record;
         const secret = token ? (sealing.seal(token) ?? undefined) : undefined;
-        writeFileSync(
+        writeWholeSync(
           file,
           `${JSON.stringify({ ...rest, secret }, null, 2)}\n`,
-          { mode: 0o600 },
         );
       } else {
-        writeFileSync(file, "null\n", { mode: 0o600 });
+        writeWholeSync(file, "null\n");
       }
       kept = { record };
     },

@@ -84,7 +84,7 @@ describe("the bar of the steps", () => {
     const html = stepBarHtml(document, {}, "de");
     assert.match(
       html,
-      /<span class="device-step-chip state-open" data-step="0:o1"><input type="checkbox" class="device-step-done" data-step-done="0:o1" title="Abhaken, sobald der O1 ihn gemacht hat" aria-label="Erledigt"><button type="button" class="device-step-open" data-step-open="0:o1" title="In xTool Studio öffnen: nur der Job des O1">1 · O1 drucken<svg/,
+      /<span class="device-step-chip state-open" data-step="0:o1"><input type="checkbox" class="device-step-done" data-step-done="0:o1" title="Abhaken, sobald der O1 ihn gemacht hat" aria-label="Erledigt: 1 · O1 drucken"><button type="button" class="device-step-open" data-step-open="0:o1" title="In xTool Studio öffnen: nur der Job des O1">1 · O1 drucken<svg/,
     );
     assert.match(html, /data-step-open="0:x1"[^>]*>2 · X1 schneiden/);
     assert.match(html, /class="device-step-arrow"/);
@@ -304,6 +304,10 @@ describe("the sheet of the offset", () => {
       html,
       /<input name="x" value="" inputmode="numeric"[^>]*placeholder="1–29" title="Gib eine ganze Zahl zwischen 1 und 29 ein.">/,
     );
+    // Enter in a field keeps the numbers, as the one button that submits the form.
+    assert.deepEqual(html.match(/<button type="submit"[^>]*>/g), [
+      '<button type="submit" class="primary" data-offset-keep>',
+    ]);
     assert.doesNotMatch(html, /data-offset-forget/);
     assert.doesNotMatch(html, /offset-message/);
     const c1 = offsetSheetHtml(

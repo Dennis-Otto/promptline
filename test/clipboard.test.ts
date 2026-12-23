@@ -4,11 +4,13 @@ import { pathToFileURL } from "node:url";
 import {
   type ClipboardEntry,
   type ClipboardLike,
+  clipboardFiles,
   clipboardPdf,
   MAX_CLIPBOARD,
-  readClipboard,
+  readClipboard as read,
   writeClipboard,
 } from "../src/main/clipboard.ts";
+import { takesDropped } from "../src/main/dropped.ts";
 import {
   clipboardMark,
   clipboardSvg,
@@ -19,6 +21,10 @@ import type { Picture } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { importSvg } from "../src/shared/document/svg-import.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** What the clipboard holds, of files those that the window takes. */
+const readClipboard = (clipboard: ClipboardLike) =>
+  read(clipboard, takesDropped);
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -70,6 +76,7 @@ describe("the clipboard of the system", () => {
       "image/svg+xml": new Blob([SVG], { type: "image/svg+xml" }),
     });
     assert.deepEqual(await readClipboard(asSvg.clipboard), {
+      files: [],
       pdf: false,
       svg: SVG,
       picture: null,
@@ -84,31 +91,16 @@ describe("the clipboard of the system", () => {
     );
     const locked = fakeClipboard({}, SVG, { read: true, text: true });
     assert.deepEqual(await readClipboard(locked.clipboard), {
+      files: [],
       pdf: false,
       svg: null,
       picture: null,
     });
   });
 
-  it("gives a PDF that a file manager or a drawing program copied, a file before data", async () => {
+  it("gives the data of a PDF that a drawing program copied", async () => {
     const PDF = new TextEncoder().encode("%PDF-1.7\n%%EOF\n");
-    const file =
-      process.platform === "win32"
-        ? "C:\\Templates\\Box.pdf"
-        : "/templates/Box.pdf";
-    const copied = fakeClipboard({
-      "text/uri-list": new Blob([
-        `file:///readme.txt\r\n${pathToFileURL(file).href}\r\n`,
-      ]),
-      'electron application/osclipboard;format="application/pdf"': new Blob([
-        PDF,
-      ]),
-    });
-    assert.deepEqual(await clipboardPdf(await copied.clipboard.read()), {
-      file,
-    });
-    assert.equal((await readClipboard(copied.clipboard)).pdf, true);
-    // The data of a PDF, under the names that Illustrator gives it on Windows and macOS.
+    // Under the names that Illustrator gives it on Windows and macOS.
     for (const type of [
       "application/pdf",
       'electron application/osclipboard;format="Portable Document Format"',
@@ -116,11 +108,7 @@ describe("the clipboard of the system", () => {
     ]) {
       const data = fakeClipboard({ [type]: new Blob([PDF]) });
       const found = await clipboardPdf(await data.clipboard.read());
-      assert.deepEqual(
-        found && "bytes" in found ? Array.from(found.bytes) : null,
-        Array.from(PDF),
-        type,
-      );
+      assert.deepEqual(found && Array.from(found), Array.from(PDF), type);
       assert.equal((await readClipboard(data.clipboard)).pdf, true);
     }
     // Where an SVG comes with the data, as from Illustrator, the SVG is pasted.
@@ -129,9 +117,8 @@ describe("the clipboard of the system", () => {
       "image/svg+xml": new Blob([SVG]),
     });
     assert.equal((await readClipboard(both.clipboard)).pdf, false);
-    // No PDF: other files, data that isn't one, or none at all.
+    // No PDF: data that isn't one, or none at all.
     for (const entries of [
-      { "text/uri-list": new Blob(["file:///a/b.svg"]) },
       { "application/pdf": new Blob(["no PDF"]) },
       { "text/plain": new Blob(["words"]) },
     ]) {
@@ -140,6 +127,79 @@ describe("the clipboard of the system", () => {
         null,
       );
     }
+  });
+
+  it("gives the files copied in a file manager that the window takes, by their names alone", async () => {
+    const at = (name: string) =>
+      process.platform === "win32"
+        ? `C:\\Templates\\${name}`
+        : `/templates/${name}`;
+    const names = [
+      "Größe 1.svg",
+      "Lid.dxf",
+      "Box.PDF",
+      "Logo.ai",
+      "Photo.JPEG",
+      "Cut.png",
+      "Old.webp",
+      "Tray.xs",
+      "Older.xcs",
+      "Kit.promptline",
+      "Vase.stl",
+    ];
+    const list = [
+      "# Copied by a file manager",
+      ...[...names, "Letter.docx", "svg", "Lid.dxf"].map(
+        (name) => pathToFileURL(at(name)).href,
+      ),
+      // No file, and an address that is no path on any system.
+      "https://example.com/a.svg",
+      "file:///C:/a%2Fb.svg",
+      "",
+    ].join("\r\n");
+    const copied = fakeClipboard(
+      {
+        "text/uri-list": new Blob([list]),
+        // The icon that the Finder puts beside them.
+        "image/png": new Blob([PNG], { type: "image/png" }),
+      },
+      names.join("\n"),
+    );
+    assert.deepEqual(
+      await clipboardFiles(await copied.clipboard.read(), takesDropped),
+      names.map(at),
+    );
+    const held = await readClipboard(copied.clipboard);
+    assert.deepEqual(held.files, names);
+    assert.equal(pasteSource(held, null), "files");
+    // Files of another kind leave what else is there.
+    const other = await readClipboard(
+      fakeClipboard({
+        "text/uri-list": new Blob([pathToFileURL(at("Letter.docx")).href]),
+      }).clipboard,
+    );
+    assert.deepEqual(other.files, []);
+    assert.equal(pasteSource(other, null), "own");
+  });
+
+  it("pastes what is left where an entry goes while it is read", async () => {
+    const clipboard: ClipboardLike = {
+      ...fakeClipboard({}, SVG).clipboard,
+      read: async () => [
+        {
+          types: ["image/png", "text/uri-list"],
+          getType: async () => {
+            throw new Error("NotFoundError");
+          },
+        },
+      ],
+    };
+    assert.deepEqual(await readClipboard(clipboard), {
+      files: [],
+      pdf: false,
+      svg: SVG,
+      picture: null,
+    });
   });
 
   it("gives a picture as PNG in its size in mm, unless it is too large", async () => {
@@ -192,16 +252,13 @@ describe("copy and paste with other programs", () => {
   it("pastes what another program copied since, also a picture after a copy of its own", () => {
     const own = SVG;
     const picture = { src: "data:image/png;base64,AAAA", width: 5, height: 5 };
-    const none = { svg: null, picture: null, pdf: false };
+    const none = { svg: null, picture: null, pdf: false, files: [] };
     // Its own SVG on the clipboard stands for its own copy.
     assert.equal(pasteSource({ ...none, svg: own }, own), "own");
     // A picture without an SVG is always of another program.
     assert.equal(pasteSource({ ...none, picture }, own), "picture");
     assert.equal(pasteSource({ ...none, picture }, null), "picture");
-    assert.equal(
-      pasteSource({ svg: "<svg/>", picture, pdf: false }, own),
-      "svg",
-    );
+    assert.equal(pasteSource({ ...none, svg: "<svg/>", picture }, own), "svg");
     assert.equal(pasteSource({ ...none, pdf: true }, own), "pdf");
     // A text, which pastes nothing, leaves Promptline's own copy.
     assert.equal(pasteSource(none, own), "own");
@@ -209,18 +266,28 @@ describe("copy and paste with other programs", () => {
   });
 
   it("pastes its own copy that didn't fit onto the clipboard, not what still lies there", () => {
-    const held = { svg: "<svg id='before'/>", picture: null, pdf: false };
+    const held = {
+      svg: "<svg id='before'/>",
+      picture: null,
+      pdf: false,
+      files: [],
+    };
     const picture = {
       ...held,
       svg: null,
       picture: { src: "data:image/png;base64,AAAA", width: 5, height: 5 },
     };
     const pdf = { ...held, svg: null, pdf: true };
-    for (const before of [held, picture, pdf]) {
+    const files = { ...held, svg: null, files: ["Lid.dxf", "Box.svg"] };
+    for (const before of [held, picture, pdf, files]) {
       assert.equal(pasteSource(before, clipboardMark(before)), "own");
     }
     // What is copied after it comes first again.
     assert.equal(pasteSource(picture, clipboardMark(held)), "picture");
+    assert.equal(
+      pasteSource({ ...files, files: ["Base.svg"] }, clipboardMark(files)),
+      "files",
+    );
   });
 
   it("pastes shapes where they lay, or a picture at the corner, onto the top open layer", () => {

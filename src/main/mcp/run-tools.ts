@@ -6,10 +6,11 @@
  * each as it happens, as the user watches; and a call that fails takes back the calls
  * before it, so that nothing of it stays half done.
  */
-import { z } from "zod";
+import type { z } from "zod";
 import type { History, Transaction } from "../../shared/document/history.ts";
 import { stillEmpty } from "../../shared/document/layer-removal.ts";
 import { DocumentError } from "../../shared/document/model.ts";
+import { argumentsOf } from "./arguments.ts";
 import { stillAsked, whyEnded } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
@@ -18,6 +19,14 @@ export const MAX_CALLS = 200;
 
 /** The longest answer of one call, in characters of its JSON, before it is cut. */
 export const MAX_RESULT = 3_000;
+
+/**
+ * The longest answer of run_tools, in characters of the JSON of all its answers, about
+ * 10,000 tokens: above it, each answer is cut shorter, as an agent gets no answer of a
+ * tool that is far longer. No answer is cut below LEAST_RESULT.
+ */
+export const MAX_ANSWERS = 40_000;
+export const LEAST_RESULT = 200;
 
 /** How many items of a long list, and how many characters of a long text, an answer that is cut keeps. */
 export const KEPT_ITEMS = 10;
@@ -110,6 +119,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   rename_preset: LIBRARY,
   add_material_sample: LIBRARY,
   save_template: LIBRARY,
+  rename_template: LIBRARY,
   // It puts the rubber of the stamp into a library that has none.
   make_stamp: LIBRARY,
 };
@@ -249,21 +259,49 @@ function shortened(value: unknown): unknown {
 }
 
 /**
- * The answer of a call as run_tools gives it back: as it is up to MAX_RESULT
- * characters; longer, its lists and texts shortened, and where that is still too long,
- * its JSON cut off, with how long it was. A call answers the whole when called alone.
+ * The answer of a call as run_tools gives it back: as it is up to so many characters,
+ * MAX_RESULT unless told; longer, its lists and texts shortened, and where that is still
+ * too long, its JSON cut off, with how long it was. A call answers the whole when called
+ * alone.
  */
-export function trimmed(value: unknown): { result: unknown; cut?: number } {
+export function trimmed(
+  value: unknown,
+  most: number = MAX_RESULT,
+): { result: unknown; cut?: number } {
   const whole = JSON.stringify(value ?? null);
-  if (whole.length <= MAX_RESULT) {
+  if (whole.length <= most) {
     return { result: value ?? null };
   }
   const short = shortened(value);
   const text = JSON.stringify(short);
   return {
-    result: text.length <= MAX_RESULT ? short : `${text.slice(0, MAX_RESULT)}…`,
+    result: text.length <= most ? short : `${text.slice(0, most)}…`,
     cut: whole.length,
   };
+}
+
+/** An answer of a call before it is cut, with what run_tools says of it. */
+interface Said extends Omit<Answered, "result" | "cut"> {
+  readonly value: unknown;
+}
+
+/** The answers of the calls, each cut where it is long, and shorter where all of them together are. */
+function cutAnswers(said: readonly Said[]): readonly Answered[] {
+  const cut = (most: number) =>
+    said.map(
+      ({ tool, value, ...more }): Answered => ({
+        tool,
+        ...trimmed(value, most),
+        ...more,
+      }),
+    );
+  let most = MAX_RESULT;
+  let answers = cut(most);
+  while (most > LEAST_RESULT && JSON.stringify(answers).length > MAX_ANSWERS) {
+    most = Math.max(LEAST_RESULT, Math.floor(most / 2));
+    answers = cut(most);
+  }
+  return answers;
 }
 
 /** The text of a picture's answer as data where it is JSON, else as it is. */
@@ -302,13 +340,7 @@ export function recording(history: History, made: Transaction[]): History {
 
 /** What is wrong with the arguments of a call, as zod found it, in one line. */
 function wrongArguments(error: z.ZodError): string {
-  return error.issues
-    .map((issue) =>
-      issue.path.length > 0
-        ? `${issue.path.join(".")}: ${issue.message}`
-        : issue.message,
-    )
-    .join("; ");
+  return error.issues.map((issue) => issue.message).join("; ");
 }
 
 /** A call checked before anything runs: its tool, and its arguments as the tool reads them. */
@@ -340,7 +372,7 @@ function checkedCalls(
         `${where} can't run inside run_tools: ${refusedAlways}. ${nothing}`,
       );
     }
-    const parsed = z.object(tool.input).safeParse(call.args ?? {});
+    const parsed = argumentsOf(tool.input).safeParse(call.args ?? {});
     if (!parsed.success) {
       throw new DocumentError(
         `${where} has wrong arguments: ${wrongArguments(parsed.error)}. ${nothing}`,
@@ -357,8 +389,8 @@ function checkedCalls(
 }
 
 /** The answers of calls as JSON, for the error of run_tools. */
-function answersText(answers: readonly Answered[]): string {
-  return answers.length === 0 ? "none" : JSON.stringify(answers);
+function answersText(said: readonly Said[]): string {
+  return said.length === 0 ? "none" : JSON.stringify(cutAnswers(said));
 }
 
 /**
@@ -391,7 +423,7 @@ export async function runTools(
     history: recording(history, made),
     emptied,
   };
-  const answers: Answered[] = [];
+  const said: Said[] = [];
   const pictures: Picture[] = [];
   for (const [at, { tool, args }] of checked.entries()) {
     const before = made.length;
@@ -409,7 +441,7 @@ export async function runTools(
         made.length === before &&
         whyEnded(workspace) === null
       ) {
-        answers.push({ tool: tool.name, result: null, failed: error.message });
+        said.push({ tool: tool.name, value: null, failed: error.message });
         continue;
       }
       const dropped = history.drop(made);
@@ -427,7 +459,7 @@ export async function runTools(
               ? "the changes before it were taken back, so nothing of run_tools stays"
               : "a step was made meanwhile on top of changes before it, which stay as one step that undo takes back";
       throw new DocumentError(
-        `Call ${at + 1} of ${calls.length}, ${tool.name}, failed: ${(error as Error).message} The calls after it didn't run, and ${back}. The answers before it: ${answersText(answers)}`,
+        `Call ${at + 1} of ${calls.length}, ${tool.name}, failed: ${(error as Error).message} The calls after it didn't run, and ${back}. The answers before it: ${answersText(said)}`,
       );
     }
     if (isImage(result)) {
@@ -435,13 +467,13 @@ export async function runTools(
         ({ image, type }): Picture => (type ? { image, type } : { image }),
       );
       pictures.push(...shown);
-      answers.push({
+      said.push({
         tool: tool.name,
-        ...trimmed(readText(result.text)),
+        value: readText(result.text),
         pictures: shown.length,
       });
     } else {
-      answers.push({ tool: tool.name, ...trimmed(result) });
+      said.push({ tool: tool.name, value: result });
     }
     // The window draws the change before the next call makes another.
     if (made.length > before && at < checked.length - 1) {
@@ -461,7 +493,7 @@ export async function runTools(
   if (steps > 0) {
     workspace.changed(history.document);
   }
-  const answer: RunAnswer = { label, steps, results: answers };
+  const answer: RunAnswer = { label, steps, results: cutAnswers(said) };
   const [first, ...more] = pictures;
   return first
     ? {

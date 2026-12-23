@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -181,6 +182,31 @@ describe("the files that the chat makes for itself", () => {
       rmSync(folder, { recursive: true });
       assert.equal(Buffer.from(attached.read(file)).toString(), kind);
     }
+  });
+
+  it("reads a file where it lies while its folder can't be copied, and copies it whole once it can", () => {
+    const { temp, root } = places();
+    const folder = path.join(temp, `${GUIDE_FOLDER}full`);
+    mkdirSync(folder, { recursive: true });
+    const guide = path.join(folder, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    const full = chatFolders(root, temp, {
+      exists: existsSync,
+      copy: () => {
+        throw new Error("ENOSPC: no space left on device");
+      },
+    });
+    assert.equal(full.relocated(guide), guide);
+    // What a copy that was cut off left beside its place is no copy, and goes.
+    const copy = path.join(root, "guides", `${GUIDE_FOLDER}full`);
+    mkdirSync(`${copy}.part`, { recursive: true });
+    writeFileSync(path.join(`${copy}.part`, "half.png"), "ha");
+    assert.equal(
+      chatFolders(root, temp).relocated(guide),
+      path.join(copy, "Box.pdf"),
+    );
+    assert.deepEqual(readdirSync(copy), ["Box.pdf"]);
+    assert.equal(existsSync(`${copy}.part`), false);
   });
 
   it("leaves every other file where it is", () => {

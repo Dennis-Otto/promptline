@@ -613,11 +613,11 @@ function applyWhole(
         throw new DocumentError(`The font ${family} is wrong: ${problem}.`);
       }
       const fonts = { ...document.fonts };
-      const before = fonts[family] ?? null;
+      const before = own(fonts, family);
       if (font === null) {
         delete fonts[family];
       } else {
-        fonts[family] = font;
+        put(fonts, family, font);
       }
       return {
         document: { ...document, fonts },
@@ -638,11 +638,11 @@ function applyWhole(
         );
       }
       const parameters = { ...document.parameters };
-      const before = parameters[name] ?? null;
+      const before = own(parameters, name);
       if (parameter === null) {
         delete parameters[name];
       } else {
-        parameters[name] = parameter;
+        put(parameters, name, parameter);
       }
       try {
         parameterValues(
@@ -840,12 +840,17 @@ function placeOf(list: readonly Id[], id: Id): number {
 /** A document whose fields a draft sets while it works on its own copy. */
 type Drafted = { -readonly [Key in keyof Document]: Document[Key] };
 
+/** What a record has under a key of its own, never what Object.prototype has, as under "constructor". */
+export function own<T>(record: Readonly<Record<string, T>>, key: string) {
+  return Object.hasOwn(record, key) ? (record[key] as T) : null;
+}
+
 /**
- * Puts an object or a group into a record of them under its id. A plain assignment of
- * the id "__proto__" would set the prototype of the record rather than add an object, as
- * the object literals of a whole document never do.
+ * Puts an object, a group, a font or a parameter into a record of them under its id or
+ * its name. A plain assignment of "__proto__" would set the prototype of the record
+ * rather than add an object, as the object literals of a whole document never do.
  */
-function put<T>(record: Record<Id, T>, id: Id, value: T) {
+export function put<T>(record: Record<Id, T>, id: Id, value: T) {
   Object.defineProperty(record, id, {
     value,
     writable: true,

@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
+import { sayYes } from "./e2e-question.mjs";
 
 /**
  * Alignment marks from the O1 to the X1 and the C1, on stand-ins of their photos
@@ -87,11 +88,7 @@ export async function alignMarksSteps(
       { timeout: 15_000 },
     );
     const asked = await question.evaluate(() => document.body.textContent);
-    await question.click("#confirm button.default").catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
+    await sayYes(question);
     return { asked, result: await started };
   };
   // The titles that the canvas shows as the marks are looked for.

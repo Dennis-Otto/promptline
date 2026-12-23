@@ -62,11 +62,26 @@ export function eyeOf(orbit: Orbit): Vector {
   ];
 }
 
-/**
- * The view that shows a box whole, from the front at the right and above, as
- * show_3d's front-right, in a view of a ratio of width to height.
- */
-export function fitOrbit(min: Vector, max: Vector, aspect: number): Orbit {
+/** Where the camera looks from: at first from the front at the right and above, as show_3d's front-right. */
+const VIEWS = {
+  corner: [-Math.PI / 4, ISO_PITCH],
+  front: [0, 0],
+  side: [-Math.PI / 2, 0],
+  back: [Math.PI, 0],
+  top: [0, STEEPEST],
+} as const;
+export type ModelViewName = keyof typeof VIEWS;
+
+/** The views that the user chooses straight on; the button that brings the view back has the corner. */
+export const STRAIGHT_VIEWS = ["front", "side", "back", "top"] as const;
+
+/** The view that shows a box whole from where it is asked, in a view of a ratio of width to height. */
+export function fitOrbit(
+  min: Vector,
+  max: Vector,
+  aspect: number,
+  from: ModelViewName = "corner",
+): Orbit {
   const target: Vector = [
     (min[0] + max[0]) / 2,
     (min[1] + max[1]) / 2,
@@ -78,10 +93,11 @@ export function fitOrbit(min: Vector, max: Vector, aspect: number): Orbit {
   );
   const half = (FOV * Math.PI) / 360;
   const across = Math.atan(Math.tan(half) * Math.max(aspect, 0.1));
+  const [yaw, pitch] = VIEWS[from];
   return {
     target,
-    yaw: -Math.PI / 4,
-    pitch: ISO_PITCH,
+    yaw,
+    pitch,
     distance: (radius * ROOM) / Math.sin(Math.min(half, across)),
     radius,
   };

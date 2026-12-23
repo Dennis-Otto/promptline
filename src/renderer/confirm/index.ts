@@ -1,6 +1,8 @@
 // The page of the window that asks before the X1 moves its head: the question in the
 // look of the app's alerts, its default button focused; Enter presses it, Escape
-// cancels. It answers once, with the number of the button pressed. The E2E test
+// cancels. It answers with the number of the button pressed; the main process takes a
+// yes only once the question has shown for a moment, and closes the window then
+// (confirm.ts). A key held since before the window came presses nothing. The E2E test
 // covers it.
 import type { ConfirmRequest } from "../../main/confirm.ts";
 import { accentProperties } from "../accent.ts";
@@ -28,13 +30,7 @@ if (request) {
   }
   document.title = request.message;
   box.innerHTML = alertHtml(request);
-  let answered = false;
-  const answer = (response: number) => {
-    if (!answered) {
-      answered = true;
-      window.confirmation.answer(response);
-    }
-  };
+  const answer = (response: number) => window.confirmation.answer(response);
   box.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
       "button[data-answer]",
@@ -44,7 +40,9 @@ if (request) {
     }
   });
   addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
+    if (event.repeat && event.key !== "Tab" && event.key !== "Escape") {
+      event.preventDefault();
+    } else if (event.key === "Escape") {
       event.preventDefault();
       answer(request.cancelId);
     } else if (

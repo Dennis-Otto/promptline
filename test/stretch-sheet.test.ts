@@ -27,7 +27,7 @@ describe("the sheet that stretches a path", () => {
     assert.match(html, /<p class="hint">Everything beyond the cut moves;/);
     assert.ok(
       html.endsWith(
-        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-stretch="cancel">Cancel</button>' +
+        '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-stretch="cancel">Cancel</button>' +
           '<button type="submit" class="default">Stretch</button></div>',
       ),
     );

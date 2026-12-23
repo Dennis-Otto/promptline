@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { X1_ORIGIN } from "../src/shared/document/bed.ts";
 import { boxOf } from "../src/shared/document/check.ts";
@@ -24,6 +24,7 @@ import {
 } from "../src/shared/document/xs.ts";
 import {
   readXs,
+  XS_LIMITS,
   XS_NAMES,
   XS_PROCESSES,
   xsImportEdit,
@@ -699,6 +700,311 @@ describe("reading a project of xTool Studio", () => {
     );
     assert.deepEqual(read.skipped, ["MODEL_3D", "PATH_3D", "2 × TEXT_3D"]);
     assert.equal(only(read.document).name, "Flach");
+  });
+});
+
+describe("a project of xTool Studio that is broken, huge or made to harm", () => {
+  it("is refused where its files would unpack to more than Promptline reads, before they do", () => {
+    const bytes = canvas([path({ name: "x".repeat(5000) })]);
+    assert.equal(readXs(bytes).skipped.length, 0);
+    assert.throws(
+      () => readXs(bytes, XS_NAMES, { ...XS_LIMITS, unpacked: 4000 }),
+      (error: Error) =>
+        error instanceof DocumentError &&
+        /would unpack to more than the 0 MB/.test(error.message),
+    );
+    assert.equal(XS_LIMITS.unpacked, 512 * 1024 * 1024);
+  });
+
+  it("reads no component within itself, and no more objects than a project may have", () => {
+    const component = (id: string, file: string) => ({
+      id,
+      type: "COMPONENT",
+      name: id,
+      childrenJSONRef: file,
+    });
+    // A file whose component is made of that file, and two that hold each other.
+    const read = readXs(
+      canvas([component("Ring", "a.json"), component("Kette", "b.json")], {
+        "a.json": [
+          path({ id: "p", name: "Teil" }),
+          component("Ring", "a.json"),
+        ],
+        "b.json": [component("Glied", "c.json")],
+        "c.json": [
+          path({ id: "q", name: "Öse" }),
+          component("Kette", "b.json"),
+        ],
+      }),
+    );
+    assert.deepEqual(
+      Object.values(read.document.objects).map((object) => object.name),
+      ["Teil", "Öse"],
+    );
+    assert.deepEqual(read.skipped, ['COMPONENT "Ring"', 'COMPONENT "Kette"']);
+    // Files that hold the next ten times over are ten times as many each time.
+    const nested = canvas(
+      Array.from({ length: 10 }, (_, at) => component(`${at}`, "1.json")),
+      Object.fromEntries(
+        [1, 2, 3].map((at) => [
+          `${at}.json`,
+          Array.from({ length: 10 }, (_, each) =>
+            at < 3 ? component(`${each}`, `${at + 1}.json`) : path(),
+          ),
+        ]),
+      ),
+    );
+    assert.throws(
+      () => readXs(nested, XS_NAMES, { ...XS_LIMITS, displays: 5000 }),
+      /more than the 5000 objects that Promptline reads/,
+    );
+  });
+
+  it("takes no name that every object of JavaScript has for a process, a cut or a beam", () => {
+    const read = readXs(
+      canvas([
+        path({ customData: { processingType: "constructor" } }),
+        path({ id: "d2", layerColor: "valueOf" }),
+      ]),
+    );
+    assert.deepEqual(
+      read.document.layers.map((layer) => layer.process),
+      ["none"],
+    );
+  });
+
+  it("reads more objects than a function takes arguments", () => {
+    const small = { type: "PATH", dPath: "M0 0L1 1" };
+    const read = readXs(
+      canvas([
+        ...Array.from({ length: 130_000 }, () => ({ type: "STAR" })),
+        ...Array.from({ length: 130_000 }, (_, at) => ({
+          ...small,
+          offsetX: at % 400,
+          offsetY: at % 300,
+        })),
+      ]),
+    );
+    assert.deepEqual(read.document.artboard, { width: 400, height: 300 });
+    assert.deepEqual(read.skipped, ["130000 × STAR"]);
+  });
+});
+
+describe("what a project of xTool Studio hides and changes", () => {
+  it("keeps hidden what is hidden there, alone, with its layer or with its component, so that no machine makes it unseen", () => {
+    const cut = { customData: { processingType: "VECTOR_CUTTING" } };
+    const read = readXs(
+      canvas(
+        [
+          path({ id: "a", name: "Offen", ...cut }),
+          path({ id: "b", name: "Aus", visible: false, ...cut }),
+          path({ id: "c", name: "Ausgeblendet", visibleState: false, ...cut }),
+          path({ id: "d", name: "Ebene", layerColor: "#00FF00", ...cut }),
+          path({ id: "e", name: "Marke", layerTag: "#00FF00", ...cut }),
+          {
+            id: "f",
+            type: "COMPONENT",
+            visible: false,
+            childrenJSON: [path({ id: "g", name: "Teil", ...cut })],
+          },
+          {
+            id: "h",
+            type: "COMPONENT",
+            // In the layer of its component, whatever its own is.
+            childrenJSON: [
+              path({ id: "i", name: "Gezeigt", layerColor: "#00FF00", ...cut }),
+            ],
+          },
+          {
+            id: "j",
+            type: "GROUP",
+            visible: false,
+            children: [path({ id: "k", name: "Kind", ...cut })],
+          },
+        ],
+        {
+          "canvases/c1.json": {
+            layerData: {
+              "#FF0000": { visible: true },
+              "#00FF00": { visible: false },
+            },
+          },
+        },
+      ),
+    );
+    assert.deepEqual(
+      read.document.layers.map((layer) => [
+        layer.name,
+        layer.process,
+        layer.visible,
+        layer.objects.map((id) => read.document.objects[id]?.name),
+      ]),
+      [
+        ["Cut 1", "cut", true, ["Offen", "Gezeigt"]],
+        [
+          "Cut 2",
+          "cut",
+          false,
+          ["Aus", "Ausgeblendet", "Ebene", "Marke", "Teil", "Kind"],
+        ],
+      ],
+    );
+    // What is hidden stays out of the next file as well.
+    let id = 0;
+    const again = readXs(
+      documentXs(read.document, "Probe", 0, () => `id-${id++}`).bytes,
+    );
+    assert.deepEqual(
+      Object.values(again.document.objects).map((object) => object.name),
+      ["Offen", "Gezeigt"],
+    );
+  });
+
+  /** A project of the X1, or of another machine, with one display processed by a type with values. */
+  const processed = (
+    display: Record<string, unknown>,
+    processingType: string,
+    values: Record<string, unknown> = {},
+    extId = "X1",
+  ) =>
+    readXs(
+      canvas(
+        [{ id: "d1", ...display }],
+        {
+          "project.json": { activeDeviceId: "1" },
+          "devices/device-1.json": {
+            extId,
+            processing: {
+              c1: {
+                activeMode: "m",
+                modes: {
+                  m: { bindings: [{ baseProfileId: "p", displayIds: ["d1"] }] },
+                },
+              },
+            },
+          },
+          "profiles.json": { profiles: { p: { processingType, values } } },
+        },
+        { "resources/b.png": PNG },
+      ),
+    );
+  const picture = {
+    type: "BITMAP",
+    name: "Foto",
+    transform: [8, 0, 0, 6, 100, 50],
+    resourcePath: "resources/b.png",
+  };
+
+  it("says that it takes a picture as it came where xTool Studio swaps or adjusts its greys", () => {
+    const skipped = (fields: Record<string, unknown>, type?: string) =>
+      processed({ ...picture, ...fields }, type ?? "BITMAP_ENGRAVING").skipped;
+    // As xTool Studio keeps a picture that nobody changed.
+    assert.deepEqual(
+      skipped({
+        colorInverted: false,
+        brightness: 0,
+        contrast: 0,
+        grayValue: [0, 255],
+      }),
+      [],
+    );
+    assert.deepEqual(skipped({ colorInverted: true }), ["BITMAP INVERTED"]);
+    for (const fields of [
+      { brightness: 20 },
+      { contrast: -5 },
+      { grayValue: [10, 255] },
+      { grayValue: [0, 200] },
+    ]) {
+      assert.deepEqual(skipped(fields), ["BITMAP ADJUSTED"]);
+    }
+    // One that nothing processes engraves nothing wrong.
+    assert.deepEqual(skipped({ colorInverted: true }, "NONE"), []);
+  });
+
+  it("keeps that a picture is engraved in greys or dot by dot, and sends it to xTool Studio the same way again", () => {
+    for (const [bitmapMode, mode] of [
+      ["grayscale", "grey"],
+      ["passthrough", "threshold"],
+      ["Jarvis", undefined],
+    ] as const) {
+      const { document } = processed(picture, "BITMAP_ENGRAVING", {
+        bitmapMode,
+      });
+      const read = only(document);
+      assert.ok(read.kind === "image");
+      assert.equal(read.raster?.mode, mode);
+      assert.equal(read.original, mode && read.src);
+      let id = 0;
+      const files = unzipSync(
+        documentXs(document, "Probe", 0, () => `id-${id++}`).bytes,
+      );
+      const { profiles } = JSON.parse(
+        strFromU8(files["profiles.json"] as Uint8Array),
+      ) as { profiles: Record<string, { values: { bitmapMode: string } }> };
+      assert.deepEqual(
+        Object.values(profiles).map((profile) => profile.values.bitmapMode),
+        [bitmapMode],
+      );
+    }
+    // The ink of the C1 prints in greys whatever the picture is.
+    const printed = only(
+      processed(picture, "INK_PRINT", { bitmapMode: "grayscale" }, "DQ003")
+        .document,
+    );
+    assert.equal(printed.kind === "image" && printed.raster, undefined);
+  });
+
+  it("takes the colours of the paints of a print, and how wide its line is, but the colour of the layer of what a laser makes", () => {
+    const fill = { paintType: "color", visible: true, color: 0x0a7b2c };
+    const stroke = { paintType: "color", color: 0xe03131, width: 1.5 };
+    const style = (
+      fields: Record<string, unknown>,
+      type: string,
+      ext: string,
+    ) => only(processed(path(fields), type, {}, ext).document).style;
+    for (const [type, machine] of [
+      ["VECTOR_PRINT", "DT002"],
+      ["INK_PRINT", "DQ003"],
+    ] as const) {
+      assert.deepEqual(style({ fill, stroke }, type, machine), {
+        fill: "#0a7b2c",
+        stroke: null,
+        strokeWidth: 0,
+      });
+      assert.deepEqual(style({ stroke }, type, machine), {
+        fill: null,
+        stroke: "#e03131",
+        strokeWidth: 1.5,
+      });
+    }
+    // A paint that isn't one colour.
+    for (const odd of [
+      { paintType: "gradient", color: 1 },
+      { color: -1 },
+      { color: 0x1000000 },
+      { color: 1.5 },
+      { color: "#123456" },
+    ]) {
+      assert.deepEqual(style({ stroke: odd }, "VECTOR_PRINT", "DT002"), {
+        fill: null,
+        stroke: "#ff0000",
+        strokeWidth: 0.1,
+      });
+    }
+    // A line without end.
+    assert.equal(
+      style({ stroke: { width: 1e9 } }, "VECTOR_PRINT", "DT002").strokeWidth,
+      100,
+    );
+    assert.equal(
+      style({ fill: { visible: true } }, "VECTOR_PRINT", "DT002").fill,
+      "#ff0000",
+    );
+    assert.deepEqual(style({ stroke }, "VECTOR_CUTTING", "X1"), {
+      fill: null,
+      stroke: "#ff0000",
+      strokeWidth: 0.1,
+    });
   });
 });
 

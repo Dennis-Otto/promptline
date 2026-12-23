@@ -6,8 +6,10 @@ import type { z } from "zod";
 import {
   KEPT_CHARACTERS,
   KEPT_ITEMS,
+  LEAST_RESULT,
   LIVE_PAUSE,
   livePause,
+  MAX_ANSWERS,
   MAX_RESULT,
   REFUSED,
   type RunAnswer,
@@ -817,6 +819,52 @@ describe("run_tools", () => {
     assert.ok((answer.results[0]?.cut ?? 0) > MAX_RESULT);
     assert.ok(
       JSON.stringify(answer.results[0]?.result).length <= MAX_RESULT + 2,
+    );
+  });
+
+  it("cuts each answer shorter where all of them together are longer than an agent takes", async () => {
+    const list = (count: number) =>
+      Array.from({ length: count }, (_, at) => `object-${at}`);
+    const tools = [
+      fakeTool("long", () => ({ ids: list(150), note: "as it was" })),
+      fakeTool("short", () => ({ id: "rect-1" })),
+      fakeTool("failing", () => {
+        throw new DocumentError("It went wrong.");
+      }),
+    ];
+    const run = (calls: readonly string[]) =>
+      runTools(
+        workspace().space,
+        { label: "Read", calls: calls.map((tool) => ({ tool })) },
+        tools,
+        isToolImage,
+      ) as Promise<RunAnswer>;
+    const whole = JSON.stringify({ ids: list(150), note: "as it was" }).length;
+    assert.ok(whole < MAX_RESULT);
+    // A few come whole.
+    const few = await run(["long", "short"]);
+    assert.equal(few.results[0]?.cut, undefined);
+    // 60 of them are more than all may be together; the short ones stay whole.
+    const many = Array.from({ length: 60 }, () => ["long", "short"]).flat();
+    const answer = await run(many);
+    assert.ok(JSON.stringify(answer.results).length <= MAX_ANSWERS);
+    assert.equal(answer.results.length, 120);
+    assert.equal(answer.results[0]?.cut, whole);
+    assert.deepEqual(answer.results[1], {
+      tool: "short",
+      result: { id: "rect-1" },
+    });
+    // As many as run_tools takes, each cut to the least at most.
+    const most = await run(Array.from({ length: 200 }, () => "long"));
+    assert.ok(
+      most.results.every(
+        (each) => JSON.stringify(each.result).length <= LEAST_RESULT * 2,
+      ),
+    );
+    // The answers in the error of a call that fails, too.
+    await assert.rejects(
+      run([...many, "failing"]),
+      (error: Error) => error.message.length < MAX_ANSWERS + 1_000,
     );
   });
 

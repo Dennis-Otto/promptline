@@ -77,6 +77,7 @@ import {
 } from "./guard.ts";
 import { type PhoneLive, serveLive } from "./live.ts";
 import type { PairedPhones } from "./phones.ts";
+import { sizeOfPicked } from "./size.ts";
 
 /** The files of the page, by the path that the phone asks for. */
 export const ASSETS: Readonly<Record<string, string>> = {
@@ -248,12 +249,15 @@ export interface PhoneOptions {
     key: string,
     small: boolean,
   ) => { readonly type: string; readonly data: Uint8Array } | null;
-  /** A message of the phone to the chat, with the objects that it points at, which the window sends as its own. */
+  /**
+   * A message of the phone to the chat, with the objects that it points at, which the
+   * window sends as its own; false where no window is there to send it.
+   */
   readonly prompt: (
     prompt: string,
     files: readonly PhoneFile[],
     objects: readonly string[],
-  ) => void;
+  ) => boolean;
   readonly stop: () => void;
   readonly undo: () => void;
   readonly redo: () => void;
@@ -1193,6 +1197,16 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           "picture",
         );
       }
+      // The size of the objects that the phone points at, as the window measures them.
+      case "GET /api/size": {
+        const size = sizeOfPicked(
+          options.document(),
+          url.searchParams.getAll("id").slice(0, MAX_OBJECTS),
+        );
+        return size
+          ? answer(response, 200, size)
+          : answer(response, 404, { error: "objects" });
+      }
       // A picture of the chat, small in the chat, whole on a tap, and saved by its name.
       case "GET /api/picture":
         return picture(
@@ -1289,7 +1303,13 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
             came.delete(came.keys().next().value as string);
           }
         }
-        options.prompt(message.prompt, message.files, message.objects);
+        if (!options.prompt(message.prompt, message.files, message.objects)) {
+          // The phone keeps it, and sends it again under the same id.
+          if (id !== null) {
+            came.delete(id);
+          }
+          return answer(response, 503, { error: "window" });
+        }
         return answer(response, 202, { sent: true });
       }
       // The page of the phone is in front, or no more: the push waits for neither.

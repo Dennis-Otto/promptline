@@ -13,6 +13,7 @@ import {
   inspectorHtml,
 } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import { inZone, type Point } from "../src/shared/document/bed.ts";
 import { boxOf, checkDocument } from "../src/shared/document/check.ts";
 import { packProject, unpackProject } from "../src/shared/document/file.ts";
 import {
@@ -41,6 +42,7 @@ import {
   type Path,
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { transformedPath } from "../src/shared/document/path-data.ts";
 import { transformEdit } from "../src/shared/document/transform.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -73,24 +75,69 @@ describe("the outline and the folds of a folding thing", () => {
   it("lays a box out around its four walls, its tucks and its flaps", () => {
     const box = FOLDING_DEFAULTS.box;
     const lines = foldingLines(box);
-    // The glue flap, two lengths and two widths across; the height with a lid and a
-    // tuck of half the width at each end, the lids as deep as the width and the board.
-    assert.equal(lines.width, 12 + 2 * 60 + 2 * 40);
-    assert.equal(lines.height, 100 + 2 * (40 + 0.4 + 20));
+    // The glue flap and four walls, each the board wider than the inside, across; the
+    // height and three boards with a lid and a tuck of half the width at each end.
+    assert.equal(lines.width, 213.6);
+    assert.equal(lines.height, 101.2 + 2 * (40 + 20));
     assert.deepEqual(boundsOf(lines.cut), {
       left: 0,
       top: 0,
       right: lines.width,
       bottom: lines.height,
     });
-    assert.ok(lines.cut.startsWith("M12 60.4 L72 60.4"));
+    assert.ok(lines.cut.startsWith("M12 60 L72.4 60 L72.4 60.4"));
     assert.ok(lines.cut.endsWith(" Z"));
-    assert.equal(pointsOf(lines.cut).length, 36);
-    // Four walls, three hinges of lids and flaps, and two tucks: nine folds.
-    assert.equal(lines.folds.match(/M/g)?.length, 9);
-    assert.ok(lines.folds.startsWith("M12 60.4 L12 160.4"));
+    assert.equal(pointsOf(lines.cut).length, 40);
+    // Four walls, the lid and the bottom with a tuck each, and four dust flaps.
+    assert.equal(lines.folds.match(/M/g)?.length, 12);
+    assert.ok(lines.folds.startsWith("M12 60.4 L12 160.8"));
     // The tuck of the lid stays the board inside the back.
-    assert.ok(lines.folds.includes("M112.4 20 L171.6 20"));
+    assert.ok(lines.folds.includes("M113.2 20 L172.8 20"));
+  });
+
+  it("leaves the sizes given inside, and its tucks and its lid room, with thick board", () => {
+    // Board of 3 mm, by hand: what lies between two walls is the way between their folds
+    // less half a board on either side.
+    const board = 3;
+    const lines = foldingLines({
+      ...FOLDING_DEFAULTS.box,
+      thickness: board,
+    });
+    const folds = lines.folds.split(" M").map((line) => pointsOf(line));
+    const upright = folds.filter(([from, to]) => from?.[0] === to?.[0]);
+    const level = folds.filter(([from, to]) => from?.[1] === to?.[1]);
+    const xs = upright.map(([from]) => from?.[0] as number);
+    assert.deepEqual(xs, [12, 75, 118, 181]);
+    const walls = xs.map((x, at) => (xs[at + 1] ?? lines.width) - x);
+    assert.deepEqual(
+      walls.map((wall) => wall - board),
+      [60, 40, 60, 40],
+    );
+    // The folds across, from the top: the tuck and the lid; the dust flaps of the two
+    // sides under it; those over the bottom; the bottom and its tuck.
+    const ys = level.map(([from]) => from?.[1] as number);
+    const [lid, lidTuck, bottom, bottomTuck, under, , over] = ys as number[];
+    assert.ok(
+      lid !== undefined &&
+        lidTuck !== undefined &&
+        bottom !== undefined &&
+        bottomTuck !== undefined &&
+        under !== undefined &&
+        over !== undefined,
+    );
+    // Between the inner faces of the dust flaps lies the height given, and each lies
+    // the board under the lid or over the bottom.
+    assert.equal(over - under - board, 100);
+    assert.equal(under - lid, board);
+    assert.equal(bottom - over, board);
+    // A tuck behind the wall across: from the middle of the back to that of the tuck,
+    // which touches the inner face of the front, half a board from the middle of each.
+    const front = walls[1] as number;
+    assert.equal(lid - lidTuck, front - board);
+    assert.equal(bottomTuck - bottom, front - board);
+    // The tuck is no wider than the inside of the box.
+    const tuck = level[1] as [number, number][];
+    assert.equal((tuck[1]?.[0] ?? 0) - (tuck[0]?.[0] ?? 0), 57);
   });
 
   it("leaves out the points that a board without thickness repeats", () => {
@@ -111,10 +158,12 @@ describe("the outline and the folds of a folding thing", () => {
 
   it("makes an envelope with room around the card and a flap on each side", () => {
     const lines = foldingLines(FOLDING_DEFAULTS.envelope);
-    // 3 mm of room on each side: a panel of 111 × 154 mm, a quarter of its width on
-    // each side, 35 % of its height above and 55 % below.
-    assert.equal(lines.width, 111 * 1.5);
-    assert.equal(lines.height, 292.6);
+    // 3 mm of room on each side: a panel of 154 × 111 mm, 25 mm on each side of it, 35 %
+    // of its height above, and below up to a tenth of its height under the top flap.
+    assert.equal(lines.width, 154 + 2 * 25);
+    assert.equal(lines.height, 233.1);
+    // On a sheet of A4.
+    assert.ok(lines.width <= 210 && lines.height <= 297);
     assert.deepEqual(boundsOf(lines.cut), {
       left: 0,
       top: 0,
@@ -122,10 +171,53 @@ describe("the outline and the folds of a folding thing", () => {
       bottom: lines.height,
     });
     assert.equal(pointsOf(lines.cut).length, 12);
-    assert.equal(
-      lines.folds,
-      "M27.75 53.9 L138.75 53.9 L138.75 207.9 L27.75 207.9 Z",
-    );
+    assert.equal(lines.folds, "M25 38.85 L179 38.85 L179 149.85 L25 149.85 Z");
+  });
+
+  it("closes an envelope of any size: its flaps folded in cover the whole card", () => {
+    for (const [width, height] of [
+      [148, 105],
+      [105, 148],
+      [220, 110],
+      [90, 60],
+      [300, 40],
+      [30, 200],
+      [20, 20],
+      [2000, 2000],
+    ] as const) {
+      const { cut, folds } = foldingLines({ kind: "envelope", width, height });
+      const [corner, , far] = pointsOf(folds) as [number, number][];
+      const [left, top] = corner as [number, number];
+      const [right, bottom] = far as [number, number];
+      // Each flap turned over along its fold: a point outside the panel lies as far inside.
+      const points = pointsOf(cut);
+      const flap = (at: number, over: (point: [number, number]) => Point) =>
+        [0, 1, 2, 3].map((next) =>
+          over(points[(at + next) % points.length] as [number, number]),
+        );
+      const flaps = [
+        flap(0, ([x, y]) => [x, 2 * top - y]),
+        flap(3, ([x, y]) => [2 * right - x, y]),
+        flap(6, ([x, y]) => [x, 2 * bottom - y]),
+        flap(9, ([x, y]) => [2 * left - x, y]),
+      ];
+      for (let across = 0.5; across < 60; across += 1) {
+        for (let down = 0.5; down < 60; down += 1) {
+          const point: Point = [
+            left + ((right - left) * across) / 60,
+            top + ((bottom - top) * down) / 60,
+          ];
+          assert.ok(
+            flaps.some((each) => inZone([each], point)),
+            `${width} × ${height}: ${point} lies open`,
+          );
+        }
+      }
+      // The top flap ends over the bottom one, by 10 mm of glue where it is large enough.
+      const ends = [flaps[0], flaps[2]].map((each) => each?.[1]?.[1] as number);
+      const strip = (ends[0] as number) - (ends[1] as number);
+      assert.ok(strip >= Math.min(10, 0.3 * (bottom - top)), `${strip} mm`);
+    }
   });
 
   it("says why numbers make none", () => {
@@ -396,6 +488,56 @@ describe("adding and changing a folding thing", () => {
       foldingRebuild(boxed, box.group, { ...FOLDING_DEFAULTS.box, height: 90 })
         .operations.length,
       3,
+    );
+  });
+
+  it("keeps the address on an envelope that an older Promptline drew, whose flaps were of other sizes", () => {
+    const envelope = { kind: "envelope", width: 200, height: 100 } as const;
+    const made = foldingWithTextEdit(
+      createDocument(),
+      envelope,
+      { x: 10, y: 20 },
+      { text: "Anna", ...FOLDING_TEXT_DEFAULTS.envelope },
+    );
+    const now = applyAll(createDocument(), made.operations).document;
+    // Its flaps at the sides reached a quarter of the panel: all of it lay 26.5 mm
+    // farther to the right in the outline, the words too.
+    const [cut, folds, words] = [...made.ids, made.text as string].map(
+      (id) => now.objects[id] as DrawObject,
+    );
+    const moved = (path: DrawObject | undefined) =>
+      transformedPath((path as Path).d, [1, 0, 0, 1, 26.5, 0]) as string;
+    const [, , , , x, y] = (words as DrawObject).transform;
+    const older = applyAll(now, [
+      { type: "update-object", id: made.ids[0], patch: { d: moved(cut) } },
+      { type: "update-object", id: made.ids[1], patch: { d: moved(folds) } },
+      {
+        type: "update-object",
+        id: made.text as string,
+        patch: { transform: [1, 0, 0, 1, x + 26.5, y] },
+      },
+    ]).document;
+    const wider = { ...envelope, width: 220 };
+    const after = applyAll(
+      older,
+      foldingRebuild(older, made.group, wider).operations,
+    ).document;
+    const box = boxOf(after.objects[made.text as string] as DrawObject);
+    const front = foldingFront(wider);
+    assert.ok(box && front);
+    assert.ok(
+      Math.hypot(
+        box.x + box.width / 2 - 10 - front.x - front.width / 2,
+        box.y + box.height / 2 - 20 - front.y - front.height / 2,
+      ) < 0.01,
+    );
+    // Without a panel to read, as where its folds were drawn anew, from its numbers.
+    const undrawn = applyAll(now, [
+      { type: "update-object", id: made.ids[1], patch: { d: "M0 0 L9 0" } },
+    ]).document;
+    assert.equal(
+      foldingRebuild(undrawn, made.group, wider).operations.length,
+      4,
     );
   });
 

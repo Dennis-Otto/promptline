@@ -728,6 +728,22 @@ describe("the check on the C1", () => {
 });
 
 describe("the rest of vinyl", () => {
+  it("cuts a shape that had a process of its own, such as a print", () => {
+    const document = design([
+      { ...shape("red", 20, "#e03131"), process: "print-and-cut" },
+      shape("red2", 60, "#e03131"),
+    ]);
+    const after = applyAll(
+      document,
+      vinylEdit(document, ["red", "red2"]).operations,
+    ).document;
+    const layer = after.layers.find((each) => each.vinyl);
+    assert.equal(layer?.process, "cut");
+    assert.ok(layer?.objects.includes("red"));
+    assert.equal(after.objects.red?.process, null);
+    assert.equal(after.objects.red2?.process, null);
+  });
+
   it("cuts a shape without colour in black, and keeps the names of the plates there", () => {
     const bare = {
       ...shape("bare", 0, "#000000"),

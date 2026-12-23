@@ -954,6 +954,46 @@ export function layerModuleEdit(
       };
 }
 
+/**
+ * What a layer takes with a process, as one that is new or gets another process: the
+ * values of the drawing's material for that process on the module that runs it, and to cut
+ * its kerf, as the choice of the material sets them. Without such values none, as those
+ * of the process before are for other work: with the power and the speed of a cut, an
+ * engraving chars, or catches fire. Values of the user's own stay for the same work, as
+ * from areas to pictures, and so do all where no laser runs the new process.
+ */
+export function valuesOfProcess(
+  document: Document,
+  layer: Pick<Layer, "process" | "laser" | "kerf" | "module"> | null,
+  process: Process,
+  modules: ProcessModules,
+  library: readonly Material[] = MATERIALS,
+): { readonly laser?: Laser | undefined; readonly kerf?: number | undefined } {
+  if (layer?.process === process || !moduleKind(process)) {
+    return {};
+  }
+  const material = chosenMaterial(document, library)?.material ?? null;
+  const valuesFor = (of: Process) =>
+    material && moduleKind(of)
+      ? materialLaser(
+          material,
+          of,
+          moduleOf({ process: of, module: layer?.module }, modules),
+        )
+      : undefined;
+  const laser = valuesFor(process);
+  if (layer?.laser && moduleKind(layer.process) === moduleKind(process)) {
+    const before = valuesFor(layer.process);
+    return laser && before && sameLaser(before, layer.laser) ? { laser } : {};
+  }
+  return {
+    ...(laser || layer?.laser ? { laser } : {}),
+    ...(process === "cut" && material && material.kerf !== layer?.kerf
+      ? { kerf: material.kerf }
+      : {}),
+  };
+}
+
 function sameLaser(one: Laser, two: Laser | undefined): boolean {
   return two !== undefined && laserKey(one) === laserKey(two);
 }

@@ -233,6 +233,40 @@ describe("a measurement of the height by the red dot", () => {
     assert.equal(failing.laser.status().busy, false);
   });
 
+  it("stops where the user opens the lid meanwhile: the head stays where it is, and the light goes back", async () => {
+    /** A bench whose lid the user opens once the head stopped for the first photo. */
+    const opened = () => {
+      const made = bench();
+      made.x1.answers.set(LID, () => ({
+        code: 0,
+        data: { lidStatus: made.moves.length > 0 ? 1 : 0 },
+      }));
+      return made;
+    };
+    const mosaic = opened();
+    await assert.rejects(
+      mosaic.laser.captureMosaic(AREA, 3, async () => true),
+      problem("lid-open"),
+    );
+    assert.deepEqual(mosaic.moves, [{ x: 215, y: 160 }]);
+    assert.deepEqual(mosaic.x1.puts.at(-1), ["near", 0]);
+    assert.equal(mosaic.laser.status().busy, false);
+    const marks = opened();
+    await assert.rejects(
+      marks.laser.captureMarks(
+        [
+          [150, 100],
+          [250, 100],
+        ],
+        3,
+        async () => true,
+      ),
+      problem("lid-open"),
+    );
+    assert.equal(marks.moves.length, 1);
+    assert.deepEqual(marks.x1.puts.at(-1), ["near", 0]);
+  });
+
   it("leaves the detail photo clear where a photo's frame misses it, as where the head can't stop for it", async () => {
     // A camera 400 mm right of the head: the head stops at the left edge of the bed,
     // and the frame lies far right of the area.

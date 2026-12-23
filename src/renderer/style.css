@@ -1011,6 +1011,16 @@ body.sidebar-hidden #sidebar {
   padding-left: 18px;
 }
 
+/* A link of an answer, and the site that it leads to behind words that say another. */
+.web-link {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+
+.link-site {
+  color: var(--text-secondary);
+}
+
 .message.agent ul {
   list-style: disc;
 }
@@ -1418,13 +1428,24 @@ body.thinking .working {
   color: var(--danger);
 }
 
+/* Why the field above it refused its value, across the whole row. */
+#panel-inspector .field-refused {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 .field .unit {
   color: var(--text-secondary);
   font-size: 11px;
 }
 
-/* "As material" is no number of mm. */
-.field input[name="partThickness"]:placeholder-shown ~ .unit {
+/* "As material" and "Mixed" are no number of mm. */
+.field
+  input:is([name="partThickness"], [name="strokeWidth"]):placeholder-shown
+  ~ .unit {
   display: none;
 }
 
@@ -1443,6 +1464,17 @@ body.thinking .working {
     var(--danger) 45% 55%,
     transparent 55%
   );
+}
+
+/* Several objects of several colours. */
+.swatch.mixed {
+  background-image: conic-gradient(
+    var(--text-secondary) 25%,
+    transparent 25% 50%,
+    var(--text-secondary) 50% 75%,
+    transparent 75%
+  );
+  background-size: 8px 8px;
 }
 
 /* The rulers: thin strips along the top and the left of the canvas, as in CAD. */
@@ -1928,6 +1960,7 @@ body[data-guide-drag="x"] {
 
 /* A detail of several lines, as the differences of a 3D model, keeps its lines. */
 #alert-detail {
+  overflow-wrap: anywhere;
   white-space: pre-line;
 }
 
@@ -2114,12 +2147,18 @@ body[data-guide-drag="x"] {
   background: var(--warning);
 }
 
-/* A finding and its button that lets it stand, side by side; the word of a template
-   and the place shown after the text. */
+/* A finding with the button that lets it stand at its side and the one that fixes it
+   below; the word of a template and the place shown after the text. */
 #check-list .findings li {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 2px;
+  gap: 0 2px;
+}
+
+#check-list .findings .finding {
+  flex: 1;
+  min-width: 0;
 }
 
 #check-list .finding .what {
@@ -2151,6 +2190,27 @@ body[data-guide-drag="x"] {
   height: 28px;
   padding: 0;
   color: var(--text-secondary);
+}
+
+/* On a row of its own, under the words of the finding. */
+#check-list .findings li::after {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+
+#check-list .fix {
+  order: 2;
+  margin: 0 0 6px 24px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+#check-list .fix:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 #check-list .accept:hover {
@@ -5159,6 +5219,11 @@ body.device-testing #start-page {
   cursor: grabbing;
 }
 
+#model-sheet .model3d-canvas:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
 /* The crystal in 3D: its glass and points on a dark ground, its sizes on its edges,
    the views and the export under it. */
 #crystal-sheet {
@@ -5336,9 +5401,14 @@ body.device-testing #start-page {
   font-variant-numeric: tabular-nums;
 }
 
-#model-sheet .model3d-reset {
-  height: 28px;
+#model-sheet .model3d-views {
+  display: flex;
+  gap: 6px;
   margin-left: auto;
+}
+
+#model-sheet :is(.model3d-reset, .model3d-view) {
+  height: 28px;
   padding: 0 12px;
   border-radius: 8px;
   background: var(--fill);

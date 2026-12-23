@@ -24,6 +24,7 @@ import {
   MESSAGES,
   resolveLocale,
   textOf,
+  timeText,
 } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
@@ -83,11 +84,11 @@ describe("the languages", () => {
     // A number that comes as a text, two in one text, and one that isn't given.
     assert.equal(
       en("check.open-cut", { count: "1" }),
-      "1 open path to cut: the laser can't cut it out.",
+      "1 open path to cut: what it goes round stays in the sheet. Close it, or score it where it is only a line.",
     );
     assert.equal(
       german("check.open-cut", { count: 3 }),
-      "3 offene Pfade zum Schneiden: Der Laser schneidet sie nicht aus.",
+      "3 offene Pfade zum Schneiden: Was sie umfahren, bleibt im Blatt. Schließ sie oder ritz sie, wenn sie nur Linien sind.",
     );
     assert.equal(
       german("laser.o1TraceDone", {
@@ -320,10 +321,10 @@ describe("the page in German", () => {
     assert.match(picker, /Weitere Farben …/);
     assert.equal(
       fieldEdit(welcome, ["frame"], "x", "links", bounds, "de"),
-      "Eine Länge ist eine Zahl in mm, etwa 12,5.",
+      "Eine Länge ist eine Zahl in mm, etwa 12,5, eine Rechnung, etwa 90/2, oder eine Zahl in cm oder Zoll, etwa 9 cm.",
     );
     for (const [key, typed, message] of [
-      ["fill", "rot", "Eine Farbe ist #rrggbb, oder leer für keine."],
+      ["fill", "rot", "Eine Farbe ist #rrggbb oder #rgb, oder leer für keine."],
       ["strokeWidth", "-1", "Eine Kontur ist 0 mm breit oder mehr."],
       ["cornerRadius", "-1", "Ecken sind 0 mm rund oder mehr."],
       ["width", "0", "Eine Größe ist mehr als 0 mm."],
@@ -361,7 +362,7 @@ describe("the page in German", () => {
     assert.match(html, /<option value="auto" selected>Nach dem Zoom<\/option>/);
     assert.match(
       html,
-      /name="nudge" id="setting-nudge" inputmode="decimal" value="0,5"/,
+      /name="nudge" id="setting-nudge" aria-describedby="setting-nudge-refusal" inputmode="decimal" value="0,5"/,
     );
     assert.equal(
       refusalText("mcpPort", "de"),
@@ -416,7 +417,9 @@ describe("the main process in German", () => {
         save: async () => null,
         open: async () => null,
         unsaved: async () => "cancel",
+        over: async () => "cancel",
         failed: async () => {},
+        earlier: async () => false,
         exportTo: async () => null,
         warned: async () => {},
         importFrom: async () => null,
@@ -457,5 +460,11 @@ describe("the main process in German", () => {
       (asked[1]?.[0] as { filters: unknown } | undefined)?.filters,
       [{ name: "Promptline-Projekt", extensions: ["promptline"] }],
     );
+  });
+
+  it("writes a day with its time as the language does", () => {
+    const time = new Date(2026, 11, 22, 14, 5).getTime();
+    assert.equal(timeText(time, "en"), "22 Dec 2026, 14:05");
+    assert.equal(timeText(time, "de"), "22.12.2026, 14:05");
   });
 });

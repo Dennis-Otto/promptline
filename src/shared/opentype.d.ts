@@ -14,8 +14,14 @@ declare module "opentype.js" {
     readonly ascender: number;
     charToGlyph(character: string): Glyph;
     getKerningValue(left: Glyph, right: Glyph): number;
-    /** A name of the font in English, such as its family; undefined where it has none. */
-    getEnglishName(name: string): string | undefined;
+    /** Its names, such as its family, by the system that they are for and by their language. */
+    readonly names: Readonly<
+      Record<
+        string,
+        | Readonly<Record<string, Readonly<Record<string, string>> | undefined>>
+        | undefined
+      >
+    >;
   }
   export function parse(
     buffer: ArrayBuffer,

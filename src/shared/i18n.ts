@@ -33,6 +33,10 @@ const EN = {
   "fonts.singleLine": "Single-line, to engrave lines",
   "fonts.system": "On this computer",
   "fonts.reading": "Reading the fonts of this computer…",
+  "fonts.unread": "{file} couldn't be read.",
+  "fonts.tooLarge": "{file} is larger than {most} MB.",
+  "fonts.noFont":
+    "{file} is no font that Promptline reads: TrueType, OpenType or WOFF.",
   "fonts.lacksBox":
     "The font {font} has no {characters} and draws an empty box instead, which the machine makes too. Another font may have it.",
   "fonts.lacksGap":
@@ -304,6 +308,7 @@ const EN = {
   "chat.tool.list_templates": "List my templates",
   "chat.tool.insert_template": "Insert a template",
   "chat.tool.save_template": "Save a template",
+  "chat.tool.rename_template": "Rename a template",
   "chat.tool.start_variants": "Start variants",
   "chat.tool.put_in_variant": "Put into a variant",
   "chat.tool.pick_variant": "Take a variant",
@@ -606,6 +611,8 @@ const EN = {
   "chat.working": "Working",
   "chat.toolDone": "Done",
   "chat.toolFailed": "Failed",
+  "chat.link.ask": "Open {site} in your browser?",
+  "chat.link.open": "Open",
   "nest.look.searching": "Finding the largest size",
   "nest.look.fits": "{size} mm fits",
   "nest.look.misses": "{size} mm doesn't fit",
@@ -1001,11 +1008,14 @@ const EN = {
   "field.strokeWidth": "Stroke width",
   "field.rotation": "Angle",
   "inspector.none": "None",
+  "inspector.mixed": "Mixed",
   "inspector.choose": "Choose the {field}",
   "inspector.picker": "The {field}",
   "inspector.more": "More colours…",
-  "refused.color": "A colour is #rrggbb, or empty for none.",
-  "refused.length": "A length is a number of mm, such as {example}.",
+  "refused.color": "A colour is #rrggbb or #rgb, or empty for none.",
+  "refused.length":
+    "A length is a number of mm, such as {example}, a sum, such as 90/2, or a number of cm or inches, such as 9 cm.",
+  "refused.number": "This takes a number, such as {example}.",
   "refused.stroke": "A stroke is 0 mm wide or more.",
   "refused.corners": "Corners are 0 mm round or more.",
   "refused.size": "A size is more than 0 mm.",
@@ -1033,39 +1043,45 @@ const EN = {
   "check.title": "Check for the machine",
   "check.ok": "Ready for xTool Studio: nothing to fix.",
   "check.outside":
-    "{count} {count:object reaches|objects reach} beyond the artboard.",
+    "{count} {count:object reaches|objects reach} beyond the artboard: move {count:it|them} onto it, or make the artboard larger.",
   "check.off-material":
-    "{count} {count:object reaches|objects reach} beyond the material on the bed.",
+    "{count} {count:object lies|objects lie} beyond the material on the bed, or over a hole or a burn in it: move {count:it|them} to where the material is whole.",
   "check.open-cut":
-    "{count} open {count:path|paths} to cut: the laser can't cut {count:it|them} out.",
+    "{count} open {count:path|paths} to cut: what {count:it goes|they go} round stays in the sheet. Close {count:it|them}, or score {count:it|them} where {count:it is|they are} only a line.",
   "check.duplicate":
-    "{count} objects lie on each other: the laser would cut there twice.",
+    "{count} objects lie on each other: the machine would work there twice. Keep one of each.",
   "check.tiny":
-    "{count} {count:part to cut is|parts to cut are} smaller than 0.5 mm.",
+    "{count} {count:part to cut is|parts to cut are} smaller than 0.5 mm and {count:burns|burn} away: make {count:it|them} larger, or delete {count:it|them}.",
   "check.text":
-    "{count} {count:text without an outline stays|texts without an outline stay} out of the export.",
+    "{count} {count:text without an outline stays|texts without an outline stay} out of the export, as {count:its|their} font isn't here: choose another font.",
   "check.no-process":
-    "The layer {layer} has no process for {count} {count:object|objects}.",
+    "The layer {layer} has no process for {count} {count:object|objects}, so nothing is made of {count:it|them}: choose one in the layers.",
   "check.hidden":
     "The layer {layer} is hidden: its {count} {count:object stays|objects stay} out of the export.",
   "check.coarse":
     "{count} {count:picture|pictures} with only {size} dpi at {count:its size: it engraves or prints|their size: they engrave or print} blurred. The inspector makes {count:it|them} larger and sharp.",
+  "check.wide-line":
+    "{count} {count:line|lines} to engrave {count:is|are} drawn {size} mm wide or wider: the laser engraves {count:it|each} as thin as its beam. Outline stroke turns {count:it into an area|them into areas}.",
+  "check.light-area":
+    "{count} white or light {count:area|areas} to engrave {count:burns|burn} like any dark one: the laser goes by the layer, not by the colour.",
+  "check.picture-line":
+    "{count} {count:picture is|pictures are} to be cut or scored, of which the machine makes nothing: {count:it needs|they need} a layer that engraves or prints.",
   "check.off-blank":
     "{count} {count:object|objects} on a plate of two sides {count:lies|lie} off the blank: turned over, {count:it lands|they land} on the sheet round it or on what it lies on.",
   "check.beyond-machine":
-    "{count} {count:object reaches|objects reach} beyond the working area of the {machine}.",
+    "{count} {count:object reaches|objects reach} beyond the working area of the {machine}: move {count:it|them} into it, or onto a plate of {count:its|their} own.",
   "check.not-offered":
-    "{count} {count:object has|objects have} the process {process}, which the {machine} doesn't offer.",
+    "{count} {count:object has|objects have} the process {process}, which the {machine} doesn't offer: choose another process.",
   "check.double-line":
-    "{count} objects share a line: the machine would follow it twice.",
+    "{count} {count:object has|objects have} lines on each other, which the machine would follow twice: keep one of them, or move the parts apart.",
   "check.crossing":
-    "{count} parts to cut cross each other: they come out in pieces.",
+    "{count} {count:object|objects} to cut {count:has|have} outlines that cross: the parts come out in pieces. Move them apart or unite them; Join does it for the letters of a text.",
   "check.too-fine":
-    "{count} {count:part to cut has|parts to cut have} details or gaps narrower than {size} mm, which the laser burns away.",
+    "{count} {count:part to cut has|parts to cut have} details or gaps narrower than {size} mm, which the laser burns away: make {count:it|them} larger, or draw the details wider.",
   "check.mark-on-cut":
     "{count} {count:text or mark runs over the edge of its part|texts or marks run over the edge of their part} or over a hole, where the cut takes a piece of {count:it away: move it onto the part, or make it smaller|them away: move them onto the part, or make them smaller}.",
   "check.thin-web":
-    "{count} {count:web|webs} of material between the cuts of a part {count:is|are} narrower than {size} mm, as between a hole and the edge: {count:it breaks or burns|they break or burn} through.",
+    "{count} {count:web|webs} of material between the cuts of a part {count:is|are} narrower than {size} mm, as between a hole and the edge: {count:it breaks or burns|they break or burn} through. Move the cuts apart, or make the hole smaller.",
   "check.pin-tight":
     "{count} {count:hole is smaller than the part through it|holes are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part.",
   "check.pin-loose":
@@ -1083,14 +1099,17 @@ const EN = {
   "check.mark-across":
     "{count} {count:text or picture|texts or pictures} on a lying face of the assembled piece {count:reads|read} across the others: turn {count:it|them} to read as those do.",
   "check.reserved":
-    "{count} {count:object lies|objects lie} on an area kept free, or nearer to it than {size} mm.",
+    "{count} {count:object lies|objects lie} on an area kept free, or nearer to it than {size} mm: move {count:it|them} away.",
   "check.overlap":
-    "{count} {count:part lies on another|parts lie on each other}.",
+    "{count} {count:part lies on another|parts lie on each other}: move them apart.",
   "check.too-close":
-    "{count} {count:part to cut lies|parts to cut lie} nearer than {size} mm to another one.",
+    "{count} {count:part to cut lies|parts to cut lie} nearer than {size} mm to another one, where they burn into each other: move them apart.",
   "check.source": "In the template",
   "check.sourceHint":
     "Already like this in the file or template that was put in",
+  "check.fix.duplicate": "Remove Doubles",
+  "check.fix.double-line": "Remove Doubles",
+  "check.fix.open-cut": "Close {count:Outline|Outlines}",
   "check.accept": "Leave as it is",
   "check.accepted":
     "{count} {count:finding left as it is|findings left as they are}.",
@@ -1283,12 +1302,18 @@ const EN = {
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
   "phone.failed": "Not done: Promptline on the computer can't be reached.",
+  "phone.linkOn": "Connected to Promptline",
+  "phone.linkConnecting": "Connecting to Promptline …",
+  "phone.linkOff": "Not connected to Promptline",
+  "phone.sending": "Sending …",
   "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
   "phone.notSentAway":
     "Not sent: Promptline on the computer can't be reached. Your message is still here. Tap Send again once Promptline is back.",
   "phone.notSentLarge":
     "Not sent: the photos are too large together. Take one away and send again.",
+  "phone.notSentNoWindow":
+    "Not sent: the window of Promptline isn't open on the computer. Your message is still here. Tap Send again once the window is open.",
   "phone.notSentRefused": "Not sent: Promptline didn't take the message.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
@@ -1322,6 +1347,8 @@ const EN = {
   "phone.bedPhotoTaken": "The photo of the bed is under the drawing.",
   "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "phone.look": "As lasered, in the material",
+  "phone.lookFailed":
+    "The picture as lasered didn't come. You see the plain drawing.",
   "phone.project": "Project",
   "phone.tabRefused":
     "Not now: an agent or a device is at work, or the tab was closed.",
@@ -1431,6 +1458,12 @@ const EN = {
   "plates.nested": "Nested onto {plates} plates.",
   "plates.nestedOne": "Nested onto one plate.",
   "templates.taken": "The library has a template {name} already.",
+  "templates.deleteDetail":
+    "The template goes for good. The drawings that it is in stay as they are.",
+  "templates.replaceAsk": "Replace the template “{name}”?",
+  "templates.replaceDetail":
+    "A template of this name is there already; what it holds now goes for good.",
+  "templates.replace": "Replace",
   "grid.title": "Material test",
   "grid.hint":
     "A cell for each power and speed, each on a layer of its own with its values. Laser it once in xTool Studio on a rest of the material, then click the best cell and choose “Save as Preset…”.",
@@ -1946,6 +1979,8 @@ const EN = {
     "The first job scores four corners round the blank onto what it lies on, which the blank goes back into turned over",
   "hint.oneSide":
     "Plate {at} is engraved on one side again; the plate of its back goes where it is empty",
+  "hint.removeMachine":
+    "Delete this machine of yours; the artboard keeps its size",
   "hint.saveMachine":
     "Keep this size as a machine of your own, beside those of xTool, with its finest detail and lines per mm",
   "hint.swap": "Swap width and height: portrait or landscape",
@@ -2131,8 +2166,15 @@ const EN = {
   "formula.name":
     "A name of a parameter is letters, digits and underscores, a letter first: {name}",
   "formula.shapeRefuses": "The shape takes no {key} of {value}.",
+  "formula.noShape": "{name} makes no shape of {numbers}.",
+  "formula.noWidth": "{name} would be {value} mm wide; a width is more than 0.",
+  "formula.noHeight":
+    "{name} would be {value} mm high; a height is more than 0.",
+  "formula.noRadius":
+    "{name} would have corners of {value} mm; a radius is 0 or more.",
   "refused.formulaSize":
     "A formula of the size takes a rectangle, an ellipse or a picture.",
+  "refused.formulaCorners": "A formula of the corner radius takes a rectangle.",
   "textTool.default": "Text",
   "field.text": "Text",
   "field.fontSize": "Size",
@@ -2384,6 +2426,11 @@ const EN = {
   "file.clearRecent": "Clear Menu",
   "file.save": "Save",
   "file.saveAs": "Save As…",
+  "file.earlier": "Earlier Versions",
+  "file.noEarlier": "No Earlier Versions",
+  "file.openEarlier": "Open Earlier Version",
+  "file.earlierKept":
+    "Promptline kept its version of {when}. It opens without a file, for you to save where you want.",
   "file.file": "File",
   "file.edit": "Edit",
   "file.view": "View",
@@ -2394,6 +2441,11 @@ const EN = {
   "file.openKind": "Promptline, xTool Studio and xTool Creative Space projects",
   "file.unsaved": "Do you want to save the changes to {name}?",
   "file.lost": "Your changes are lost if you don't save them.",
+  "file.changedOutside":
+    "{name} was changed elsewhere since you opened or saved it here.",
+  "file.changedOutsideDetail":
+    "Another computer, another program or another tab wrote the file, such as through a synced folder. If you save over it, those changes are lost.",
+  "file.saveOver": "Save Over It",
   "file.saveButton": "Save",
   "file.dontSave": "Don't Save",
   "file.recoverTitle": "Restore the changes that weren't saved?",
@@ -2414,9 +2466,34 @@ const EN = {
     "The agent works on your message. What it has drawn so far stays in the project.",
   "leave.pictures":
     "Pictures are still being made. What the provider was asked for already it may charge all the same.",
+  "leave.device":
+    "A device moves its head for Promptline. It finishes that and brings its head home first, which can take a minute or two.",
+  "leave.closing": "Promptline closes in a moment",
+  "leave.closingWhy": "The device brings its head home first.",
   "leave.stop": "Stop and Close",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
+  "file.broken":
+    "The file is damaged or incomplete, such as after a copy that broke off. Try another copy of it.",
+  "file.noProject": "It is no project of Promptline.",
+  "file.newer":
+    "A newer Promptline saved it. Update Promptline on this computer to open it.",
+  "file.tooLarge": "It has {size} MB, and Promptline reads up to {most} MB.",
+  "file.leftBehind": "{file} is open, but not all of it came in.",
+  "file.leftNewer":
+    "Promptline {version} saved it, which is newer than the one on this computer and knows more. Update Promptline here before you go on.",
+  "file.leftDamaged":
+    "Parts of the file are damaged, such as after a copy that broke off: look over the drawing before you make it.",
+  "file.leftChat": "Its chat couldn't be read.",
+  "file.leftSave":
+    "Save would take what is missing out of the file for good. Save As… keeps the file as it is.",
+  "disk.full": "The disk is full. Free some space, or choose another place.",
+  "disk.refused":
+    "The system doesn't let Promptline at the file. Another program may have it open, or its folder may be protected.",
+  "disk.readOnly": "The disk can only be read. Choose another place.",
+  "disk.gone":
+    "The file or its folder isn't there, or its disk isn't connected.",
+  "disk.longName": "The name is too long for the system. Choose a shorter one.",
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
   "xtool.save": "Save xTool Files…",
@@ -2430,6 +2507,11 @@ const EN = {
   "model3d.title": "3D model",
   "model3d.apart": "Apart",
   "model3d.reset": "Reset view",
+  "model3d.views": "View from",
+  "model3d.view.front": "Front",
+  "model3d.view.side": "Side",
+  "model3d.view.back": "Back",
+  "model3d.view.top": "Top",
   "model3d.assemble": "Assemble by their joints",
   "assemble.look": "Assembling in 3D",
   "assemble.changed": "Not assembled",
@@ -2439,7 +2521,8 @@ const EN = {
   "assemble.noneDetail":
     "Promptline assembles parts by their joints: the panels of a box with finger joints, a hinge, latch or lock beside it, and plates whose slots and tabs are as wide as the material is thick.",
   "model3d.close": "Close",
-  "model3d.hint": "Drag turns · the wheel zooms · a right drag moves",
+  "model3d.hint":
+    "Drag or the arrow keys turn · the wheel, + and − zoom · a right drag moves",
   "model3d.hintTouch": "One finger turns · two fingers zoom and move",
   "model3d.empty":
     "Nothing to show yet: the laser cuts no part out of the design.",
@@ -2567,11 +2650,19 @@ const EN = {
   "model3d.productMake": "Make",
   "model3d.productMaking": "Drawing…",
   "model3d.productMade": "{name} is in the chat, ready to download.",
+  "model3d.productGaps":
+    "The piece isn't whole yet: {gaps} Assemble it by its joints above, or ask the chat to put the parts together.",
   "solidcraft.menu": "Build in SolidCraft (3D)",
   "solidcraft.missing": "SolidCraft isn't installed",
   "solidcraft.missingDetail":
     "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
   "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.noThickness":
+    "Promptline doesn't know how thick the material is. Choose the material of the drawing in the toolbar, then choose Build in SolidCraft again.",
+  "solidcraft.nothingCut":
+    "Nothing is cut out. A part to build is a closed outline on a layer that shows and cuts.",
+  "solidcraft.notStarted":
+    "SolidCraft didn't open its window within {seconds} seconds. Start it yourself, then choose Build in SolidCraft again.",
   "solidcraft.closed":
     "SolidCraft was closed or stopped answering while it built. Choose Build in SolidCraft again.",
   "solidcraft.refused":
@@ -3035,6 +3126,8 @@ const EN = {
     "There is nothing to place: draw or select a design first.",
   "laser.onMaterialNoPiece":
     "No material was found on the bed, so nothing was placed.",
+  "laser.onMaterialRefused":
+    "The drawing changed meanwhile, so nothing was placed or opened in xTool Studio. Try it again.",
   "laser.mosaicAsk": "Take a detail photo with the close camera?",
   "laser.mosaicDetail":
     "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
@@ -3067,8 +3160,10 @@ const EN = {
   "laser.mosaicOutside":
     "The selection lies beyond the bed of the X1: select something on it, or nothing for the whole bed.",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
+  "laser.alignedWithin":
+    "Found {found} of {of} crosses; the camera is aligned, each cross within {off} mm.",
   "laser.alignedNone":
-    "No cross found. Is the scored card under the camera, the lid closed?",
+    "Too few crosses found to align the camera by, so it stays as it was. Does the scored card lie under the crosses, not moved since, the lid closed?",
   "laser.refusedThickness": "The thickness is a number from 0 to 60 mm.",
   "laser.problemUnreachable":
     "The {device} doesn't answer. Is it on and in the same network?",
@@ -3081,6 +3176,8 @@ const EN = {
   "laser.problemRefused": "The {device} refused: {message}",
   "laser.problemFailed": "Promptline couldn't finish this: {message}",
   "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
+  "laser.problemCalibration":
+    "The camera of the {device} has no calibration that Promptline can read. Open the {device} once in xTool Studio, which keeps a copy of it, then try again.",
   "pass.title": "Prints on the O1",
   "pass.none":
     "Prints once: colour on white. Several prints go on the same object at the same place, each with its own ink and mask.",
@@ -3506,6 +3603,8 @@ const EN = {
     "{count} {count:step|steps} of the {machine} {count:takes|take} material thicker than the {size} mm it takes.",
   "check.vinyl-laser":
     "{count} {count:object is|objects are} vinyl on a plate that the {machine} cuts. Vinyl is PVC, which gives off chlorine under a laser: cut it on the C1.",
+  "check.unsafe-material":
+    "The material {material} is none for a laser: it gives off toxic gas, eats the machine or catches fire. Take another material, or cut it on the C1.",
   "check.step-order":
     "{count} {count:step was|steps were} opened or done before the step that {count:its|their} material goes through first.",
   "check.other-sheet":
@@ -3766,6 +3865,7 @@ const EN = {
   "recipe.run": "Run the recipe",
   "recipe.values": "Values of the recipe",
   "recipe.delete": "Delete the recipe {name}",
+  "recipe.deleteDetail": "Its messages go for good.",
   "recipe.saved": "Saved the recipe “{name}”.",
   "recipe.stopped":
     "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
@@ -3957,6 +4057,8 @@ const EN = {
   "materials.refused.kerf": "The kerf is 0 to 2 mm.",
   "materials.refused.price":
     "A price is an amount above 0, and a sheet has a width and a height of 1 to 10000 mm.",
+  "materials.refused.priceFor":
+    "Choose what the price is for: a sheet, a m² or a piece.",
   "materials.price": "Price",
   "materials.priceHint":
     "What you pay for it, which the quote reckons with: a sheet of its size, a m², or a piece such as a blank.",
@@ -3965,6 +4067,9 @@ const EN = {
   "materials.pricePer.m2": "Per m²",
   "materials.pricePer.piece": "Per piece",
   "materials.priceSheet": "Sheet",
+  "materials.priceFor": "What the price is for",
+  "materials.priceWidth": "Width of the sheet",
+  "materials.priceHeight": "Height of the sheet",
   "materials.refused.presetName":
     "Give each preset of a process a name of its own, other than Standard.",
   "presets.of": "Preset of {name}",
@@ -4044,6 +4149,7 @@ const EN = {
     "Mountain folds are orange, valley folds blue; the same number marks the edges that glue together.",
   "papercraft.make": "Unfold",
   "papercraft.refused": "{field} is a number from {least} to {most}.",
+  "papercraft.refusedAbove": "{field} is a number above 0, at most {most}.",
   "papercraft.made": "{name}: {pieces} with {seams} on {sheets}.",
   "papercraft.pieceOne": "1 piece",
   "papercraft.pieces": "{count} {count:piece|pieces}",
@@ -4566,6 +4672,10 @@ const DE: Record<MessageKey, string> = {
   "fonts.singleLine": "Einlinig, zum Linien-Gravieren",
   "fonts.system": "Auf diesem Computer",
   "fonts.reading": "Die Schriften dieses Computers werden gelesen …",
+  "fonts.unread": "{file} lässt sich nicht lesen.",
+  "fonts.tooLarge": "{file} ist größer als {most} MB.",
+  "fonts.noFont":
+    "{file} ist keine Schrift, die Promptline liest: TrueType, OpenType oder WOFF.",
   "fonts.lacksBox":
     "Die Schrift {font} hat kein {characters} und zeichnet dafür ein leeres Kästchen, das die Maschine mit herstellt. Eine andere Schrift hat es vielleicht.",
   "fonts.lacksGap":
@@ -4835,6 +4945,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.list_templates": "Meine Vorlagen auflisten",
   "chat.tool.insert_template": "Vorlage einfügen",
   "chat.tool.save_template": "Vorlage sichern",
+  "chat.tool.rename_template": "Vorlage umbenennen",
   "chat.tool.start_variants": "Varianten beginnen",
   "chat.tool.put_in_variant": "In eine Variante legen",
   "chat.tool.pick_variant": "Variante nehmen",
@@ -5140,6 +5251,8 @@ const DE: Record<MessageKey, string> = {
   "chat.working": "Läuft",
   "chat.toolDone": "Fertig",
   "chat.toolFailed": "Fehlgeschlagen",
+  "chat.link.ask": "{site} im Browser öffnen?",
+  "chat.link.open": "Öffnen",
   "nest.look.searching": "Sucht die größte Größe",
   "nest.look.fits": "{size} mm passt",
   "nest.look.misses": "{size} mm passt nicht",
@@ -5534,11 +5647,14 @@ const DE: Record<MessageKey, string> = {
   "field.strokeWidth": "Konturstärke",
   "field.rotation": "Winkel",
   "inspector.none": "Keine",
+  "inspector.mixed": "Verschieden",
   "inspector.choose": "{field} wählen",
   "inspector.picker": "{field}",
   "inspector.more": "Weitere Farben …",
-  "refused.color": "Eine Farbe ist #rrggbb, oder leer für keine.",
-  "refused.length": "Eine Länge ist eine Zahl in mm, etwa {example}.",
+  "refused.color": "Eine Farbe ist #rrggbb oder #rgb, oder leer für keine.",
+  "refused.length":
+    "Eine Länge ist eine Zahl in mm, etwa {example}, eine Rechnung, etwa 90/2, oder eine Zahl in cm oder Zoll, etwa 9 cm.",
+  "refused.number": "Hier passt nur eine Zahl, etwa {example}.",
   "refused.stroke": "Eine Kontur ist 0 mm breit oder mehr.",
   "refused.corners": "Ecken sind 0 mm rund oder mehr.",
   "refused.size": "Eine Größe ist mehr als 0 mm.",
@@ -5565,39 +5681,45 @@ const DE: Record<MessageKey, string> = {
   "check.title": "Für die Maschine prüfen",
   "check.ok": "Bereit für xTool Studio: nichts zu beheben.",
   "check.outside":
-    "{count} {count:Objekt ragt|Objekte ragen} über die Arbeitsfläche hinaus.",
+    "{count} {count:Objekt ragt|Objekte ragen} über die Arbeitsfläche hinaus: Schieb {count:es|sie} ganz darauf oder mach die Arbeitsfläche größer.",
   "check.off-material":
-    "{count} {count:Objekt ragt|Objekte ragen} über das Material im Laser hinaus.",
+    "{count} {count:Objekt liegt|Objekte liegen} neben dem Material im Laser oder über einem Loch oder einer Brandstelle darin: Schieb {count:es|sie} dorthin, wo das Material heil ist.",
   "check.open-cut":
-    "{count} {count:offener Pfad|offene Pfade} zum Schneiden: Der Laser schneidet {count:ihn|sie} nicht aus.",
+    "{count} {count:offener Pfad|offene Pfade} zum Schneiden: Was {count:er|sie} {count:umfährt|umfahren}, bleibt im Blatt. Schließ {count:ihn|sie} oder ritz {count:ihn|sie}, wenn {count:er nur eine Linie ist|sie nur Linien sind}.",
   "check.duplicate":
-    "{count} Objekte liegen aufeinander: Der Laser schneidet dort doppelt.",
+    "{count} Objekte liegen aufeinander: Die Maschine arbeitet dort doppelt. Behalte von jedem nur eins.",
   "check.tiny":
-    "{count} {count:Teil zum Schneiden ist|Teile zum Schneiden sind} kleiner als 0,5 mm.",
+    "{count} {count:Teil zum Schneiden ist|Teile zum Schneiden sind} kleiner als 0,5 mm und {count:verbrennt|verbrennen}: Mach {count:es|sie} größer oder lösch {count:es|sie}.",
   "check.text":
-    "{count} {count:Text ohne Kontur fehlt|Texte ohne Kontur fehlen} im Export.",
+    "{count} {count:Text ohne Kontur fehlt|Texte ohne Kontur fehlen} im Export, weil {count:seine|ihre} Schrift hier fehlt: Wähl eine andere Schrift.",
   "check.no-process":
-    "Die Ebene „{layer}“ hat für {count} {count:Objekt|Objekte} keinen Prozess.",
+    "Die Ebene „{layer}“ hat für {count} {count:Objekt|Objekte} keinen Prozess, also entsteht nichts daraus: Wähl einen in den Ebenen.",
   "check.hidden":
     "Die Ebene „{layer}“ ist ausgeblendet: {count:Ihr|Ihre} {count} {count:Objekt fehlt|Objekte fehlen} im Export.",
   "check.coarse":
     "{count} {count:Bild|Bilder} mit nur {size} dpi in {count:seiner Größe: Es wird|ihrer Größe: Sie werden} unscharf graviert oder gedruckt. Der Inspektor vergrößert {count:es|sie} scharf.",
+  "check.wide-line":
+    "{count} {count:Linie zum Gravieren ist|Linien zum Gravieren sind} {size} mm breit oder breiter gezeichnet: Der Laser graviert {count:sie|jede} so dünn wie sein Strahl. „Kontur in Fläche“ macht {count:eine Fläche|Flächen} daraus.",
+  "check.light-area":
+    "{count} weiße oder helle {count:Fläche|Flächen} zum Gravieren {count:brennt|brennen} wie jede dunkle: Der Laser geht nach der Ebene, nicht nach der Farbe.",
+  "check.picture-line":
+    "{count} {count:Bild soll|Bilder sollen} geschnitten oder geritzt werden, woraus die Maschine nichts macht: {count:Es braucht|Sie brauchen} eine Ebene, die graviert oder druckt.",
   "check.off-blank":
     "{count} {count:Objekt|Objekte} auf einer beidseitigen Platte {count:liegt|liegen} neben dem Rohling: Gewendet {count:landet es|landen sie} auf dem Blatt darum oder auf der Unterlage.",
   "check.beyond-machine":
-    "{count} {count:Objekt ragt|Objekte ragen} über den Arbeitsbereich des {machine} hinaus.",
+    "{count} {count:Objekt ragt|Objekte ragen} über den Arbeitsbereich des {machine} hinaus: Schieb {count:es|sie} hinein oder auf eine eigene Platte.",
   "check.not-offered":
-    "{count} {count:Objekt hat|Objekte haben} den Prozess „{process}“, den der {machine} nicht bietet.",
+    "{count} {count:Objekt hat|Objekte haben} den Prozess „{process}“, den der {machine} nicht bietet: Wähl einen anderen.",
   "check.double-line":
-    "{count} Objekte teilen sich eine Linie: Die Maschine fährt sie doppelt ab.",
+    "{count} {count:Objekt hat|Objekte haben} Linien aufeinander, die die Maschine doppelt abfährt: Behalte eine davon oder schieb die Teile auseinander.",
   "check.crossing":
-    "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
+    "{count} {count:Objekt|Objekte} zum Schneiden {count:hat|haben} Konturen, die sich überschneiden: Die Teile fallen in Stücken heraus. Schieb sie auseinander oder vereinige sie; bei den Buchstaben eines Textes macht das „Verbinden“.",
   "check.too-fine":
-    "{count} {count:Teil zum Schneiden hat|Teile zum Schneiden haben} Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+    "{count} {count:Teil zum Schneiden hat|Teile zum Schneiden haben} Details oder Abstände unter {size} mm, die der Laser wegbrennt: Mach {count:es|sie} größer oder zeichne die Details breiter.",
   "check.mark-on-cut":
     "{count} {count:Text oder Markierung läuft über den Rand des Teils|Texte oder Markierungen laufen über den Rand ihres Teils} oder über ein Loch, wo der Schnitt {count:ein Stück davon wegnimmt: Verschieb das ganz auf das Teil oder mach es kleiner|ihnen ein Stück wegnimmt: Verschieb sie ganz auf das Teil oder mach sie kleiner}.",
   "check.thin-web":
-    "{count} {count:Steg|Stege} zwischen den Schnitten eines Teils {count:ist|sind} schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: {count:Er bricht oder brennt|Sie brechen oder brennen} durch.",
+    "{count} {count:Steg|Stege} zwischen den Schnitten eines Teils {count:ist|sind} schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: {count:Er bricht oder brennt|Sie brechen oder brennen} durch. Schieb die Schnitte auseinander oder mach das Loch kleiner.",
   "check.pin-tight":
     "{count} {count:Bohrung ist|Bohrungen sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
   "check.pin-loose":
@@ -5615,14 +5737,17 @@ const DE: Record<MessageKey, string> = {
   "check.mark-across":
     "{count} {count:Text oder Bild|Texte oder Bilder} auf einer liegenden Fläche des zusammengebauten Stücks liest man quer zu den übrigen: Dreh {count:es so, dass man es|sie so, dass man sie} wie die anderen liest.",
   "check.reserved":
-    "{count} {count:Objekt liegt|Objekte liegen} auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
+    "{count} {count:Objekt liegt|Objekte liegen} auf einer freigehaltenen Fläche oder näher als {size} mm daran: Schieb {count:es|sie} weg.",
   "check.overlap":
-    "{count} {count:Teil liegt auf einem anderen|Teile liegen übereinander}.",
+    "{count} {count:Teil liegt auf einem anderen|Teile liegen übereinander}: Schieb sie auseinander.",
   "check.too-close":
-    "{count} {count:Teil zum Schneiden liegt|Teile zum Schneiden liegen} näher als {size} mm an einem anderen.",
+    "{count} {count:Teil zum Schneiden liegt|Teile zum Schneiden liegen} näher als {size} mm an einem anderen, wo sie ineinander brennen: Schieb sie auseinander.",
   "check.source": "In der Vorlage",
   "check.sourceHint":
     "War schon so in der Datei oder Vorlage, die eingefügt wurde",
+  "check.fix.duplicate": "Doppelte entfernen",
+  "check.fix.double-line": "Doppelte entfernen",
+  "check.fix.open-cut": "{count:Kontur|Konturen} schließen",
   "check.accept": "Passt so",
   "check.accepted": "{count} {count:Befund|Befunde} als in Ordnung markiert.",
   "check.restore": "Wieder zeigen",
@@ -5819,6 +5944,10 @@ const DE: Record<MessageKey, string> = {
   "phone.awayRetry": "Erneut versuchen",
   "phone.failed":
     "Nicht erledigt: Promptline auf dem Computer ist nicht erreichbar.",
+  "phone.linkOn": "Mit Promptline verbunden",
+  "phone.linkConnecting": "Verbindung mit Promptline …",
+  "phone.linkOff": "Nicht mit Promptline verbunden",
+  "phone.sending": "Wird gesendet …",
   "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
@@ -5826,6 +5955,8 @@ const DE: Record<MessageKey, string> = {
     "Nicht gesendet: Promptline auf dem Computer ist nicht erreichbar. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald Promptline wieder da ist.",
   "phone.notSentLarge":
     "Nicht gesendet: Die Fotos sind zusammen zu groß. Nimm eines weg und sende noch einmal.",
+  "phone.notSentNoWindow":
+    "Nicht gesendet: Das Fenster von Promptline ist auf dem Computer nicht offen. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald das Fenster offen ist.",
   "phone.notSentRefused":
     "Nicht gesendet: Promptline hat die Nachricht nicht angenommen.",
   "phone.replies": "Antworten zum Senden",
@@ -5860,6 +5991,8 @@ const DE: Record<MessageKey, string> = {
   "phone.bedPhotoTaken": "Das Foto des Betts liegt unter der Zeichnung.",
   "phone.bedPhotoFailed": "Kein Foto des Betts: {message}",
   "phone.look": "Wie gelasert, im Material",
+  "phone.lookFailed":
+    "Das Bild wie gelasert kam nicht. Du siehst die Zeichnung.",
   "phone.project": "Projekt",
   "phone.tabRefused":
     "Gerade nicht: Ein Agent oder ein Gerät arbeitet, oder der Tab wurde geschlossen.",
@@ -5972,6 +6105,12 @@ const DE: Record<MessageKey, string> = {
   "plates.nested": "Auf {plates} Platten verschachtelt.",
   "plates.nestedOne": "Auf eine Platte verschachtelt.",
   "templates.taken": "Eine Vorlage „{name}“ gibt es schon.",
+  "templates.deleteDetail":
+    "Die Vorlage wird endgültig gelöscht. Zeichnungen, in denen sie steckt, bleiben, wie sie sind.",
+  "templates.replaceAsk": "Vorlage „{name}“ ersetzen?",
+  "templates.replaceDetail":
+    "Eine Vorlage mit diesem Namen gibt es schon; ihr bisheriger Inhalt geht endgültig verloren.",
+  "templates.replace": "Ersetzen",
   "grid.title": "Materialtest",
   "grid.hint":
     "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal in xTool Studio auf einem Rest des Materials, klicke dann auf das schönste Feld und wähle „Als Preset speichern …“.",
@@ -6497,6 +6636,8 @@ const DE: Record<MessageKey, string> = {
     "Der erste Auftrag ritzt vier Ecken um den Rohling auf die Unterlage, in die der Rohling gewendet zurückkommt",
   "hint.oneSide":
     "Platte {at} wird wieder einseitig graviert; die Platte ihrer Rückseite geht, wo sie leer ist",
+  "hint.removeMachine":
+    "Diese eigene Maschine löschen; die Arbeitsfläche behält ihre Größe",
   "hint.saveMachine":
     "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
@@ -6688,8 +6829,16 @@ const DE: Record<MessageKey, string> = {
   "formula.name":
     "Ein Name eines Parameters besteht aus Buchstaben, Ziffern und Unterstrichen und beginnt mit einem Buchstaben: {name}",
   "formula.shapeRefuses": "Die Form nimmt {value} für {key} nicht an.",
+  "formula.noShape": "{name} ergibt mit {numbers} keine Form.",
+  "formula.noWidth":
+    "{name} würde {value} mm breit; eine Breite ist größer als 0.",
+  "formula.noHeight":
+    "{name} würde {value} mm hoch; eine Höhe ist größer als 0.",
+  "formula.noRadius":
+    "{name} hätte Ecken von {value} mm; ein Radius ist 0 oder mehr.",
   "refused.formulaSize":
     "Eine Formel der Größe nimmt ein Rechteck, eine Ellipse oder ein Bild.",
+  "refused.formulaCorners": "Eine Formel des Eckenradius nimmt ein Rechteck.",
   "textTool.default": "Text",
   "field.text": "Text",
   "field.fontSize": "Größe",
@@ -6940,6 +7089,11 @@ const DE: Record<MessageKey, string> = {
   "file.clearRecent": "Liste leeren",
   "file.save": "Speichern",
   "file.saveAs": "Speichern unter …",
+  "file.earlier": "Frühere Versionen",
+  "file.noEarlier": "Keine früheren Versionen",
+  "file.openEarlier": "Frühere Version öffnen",
+  "file.earlierKept":
+    "Promptline hat die Version vom {when} aufgehoben. Sie öffnet sich ohne Datei, damit du sie speicherst, wo du willst.",
   "file.file": "Ablage",
   "file.edit": "Bearbeiten",
   "file.view": "Darstellung",
@@ -6951,6 +7105,11 @@ const DE: Record<MessageKey, string> = {
     "Promptline-, xTool-Studio- und xTool-Creative-Space-Projekte",
   "file.unsaved": "Möchtest du die Änderungen an „{name}“ speichern?",
   "file.lost": "Deine Änderungen gehen verloren, wenn du sie nicht speicherst.",
+  "file.changedOutside":
+    "„{name}“ wurde anderswo geändert, seit du es hier geöffnet oder gespeichert hast.",
+  "file.changedOutsideDetail":
+    "Ein anderer Computer, ein anderes Programm oder ein anderer Tab hat die Datei geschrieben, etwa über einen synchronisierten Ordner. Speicherst du darüber, gehen diese Änderungen verloren.",
+  "file.saveOver": "Überschreiben",
   "file.saveButton": "Speichern",
   "file.dontSave": "Nicht speichern",
   "file.recoverTitle": "Nicht gespeicherte Änderungen wiederherstellen?",
@@ -6971,9 +7130,36 @@ const DE: Record<MessageKey, string> = {
     "Der Agent arbeitet an deiner Nachricht. Was er bis jetzt gezeichnet hat, bleibt im Projekt.",
   "leave.pictures":
     "Es entstehen noch Bilder. Was beim Anbieter schon angefragt ist, kann er trotzdem berechnen.",
+  "leave.device":
+    "Ein Gerät bewegt gerade für Promptline seinen Kopf. Es bringt das zu Ende und fährt den Kopf erst zurück, was ein bis zwei Minuten dauern kann.",
+  "leave.closing": "Promptline schließt gleich",
+  "leave.closingWhy": "Das Gerät fährt erst seinen Kopf zurück.",
   "leave.stop": "Anhalten und schließen",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
+  "file.broken":
+    "Die Datei ist beschädigt oder unvollständig, etwa nach einer abgebrochenen Kopie. Versuche es mit einer anderen Kopie.",
+  "file.noProject": "Sie ist kein Promptline-Projekt.",
+  "file.newer":
+    "Ein neueres Promptline hat sie gespeichert. Aktualisiere Promptline auf diesem Computer, um sie zu öffnen.",
+  "file.tooLarge": "Sie hat {size} MB, und Promptline liest bis zu {most} MB.",
+  "file.leftBehind": "„{file}“ ist offen, aber nicht alles kam herein.",
+  "file.leftNewer":
+    "Promptline {version} hat die Datei gespeichert. Es ist neuer als das auf diesem Computer und kennt mehr. Aktualisiere Promptline hier, bevor du weitermachst.",
+  "file.leftDamaged":
+    "Teile der Datei sind beschädigt, etwa nach einer abgebrochenen Kopie: Sieh die Zeichnung durch, bevor du sie herstellst.",
+  "file.leftChat": "Ihr Chat ließ sich nicht lesen.",
+  "file.leftSave":
+    "„Speichern“ nähme das, was fehlt, endgültig aus der Datei. „Speichern unter …“ lässt die Datei, wie sie ist.",
+  "disk.full":
+    "Der Datenträger ist voll. Schaffe Platz oder wähle einen anderen Ort.",
+  "disk.refused":
+    "Das System lässt Promptline nicht an die Datei. Vielleicht hat ein anderes Programm sie offen, oder ihr Ordner ist geschützt.",
+  "disk.readOnly":
+    "Der Datenträger lässt sich nur lesen. Wähle einen anderen Ort.",
+  "disk.gone":
+    "Die Datei oder ihr Ordner ist nicht da, oder ihr Datenträger ist nicht verbunden.",
+  "disk.longName": "Der Name ist zu lang für das System. Wähle einen kürzeren.",
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
   "xtool.save": "xTool-Dateien speichern …",
@@ -6987,6 +7173,11 @@ const DE: Record<MessageKey, string> = {
   "model3d.title": "3D-Modell",
   "model3d.apart": "Auseinander",
   "model3d.reset": "Ansicht zurücksetzen",
+  "model3d.views": "Ansicht von",
+  "model3d.view.front": "Vorn",
+  "model3d.view.side": "Seite",
+  "model3d.view.back": "Hinten",
+  "model3d.view.top": "Oben",
   "model3d.assemble": "An ihren Verbindungen zusammensetzen",
   "assemble.look": "Setzt in 3D zusammen",
   "assemble.changed": "Nicht zusammengesetzt",
@@ -6996,7 +7187,8 @@ const DE: Record<MessageKey, string> = {
   "assemble.noneDetail":
     "Promptline setzt Teile an ihren Verbindungen zusammen: die Platten einer Box mit Fingerzinken, ein Scharnier, Riegel oder Schloss daneben und Platten, deren Schlitze und Zapfen so breit sind, wie das Material dick ist.",
   "model3d.close": "Schließen",
-  "model3d.hint": "Ziehen dreht · das Rad zoomt · rechts ziehen verschiebt",
+  "model3d.hint":
+    "Ziehen oder die Pfeiltasten drehen · das Rad, + und − zoomen · rechts ziehen verschiebt",
   "model3d.hintTouch": "Ein Finger dreht · zwei Finger zoomen und verschieben",
   "model3d.empty":
     "Noch nichts zu zeigen: Der Laser schneidet kein Teil aus dem Entwurf.",
@@ -7125,11 +7317,19 @@ const DE: Record<MessageKey, string> = {
   "model3d.productMake": "Erstellen",
   "model3d.productMaking": "Wird gezeichnet …",
   "model3d.productMade": "{name} liegt im Chat zum Herunterladen bereit.",
+  "model3d.productGaps":
+    "Das Teil ist noch nicht vollständig: {gaps} Setze es oben an seinen Verbindungen zusammen oder bitte den Chat darum.",
   "solidcraft.menu": "In SolidCraft bauen (3D)",
   "solidcraft.missing": "SolidCraft ist nicht installiert",
   "solidcraft.missingDetail":
     "Promptline baut die Zeichnung in SolidCraft, dem offenen CAD-Programm, in 3D. Installiere SolidCraft und wähle dann noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.noThickness":
+    "Promptline weiß nicht, wie dick das Material ist. Wähle das Material der Zeichnung in der Symbolleiste und dann noch einmal „In SolidCraft bauen (3D)“.",
+  "solidcraft.nothingCut":
+    "Nichts wird ausgeschnitten. Ein Teil zum Bauen ist ein geschlossener Umriss auf einer sichtbaren Ebene, die schneidet.",
+  "solidcraft.notStarted":
+    "SolidCraft hat sein Fenster nicht innerhalb von {seconds} Sekunden geöffnet. Starte es selbst und wähle dann noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.closed":
     "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.refused":
@@ -7597,6 +7797,8 @@ const DE: Record<MessageKey, string> = {
     "Es gibt nichts zu platzieren: Zeichne oder wähle zuerst ein Design.",
   "laser.onMaterialNoPiece":
     "Auf dem Bett wurde kein Material gefunden, deshalb wurde nichts platziert.",
+  "laser.onMaterialRefused":
+    "Die Zeichnung hat sich inzwischen geändert, deshalb wurde nichts platziert und nichts in xTool Studio geöffnet. Versuch es noch einmal.",
   "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
   "laser.mosaicDetail":
     "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
@@ -7631,8 +7833,10 @@ const DE: Record<MessageKey, string> = {
     "Die Auswahl liegt außerhalb des Betts des X1: Wähle etwas darauf aus, oder nichts für das ganze Bett.",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
+  "laser.alignedWithin":
+    "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet, jedes Kreuz auf {off} mm genau.",
   "laser.alignedNone":
-    "Kein Kreuz gefunden. Liegt der geritzte Karton unter der Kamera, ist der Deckel zu?",
+    "Zu wenige Kreuze gefunden, um die Kamera danach auszurichten; sie bleibt, wie sie war. Liegt der geritzte Karton unter den Kreuzen, seitdem nicht verschoben, und ist der Deckel zu?",
   "laser.refusedThickness": "Die Dicke ist eine Zahl von 0 bis 60 mm.",
   "laser.problemUnreachable":
     "Der {device} antwortet nicht. Ist er an und im selben Netzwerk?",
@@ -7646,6 +7850,8 @@ const DE: Record<MessageKey, string> = {
   "laser.problemFailed": "Promptline konnte das nicht abschließen: {message}",
   "laser.problemTransfer":
     "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
+  "laser.problemCalibration":
+    "Die Kamera des {device} hat keine Kalibrierung, die Promptline lesen kann. Öffne den {device} einmal in xTool Studio, das eine Kopie davon behält, und versuche es dann noch einmal.",
   "pass.title": "Drucke auf dem O1",
   "pass.none":
     "Druckt einmal: Farbe auf Weiß. Mehrere Drucke gehen auf dasselbe Objekt an dieselbe Stelle, jeder mit eigener Tinte und Maske.",
@@ -8082,6 +8288,8 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Schritt|Schritte} des {machine} {count:nimmt|nehmen} Material, das dicker ist als die {size} mm, die er nimmt.",
   "check.vinyl-laser":
     "{count} {count:Objekt ist|Objekte sind} Folie auf einer Platte, die der {machine} schneidet. Folie ist PVC, das unter einem Laser Chlor freisetzt: Schneide sie auf dem C1.",
+  "check.unsafe-material":
+    "Das Material {material} gehört nicht in einen Laser: Es setzt giftiges Gas frei, zerfrisst die Maschine oder fängt Feuer. Nimm ein anderes Material oder schneide es auf dem C1.",
   "check.step-order":
     "{count} {count:Schritt wurde|Schritte wurden} geöffnet oder erledigt vor dem Schritt, den {count:sein|ihr} Material zuerst durchläuft.",
   "check.other-sheet":
@@ -8349,6 +8557,7 @@ const DE: Record<MessageKey, string> = {
   "recipe.run": "Rezept ausführen",
   "recipe.values": "Werte des Rezepts",
   "recipe.delete": "Rezept {name} löschen",
+  "recipe.deleteDetail": "Seine Nachrichten werden endgültig gelöscht.",
   "recipe.saved": "Rezept „{name}“ gespeichert.",
   "recipe.stopped":
     "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",
@@ -8547,6 +8756,8 @@ const DE: Record<MessageKey, string> = {
   "materials.refused.kerf": "Die Fuge ist 0 bis 2 mm breit.",
   "materials.refused.price":
     "Ein Preis ist ein Betrag über 0, und eine Platte hat eine Breite und Höhe von 1 bis 10000 mm.",
+  "materials.refused.priceFor":
+    "Wähle, wofür der Preis gilt: für eine Platte, einen m² oder ein Stück.",
   "materials.price": "Preis",
   "materials.priceHint":
     "Was du dafür zahlst, womit das Angebot rechnet: eine Platte ihrer Größe, ein m² oder ein Stück wie ein Rohling.",
@@ -8555,6 +8766,9 @@ const DE: Record<MessageKey, string> = {
   "materials.pricePer.m2": "Je m²",
   "materials.pricePer.piece": "Je Stück",
   "materials.priceSheet": "Platte",
+  "materials.priceFor": "Wofür der Preis gilt",
+  "materials.priceWidth": "Breite der Platte",
+  "materials.priceHeight": "Höhe der Platte",
   "materials.refused.presetName":
     "Gib jedem Preset eines Prozesses einen eigenen Namen, nicht „Standard“.",
   "presets.of": "Preset von {name}",
@@ -8634,6 +8848,7 @@ const DE: Record<MessageKey, string> = {
     "Bergfalze sind orange, Talfalze blau; dieselbe Nummer zeigt die Kanten, die zusammengeklebt werden.",
   "papercraft.make": "Auffalten",
   "papercraft.refused": "{field} ist eine Zahl von {least} bis {most}.",
+  "papercraft.refusedAbove": "{field} ist eine Zahl über 0, höchstens {most}.",
   "papercraft.made": "{name}: {pieces} mit {seams} auf {sheets}.",
   "papercraft.pieceOne": "1 Teil",
   "papercraft.pieces": "{count} {count:Teil|Teile}",
@@ -9193,6 +9408,14 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A day and a time of the day as the language writes them, such as 22 Dec 2026, 14:05. */
+export function timeText(time: number, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(time);
 }
 
 /** A number as the language of the texts writes it, where only they are at hand. */

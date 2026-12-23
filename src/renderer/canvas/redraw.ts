@@ -17,7 +17,7 @@ import type {
 } from "../../shared/document/model.ts";
 import { variantsOf } from "../../shared/document/variants.ts";
 import type { Drawn } from "./draw.ts";
-import type { View } from "./view.ts";
+import { mostEnlarged, type View } from "./view.ts";
 
 /** A part of the canvas in its pixels, whole ones. */
 export interface Region {
@@ -77,15 +77,18 @@ export const MADE_LINE = 0.3;
 /**
  * The pixels around an object's box that its drawing may reach, on the canvas: its
  * line, as wide as it shows and at least the thinnest line, twice over for the corners
- * that a line draws pointed, and a few for the smoothing of the edges.
+ * that a line draws pointed, and a few for the smoothing of the edges. A shape made
+ * wider than high has wider lines across than along, which count.
  */
 function reachOf(object: DrawObject, view: View, lineWidth: number): number {
   const [a, b, c, d] = object.transform;
+  const most = mostEnlarged(object.transform);
   const line =
-    Math.max(object.style.strokeWidth, MADE_LINE) *
-    view.scale *
-    Math.sqrt(Math.abs(a * d - b * c));
-  return 2 * Math.max(line, lineWidth) + 3;
+    Math.max(object.style.strokeWidth, MADE_LINE) * view.scale * most;
+  // The thinnest line is as wide as that by the mean of both ways.
+  const mean = Math.sqrt(Math.abs(a * d - b * c));
+  const thinnest = mean > 0 ? (lineWidth * most) / mean : lineWidth;
+  return 2 * Math.max(line, thinnest) + 3;
 }
 
 /** The pixels of the canvas that an object's drawing may cover, or null for none. */

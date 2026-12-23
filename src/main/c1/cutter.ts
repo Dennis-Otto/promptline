@@ -5,9 +5,10 @@
  * the loaded mat through the C1: Promptline starts one on the user's click, or where
  * the agent is asked to and the user agrees, else the user scans at the C1 or in xTool
  * Studio. The material on the scan is found as on a photo of the X1, once the bare mat
- * is left out by its colour beside its grid. Its certificate is of Let's Encrypt for the name of the C1 itself, which the
- * pairing pins. The token of the pairing is kept sealed where the store keeps it. Jobs
- * stay in xTool Studio.
+ * is left out by its colour beside its grid. Its certificate is of Let's Encrypt for the
+ * name of the C1 itself, which the pairing pins, so that a C1 that the router gave
+ * another address is found there again without its button. The token of the pairing is
+ * kept sealed where the store keeps it. Jobs stay in xTool Studio.
  */
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
@@ -24,6 +25,7 @@ import type { Capture, LaserStatus } from "../x1/laser.ts";
 import { type Clock, LaserError } from "../x1/link.ts";
 import { C1_CODE, findC1s } from "./mdns.ts";
 import {
+  type C1Result,
   type C1Scan,
   UcpClient,
   type UcpSession,
@@ -41,6 +43,9 @@ export function xtoolHost(name: unknown): string | null {
     ? first.toLowerCase()
     : null;
 }
+
+/** The name of the C1 of a serial number in its certificate. */
+const hostOf = (serial: string) => `${serial.toLowerCase()}.${XTOOL_DOMAIN}`;
 
 /** The link to a C1: its calls, the name its certificate showed, and its end. */
 export interface UcpLink {
@@ -103,6 +108,12 @@ const BUSY_SUB_MODES = new Set([
   "homing",
   "retracting",
   "recovering",
+]);
+/** What a question about a running scan fails by where only its answer went missing. */
+const LOST: ReadonlySet<unknown> = new Set([
+  "unreachable",
+  "timeout",
+  "closed",
 ]);
 /** A mode as xTool Studio compares them: small letters, and _ for -. */
 const modeOf = (mode: string) => mode.toLowerCase().replace(/-/g, "_");
@@ -195,10 +206,7 @@ export class Cutter {
         const session = await client.pair(null, button);
         const device = await client.device(session);
         const host = link.host() as string;
-        if (
-          device.serial &&
-          host !== `${device.serial.toLowerCase()}.${XTOOL_DOMAIN}`
-        ) {
+        if (device.serial && host !== hostOf(device.serial)) {
           throw new LaserError(
             "refused",
             "The certificate of the C1 names another device.",
@@ -230,18 +238,65 @@ export class Cutter {
     return record;
   }
 
-  /** A session with the paired C1, by the token of its pairing; its button isn't asked again. */
+  /**
+   * A session with the paired C1, by the token of its pairing; its button isn't asked
+   * again. Where the C1 itself doesn't answer at its address, it is looked for in the
+   * network, as the router may have given it another.
+   */
   async #session<T>(
     work: (client: UcpClient, session: UcpSession) => Promise<T>,
   ): Promise<T> {
     const record = this.#record();
-    return this.#linked(record.ip, record.host, async (client) => {
-      const session = await client.pair(record.token, () => {
-        throw new LaserError(
-          "pairing",
-          "The C1 no longer knows Promptline: pair it again.",
-        );
+    let reached = false;
+    try {
+      return await this.#sessionAt(record, work, (link) => {
+        reached = link.host() !== null;
       });
+    } catch (error) {
+      const moved = reached ? null : await this.#moved(record);
+      if (!moved) {
+        throw error;
+      }
+      return this.#sessionAt(moved, work, () => {});
+    }
+  }
+
+  /**
+   * The paired C1 at the address where it answers now, kept with its record; null where
+   * it answers at no other. Whatever answers there still has to show the certificate of
+   * the C1 before it gets the token.
+   */
+  async #moved(record: CutterRecord): Promise<CutterRecord | null> {
+    const found = await findC1s(this.deps.udp(), this.deps.clock);
+    const there = found.find(
+      ({ serial, ip }) => hostOf(serial) === record.host && ip !== record.ip,
+    );
+    if (!there || !this.deps.store.read()) {
+      return null;
+    }
+    const moved = { ...record, ip: there.ip };
+    this.deps.store.write(moved);
+    return moved;
+  }
+
+  /**
+   * A session with the C1 at the address of a record; `asked` gets the link once it was
+   * asked for the session, which knows then whether the C1 itself answered.
+   */
+  async #sessionAt<T>(
+    record: CutterRecord,
+    work: (client: UcpClient, session: UcpSession) => Promise<T>,
+    asked: (link: UcpLink) => void,
+  ): Promise<T> {
+    return this.#linked(record.ip, record.host, async (client, link) => {
+      const session = await client
+        .pair(record.token, () => {
+          throw new LaserError(
+            "pairing",
+            "The C1 no longer knows Promptline: pair it again.",
+          );
+        })
+        .finally(() => asked(link));
       // Kept, unless the user forgot the C1 meanwhile.
       if (session.token !== record.token && this.deps.store.read()) {
         this.deps.store.write({ ...record, token: session.token });
@@ -282,8 +337,8 @@ export class Cutter {
    * `confirm` asks the user, and only on a yes, and once the C1 says the same again, as
    * the answer may take minutes, does the C1 pull the mat through. It
    * runs the scan by itself; Promptline asks until it keeps a scan of another id, for
-   * three minutes at most. Null where the user said no. Each step says itself to
-   * `progress`.
+   * three minutes at most, also where an answer goes missing meanwhile. Null where the
+   * user said no. Each step says itself to `progress`.
    */
   scan(
     confirm: () => Promise<boolean>,
@@ -300,9 +355,29 @@ export class Cutter {
         const before = await this.#ready(client, session, device.id);
         progress({ step: "scan", done: 1, of: 3 });
         await client.startScan(session, device.id);
-        for (let waited = 0; waited < SCAN_LIMIT; waited += SCAN_POLL) {
+        const started = this.deps.now().getTime();
+        // Why the last question went without an answer; null where it got one.
+        let lost: LaserError | null = null;
+        for (
+          let waited = 0;
+          waited < SCAN_LIMIT &&
+          this.deps.now().getTime() - started < SCAN_LIMIT;
+          waited += SCAN_POLL
+        ) {
           await this.deps.clock.wait(SCAN_POLL);
-          const result = await client.result(session, device.id);
+          const result: C1Result | null = await client
+            .result(session, device.id)
+            .catch((error) => {
+              if (error instanceof LaserError && LOST.has(error.problem)) {
+                lost = error;
+                return null;
+              }
+              throw error;
+            });
+          if (!result) {
+            continue;
+          }
+          lost = null;
           if (result.ref && result.ref !== before) {
             if (result.failed) {
               throw new LaserError(
@@ -315,9 +390,12 @@ export class Cutter {
             return this.#onMat(client, session, device.id, scan);
           }
         }
-        throw new LaserError(
-          "timeout",
-          "The C1 finished no scan within three minutes.",
+        throw (
+          lost ??
+          new LaserError(
+            "timeout",
+            "The C1 finished no scan within three minutes.",
+          )
         );
       }),
     );

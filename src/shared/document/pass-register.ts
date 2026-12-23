@@ -7,7 +7,7 @@
  */
 import type { Pixels } from "../png.ts";
 import type { Matrix } from "./model.ts";
-import { type Box, boardPoint, type Placed } from "./pass-look.ts";
+import { type Box, boardPoint, type Placed, placedSize } from "./pass-look.ts";
 import type { Point } from "./path-data.ts";
 
 /** How far the search turns the picture each way, in degrees, and moves it, in mm. */
@@ -158,7 +158,7 @@ function byStrength(
   return Array.from(keys, (key) => key % total);
 }
 
-/** The strongest edges of the picture as it prints, in mm of its own box, with their strengths. */
+/** The strongest edges of the picture as it prints, as shares of its own box, with their strengths. */
 interface Template {
   readonly points: Float64Array;
   readonly weights: Float32Array;
@@ -171,8 +171,10 @@ function template(
   step: number,
   most: number,
 ): Template {
-  const columns = Math.max(3, Math.round(picture.width / step));
-  const rows = Math.max(3, Math.round(picture.height / step));
+  // Cells of the size of those of the scan, whatever the transform scales the picture by.
+  const size = placedSize(picture);
+  const columns = Math.max(3, Math.round(size.width / step));
+  const rows = Math.max(3, Math.round(size.height / step));
   const span: Point = [source.width / columns, source.height / rows];
   const values = greys(source, columns, rows, span, (column, row) => [
     ((mirror ? columns - 1 - column : column) + 0.5) * (source.width / columns),

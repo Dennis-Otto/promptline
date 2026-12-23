@@ -195,7 +195,13 @@ export async function makeDepthMap(
         made.why,
       );
     }
-    return place(pictureUrl(read(made.files[0] as string)));
+    let src: string;
+    try {
+      src = pictureUrl(read(made.files[0] as string));
+    } catch (error) {
+      throw brokeOff(host, error);
+    }
+    return place(src);
   };
   host.showDepth?.({ kind: "drawing", started: (host.now ?? Date.now)() });
   if (host.pictureJobs) {

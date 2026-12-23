@@ -9,9 +9,11 @@ import { strToU8, zipSync } from "fflate";
 import { dataUrlBytes } from "../base64.ts";
 import { printedAlready } from "./align-marks.ts";
 import { X1_ORIGIN } from "./bed.ts";
-import { c1ExportType, c1ExportValues } from "./c1-tools.ts";
+import { C1_TOOL_INFO, c1ExportType, c1ExportValues } from "./c1-tools.ts";
 import { X1_ROTARY } from "./cup.ts";
+import { drawnPictures } from "./drawn-shapes.ts";
 import { outlinesToMake } from "./dxf.ts";
+import { colorAt } from "./gradient.ts";
 import { pictureSize } from "./image.ts";
 import { ironedDocument } from "./iron-on.ts";
 import {
@@ -21,6 +23,7 @@ import {
   type Laser,
   type LaserModule,
   laserKey,
+  laserOn,
   moduleKind,
   moduleOf,
   type ProcessModules,
@@ -33,6 +36,7 @@ import type {
   Matrix,
   Picture,
   Process,
+  Style,
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
 import type { PrintPass } from "./print-passes.ts";
@@ -83,6 +87,30 @@ export const XS_PROCESSING: Partial<Record<Process, string>> = {
 const OUTLINED: Readonly<Record<string, string>> = {
   FILL_VECTOR_ENGRAVING: "VECTOR_ENGRAVING",
 };
+
+/**
+ * How xTool Studio processes a shape where a machine processes a picture by what
+ * Promptline does in raster: a print of a bitmap is one of pictures alone.
+ */
+const SHAPE_PROCESSING: Readonly<Record<string, string>> = {
+  BITMAP_PRINT: "VECTOR_PRINT",
+};
+
+/** The processing types that fill a shape, rather than follow its line: engravings, prints and the tools of the C1 that fill. */
+const FILLS: ReadonlySet<string> = new Set([
+  "FILL_VECTOR_ENGRAVING",
+  "VECTOR_PRINT",
+  ...Object.values(C1_TOOL_INFO)
+    .filter((tool) => tool.fills)
+    .map((tool) => tool.type),
+]);
+
+/** The processing types that print, in the colours that a shape is drawn in. */
+const PRINTS: ReadonlySet<string> = new Set([
+  "VECTOR_PRINT",
+  "BITMAP_PRINT",
+  "INK_PRINT",
+]);
 
 /** How xTool Studio processes a picture where a machine processes it by what Promptline engraves. */
 const PICTURE_PROCESSING: Readonly<Record<string, string>> = {
@@ -167,12 +195,6 @@ const O1_START = {
   "inkLayer-2": 1,
 } as const;
 
-/**
- * The machines of xTool whose working area the artboard presets have, as xTool Studio
- * names them: the laser X1 and the cutter C1 on its mat, each with the mode of its
- * canvas and how it processes each process of Promptline. The C1 cuts with its knife,
- * presses a line where Promptline scores, and prints with ink what Promptline engraves.
- */
 /**
  * The values that a profile of xTool Studio starts with, by its processing type: for
  * the laser those that xTool Studio gives a new object, 1 % of the power at 20 mm/s
@@ -261,6 +283,12 @@ export interface XsMachine {
 /** The code of the X1 in xTool Studio. */
 const X1_CODE = "JS001";
 
+/**
+ * The machines of xTool whose working area the artboard presets have, as xTool Studio
+ * names them: the laser X1, the cutter C1 on its mat and the printer O1, each with the
+ * mode of its canvas and how it processes each process of Promptline. The C1 cuts with its
+ * knife, presses a line where Promptline scores, and prints with ink what Promptline engraves.
+ */
 export const XS_MACHINES: readonly XsMachine[] = [
   {
     machine: "x1",
@@ -592,6 +620,16 @@ function pictureDisplay(
   };
 }
 
+/** The colour that fills a shape, of a gradient its first; null for one that is only a line. */
+function fillOf({ fill, gradient }: Style): string | null {
+  return fill ?? (gradient ? colorAt(gradient, 0) : null);
+}
+
+/** How much wider a line is drawn on the artboard than its style says, by the transform of its object. */
+function widened([a, b, c, d]: Matrix): number {
+  return Math.sqrt(Math.abs(a * d - b * c));
+}
+
 /** One object of the canvas of xTool Studio: a path in mm, from the top left corner of its box. */
 function display(
   object: DrawObject,
@@ -600,10 +638,10 @@ function display(
   id: string,
   processing: Partial<Record<Process, string>>,
 ): Record<string, unknown> | null {
-  // What the O1 prints, it prints filled as it is drawn, as an engraving of a fill.
-  const fills =
-    process === "engrave-vector" ||
-    (processing === O1_PROCESSING && process === "print-and-cut");
+  const own = processing[process];
+  const typed = own && (SHAPE_PROCESSING[own] ?? own);
+  // What a machine prints, it prints filled as it is drawn, as an engraving of a fill.
+  const fills = typed !== undefined && FILLS.has(typed);
   const outlines = outlinesToMake(object);
   if (!outlines || object.kind === "image") {
     return null;
@@ -632,14 +670,12 @@ function display(
     .join(" ");
   // A filled engraving has the colour of its fill, which xTool Studio fills with the
   // colour of its line; any other the colour of its stroke.
-  const filled = fills && object.style.fill !== null;
-  const color =
-    (filled ? object.style.fill : object.style.stroke) ??
-    object.style.fill ??
-    "#000000";
+  const { stroke, strokeWidth } = object.style;
+  const fill = fillOf(object.style);
+  const filled = fills && fill !== null;
+  const color = (filled ? fill : stroke) ?? fill ?? "#000000";
   const [x, y] = [tidy(left), tidy(top)];
   // An engraving without a fill is a line, as xTool Studio engraves its outline.
-  const typed = processing[process];
   const processingType =
     typed && !filled && fills ? (OUTLINED[typed] ?? typed) : typed;
   return {
@@ -676,7 +712,7 @@ function display(
     fill: {
       paintType: "color",
       visible: filled,
-      color: toInt(object.style.fill ?? color),
+      color: toInt(fill ?? color),
       alpha: 1,
     },
     stroke: {
@@ -684,7 +720,11 @@ function display(
       visible: true,
       color: toInt(color),
       alpha: 1,
-      width: object.style.strokeWidth,
+      // As wide as it is drawn; a fill without a line has none that a printer could add.
+      width:
+        filled && stroke === null
+          ? 0
+          : tidy(strokeWidth * widened(object.transform)),
       cap: "butt",
       join: "miter",
       miterLimit: 4,
@@ -697,7 +737,7 @@ function display(
     height: tidy(height),
     isFill: filled,
     lineColor: toInt(color),
-    fillColor: toInt(object.style.fill ?? color),
+    fillColor: toInt(fill ?? color),
     dPath,
     fillRule: "nonzero",
     graphicX: x,
@@ -727,6 +767,65 @@ function printedBefore(
   printed: boolean,
 ): Record<string, unknown> | null {
   return made && printed ? { ...made, customData: {} } : made;
+}
+
+/**
+ * The objects of a layer as the file takes them, from the bottom up, and the names of
+ * those that it can't: shapes of which xTool Studio makes only a picture drawn as one, the
+ * shades of an engraving in raster and the gradients of a print; and a shape that is
+ * printed with a line of another colour as its fill and its line above it, as a path of
+ * xTool Studio has one colour. What the job leaves as printed only shows, as it is.
+ */
+function objectsToFile(
+  objects: readonly DrawObject[],
+  processOf: (object: DrawObject) => Process,
+  typeOf: (process: Process) => string | undefined,
+  left: ReadonlySet<Id>,
+): { readonly objects: DrawObject[]; readonly skipped: string[] } {
+  const made: DrawObject[] = [];
+  const skipped: string[] = [];
+  // Shapes of one process, one after the other, that go as pictures: they may overlap.
+  let run: DrawObject[] = [];
+  const draw = () => {
+    const { pictures, empty } = drawnPictures(run);
+    made.push(...pictures);
+    skipped.push(...empty.map((object) => object.name));
+    run = [];
+  };
+  for (const object of objects) {
+    const type = typeOf(processOf(object));
+    const { style } = object;
+    const drawn = object.kind !== "image" && !left.has(object.id) && type;
+    if (
+      drawn &&
+      (type === "BITMAP_ENGRAVING" || (PRINTS.has(type) && style.gradient))
+    ) {
+      const [first] = run;
+      if (first && processOf(first) !== processOf(object)) {
+        draw();
+      }
+      run.push(object);
+      continue;
+    }
+    draw();
+    if (
+      drawn &&
+      PRINTS.has(type) &&
+      style.fill !== null &&
+      style.stroke !== null &&
+      style.stroke !== style.fill &&
+      style.strokeWidth > 0
+    ) {
+      made.push(
+        { ...object, style: { ...style, stroke: null } },
+        { ...object, style: { ...style, fill: null } },
+      );
+    } else {
+      made.push(object);
+    }
+  }
+  draw();
+  return { objects: made, skipped };
 }
 
 /**
@@ -802,16 +901,24 @@ export function xsFiles(
   const skipped: string[] = [];
   const left = leftAsPrinted(document, machine);
   for (const layer of source.layers.filter((each) => each.visible)) {
-    for (const objectId of layer.objects) {
-      const drawn = source.objects[objectId] as DrawObject;
-      const object: DrawObject = {
-        ...drawn,
-        transform: multiply(frame, drawn.transform),
-      };
-      const process = object.process ?? layer.process;
-      const processing = c1
+    const processOf = (object: DrawObject) => object.process ?? layer.process;
+    const processingOf = (process: Process) =>
+      c1
         ? c1ExportType(layer, process, c1.processing)
         : (machine?.processing ?? XS_PROCESSING);
+    const taken = objectsToFile(
+      layer.objects.map((id): DrawObject => {
+        const drawn = source.objects[id] as DrawObject;
+        return { ...drawn, transform: multiply(frame, drawn.transform) };
+      }),
+      processOf,
+      (process) => processingOf(process)[process],
+      left,
+    );
+    skipped.push(...taken.skipped);
+    for (const object of taken.objects) {
+      const process = processOf(object);
+      const processing = processingOf(process);
       const picture =
         object.kind === "image"
           ? pictureDisplay(
@@ -844,8 +951,8 @@ export function xsFiles(
           machine?.code === "DT002"
             ? inkedDisplay(
                 picture.display,
-                inks?.passes.get(drawn.id),
-                inks?.depths.get(drawn.id),
+                inks?.passes.get(object.id),
+                inks?.depths.get(object.id),
               )
             : null;
         if (ink) {
@@ -855,12 +962,13 @@ export function xsFiles(
       const made = printedBefore(
         picture?.display ??
           display(object, process, displays.length + 1, id(), processing),
-        left.has(objectId),
+        left.has(object.id),
       );
       if (made) {
         displays.push(made);
-        if (layer.laser) {
-          lasers.set(made.id as string, layer.laser);
+        const laser = laserOn(layer, process);
+        if (laser) {
+          lasers.set(made.id as string, laser);
         }
         if (machine?.code === X1_CODE && moduleKind(process)) {
           heads.set(
@@ -868,13 +976,11 @@ export function xsFiles(
             moduleOf({ process, module: layer.module }, running),
           );
         }
-        // What a machine doesn't do, such as a cut on the O1, which prints only, or
-        // round a cup, stays out of the job, as nothing processes it.
-        if (
-          process === "none" ||
-          ((machine?.data || machine?.rotary) && !processing[process]) ||
-          left.has(objectId)
-        ) {
+        // What has no process, what a machine doesn't do, such as a cut on the O1, which
+        // prints only, or a print or a cut picture on the X1, and what is printed already
+        // stays out of the job: left without a processing type alone, xTool Studio could
+        // process it as it does a new object.
+        if (!(made.customData as { processingType?: string }).processingType) {
           ignored.push(made.id as string);
         }
         if (

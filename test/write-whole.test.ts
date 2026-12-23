@@ -15,7 +15,9 @@ import { describe, it } from "node:test";
 import {
   filesPutAside,
   PLACE_WAITS,
+  READ_TRIES,
   readKept,
+  writeNew,
   writeWhole,
   writeWholeSync,
 } from "../src/main/write-whole.ts";
@@ -164,6 +166,22 @@ describe("a file written whole", () => {
   });
 });
 
+describe("a new file", () => {
+  it("is written whole or not at all, and never over one that is there", async () => {
+    const file = path.join(tempFolder("promptline-new-"), "Box.xs");
+    await writeNew(file, new Uint8Array([1, 2]));
+    assert.deepEqual([...readFileSync(file)], [1, 2]);
+    await assert.rejects(writeNew(file, new Uint8Array([3])), {
+      code: "EEXIST",
+    });
+    assert.deepEqual([...readFileSync(file)], [1, 2]);
+    // Broken off once it is there, as on a full disk: here by what can't be written.
+    const broken = path.join(path.dirname(file), "Broken.xs");
+    await assert.rejects(writeNew(broken, 42 as unknown as Uint8Array));
+    assert.equal(existsSync(broken), false);
+  });
+});
+
 describe("a small file of the app's data", () => {
   it("is written whole, and in place where nothing may take its place", () => {
     const folder = tempFolder("promptline-whole-");
@@ -208,6 +226,42 @@ describe("a small file of the app's data", () => {
     // The window hears of it once.
     assert.deepEqual(filesPutAside(), [aside]);
     assert.deepEqual(filesPutAside(), []);
+  });
+
+  it("is read once whoever holds it for a moment lets go, rather than taken as empty", () => {
+    const folder = tempFolder("promptline-whole-");
+    const file = path.join(folder, "materials.json");
+    writeFileSync(file, '["my own material"]');
+    let tries = 0;
+    const held = (until: number) => (name: string) => {
+      tries += 1;
+      if (tries < until) {
+        throw failing("EBUSY");
+      }
+      return read(name);
+    };
+    const parse = (text: string) => JSON.parse(text) as unknown;
+    assert.deepEqual(readKept(file, parse, [], undefined, held(4)), [
+      "my own material",
+    ]);
+    assert.equal(tries, 4);
+    assert.deepEqual(filesPutAside(), []);
+    // One that stays held is put aside where it lets itself be moved, as a broken one.
+    tries = 0;
+    assert.deepEqual(
+      readKept(file, parse, [], undefined, held(READ_TRIES + 1)),
+      [],
+    );
+    assert.equal(tries, READ_TRIES);
+    assert.match(filesPutAside().join(), /^materials\.json\.broken-20/);
+    // A file that isn't there is no reason to wait.
+    tries = 0;
+    const none = (): string => {
+      tries += 1;
+      throw failing("ENOENT");
+    };
+    assert.deepEqual(readKept(file, parse, [], undefined, none), []);
+    assert.equal(tries, 1);
   });
 
   it("goes on without a broken one that can't be moved", () => {

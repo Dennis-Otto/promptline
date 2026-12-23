@@ -6,7 +6,12 @@
  * block, which still grows, is drawn again, and that once a frame. What shows is the
  * HTML of markdownHtml for all the words, block by block.
  */
-import { BLANK_LINE, markdownBlockHtml } from "./page.ts";
+import {
+  type BlankLine,
+  blankLines,
+  blocksOf,
+  markdownBlockHtml,
+} from "./page.ts";
 
 /** What a growing message shows already: its words, and how far its finished blocks reach. */
 export interface Grown {
@@ -32,29 +37,28 @@ export interface GrownStep {
   readonly cut: number;
 }
 
-/** Every blank line between blocks, as markdownHtml splits a message at them. */
-const BLANKS = new RegExp(BLANK_LINE.source, "g");
+/**
+ * The blank lines between words, which close a block each. Those before the first word
+ * and after the last don't count, as markdownHtml leaves them out.
+ */
+function blanksBetween(source: string): BlankLine[] {
+  const lead = source.length - source.trimStart().length;
+  return blankLines(source.trimEnd()).filter((blank) => blank.start >= lead);
+}
 
 /**
  * The last blank line between words: where it starts and where the last block starts
- * after it; both 0 where there is none. Blank lines before the first word and after the
- * last don't count, as markdownHtml leaves them out.
+ * after it; both 0 where there is none.
  */
-export function lastBlank(source: string): {
+export function lastBlank(
+  source: string,
+  blanks = blanksBetween(source),
+): {
   readonly start: number;
   readonly cut: number;
 } {
-  const lead = source.length - source.trimStart().length;
-  let start = 0;
-  let cut = 0;
-  for (const match of source.trimEnd().matchAll(BLANKS)) {
-    if (match.index < lead) {
-      continue;
-    }
-    start = match.index;
-    cut = match.index + match[0].length;
-  }
-  return { start, cut };
+  const { start, end } = blanks.at(-1) ?? { start: 0, end: 0 };
+  return { start, cut: end };
 }
 
 /**
@@ -62,8 +66,7 @@ export function lastBlank(source: string): {
  * message, whose spaces at its start markdownHtml leaves out.
  */
 function finishedHtml(words: string, first: boolean): string {
-  return (first ? words.trimStart() : words)
-    .split(BLANK_LINE)
+  return blocksOf(first ? words.trimStart() : words)
     .filter((block) => block !== "")
     .map(markdownBlockHtml)
     .join("");
@@ -78,17 +81,20 @@ function tailHtml(words: string, first: boolean): string {
 /**
  * What to draw of a message that shows `before` (none for a new one) now that its words
  * are `source`: only the blocks that closed since and the last one, where the words
- * before are still the same; all of it where they changed, as where the answers at the
- * end of a message went out of it.
+ * before are still the same and the last block still starts where it did; all of it where
+ * they changed, as where the answers at the end of a message went out of it, and where
+ * the blank line before the last block turns out to lie within lines of code, as the
+ * line that closes them came.
  */
 export function grownStep(
   before: Grown | undefined,
   source: string,
 ): GrownStep {
-  const { start, cut } = lastBlank(source);
+  const blanks = blanksBetween(source);
+  const { start, cut } = lastBlank(source, blanks);
   const same =
     before !== undefined &&
-    cut >= before.cut &&
+    (before.cut === 0 || blanks.some((blank) => blank.end === before.cut)) &&
     source.startsWith(before.source.slice(0, before.cut));
   const from = same ? before.cut : 0;
   return {

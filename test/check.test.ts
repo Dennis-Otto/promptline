@@ -8,6 +8,7 @@ import {
   outlineOf,
   sizeOnly,
 } from "../src/shared/document/check.ts";
+import { pairsSearched } from "../src/shared/document/fabrication.ts";
 import { pictureSize } from "../src/shared/document/image.ts";
 import { outlineBox } from "../src/shared/document/measure.ts";
 import {
@@ -41,7 +42,7 @@ const rect = (id: string, width: number, height: number, x = 10) =>
   }) as DrawObject;
 /** A document of one layer of the process, with the objects on it. */
 function plate(
-  process: "cut" | "score" | "print-and-cut" | "none",
+  process: "cut" | "score" | "engrave-vector" | "print-and-cut" | "none",
   objects: DrawObject[],
 ) {
   const operations: Operation[] = [
@@ -220,10 +221,160 @@ describe("the check for the machine", () => {
       ["double-line", ["a", "speck", "b"]],
       ["tiny", ["speck"]],
     ]);
-    // Scored lines count as twice too; an engraved shape not.
+    // Scored lines count as twice too, and a copy in a group, locked or by a formula.
     assert.deepEqual(
-      kinds(plate("score", [rect("a", 9, 9), rect("b", 9, 9)])),
+      kinds(
+        plate("score", [
+          rect("a", 9, 9),
+          { ...rect("b", 9, 9), locked: true, formulas: { width: "9" } },
+        ]),
+      ),
       [["duplicate", ["a", "b"]]],
+    );
+  });
+
+  it("finds what is engraved twice on one layer, painted alike", () => {
+    const filled = (id: string, fill: string | null) =>
+      ({
+        ...rect(id, 10, 10),
+        style: { ...DEFAULT_STYLE, fill },
+      }) as DrawObject;
+    const engraved = (...objects: DrawObject[]) =>
+      plate("engrave-vector", objects);
+    const twice = engraved(filled("a", "#000000"), filled("b", "#000000"));
+    assert.deepEqual(kinds(twice), [["duplicate", ["a", "b"]]]);
+    // An area and its outline are two works, and so is a layer above, as a second pass.
+    assert.deepEqual(
+      kinds(engraved(filled("a", "#000000"), filled("b", null))),
+      [],
+    );
+    const passes = applyAll(twice, [
+      {
+        type: "add-layer",
+        layer: {
+          id: "clean",
+          name: "Clean",
+          visible: true,
+          locked: false,
+          process: "engrave-vector",
+          objects: [],
+        },
+        index: 1,
+      },
+      { type: "move-object", id: "b", layer: "clean", index: 0 },
+    ]).document;
+    assert.deepEqual(kinds(passes), []);
+    // Inside a crystal, the same shape lies elsewhere at another depth.
+    const deep = {
+      ...filled("b", "#000000"),
+      crystal: { form: "flat", z: 9 },
+    } as DrawObject;
+    assert.deepEqual(kinds(engraved(filled("a", "#000000"), deep)), []);
+  });
+
+  it("finds an outline drawn twice in one path, and outlines of one that cross", () => {
+    const square = "M0 0 H30 V30 H0 Z";
+    assert.deepEqual(kinds(plate("cut", [path("a", `${square} ${square}`)])), [
+      ["double-line", ["a"]],
+    ]);
+    const crossed = plate("cut", [
+      path("a", `${square} M20 20 h30 v30 h-30 Z`),
+    ]);
+    assert.deepEqual(kinds(crossed), [["crossing", ["a"]]]);
+    // A hole and an engraving are none.
+    assert.deepEqual(
+      kinds(plate("cut", [path("a", `${square} M10 10 h10 v10 h-10 Z`)])),
+      [],
+    );
+    assert.deepEqual(
+      kinds(plate("score", [path("a", `${square} M20 20 h30 v30 h-30 Z`)])),
+      [],
+    );
+    // The letters of a script run into each other, which the list tells of one text.
+    const script = {
+      ...path("name", `${square} M20 20 h30 v30 h-30 Z`),
+      kind: "text",
+      text: "le",
+      fontFamily: "Script",
+      fontSize: 30,
+    } as unknown as DrawObject;
+    const name = plate("cut", [script]);
+    assert.deepEqual(kinds(name), [["crossing", ["name"]]]);
+    assert.match(
+      checkListHtml(checkDocument(name), name, textOf("en")),
+      /1 object to cut has outlines that cross: the parts come out in pieces\. .* Join does it for the letters of a text\./,
+    );
+  });
+
+  it("takes an outline that ends where it starts as closed, also of single lines", () => {
+    for (const d of [
+      "M0 0 L40 0 L40 40 L0 0",
+      "M0 0 L40 0 L40 40 L0.03 0",
+      // Four lines that meet end to end, one of them the other way round.
+      "M0 0 H40 M40 40 V0 M40 40 H0 M0 40 V0",
+    ]) {
+      assert.deepEqual(kinds(plate("cut", [path("a", d)])), [], d);
+    }
+    // A gap wider than the cut, a branch and lines that never come back stay open.
+    for (const d of [
+      "M0 0 L40 0 L40 40 L0.3 0",
+      "M0 0 H40 V40 M40 0 L60 10",
+      "M0 0 H40 M40 0 H0.01",
+    ]) {
+      assert.deepEqual(
+        kinds(plate("cut", [path("a", d)])).filter(
+          ([kind]) => kind === "open-cut",
+        ),
+        [["open-cut", ["a"]]],
+        d,
+      );
+    }
+    // What is closed so crosses another part and has a thin web as any outline has.
+    assert.deepEqual(
+      kinds(
+        plate("cut", [
+          path("a", "M0 0 H40 M40 40 V0 M40 40 H0 M0 40 V0"),
+          { ...rect("b", 40, 40), transform: [1, 0, 0, 1, 30, 30] },
+        ]),
+      ),
+      [["crossing", ["a", "b"]]],
+    );
+  });
+
+  it("warns of a material that no laser may burn, once for all that is made of it", () => {
+    const of = (name: string, machine: string, extra: Operation[] = []) =>
+      applyAll(plate("cut", [rect("a", 9, 9), rect("b", 9, 9, 30)]), [
+        {
+          type: "set-artboard",
+          artboard: { width: 100, height: 100, machine },
+        },
+        { type: "set-material", material: { id: "own-1", name } },
+        ...extra,
+      ]).document;
+    const pvc = of("Hart-PVC 3 mm", "x1");
+    const [finding] = checkDocument(pvc);
+    assert.deepEqual(finding, {
+      kind: "unsafe-material",
+      severity: "error",
+      ids: ["a", "b"],
+      material: "Hart-PVC 3 mm",
+      places: [{ key: "unsafe-material:own-1", ids: ["a", "b"] }],
+    });
+    assert.match(
+      checkListHtml(checkDocument(pvc), pvc, textOf("en")),
+      /The material Hart-PVC 3 mm is none for a laser: it gives off toxic gas/,
+    );
+    // The blade of the C1 may cut it, plywood burns well, and nothing is made of nothing.
+    assert.deepEqual(kinds(of("Hart-PVC 3 mm", "c1")), []);
+    assert.deepEqual(kinds(of("Birch plywood 3 mm", "x1")), []);
+    assert.deepEqual(
+      kinds(
+        of("Hart-PVC 3 mm", "x1", [
+          { type: "remove-object", id: "a" },
+          { type: "remove-object", id: "b" },
+        ]),
+      ),
+      [],
     );
   });
 
@@ -405,7 +556,8 @@ describe("the check for the machine", () => {
       checkDocument(kerfed, own).map(({ kind }) => kind),
       [],
     );
-    // Without any machine, the kerf of a laser; parts that cross; a picture has no lines.
+    // Without any machine, the kerf of a laser; parts that cross; a picture has no lines,
+    // so that nothing is made of it where it should be cut.
     const crossing = plate("cut", [
       rect("a", 10, 10),
       { ...rect("b", 10, 10), transform: [1, 0, 0, 1, 15, 15] },
@@ -428,7 +580,111 @@ describe("the check for the machine", () => {
       ["crossing", ["a", "b"]],
       ["too-fine", ["web"]],
       ["tiny", ["web"]],
+      ["picture-line", ["pic"]],
     ]);
+  });
+
+  it("warns of what the laser makes otherwise than the canvas shows it", () => {
+    const black = { fill: "#000000", stroke: null, strokeWidth: 0 };
+    const line = { fill: null, stroke: "#000000", strokeWidth: 1 };
+    const picture = {
+      ...rect("photo", 5, 5, 80),
+      kind: "image",
+      src: "data:image/png;base64,AAAA",
+    } as unknown as DrawObject;
+    const shapes: DrawObject[] = [
+      { ...rect("frame", 10, 10, 1), style: line },
+      // Half as wide, on an object made twice as large.
+      {
+        ...rect("scaled", 3, 3),
+        style: { ...line, strokeWidth: 0.5 },
+        transform: [2, 0, 0, 2, 20, 10],
+      } as DrawObject,
+      { ...rect("thin", 10, 10, 30), style: { ...line, strokeWidth: 0.7 } },
+      { ...rect("white", 10, 10, 45), style: { ...black, fill: "#fdfdf6" } },
+      // An area burns as it shows, with a wide line round it too, and so does a gradient.
+      {
+        ...rect("black", 3, 3, 60),
+        style: { ...black, stroke: "#000000", strokeWidth: 3 },
+      },
+      {
+        ...rect("fade", 3, 3, 70),
+        style: {
+          ...black,
+          fill: "#ffffff",
+          gradient: {
+            kind: "linear",
+            angle: 0,
+            stops: [
+              { offset: 0, color: "#ffffff" },
+              { offset: 1, color: "#000000" },
+            ],
+          },
+        },
+      },
+      picture,
+    ];
+    const made = (
+      process: "engrave-vector" | "engrave-raster" | "score" | "cut",
+      machine?: string,
+    ) => {
+      const drawn = applyAll(plate("none", shapes), [
+        { type: "update-layer", id: "layer-1", patch: { process } },
+      ]).document;
+      return checkDocument({
+        ...drawn,
+        artboard: { ...drawn.artboard, ...(machine ? { machine } : {}) },
+      })
+        .filter(({ kind }) =>
+          ["wide-line", "light-area", "picture-line"].includes(kind),
+        )
+        .map(({ kind, ids, size, severity }) => [kind, ids, size, severity]);
+    };
+    const engraved = [
+      ["wide-line", ["frame", "scaled"], 1, "warning"],
+      ["light-area", ["white"], undefined, "warning"],
+    ];
+    assert.deepEqual(made("engrave-vector"), engraved);
+    assert.deepEqual(made("engrave-vector", "x1"), engraved);
+    // What prints shows as it is drawn, and in a crystal every shape becomes points.
+    for (const machine of ["o1", "c1", "x1-crystal"]) {
+      assert.deepEqual(made("engrave-vector", machine), []);
+    }
+    // An engraving in greys burns each colour as deep as it is dark.
+    assert.deepEqual(made("engrave-raster"), []);
+    for (const process of ["cut", "score"] as const) {
+      assert.deepEqual(made(process), [
+        ["picture-line", ["photo"], undefined, "warning"],
+      ]);
+    }
+    const document = plate("none", shapes);
+    const html = checkListHtml(
+      checkDocument(
+        applyAll(document, [
+          {
+            type: "update-layer",
+            id: "layer-1",
+            patch: { process: "engrave-vector" },
+          },
+          { type: "update-object", id: "photo", patch: { process: "score" } },
+        ]).document,
+      ),
+      document,
+      textOf("de"),
+      "de",
+    );
+    assert.match(
+      html,
+      /2 Linien zum Gravieren sind 1 mm breit oder breiter gezeichnet: Der Laser graviert jede so dünn wie sein Strahl\. „Kontur in Fläche“ macht Flächen daraus\./,
+    );
+    assert.match(
+      html,
+      /1 weiße oder helle Fläche zum Gravieren brennt wie jede dunkle/,
+    );
+    assert.match(
+      html,
+      /1 Bild soll geschnitten oder geritzt werden, woraus die Maschine nichts macht: Es braucht eine Ebene/,
+    );
   });
 
   it("counts and lists the findings for the status bar", () => {
@@ -462,11 +718,11 @@ describe("the check for the machine", () => {
     const html = checkListHtml(findings, document, text);
     assert.match(
       html,
-      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt ragt über die Arbeitsfläche hinaus\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
+      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt ragt über die Arbeitsfläche hinaus: Schieb es ganz darauf oder mach die Arbeitsfläche größer\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
     );
     assert.match(
       html,
-      /Die Ebene „&lt;Notes&gt;“ hat für 1 Objekt keinen Prozess\./,
+      /Die Ebene „&lt;Notes&gt;“ hat für 1 Objekt keinen Prozess, also entsteht nichts daraus: Wähl einen in den Ebenen\./,
     );
   });
 });
@@ -506,33 +762,26 @@ describe("the check of a large design", () => {
           } as Operation,
         ],
       ).document;
-    // The quickest of two runs, as a busy computer slows one now and then.
-    let findings: readonly { kind: string }[] = [];
-    const timeOf = (document: ReturnType<typeof gearsOf>) =>
-      Math.min(
-        ...[0, 1].map(() => {
-          const started = performance.now();
-          findings = checkDocument(document);
-          return performance.now() - started;
-        }),
-      );
-    const many = gearsOf(400);
-    // Four times the gears take about three times as long, as the work of a check
-    // grows with them, not sixteen: measured against a quarter of them on the same
-    // computer at the same time, so that a load that slows both doesn't fail it, as
-    // a fixed limit of time did.
-    const quarter = timeOf(gearsOf(100));
-    const all = timeOf(many);
+    /** The findings of a check, and how many pairs of lines it looked at for them. */
+    const searched = (document: Document) => {
+      const before = pairsSearched.count;
+      const findings = checkDocument(document);
+      return { findings, pairs: pairsSearched.count - before };
+    };
+    // Counted, not timed: a computer that others keep busy slows one run and not another.
+    const quarter = searched(gearsOf(100));
+    const all = searched(gearsOf(400));
     assert.ok(
-      findings.some((finding) => finding.kind === "crossing"),
+      all.findings.some((finding) => finding.kind === "crossing"),
       "The gears overlap, so their outlines cross.",
     );
+    assert.ok(quarter.pairs > 100_000, `${quarter.pairs} pairs`);
+    // Four times the gears have some more neighbours than four times as many, as fewer
+    // of them stand at the edge, and nothing like sixteen times.
     assert.ok(
-      all < quarter * 8 + 50,
-      `The check took ${Math.round(all)} ms for 400 gears and ${Math.round(quarter)} ms for 100.`,
+      all.pairs < quarter.pairs * 5,
+      `The check looked at ${all.pairs} pairs of lines for 400 gears and at ${quarter.pairs} for 100.`,
     );
-    // And never seconds, as the sets of pairs took.
-    assert.ok(all < 20_000, `The check took ${Math.round(all)} ms.`);
   });
 
   it("keeps its time to the number of findings of a kind", () => {
@@ -551,24 +800,24 @@ describe("the check of a large design", () => {
       };
     };
     const [few, many] = [hidden(10_000), hidden(40_000)];
-    // The quickest of three runs, as a busy computer slows one now and then.
-    const timeOf = (document: ReturnType<typeof hidden>) =>
-      Math.min(
-        ...[0, 1, 2].map(() => {
-          const started = performance.now();
-          const [finding] = checkDocument(document);
-          assert.equal(
-            finding?.places.length,
-            document.layers[0]?.objects.length,
-          );
-          return performance.now() - started;
-        }),
-      );
-    const quarter = timeOf(few);
-    const all = timeOf(many);
+    /** The time that the processor worked for a check, whatever else kept it busy, in ms. */
+    const workOf = (document: ReturnType<typeof hidden>) => {
+      const started = process.cpuUsage();
+      const [finding] = checkDocument(document);
+      const { user, system } = process.cpuUsage(started);
+      assert.equal(finding?.places.length, document.layers[0]?.objects.length);
+      return (user + system) / 1000;
+    };
+    // Five runs of each together, in turns, so that what slows the computer slows both:
+    // Windows counts this time in steps of 16 ms, so that a single short run may take none.
+    let [quarter, all] = [0, 0];
+    for (let run = 0; run < 5; run += 1) {
+      quarter += workOf(few);
+      all += workOf(many);
+    }
     // Four times the findings take four times as long, not sixteen.
     assert.ok(
-      all < quarter * 8 + 50,
+      all < quarter * 10 + 50,
       `The check took ${Math.round(all)} ms for 40,000 findings and ${Math.round(quarter)} ms for 10,000.`,
     );
   });
@@ -690,6 +939,30 @@ describe("a picture too coarse for its size", () => {
     ).objects.photo as Extract<DrawObject, { kind: "image" }>;
     assert.equal(kept.unscaled, sizeOnly(pngUrl(60, 60)));
     assert.equal("unscaled" in (plain.objects.photo as DrawObject), false);
+  });
+
+  it("tells a picture engraved twice from another one in its place, without the pixels", () => {
+    const two = (one: string, other: string) => {
+      const document = engraved(photo(one, 10), {
+        ...photo(other, 10),
+        id: "second",
+      } as DrawObject);
+      const found = kinds(document);
+      assert.deepEqual(kinds(leanDocument(document)), found);
+      return found;
+    };
+    const dark = (level: number) =>
+      `data:image/png;base64,${Buffer.from(
+        encodePng({
+          width: 200,
+          height: 200,
+          rgba: new Uint8Array(200 * 200 * 4).fill(level),
+        }),
+      ).toString("base64")}`;
+    assert.deepEqual(two(dark(9), dark(9)), [
+      ["duplicate", ["photo", "second"]],
+    ]);
+    assert.deepEqual(two(dark(9), dark(90)), []);
   });
 
   it("keeps the size of the picture as it came, without its pixels, in the lean document", () => {

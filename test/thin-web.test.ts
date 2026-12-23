@@ -316,6 +316,26 @@ describe("the check of thin webs", () => {
     );
   });
 
+  it("says of two holes near each other that their web is thin, not that they are parts too close", () => {
+    const holes = (gap: number) =>
+      checkDocument(
+        cut([
+          rect("plate", 10, 10, 60, 40),
+          circle("one", 25, 30, 2),
+          circle("two", 29 + gap, 30, 2),
+        ]),
+      ).map(({ kind, ids }) => [kind, ids]);
+    assert.deepEqual(holes(0.8), [["thin-web", ["one", "two"]]]);
+    assert.deepEqual(holes(3), []);
+    // Two parts as near as that are too close all the same.
+    assert.deepEqual(
+      checkDocument(
+        cut([circle("one", 25, 30, 2), circle("two", 29.8, 30, 2)]),
+      ).map(({ kind }) => kind),
+      ["too-close"],
+    );
+  });
+
   it("finds the webs of a group, and of a hole of no group in it", () => {
     const groups = { hinge: { id: "hinge", name: "Hinge" } };
     const grouped = PLATE.map((object) =>

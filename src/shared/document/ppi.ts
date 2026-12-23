@@ -9,6 +9,7 @@
  */
 import { bytesBase64 } from "../base64.ts";
 import type { Pixels } from "../png.ts";
+import { engravingSize } from "./dither.ts";
 import type { Document, DrawObject, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import {
@@ -133,6 +134,58 @@ export function ppiStale(document: Document, pixels: PixelsOf): Id[] {
     }
     const own = known.own;
     return own && !atPpi(object, own) ? [object.id] : [];
+  });
+}
+
+/**
+ * The pixels of the engraving of each picture as engravingStale read them, by the picture
+ * and the reader, as those of ppiStale.
+ */
+const engravedPixels = new WeakMap<
+  DrawObject,
+  {
+    readonly pixels: PixelsOf;
+    readonly own: { width: number; height: number } | null;
+  }
+>();
+
+/**
+ * The engraved pictures of a document whose dots no longer lie as far apart as their lines
+ * per mm say, or those of the machine, as after a step that made one larger: its dots grew
+ * with it, and the laser would burn them too far apart, or on each other where it became
+ * smaller. By their ids; without those that keep 500 pixels per inch, which are engraved
+ * again with their pixels, and without those that don't have the picture as it came.
+ */
+export function engravingStale(
+  document: Document,
+  pixels: PixelsOf,
+  machineLines: number | undefined,
+): Id[] {
+  return Object.values(document.objects).flatMap((object) => {
+    if (
+      object.kind !== "image" ||
+      !object.raster ||
+      object.original === undefined ||
+      object.unscaled !== undefined
+    ) {
+      return [];
+    }
+    let known = engravedPixels.get(object);
+    if (known?.pixels !== pixels) {
+      known = { pixels, own: pixels(object.src) };
+      engravedPixels.set(object, known);
+    }
+    const own = known.own;
+    const aim = engravingSize(
+      object.width,
+      object.height,
+      object.raster.linesPerMm ?? machineLines,
+    );
+    return own &&
+      (Math.abs(own.width - aim.width) > 1 ||
+        Math.abs(own.height - aim.height) > 1)
+      ? [object.id]
+      : [];
   });
 }
 

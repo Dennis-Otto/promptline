@@ -134,7 +134,8 @@ const cross = (o: Point, a: Point, b: Point) =>
 
 /**
  * The corners of a clip that is one convex polygon of straight lines, turning so that
- * its inside lies left of each edge as cross products count; null for any other.
+ * its inside lies left of each edge as cross products count; null for any other, also
+ * for a star drawn in one line, which turns one way all along but twice round.
  */
 export function convexPolygon(subpaths: readonly Subpath[]): Point[] | null {
   const only = subpaths.length === 1 ? (subpaths[0] as Subpath) : null;
@@ -160,12 +161,12 @@ export function convexPolygon(subpaths: readonly Subpath[]): Point[] | null {
     return null;
   }
   let sign = 0;
+  let turned = 0;
   for (let at = 0; at < points.length; at += 1) {
-    const turn = cross(
-      points[at] as Point,
-      points[(at + 1) % points.length] as Point,
-      points[(at + 2) % points.length] as Point,
-    );
+    const [a, b, c] = [0, 1, 2].map(
+      (next) => points[(at + next) % points.length],
+    ) as [Point, Point, Point];
+    const turn = cross(a, b, c);
     if (Math.abs(turn) <= EPSILON) {
       continue;
     }
@@ -173,8 +174,13 @@ export function convexPolygon(subpaths: readonly Subpath[]): Point[] | null {
       return null;
     }
     sign = Math.sign(turn);
+    turned += Math.atan2(
+      Math.abs(turn),
+      (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]),
+    );
   }
-  if (sign === 0) {
+  // Once round is a full turn, and twice round two.
+  if (sign === 0 || turned > 3 * Math.PI) {
     return null;
   }
   return sign > 0 ? points : points.reverse();
@@ -498,10 +504,40 @@ function piecesCross(a: Point, b: Point, c: Point, d: Point): boolean {
   );
 }
 
+/** How far either side of an edge of a region is looked at, in mm. */
+const BESIDE = 1e-4;
+
+/** Whether a region lies on one side alone of the first edge of one of its polygons, as beside a hole. */
+function parts(region: Region, polygon: readonly Point[]): boolean {
+  const at = polygon.findIndex(
+    (point, index) =>
+      index > 0 && Math.hypot(...along(polygon, index, point)) > EPSILON,
+  );
+  if (at < 0) {
+    return false;
+  }
+  const [x, y] = polygon[at] as Point;
+  const [dx, dy] = along(polygon, at, [x, y]);
+  const by = BESIDE / Math.hypot(dx, dy);
+  const side = (way: number) =>
+    insideRegion(
+      [x - dx / 2 - way * dy * by, y - dy / 2 + way * dx * by],
+      region.polygons,
+      region.evenOdd,
+    );
+  return side(1) !== side(-1);
+}
+
+/** The way from the point before one of a polygon to it. */
+function along(polygon: readonly Point[], at: number, [x, y]: Point): Point {
+  const [fromX, fromY] = polygon[at - 1] as Point;
+  return [x - fromX, y - fromY];
+}
+
 /**
  * How outlines lie in a region: "all" where they lie in it wholly, "none" where they
- * miss it, and with them, for a fill, what they enclose; else "some". Their curves count
- * by CURVE_STEPS points each.
+ * miss it, and with them, for a fill, what they enclose; else "some", also for a fill
+ * round a hole of the region. Their curves count by CURVE_STEPS points each.
  */
 export function within(
   subpaths: readonly Subpath[],
@@ -539,17 +575,20 @@ export function within(
   const inside = points.filter((point) =>
     insideRegion(point, region.polygons, region.evenOdd),
   ).length;
-  if (inside === points.length && !crosses) {
-    return "all";
-  }
-  if (inside > 0 || crosses) {
+  if ((inside > 0 && inside < points.length) || crosses) {
     return "some";
   }
-  // Neither touches the other: the region lies inside the fill, or apart from it.
-  return filled &&
-    region.polygons.some((polygon) =>
-      insideRegion(polygon[0] as Point, lines, evenOdd),
-    )
-    ? "some"
-    : "none";
+  // Neither touches the other: the region, or a hole of it, lies inside the fill, or
+  // apart from it.
+  const round =
+    filled &&
+    region.polygons.some(
+      (polygon) =>
+        insideRegion(polygon[0] as Point, lines, evenOdd) &&
+        (inside === 0 || parts(region, polygon)),
+    );
+  if (round) {
+    return "some";
+  }
+  return inside > 0 ? "all" : "none";
 }

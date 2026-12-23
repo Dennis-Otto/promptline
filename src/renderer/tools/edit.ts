@@ -107,21 +107,28 @@ export function clipboardSvg(
 
 /** What tells one content of the clipboard from another; null for nothing that pastes. */
 export function clipboardMark(held: Pasted): string | null {
-  return held.svg ?? held.picture?.src ?? (held.pdf ? "pdf" : null);
+  return (
+    held.svg ??
+    held.picture?.src ??
+    (held.pdf ? "pdf" : held.files.length > 0 ? held.files.join("\n") : null)
+  );
 }
 
 /**
- * What a paste puts in: a PDF, the SVG or the picture that another program copied
- * since, or what Promptline copied itself, as where the clipboard still holds what it
+ * What a paste puts in: files, before what a file manager puts beside them, such as
+ * their icon, a PDF, the SVG or the picture that another program copied since, or what Promptline copied itself, as where the clipboard still holds what it
  * held then, by the mark of that: Promptline's own SVG, or what a copy too large for
  * the clipboard left there.
  */
 export function pasteSource(
   held: Pasted,
   own: string | null,
-): "pdf" | "svg" | "picture" | "own" {
+): "files" | "pdf" | "svg" | "picture" | "own" {
   if (clipboardMark(held) === own) {
     return "own";
+  }
+  if (held.files.length > 0) {
+    return "files";
   }
   return held.pdf ? "pdf" : held.svg ? "svg" : held.picture ? "picture" : "own";
 }

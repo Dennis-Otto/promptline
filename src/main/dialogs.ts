@@ -8,10 +8,11 @@ import type * as Electron from "electron";
 import type { AlertRequest, AskedAlert } from "../shared/alert.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
-import type { Dialogs, Unsaved } from "./project.ts";
+import type { Dialogs, SaveOver, Unsaved } from "./project.ts";
 import type { HeadMove } from "./x1/laser.ts";
 
 const ANSWERS: readonly Unsaved[] = ["save", "discard", "cancel"];
+const OVER_ANSWERS: readonly SaveOver[] = ["save-as", "over", "cancel"];
 
 /** A dialog of Electron, which takes the window first where there is one. */
 type Show<R> = (...args: unknown[]) => Promise<R>;
@@ -154,11 +155,13 @@ export function electronDialogs(
   stepFirst(question: string): Promise<boolean>;
   /**
    * Asks whether the work that still runs may stop, as the window closes: that of the
-   * agent, or pictures being made, which may cost the user's money.
+   * agent, pictures being made, which may cost the user's money, or a device whose head
+   * moves, which ends that and brings its head home first.
    */
   stopWork(running: {
     readonly agent: boolean;
     readonly pictures: boolean;
+    readonly device?: boolean;
   }): Promise<boolean>;
 } {
   // The kind of file in the language of the moment, as the settings may change it.
@@ -201,13 +204,14 @@ export function electronDialogs(
         defaultId: 1,
         cancelId: 1,
       })) === 0,
-    stopWork: async ({ agent, pictures }) =>
+    stopWork: async ({ agent, pictures, device }) =>
       (await ask({
         kind: "warning",
         message: text("leave.work"),
         detail: [
           ...(agent ? [text("leave.agent")] : []),
           ...(pictures ? [text("leave.pictures")] : []),
+          ...(device ? [text("leave.device")] : []),
         ].join(" "),
         buttons: [text("leave.stop"), text("file.cancel")],
         defaultId: 1,
@@ -264,6 +268,21 @@ export function electronDialogs(
         cancelId: 2,
       });
       return ANSWERS[response] ?? "cancel";
+    },
+    over: async (name) => {
+      const response = await ask({
+        kind: "warning",
+        message: text("file.changedOutside", { name }),
+        detail: text("file.changedOutsideDetail"),
+        buttons: [
+          text("file.saveAs"),
+          text("file.saveOver"),
+          text("file.cancel"),
+        ],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      return OVER_ANSWERS[response] ?? "cancel";
     },
     recover: async () =>
       (await ask({
@@ -334,6 +353,15 @@ export function electronDialogs(
         cancelId: 0,
       });
     },
+    earlier: async (title, detail) =>
+      (await ask({
+        kind: "error",
+        message: title,
+        detail,
+        buttons: [text("file.openEarlier"), text("file.cancel")],
+        defaultId: 0,
+        cancelId: 1,
+      })) === 0,
     failed: async (title, detail) => {
       await ask({
         kind: "error",

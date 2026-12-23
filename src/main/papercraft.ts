@@ -22,6 +22,7 @@ import {
 import { NEST_GAP, NEST_MARGIN } from "../shared/document/nest.ts";
 import { lookOf, type NestProgress } from "../shared/document/nest-job.ts";
 import { applyAll, type Operation } from "../shared/document/operations.ts";
+import { artboardOperations } from "../shared/document/plates.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import {
   MAX_FILE_TRIANGLES,
@@ -549,12 +550,7 @@ export async function makePaper(
     start.artboard.height === artboard.height &&
     start.artboard.machine === artboard.machine
       ? []
-      : [
-          {
-            type: "set-artboard",
-            artboard: { ...start.artboard, ...artboard },
-          },
-        ];
+      : artboardOperations(start, { ...start.artboard, ...artboard });
   const onSheet = applyAll(start, sized).document;
   const laid: Document[] = [];
   const paper = paperEdit(

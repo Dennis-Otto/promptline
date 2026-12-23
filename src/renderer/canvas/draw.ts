@@ -10,6 +10,8 @@ import {
   type Bed,
   type BedView,
 } from "../../shared/document/bed.ts";
+import { c1ToolOf } from "../../shared/document/c1-tools.ts";
+import { rgbOf } from "../../shared/document/compare.ts";
 import { polylines } from "../../shared/document/dxf.ts";
 import {
   type Gradient,
@@ -22,16 +24,19 @@ import {
   type Look,
   lookedObject,
 } from "../../shared/document/look.ts";
+import { isO1 } from "../../shared/document/machines.ts";
 import {
   bedPlate,
   type Document,
   type DrawObject,
   type Id,
   isReserved,
+  type Layer,
   type Matrix,
   type Picture,
   type Process,
   plateArtboard,
+  plateAt,
   plateCornerOf,
   platesOf,
 } from "../../shared/document/model.ts";
@@ -44,10 +49,10 @@ import type { Pixels } from "../../shared/png.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
-import type { Canvas, Kit, KitImage, Paint, Path } from "./kit.ts";
+import type { Canvas, ColorFilter, Kit, KitImage, Paint, Path } from "./kit.ts";
 import { levelOf, levelSize, PictureCache } from "./picture-cache.ts";
 import { drawSmooth, withMipmaps } from "./smooth.ts";
-import { multiply, type View, viewMatrix } from "./view.ts";
+import { mostEnlarged, multiply, type View, viewMatrix } from "./view.ts";
 
 /** The colours of the canvas around the document, which the appearance chooses. */
 export interface CanvasColors {
@@ -59,6 +64,11 @@ export interface CanvasColors {
   readonly major: readonly [number, number, number, number];
   /** The hairline of an object that only helps to draw. */
   readonly helper: string;
+  /**
+   * Whether an object without any colour, which the machine makes all the same, shows as
+   * a hairline in the colour of its process; not in a picture to engrave or to print.
+   */
+  readonly bare: boolean;
 }
 
 export const LIGHT: CanvasColors = {
@@ -68,6 +78,7 @@ export const LIGHT: CanvasColors = {
   minor: [40, 60, 110, 0.07],
   major: [40, 60, 110, 0.16],
   helper: "#af52de",
+  bare: true,
 };
 /** In the dark, the white of the artboard is softened, so that it doesn't glow. */
 export const DARK: CanvasColors = {
@@ -77,6 +88,7 @@ export const DARK: CanvasColors = {
   minor: [40, 60, 110, 0.08],
   major: [40, 60, 110, 0.2],
   helper: "#af52de",
+  bare: true,
 };
 
 /** How strongly the purple of a helper tints an area kept free, from 0 to 1. */
@@ -381,6 +393,42 @@ export function forgetKit(kit: Kit): void {
   measuredBounds.delete(kit);
 }
 
+/**
+ * Frees the pictures that a document doesn't show, as once a tab closed: the canvas would
+ * keep those of the project closed, up to 192 MB of pixels beside their data, until
+ * others took their place. The pictures of another tab decode again as it shows.
+ */
+export function keepPicturesOf(document: Document): void {
+  const shown = new Set(
+    Object.values(document.objects).flatMap((object) =>
+      object.kind === "image" ? [object.src] : [],
+    ),
+  );
+  if (document.bed?.photo) {
+    shown.add(document.bed.photo.src);
+  }
+  pictures.keepOnly(shown);
+  for (const [id, src] of [...lastShown]) {
+    if (!shown.has(src)) {
+      lastShown.delete(id);
+    }
+  }
+}
+
+/** The tab whose objects showed the pictures of lastShown. */
+let shownFor: unknown;
+
+/**
+ * The canvas draws for a tab from now on: an object of another tab may have the id of one
+ * of this, whose picture it never shows while its own decodes.
+ */
+export function picturesFor(tab: unknown): void {
+  if (tab !== shownFor) {
+    shownFor = tab;
+    lastShown.clear();
+  }
+}
+
 /** Whether the data of a picture is known not to decode, so that the canvas skips it. */
 export function pictureFailed(src: string): boolean {
   return pictures.failed(src);
@@ -472,12 +520,32 @@ function shownImage(
 }
 
 /**
+ * What burns a picture into a material: each pixel in the colour of the burn, as opaque as
+ * it is dark, so that its light leaves the material, whether the laser darkens it, as
+ * wood, or lightens it, as slate. An engraving, black as deep as it burns over nothing,
+ * shows as the comparison of the methods tints it.
+ */
+function burning(kit: Kit, burn: string): ColorFilter {
+  const [red, green, blue] = rgbOf(burn).map((value) => value / 255) as [
+    number,
+    number,
+    number,
+  ];
+  return kit.ColorFilter.MakeMatrix([
+    ...[0, 0, 0, 0, red],
+    ...[0, 0, 0, 0, green],
+    ...[0, 0, 0, 0, blue],
+    ...[-0.2126, -0.7152, -0.0722, 1, 0],
+  ]);
+}
+
+/**
  * Draws a picture into its box, at the size that the drawing shows it, decoded once
  * and kept for the next drawing; false for data that CanvasKit can't decode. While a
  * worker decodes it, the nearest size kept, or the picture that its object showed
  * before, else its box, faintly.
  *
- * @param burnt whether it is burnt into a material: its light is the material, its dark the burn
+ * @param burn the colour that it is burnt into a material in, as deep as it is dark; null for its own colours
  * @param scale the pixels of the canvas for each mm of the picture
  * @param id the object of the picture, which shows its last picture while it decodes
  */
@@ -486,7 +554,7 @@ function drawPicture(
   canvas: Canvas,
   picture: Pick<Picture, "src" | "width" | "height"> &
     Partial<Pick<Picture, "raster">>,
-  burnt: boolean,
+  burn: string | null,
   scale: number,
   id: string,
 ): boolean {
@@ -513,8 +581,10 @@ function drawPicture(
   }
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
-  if (burnt) {
-    smooth.setBlendMode(kit.BlendMode.Multiply);
+  const filter = burn === null ? null : burning(kit, burn);
+  if (filter) {
+    smooth.setColorFilter(filter);
+    filter.delete();
   }
   drawSmooth(
     kit,
@@ -593,7 +663,7 @@ function drawBed(
   if (photo) {
     canvas.save();
     canvas.concat(rows([1, 0, 0, 1, photo.x, photo.y]));
-    drawPicture(kit, canvas, photo, false, scale, "bed");
+    drawPicture(kit, canvas, photo, null, scale, "bed");
     canvas.restore();
     canvas.save();
     canvas.clipRect(board, kit.ClipOp.Difference, true);
@@ -859,6 +929,44 @@ export function drawingRun(...of: DrawArguments): DrawingRun {
   };
 }
 
+/** The middle of an object on the canvas, in mm, by its box in its own mm. */
+function middleOn(kit: Kit, object: DrawObject): Point {
+  const [left, top, right, bottom] =
+    object.kind === "image" || object.kind === "rect"
+      ? [0, 0, object.width, object.height]
+      : object.kind === "ellipse"
+        ? [0, 0, 0, 0]
+        : (pathBounds(kit, object.d ?? "") ?? [0, 0, 0, 0]);
+  const [a, b, c, d, e, f] = object.transform;
+  const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+  return [a * x + c * y + e, b * x + d * y + f];
+}
+
+/**
+ * Tells of an object of a process whether an ink prints it in its colours on the plate
+ * that it lies on, rather than a laser burning it: on the O1, and on the C1 where the
+ * tool of its layer is the ink.
+ */
+function printing(
+  kit: Kit,
+  document: Document,
+): (object: DrawObject, layer: Layer, process: Process) => boolean {
+  const machines = Array.from(
+    { length: platesOf(document) },
+    (_, at) => plateArtboard(document, at).machine,
+  );
+  const alike = machines.every((each) => each === machines[0]);
+  return (object, layer, process) => {
+    const machine = alike
+      ? machines[0]
+      : machines[plateAt(document, ...middleOn(kit, object))];
+    return (
+      isO1(machine) ||
+      (machine === "c1" && c1ToolOf({ ...layer, process }) === "print")
+    );
+  };
+}
+
 /** Draws a document at once, as drawingSteps says, and says what it drew. */
 export function drawDocument(...of: DrawArguments): Drawn {
   const steps = drawingSteps(...of);
@@ -940,8 +1048,10 @@ function* drawingSteps(
   const outlines: {
     id: Id;
     object: Exclude<DrawObject, Picture>;
+    line: Paint;
     drawn: boolean;
   }[] = [];
+  const printed = look ? printing(kit, document) : null;
   // A shape with tabs strokes its outline with their gaps.
   const tabbed = (
     object: Exclude<DrawObject, Picture>,
@@ -984,10 +1094,11 @@ function* drawingSteps(
         if (!own || (drawsOnly ? !drawsOnly.has(id) : skip?.has(id))) {
           continue;
         }
-        // Made of its material: in the colours of the burn, and only what is made.
-        const object = look
-          ? lookedObject(own, own.process ?? layer.process, look)
-          : own;
+        const process = own.process ?? layer.process;
+        // Made of its material: in the colours of the burn or of its print, and only what
+        // is made.
+        const inked = printed?.(own, layer, process) ?? false;
+        const object = look ? lookedObject(own, process, look, inked) : own;
         if (!object) {
           continue;
         }
@@ -1006,7 +1117,7 @@ function* drawingSteps(
           const color = object.helper
             ? colors.helper
             : outline === "process"
-              ? PROCESS_LINES[object.process ?? layer.process]
+              ? PROCESS_LINES[process]
               : (object.style.stroke ??
                 object.style.gradient?.stops[0]?.color ??
                 object.style.fill ??
@@ -1057,13 +1168,12 @@ function* drawingSteps(
             );
             sheet.delete();
           }
-          const [a, b, c, d] = object.transform;
           const shown = drawPicture(
             kit,
             canvas,
             object,
-            look !== null,
-            view.scale * Math.sqrt(Math.abs(a * d - b * c)),
+            look && !inked && process !== "print-and-cut" ? look.engrave : null,
+            view.scale * mostEnlarged(object.transform),
             object.id,
           );
           canvas.restore();
@@ -1074,29 +1184,34 @@ function* drawingSteps(
           }
           continue;
         }
-        const process = object.process ?? layer.process;
         const cuts = process === "cut" || process === "score";
+        const { fill, gradient, stroke, strokeWidth } = object.style;
+        // The machine makes one without any colour too: it shows as a hairline, so that
+        // nobody cuts what they can't see.
+        const bare =
+          colors.bare &&
+          !look &&
+          process !== "none" &&
+          !(fill || gradient || stroke);
+        const line = bare ? PROCESS_LINES[process] : stroke;
         let drawn = true;
-        if (object.style.gradient) {
-          drawn = drawOnce(
-            object,
-            gradientPaint(kit, object, object.style.gradient),
-          );
-        } else if (object.style.fill) {
-          drawn = draw(object, paintOf(object.style.fill, "fill"));
+        if (gradient) {
+          drawn = drawOnce(object, gradientPaint(kit, object, gradient));
+        } else if (fill) {
+          drawn = draw(object, paintOf(fill, "fill"));
         }
-        if (object.style.stroke && cuts) {
-          outlines.push({ id, object, drawn });
-          continue;
-        }
-        if (object.style.stroke) {
+        if (line) {
           // A stroke of 0 mm is a hairline, as thin as the screen draws.
-          const stroke = paintOf(
-            object.style.stroke,
+          const painted = paintOf(
+            line,
             "stroke",
-            widthOf(object, object.style.strokeWidth),
+            widthOf(object, bare ? 0 : strokeWidth),
           );
-          drawn = draw(tabbed(object), stroke) && drawn;
+          if (cuts) {
+            outlines.push({ id, object, line: painted, drawn });
+            continue;
+          }
+          drawn = draw(tabbed(object), painted) && drawn;
         }
         if (drawn) {
           objects += 1;
@@ -1105,14 +1220,9 @@ function* drawingSteps(
         }
       }
     }
-    for (const { id, object, drawn } of outlines) {
+    for (const { id, object, line, drawn } of outlines) {
       yield soFar();
-      const stroke = paintOf(
-        object.style.stroke as string,
-        "stroke",
-        widthOf(object, object.style.strokeWidth),
-      );
-      if (draw(tabbed(object), stroke) && drawn) {
+      if (draw(tabbed(object), line) && drawn) {
         objects += 1;
       } else {
         skipOne(id);
@@ -1245,13 +1355,15 @@ function drawBackdrop(
   const shown = bed === true ? BED_SHOWN : bed;
   if (shown && !look && document.bed) {
     canvas.save();
-    const [left, top] = plateCornerOf(document, bedPlate(document));
+    const under = bedPlate(document);
+    const [left, top] = plateCornerOf(document, under);
+    const { width, height } = plateArtboard(document, under);
     canvas.concat(rows([1, 0, 0, 1, left, top]));
     drawBed(
       kit,
       canvas,
       document.bed,
-      board,
+      kit.XYWHRect(0, 0, width, height),
       view.scale,
       colors.background,
       shown,

@@ -11,7 +11,7 @@ import { History } from "../src/shared/document/history.ts";
 import { LOOKS } from "../src/shared/document/look.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { SHOWN_PIXELS } from "../src/shared/solid/product.ts";
-import { assembledBox, boxDocument } from "./solidcraft-fakes.ts";
+import { assembledBox, BOX_PARTS, boxDocument } from "./solidcraft-fakes.ts";
 
 /** The bytes of a file that the window made, and of its preview. */
 const FILE = new Uint8Array([0xff, 0xd8, 1, 2, 3]);
@@ -228,6 +228,34 @@ describe("product pictures and animations, from the chat", () => {
           "Only a PNG has a clear background: take png, or the background white or grey for a JPEG, a GIF or a video.",
       },
     );
+    // Without parts, or with some that lie nowhere yet, in the words of the window.
+    assert.deepEqual(
+      await productFromWindow(
+        workspace(createDocument()).space,
+        { title: "None" },
+        "de",
+      ),
+      {
+        error:
+          "Noch nichts zu zeigen: Der Laser schneidet kein Teil aus dem Entwurf.",
+      },
+    );
+    const { bottom } = BOX_PARTS;
+    const loose: Document = {
+      ...boxDocument(),
+      assembly: { parts: { bottom } as typeof BOX_PARTS },
+    };
+    const waits = await productFromWindow(
+      workspace(loose).space,
+      { title: "Loose" },
+      "de",
+    );
+    assert.ok("error" in waits);
+    assert.match(
+      waits.error,
+      /^Das Teil ist noch nicht vollständig: 2 Teile .* fehlen aber im Modell .*bitte den Chat darum\.$/,
+    );
+    assert.doesNotMatch(waits.error, /place_parts|leave_out/);
     const broken = workspace(assembledBox(), {
       offerFile: async () => {
         throw new Error("The disk is full.");

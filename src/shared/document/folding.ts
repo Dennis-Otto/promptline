@@ -11,6 +11,7 @@ import { boxOf } from "./check.ts";
 import { type Document, type DrawObject, type Id, newId } from "./model.ts";
 import { apply, type Operation } from "./operations.ts";
 import { CUT_LAYERS } from "./print-cut.ts";
+import { boundsOf, outlinesOfData } from "./region.ts";
 
 /** The things that fold, by their kind. */
 export const FOLDING_KINDS = ["box", "card", "envelope"] as const;
@@ -23,11 +24,11 @@ export type CardFold = (typeof CARD_FOLDS)[number];
 /** A box with a tuck at each end, its tucks on opposite sides, as most cartons are. */
 export interface FoldingBox {
   readonly kind: "box";
-  /** The length, the width and the height inside, in mm. */
+  /** The length, the width and the height inside, in mm, which its panels are the board larger than. */
   readonly length: number;
   readonly width: number;
   readonly height: number;
-  /** The thickness of the board in mm, which the tucks and the flaps leave room for. */
+  /** The thickness of the board in mm, which the walls, the tucks and the flaps leave room for. */
   readonly thickness: number;
   /** How wide the flap is that glues the box shut along its height, in mm. */
   readonly glue: number;
@@ -50,7 +51,10 @@ export interface FoldingEnvelope {
 
 export type Folding = FoldingBox | FoldingCard | FoldingEnvelope;
 
-/** What each kind starts with: a small carton of thin board, and a card of A6 with its envelope. */
+/**
+ * What each kind starts with: a small carton of thin board, and a card of A6 with its
+ * envelope, which opens at its long side, so that it fits onto a sheet of A4.
+ */
 export const FOLDING_DEFAULTS: {
   readonly box: FoldingBox;
   readonly card: FoldingCard;
@@ -65,7 +69,7 @@ export const FOLDING_DEFAULTS: {
     glue: 12,
   },
   card: { kind: "card", width: 105, height: 148, fold: "side" },
-  envelope: { kind: "envelope", width: 105, height: 148 },
+  envelope: { kind: "envelope", width: 148, height: 105 },
 };
 
 /** The room around the card in its envelope, on each side, in mm. */
@@ -88,14 +92,12 @@ export interface FoldingLines {
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
-/** A closed outline through the points, moved by the corner, without repeated points. */
+/** A closed outline through the points, moved by the corner, without repeated points, the last and the first among them. */
 function outline(points: readonly Point[], dx: number, dy: number): string {
-  const kept = points.filter(
-    (point, at) =>
-      at === 0 ||
-      point[0] !== (points[at - 1] as Point)[0] ||
-      point[1] !== (points[at - 1] as Point)[1],
-  );
+  const kept = points.filter(([x, y], at) => {
+    const [px, py] = points.at(at - 1) as Point;
+    return x !== px || y !== py;
+  });
   return `${kept
     .map(
       ([x, y], at) => `${at === 0 ? "M" : "L"}${tidy(x + dx)} ${tidy(y + dy)}`,
@@ -119,30 +121,45 @@ function lines(
 
 /**
  * The box: from the left, the glue flap and the front, a side, the back and the other
- * side, each as high as the box. The back carries the lid and its tuck on top, the
- * front the bottom and its tuck below; the sides carry a dust flap at each end. The
- * tucks and the dust flaps stay the thickness of the board inside their panels, and
- * the lid and the bottom are that much deeper, so that they close over the walls.
+ * side. The back carries the lid and its tuck on top, the front the bottom and its tuck
+ * below; the sides carry a dust flap at each end.
+ *
+ * The board folds about its middle, so that two walls stand the distance of their folds
+ * less its thickness apart: each wall is as wide as the inside and the board, for the
+ * sizes to be those inside. A tuck goes in behind the wall across, so that the lid and
+ * the bottom are as deep as the inside, no deeper. The sides end the board's thickness
+ * before the lid and the bottom at each end, whose flaps lie under them, and the walls
+ * are that much higher. The tucks and the dust flaps stay the thickness of the board
+ * inside their panels.
  */
 function boxLines(box: FoldingBox): FoldingLines {
-  const { length: l, width: w, height: h, thickness: t, glue: g } = box;
+  const { length, width, height, thickness: t, glue: g } = box;
+  const l = length + t;
+  const w = width + t;
+  // From the fold of the lid to that of the bottom: the inside, half a board of each
+  // dust flap and a whole one of the lid and the bottom beyond them.
+  const h = height + 3 * t;
   const a = l + w;
   const b = 2 * l + w;
   const e = 2 * l + 2 * w;
-  const lid = w + t;
-  const tuck = Math.min(w / 2, h / 2, 30);
+  const lid = width;
+  const tuck = Math.min(width / 2, height / 2, 30);
   const chamfer = Math.min(tuck / 2, (l - 2 * t) / 4);
   const dust = Math.min(l / 2 - t, w / 2);
   const slant = Math.min(dust / 2, (w - 2 * t) / 4);
-  const glueSlant = Math.min(g, h / 4);
+  const glueSlant = Math.min(g, height / 4);
   const top = -(lid + tuck);
   const bottom = h + lid + tuck;
+  // Where the sides end, below the lid and above the bottom.
+  const under = t;
+  const over = h - t;
   const points: Point[] = [
     [0, 0],
     [l, 0],
-    [l + t + slant, -dust],
-    [a - t - slant, -dust],
-    [a, 0],
+    [l, under],
+    [l + t + slant, under - dust],
+    [a - t - slant, under - dust],
+    [a, under],
     [a, -lid],
     [a + t, -lid],
     [a + t, top + chamfer],
@@ -151,18 +168,20 @@ function boxLines(box: FoldingBox): FoldingLines {
     [b - t, top + chamfer],
     [b - t, -lid],
     [b, -lid],
-    [b, 0],
-    [b + t + slant, -dust],
-    [e - t - slant, -dust],
-    [e, 0],
-    [e, h],
-    [e - t - slant, h + dust],
-    [b + t + slant, h + dust],
+    [b, under],
+    [b + t + slant, under - dust],
+    [e - t - slant, under - dust],
+    [e, under],
+    [e, over],
+    [e - t - slant, over + dust],
+    [b + t + slant, over + dust],
+    [b, over],
     [b, h],
     [a, h],
-    [a - t - slant, h + dust],
-    [l + t + slant, h + dust],
-    [l, h],
+    [a, over],
+    [a - t - slant, over + dust],
+    [l + t + slant, over + dust],
+    [l, over],
     [l, h + lid],
     [l - t, h + lid],
     [l - t, bottom - chamfer],
@@ -171,47 +190,33 @@ function boxLines(box: FoldingBox): FoldingLines {
     [t, bottom - chamfer],
     [t, h + lid],
     [0, h + lid],
-    [0, h],
-    [-g, h - glueSlant],
-    [-g, glueSlant],
+    [0, over],
+    [-g, over - glueSlant],
+    [-g, under + glueSlant],
+    [0, under],
   ];
+  const across = (y: number, from: number, to: number) =>
+    [
+      [from, y],
+      [to, y],
+    ] as const;
   const folds: (readonly [Point, Point])[] = [
-    [
-      [0, 0],
-      [0, h],
-    ],
-    [
-      [l, 0],
-      [l, h],
-    ],
-    [
-      [a, 0],
-      [a, h],
-    ],
-    [
-      [b, 0],
-      [b, h],
-    ],
-    [
-      [l, 0],
-      [e, 0],
-    ],
-    [
-      [a + t, -lid],
-      [b - t, -lid],
-    ],
-    [
-      [0, h],
-      [a, h],
-    ],
-    [
-      [b, h],
-      [e, h],
-    ],
-    [
-      [t, h + lid],
-      [l - t, h + lid],
-    ],
+    // The walls, then the lid with its tuck, the bottom with its tuck, and the dust flaps.
+    ...[0, l, a, b].map(
+      (x) =>
+        [
+          [x, under],
+          [x, over],
+        ] as const,
+    ),
+    across(0, a, b),
+    across(-lid, a + t, b - t),
+    across(h, 0, l),
+    across(h + lid, t, l - t),
+    across(under, l, a),
+    across(under, b, e),
+    across(over, l, a),
+    across(over, b, e),
   ];
   return {
     width: tidy(g + e),
@@ -259,19 +264,38 @@ function cardLines(card: FoldingCard): FoldingLines {
 }
 
 /**
- * The envelope: a panel with room around the card, a flap on each of its sides, which
- * fold in in turn: the sides, the bottom over them, and the top that closes it. The
- * flaps narrow towards their ends, so that they don't meet in the corners.
+ * The panel of an envelope and how far its flaps reach, in mm: those of the sides far
+ * enough to glue the bottom flap onto, the top flap about a third of the way down, and
+ * the bottom flap up to where the top one covers a strip of it to glue. What each flap
+ * narrows by towards its end is no more than the flaps of the sides reach, so that the
+ * four leave no part of the card uncovered.
  */
-function envelopeLines(envelope: FoldingEnvelope): FoldingLines {
+function envelopeSizes(envelope: FoldingEnvelope) {
   const w = envelope.width + 2 * ENVELOPE_ROOM;
   const h = envelope.height + 2 * ENVELOPE_ROOM;
-  const side = w / 4;
-  const sideSlant = Math.min(side, h / 4);
-  const below = 0.55 * h;
-  const belowSlant = Math.min(w / 4, below / 2);
+  const side = Math.min(w / 4, SIDE_FLAP);
   const above = 0.35 * h;
-  const aboveSlant = w / 5;
+  const below = Math.min(h, h - above + Math.max(LEAST_STRIP, h / 10));
+  return { w, h, side, above, below };
+}
+
+/** How far the flaps of the sides of an envelope reach at most, in mm. */
+const SIDE_FLAP = 25;
+
+/** How wide the strip is at least that the top flap of an envelope covers of the bottom one, in mm. */
+const LEAST_STRIP = 10;
+
+/**
+ * The envelope: a panel with room around the card, a flap on each of its sides, which
+ * fold in in turn: the sides, the bottom over them, and the top that closes it, over
+ * the end of the bottom. The flaps narrow towards their ends, so that they don't meet in
+ * the corners.
+ */
+function envelopeLines(envelope: FoldingEnvelope): FoldingLines {
+  const { w, h, side, above, below } = envelopeSizes(envelope);
+  const sideSlant = Math.min(side, h / 4);
+  const belowSlant = Math.min(side, below / 2);
+  const aboveSlant = Math.min(side, w / 5);
   const points: Point[] = [
     [0, 0],
     [aboveSlant, -above],
@@ -320,11 +344,25 @@ export function foldingFront(
       : { x: 0, y: h, width: w, height: h };
   }
   if (folding.kind === "envelope") {
-    const w = folding.width + 2 * ENVELOPE_ROOM;
-    const h = folding.height + 2 * ENVELOPE_ROOM;
-    return { x: w / 4, y: 0.35 * h, width: w, height: h };
+    const { w, h, side, above } = envelopeSizes(folding);
+    return { x: side, y: above, width: w, height: h };
   }
   return null;
+}
+
+/**
+ * The front panel as a folding thing is drawn: that of an envelope from its folds, which
+ * surround it, as an older Promptline drew its flaps in other sizes.
+ */
+function drawnFront(
+  folding: Folding,
+  folds: DrawObject,
+): ReturnType<typeof foldingFront> {
+  const panel =
+    folding.kind === "envelope" && folds.kind === "path"
+      ? boundsOf(outlinesOfData(folds.d).loops)
+      : null;
+  return panel ?? foldingFront(folding);
 }
 
 /** How much of the front panel words take at most across and down. */
@@ -559,7 +597,7 @@ function decorated(
   before: Folding,
   after: Folding,
 ): Operation[] {
-  const [was, now] = [foldingFront(before), foldingFront(after)];
+  const [was, now] = [drawnFront(before, folds), foldingFront(after)];
   if (!(was && now)) {
     return [];
   }

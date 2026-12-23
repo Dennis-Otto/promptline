@@ -165,11 +165,11 @@ describe("the bed of the laser", () => {
     );
     assert.match(
       bedProblem({ ...bed, photo: { ...photo, camera: "side" } }) as string,
-      /far, near or scan/,
+      /what took it, far, near, scan, board, and when/,
     );
     assert.match(
       bedProblem({ ...bed, photo: { ...photo, taken: 5 } }) as string,
-      /far, near or scan/,
+      /and when it was taken/,
     );
     assert.equal(
       bedProblem({ ...bed, photo: { ...photo, camera: "near" } }),
@@ -759,6 +759,91 @@ describe("the bed in the document", () => {
     assert.equal(
       offZone({ ...(on.objects.p0 as DrawObject), d: "M" } as DrawObject, RING),
       false,
+    );
+  });
+});
+
+describe("a part over a hole of the material", () => {
+  /** The places off the material of parts to cut on a sheet with a hole at 40, 40. */
+  const off = (...objects: Partial<DrawObject>[]) =>
+    checkDocument(plate(objects, { shown: true, kept: false, zone: RING }))
+      .filter(({ kind }) => kind === "off-material")
+      .flatMap(({ places }) => places);
+  const at = (x: number, y: number, side: number) => ({
+    d: `M0 0 h${side} v${side} h${-side} Z`,
+    transform: [1, 0, 0, 1, x, y] as Matrix,
+  });
+
+  it("is found though its outline lies on the material all round", () => {
+    assert.deepEqual(off(at(30, 30, 40)), [
+      { key: "off-material:p0", ids: ["p0"], x: 40, y: 40 },
+    ]);
+    // Once, where its outline crosses the hole or the edge as well.
+    assert.equal(off(at(45, 45, 20)).length, 1);
+    assert.equal(off(at(-5, 30, 60)).length, 1);
+    assert.deepEqual(off(at(5, 5, 30)), []);
+  });
+
+  it("is none where the hole lies in a hole of the part, but is the part in that", () => {
+    const holed = at(30, 30, 40);
+    assert.deepEqual(off(holed, at(38, 38, 24)), []);
+    assert.deepEqual(
+      off({ ...holed, d: `${holed.d} M8 8 h24 v24 h-24 Z` }),
+      [],
+    );
+    // In whatever order the three were drawn.
+    const rings = [at(20, 20, 60), at(30, 30, 40), at(35, 35, 30)];
+    assert.deepEqual(
+      off(...rings).map(({ ids }) => ids),
+      [["p2"]],
+    );
+    assert.deepEqual(
+      off(...rings.reverse()).map(({ ids }) => ids),
+      [["p0"]],
+    );
+  });
+
+  it("is none where the drawing engraved or printed itself before the photo", () => {
+    /** Whether the part is off the material, with something drawn in the hole. */
+    const under = (...marks: Partial<DrawObject>[]) =>
+      off(at(20, 20, 60), ...marks).some(({ ids }) => ids[0] === "p0");
+    assert.equal(under(), true);
+    for (const process of [
+      "engrave-vector",
+      "engrave-raster",
+      "print-and-cut",
+    ] as const) {
+      assert.equal(under({ ...at(42, 42, 16), process }), false, process);
+    }
+    // A smaller mark burnt no hole as large, and a line to draw by burns none.
+    assert.equal(under({ ...at(52, 52, 2), process: "engrave-vector" }), true);
+    assert.equal(under({ ...at(42, 42, 16), process: "none" }), true);
+    // A text without its outline yet has no place.
+    const text = { kind: "text", text: "Name", fontFamily: "Inter" };
+    assert.equal(
+      under({
+        ...text,
+        fontSize: 9,
+        d: undefined,
+        process: "engrave-vector",
+      } as unknown as Partial<DrawObject>),
+      true,
+    );
+  });
+
+  it("is one part for several holes", () => {
+    const zone = [
+      square(0, 0, 100),
+      square(20, 20, 5),
+      square(40, 40, 5),
+      square(80, 80, 5),
+    ];
+    const found = checkDocument(
+      plate([at(10, 10, 50)], { shown: true, kept: false, zone }),
+    ).filter(({ kind }) => kind === "off-material");
+    assert.deepEqual(
+      found.map(({ places }) => places.length),
+      [1],
     );
   });
 });

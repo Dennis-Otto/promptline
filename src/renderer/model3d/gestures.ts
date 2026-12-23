@@ -6,6 +6,8 @@
  * numbers.
  */
 
+import { TURN_RATE } from "./orbit.ts";
+
 /** What a gesture does to the camera. */
 export type Gesture =
   | { readonly kind: "turn"; readonly dx: number; readonly dy: number }
@@ -29,6 +31,52 @@ export function wheelGesture(deltaY: number, lines: boolean): Gesture {
     kind: "zoom",
     factor: Math.exp(deltaY * (lines ? 16 : 1) * WHEEL_RATE),
   };
+}
+
+/** How far an arrow key turns the model, in degrees, and moves it with Shift, in pixels. */
+const KEY_TURN = 15;
+const KEY_MOVE = 40;
+/** The zoom of a press of + or −, as a factor of the distance. */
+const KEY_ZOOM = 1.2;
+
+/** The way of each arrow key, across and down. */
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/**
+ * What a key on the view does, for who has no mouse: an arrow turns the model by 15°, or
+ * moves it with Shift, + and − zoom; null for a key that does nothing here.
+ */
+export function keyGesture(event: {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+}): Gesture | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    return null;
+  }
+  const way = ARROWS[event.key];
+  if (way) {
+    const step = event.shiftKey
+      ? KEY_MOVE
+      : (KEY_TURN * Math.PI) / 180 / TURN_RATE;
+    return {
+      kind: event.shiftKey ? "pan" : "turn",
+      dx: way[0] * step,
+      dy: way[1] * step,
+    };
+  }
+  return event.key === "+" || event.key === "="
+    ? { kind: "zoom", factor: 1 / KEY_ZOOM }
+    : event.key === "-"
+      ? { kind: "zoom", factor: KEY_ZOOM }
+      : null;
 }
 
 /** The pointers on the view, and what their moves do. */

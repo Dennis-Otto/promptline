@@ -1,6 +1,7 @@
 /**
  * The fonts of the system, which texts can take besides Inter: the font files in the
- * folders of the system and of the user, each family once. Their names are kept in a
+ * folders of the system and of the user, each family once, and each font of the
+ * collections among them (font-collection.ts). Their names are kept in a
  * cache between the starts of the app, by the size and the time of change of each
  * file, so that the list comes at once; each ask looks at the folders again, which
  * takes a few milliseconds, and reads only the files that came or changed, a file at
@@ -10,19 +11,36 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import opentype from "opentype.js";
+import { type Text, textOf } from "../shared/i18n.ts";
+import { faceOf, facesOf } from "./font-collection.ts";
 
-/** A family of the fonts of the system, and the file of its regular style. */
-export interface SystemFont {
+/** The names of a font: its family and its style. */
+export interface FontNames {
   readonly family: string;
   readonly style: string;
-  readonly file: string;
 }
 
-/** The kinds of font files that Promptline reads; collections stay out. */
-const FONT_FILE = /\.(ttf|otf|woff)$/i;
+/** A family of the fonts of the system, and the file of its regular style. */
+export interface SystemFont extends FontNames {
+  readonly file: string;
+  /** Its place among the fonts of the file, where that is a collection. */
+  readonly face?: number;
+}
 
-/** The largest font file that Promptline takes, so that a document stays light. */
+/** The kinds of font files that Promptline reads. */
+const FONT_FILE = /\.(ttf|otf|woff|ttc|otc)$/i;
+
+/** The largest font file that a document keeps, so that it stays light. */
 export const MAX_FONT = 10 * 1024 * 1024;
+
+/**
+ * The largest font of the system that Promptline draws with, which no document keeps:
+ * those of Chinese and Japanese take 9 to 37 MB, and 50 ms to read.
+ */
+export const MAX_SYSTEM_FONT = 48 * 1024 * 1024;
+
+/** The largest file of the fonts of the system, a collection that holds several of them. */
+export const MAX_FONT_FILE = 128 * 1024 * 1024;
 
 /** The folders that hold the fonts of the system and of the user. */
 export function fontFolders(
@@ -56,9 +74,7 @@ export function fontFolders(
 }
 
 /** The names of a font: its family and its style, as the font says them in English. */
-export function fontNames(
-  bytes: Uint8Array,
-): { family: string; style: string } | null {
+export function fontNames(bytes: Uint8Array): FontNames | null {
   try {
     const font = opentype.parse(
       bytes.buffer.slice(
@@ -67,27 +83,45 @@ export function fontNames(
       ) as ArrayBuffer,
       { lowMemory: true },
     );
-    return namesOf(font);
+    return namesOf(font.names);
   } catch {
     return null;
   }
 }
 
+/** The names of a font as one system reads them, each by its language. */
+type NamesByLanguage = Readonly<
+  Record<string, Readonly<Record<string, string>> | undefined>
+>;
+
 /**
- * The family and the style of a font as it names them in English, its typographic
- * names first; a font without a family has none.
+ * The family and the style of a font, its typographic names first: as it names them in
+ * English for the first system that it names itself for, as a font may name itself for
+ * another with no more than its licence; else in whatever language it does, as some of
+ * Chinese and Japanese only do. A font without a family has none.
  */
-export function namesOf(font: {
-  getEnglishName(name: string): string | undefined;
-}): { family: string; style: string } | null {
-  const family =
-    font.getEnglishName("typographicFamily") ??
-    font.getEnglishName("fontFamily");
-  const style =
-    font.getEnglishName("typographicSubfamily") ??
-    font.getEnglishName("fontSubfamily") ??
-    "Regular";
-  return family?.trim() ? { family: family.trim(), style } : null;
+export function namesOf(
+  names: Readonly<Record<string, NamesByLanguage | undefined>>,
+): FontNames | null {
+  const systems = [names.unicode, names.macintosh, names.windows];
+  const inEnglish = (name?: Readonly<Record<string, string>>) => name?.en;
+  const inAny = (name?: Readonly<Record<string, string>>) =>
+    inEnglish(name) ?? Object.values(name ?? {})[0];
+  for (const said of [inEnglish, inAny]) {
+    for (const system of systems) {
+      const family = (
+        said(system?.typographicFamily) ?? said(system?.fontFamily)
+      )?.trim();
+      if (family) {
+        const style =
+          said(system?.typographicSubfamily) ??
+          said(system?.fontSubfamily) ??
+          "Regular";
+        return { family, style };
+      }
+    }
+  }
+  return null;
 }
 
 /** The font files below a folder, a few levels deep, as the folders of Linux nest them. */
@@ -111,21 +145,26 @@ async function filesIn(folder: string, depth = 3): Promise<string[]> {
  * The name of a style of a family as Promptline lists it: the family alone for its
  * regular style, else with its style, such as "Arial Bold Italic".
  */
-export function faceName(names: { family: string; style: string }): string {
+export function faceName(names: FontNames): string {
   return names.style === "Regular"
     ? names.family
     : `${names.family} ${names.style}`;
 }
 
+/** The names of a font of a file, and its place in it, where the file is a collection. */
+export interface FileFont extends FontNames {
+  readonly face?: number;
+}
+
 /**
  * What is known of a font file since it was last read: its size and its time of
- * change, which say whether it changed since, and its names; none for a file that is
- * no font that Promptline reads, or one larger than MAX_FONT.
+ * change, which say whether it changed since, and its fonts; none for a file that is
+ * no font that Promptline reads, or a larger one than it takes.
  */
 export interface KnownFont {
   readonly size: number;
   readonly mtime: number;
-  readonly names: { readonly family: string; readonly style: string } | null;
+  readonly fonts: readonly FileFont[];
 }
 
 /** The fonts of the folders, and what is known of each of their files now. */
@@ -136,6 +175,28 @@ export interface ScannedFonts {
 
 /** The pause after each file read, so that the app answers while it reads them all. */
 const nextTurn = () => new Promise<void>((done) => setImmediate(done));
+
+/** The fonts of a file: the one that it is, or each of a collection, one at a time. */
+async function fontsIn(
+  bytes: Uint8Array,
+  pause: () => Promise<void>,
+): Promise<FileFont[]> {
+  const count = facesOf(bytes);
+  if (count === 0) {
+    const names = bytes.length > MAX_SYSTEM_FONT ? null : fontNames(bytes);
+    return names ? [names] : [];
+  }
+  const fonts: FileFont[] = [];
+  for (let face = 0; face < count; face += 1) {
+    const font = faceOf(bytes, face, MAX_SYSTEM_FONT);
+    const names = font && fontNames(font);
+    if (names) {
+      fonts.push({ ...names, face });
+    }
+    await pause();
+  }
+  return fonts;
+}
 
 /**
  * The styles of the fonts in the folders, each once by its name, such as "Arial" and
@@ -161,24 +222,24 @@ export async function scanFonts(
       }
       const { size, mtimeMs: mtime } = look;
       const before = known.get(file);
-      let names: KnownFont["names"];
+      let fonts: KnownFont["fonts"];
       if (before?.size === size && before.mtime === mtime) {
-        names = before.names;
-      } else if (size > MAX_FONT) {
-        names = null;
+        fonts = before.fonts;
+      } else if (size > MAX_FONT_FILE) {
+        fonts = [];
       } else {
         const bytes = await read(file);
         await pause();
         if (!bytes) {
           continue;
         }
-        names = fontNames(bytes);
+        fonts = await fontsIn(bytes, pause);
       }
-      now.set(file, { size, mtime, names });
-      if (names) {
-        const name = faceName(names);
+      now.set(file, { size, mtime, fonts });
+      for (const font of fonts) {
+        const name = faceName(font);
         if (!families.has(name)) {
-          families.set(name, { family: name, style: names.style, file });
+          families.set(name, { ...font, family: name, file });
         }
       }
     }
@@ -204,7 +265,17 @@ export async function systemFonts(
 }
 
 /** The version of the cache of the fonts, raised where what it keeps changes, so that an older one is read anew. */
-export const FONT_CACHE_VERSION = 1;
+export const FONT_CACHE_VERSION = 2;
+
+/** A font of a file as a cache keeps it, or null for anything else. */
+function fileFont(raw: unknown): FileFont | null {
+  const { family, style, face } = (raw ?? {}) as Record<string, unknown>;
+  return typeof family === "string" &&
+    typeof style === "string" &&
+    (face === undefined || Number.isInteger(face))
+    ? { family, style, ...(face === undefined ? {} : { face: face as number }) }
+    : null;
+}
 
 /**
  * What a cache of the fonts says of their files, by their paths: nothing where it is
@@ -217,22 +288,14 @@ export function knownFonts(cache: unknown): Map<string, KnownFont> {
     return known;
   }
   for (const [file, entry] of Object.entries(files ?? {})) {
-    const { size, mtime, family, style } = (entry ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const names =
-      typeof family === "string" && typeof style === "string"
-        ? { family, style }
-        : family === null
-          ? null
-          : undefined;
+    const { size, mtime, fonts } = (entry ?? {}) as Record<string, unknown>;
+    const read = Array.isArray(fonts) ? fonts.map(fileFont) : [null];
     if (
       typeof size === "number" &&
       typeof mtime === "number" &&
-      names !== undefined
+      read.every((font) => font !== null)
     ) {
-      known.set(file, { size, mtime, names });
+      known.set(file, { size, mtime, fonts: read });
     }
   }
   return known;
@@ -242,17 +305,7 @@ export function knownFonts(cache: unknown): Map<string, KnownFont> {
 export function fontCacheJson(known: ReadonlyMap<string, KnownFont>): string {
   return JSON.stringify({
     version: FONT_CACHE_VERSION,
-    files: Object.fromEntries(
-      [...known].map(([file, { size, mtime, names }]) => [
-        file,
-        {
-          size,
-          mtime,
-          family: names?.family ?? null,
-          style: names?.style ?? null,
-        },
-      ]),
-    ),
+    files: Object.fromEntries(known),
   });
 }
 
@@ -275,18 +328,23 @@ function readOrNull(file: string): Promise<Uint8Array | null> {
 
 /**
  * A font file that the user loads, as a data URL that the document keeps, with its
- * family; why not where it is too large or no font.
+ * family; why not, in the language of the window, where it can't be read, is too large
+ * or no font.
  */
 export function loadedFont(
-  bytes: Uint8Array,
+  bytes: Uint8Array | null,
   name: string,
+  text: Text = textOf("en"),
 ): { family: string; src: string } | string {
+  if (!bytes) {
+    return text("fonts.unread", { file: name });
+  }
   if (bytes.length > MAX_FONT) {
-    return `${name} is larger than ${MAX_FONT / 1024 / 1024} MB.`;
+    return text("fonts.tooLarge", { file: name, most: MAX_FONT / 1024 / 1024 });
   }
   const names = fontNames(bytes);
   if (!names) {
-    return `${name} is no font that Promptline reads: TrueType, OpenType or WOFF.`;
+    return text("fonts.noFont", { file: name });
   }
   const kind = /\.otf$/i.test(name)
     ? "font/otf"
@@ -344,7 +402,12 @@ export function fontLibrary(
       const font =
         (found && named(found, family)) ?? named(await look(), family);
       const bytes = font ? await readOrNull(font.file) : null;
-      return bytes ? new Uint8Array(bytes) : null;
+      if (!font || !bytes) {
+        return null;
+      }
+      return font.face === undefined
+        ? new Uint8Array(bytes)
+        : faceOf(new Uint8Array(bytes), font.face, MAX_SYSTEM_FONT);
     },
   };
 }

@@ -10,14 +10,24 @@
  * draws each plan with three.js (src/renderer/product/index.ts).
  */
 import type { Vector } from "../document/assembly.ts";
+import { c1ToolOf } from "../document/c1-tools.ts";
 import {
-  documentMaterial,
   lookedObject,
-  lookOf,
   type Look as MaterialLook,
   mixColour,
 } from "../document/look.ts";
-import type { Document, DrawObject, Id, Process } from "../document/model.ts";
+import { isO1 } from "../document/machines.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  type Layer,
+  type Process,
+  plateArtboard,
+  platesOf,
+} from "../document/model.ts";
+import { documentLook, UNCUT } from "../document/own-look.ts";
+import { plateObjects } from "../document/plate-objects.ts";
 import { radiusOf, unionOf } from "./aim.ts";
 import { layerOfObjects } from "./marks.ts";
 import type { SolidModel } from "./model.ts";
@@ -533,56 +543,131 @@ export interface ProductLook {
   readonly grain: string | null;
   /** The colour of an engraved picture at its darkest, burnt into the material. */
   readonly burn: string;
-  /** The walls of the parts, as the laser burns them where it cuts. */
+  /** The walls of the parts, as the laser burns them where it cuts; the material itself where none cuts it, as slate. */
   readonly edge: string;
   readonly finish: ProductFinish;
   /** The pictures on the faces that the laser engraves, which show burnt in, by their ids; the others are printed in their colours. */
   readonly burnt: readonly Id[];
 }
 
-/** The processes that burn a mark into the material, rather than print it in its colours. */
-const BURNING: readonly Process[] = [
-  "engrave-vector",
-  "engrave-raster",
-  "score",
-];
+/** The processes that engrave: a laser burns them into the material, an ink prints them in their colours. */
+const ENGRAVING: readonly Process[] = ["engrave-vector", "engrave-raster"];
 
-/** The finish of a material by its id. */
-function finishOf(material: MaterialLook): ProductFinish {
-  if (material.grain !== null) {
-    return "wood";
+/**
+ * What a machine makes of the marks of a design: those that a laser burns into the
+ * material, by their ids with their process, and the pictures to score, of which no
+ * machine makes anything. The others are printed in their colours: those of a process
+ * that prints, and what the O1 prints of an engraving, or the C1 where the tool of the
+ * layer is its ink, each by the machine of its plate.
+ */
+interface MadeMarks {
+  readonly burnt: ReadonlyMap<Id, Process>;
+  readonly unmade: ReadonlySet<Id>;
+}
+
+/** What a machine makes of the marks of a design, by the design. */
+const madeMarks = new WeakMap<Document, MadeMarks>();
+
+function marksOf(document: Document): MadeMarks {
+  const known = madeMarks.get(document);
+  if (known) {
+    return known;
   }
-  return material.material.startsWith("acrylic")
-    ? "gloss"
-    : material.material.includes("aluminium")
-      ? "metal"
-      : "matte";
+  const layers = layerOfObjects(document);
+  const burnt = new Map<Id, Process>();
+  const unmade = new Set<Id>();
+  for (let plate = 0; plate < platesOf(document); plate += 1) {
+    const { machine } = plateArtboard(document, plate);
+    for (const id of plateObjects(document, plate)) {
+      const object = document.objects[id] as DrawObject;
+      const layer = layers.get(id) as Layer;
+      const process = object.process ?? layer.process;
+      if (process === "score") {
+        if (object.kind === "image") {
+          unmade.add(id);
+        } else {
+          burnt.set(id, process);
+        }
+      } else if (
+        ENGRAVING.includes(process) &&
+        !isO1(machine) &&
+        !(machine === "c1" && c1ToolOf({ ...layer, process }) === "print")
+      ) {
+        burnt.set(id, process);
+      }
+    }
+  }
+  const made = { burnt, unmade };
+  madeMarks.set(document, made);
+  return made;
+}
+
+/** The materials that shine, and those that are metal, by their looks; those with a grain are wood, the others matte. */
+const FINISH_OF: Readonly<Record<string, ProductFinish>> = {
+  "acrylic-3": "gloss",
+  glass: "gloss",
+  "anodised-aluminium": "metal",
+  brass: "metal",
+  steel: "metal",
+};
+
+/** The finish of a material by its look. */
+function finishOf(material: MaterialLook): ProductFinish {
+  return material.grain !== null
+    ? "wood"
+    : (FINISH_OF[material.material] ?? "matte");
 }
 
 /**
  * The look of the piece made of the material of the design, as Promptline knows the
- * colour of each material (birch plywood where it knows none), as the view as lasered
- * of render_preview shows it.
+ * colour of each material, one of the user's own by its name (birch plywood where it
+ * knows none), as the view as lasered of render_preview shows it.
  */
 export function productLook(document: Document): ProductLook {
-  const material = lookOf(documentMaterial(document));
+  const material = documentLook(document);
   const layers = layerOfObjects(document);
-  const burnt = Object.values(document.objects).flatMap((object) => {
-    const layer = layers.get(object.id);
-    return object.kind === "image" &&
-      layer?.visible &&
-      BURNING.includes(object.process ?? layer.process)
-      ? [object.id]
-      : [];
-  });
+  const finish = finishOf(material);
   return {
     wood: material.sheet,
     grain: material.grain,
     burn: material.engrave,
-    edge: mixColour(material.cut, material.engrave, 0.45),
-    finish: finishOf(material),
-    burnt,
+    // The edge of an acrylic comes off the laser clear, that of the others dark with soot.
+    edge: UNCUT.has(material.material)
+      ? material.sheet
+      : finish === "gloss"
+        ? material.cut
+        : mixColour(material.cut, material.engrave, 0.45),
+    finish,
+    burnt: [...marksOf(document).burnt.keys()].filter(
+      (id) => document.objects[id]?.kind === "image" && layers.get(id)?.visible,
+    ),
   };
+}
+
+/** How bright each channel of a colour is to the eye, as shares of white. */
+const LUMA = [0.2126, 0.7152, 0.0722] as const;
+
+/**
+ * Burns a picture into the material, its pixels as RGBA in place: each in the colour of
+ * the burn, as opaque as it is dark, so that its light leaves the material, whether the
+ * laser darkens it, as wood, or lightens it, as slate, and what is clear stays clear.
+ */
+export function burnIn(
+  pixels: Uint8Array | Uint8ClampedArray,
+  burn: string,
+): void {
+  const colour = Number.parseInt(burn.slice(1), 16);
+  const [red, green, blue] = [colour >> 16, (colour >> 8) & 255, colour & 255];
+  for (let at = 0; at < pixels.length; at += 4) {
+    const light =
+      (pixels[at] as number) * LUMA[0] +
+      (pixels[at + 1] as number) * LUMA[1] +
+      (pixels[at + 2] as number) * LUMA[2];
+    pixels[at] = red;
+    pixels[at + 1] = green;
+    pixels[at + 2] = blue;
+    pixels[at + 3] = Math.round((pixels[at + 3] as number) * (1 - light / 255));
+  }
 }
 
 /**
@@ -595,30 +680,35 @@ const burntDocuments = new WeakMap<Document, Document>();
  * The design with what the laser burns into the material in the colours of the burn,
  * as the view as lasered shows it, so that the faces of the model show its engravings
  * and scores burnt in; what is printed keeps its colours, and the pictures stay as
- * they are, which the window burns in by the look.
+ * they are, which the window burns in by the look. A picture to score, of which no
+ * machine makes anything, is none of its marks.
  */
 export function productDocument(document: Document): Document {
   const known = burntDocuments.get(document);
   if (known) {
     return known;
   }
-  const material = lookOf(documentMaterial(document));
-  const layers = layerOfObjects(document);
-  let changed = false;
-  const objects: Record<Id, DrawObject> = {};
-  for (const [id, object] of Object.entries(document.objects)) {
-    const layer = layers.get(id);
-    const process = object.process ?? layer?.process ?? "none";
-    const looked =
-      object.kind !== "image" && BURNING.includes(process)
-        ? lookedObject(object, process, material)
-        : null;
-    objects[id] = looked ?? object;
-    changed ||= looked !== null;
+  const material = documentLook(document);
+  const { burnt, unmade } = marksOf(document);
+  const changed: Record<Id, DrawObject> = {};
+  for (const id of unmade) {
+    const object = document.objects[id] as DrawObject;
+    changed[id] = { ...object, process: "none" };
   }
-  const burnt = changed ? { ...document, objects } : document;
-  burntDocuments.set(document, burnt);
-  return burnt;
+  for (const [id, process] of burnt) {
+    const object = document.objects[id] as DrawObject;
+    const looked =
+      object.kind === "image" ? null : lookedObject(object, process, material);
+    if (looked) {
+      changed[id] = looked;
+    }
+  }
+  const made =
+    Object.keys(changed).length > 0
+      ? { ...document, objects: { ...document.objects, ...changed } }
+      : document;
+  burntDocuments.set(document, made);
+  return made;
 }
 
 /** How many mm the tile of the grain spans, and its pixels on each side. */

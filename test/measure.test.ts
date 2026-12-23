@@ -706,7 +706,7 @@ describe("the tools that measure", () => {
     assert.throws(() => call("measure", { ids: [] }), /Name the objects/);
     assert.throws(
       () => call("measure", { free: 2 }),
-      /takes 1 plate\(s\), so there is no plate 2/,
+      /There is no plate 2: the drawing takes 1/,
     );
   });
 

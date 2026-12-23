@@ -15,6 +15,7 @@ import {
 } from "../src/renderer/model3d/controls.ts";
 import {
   Gestures,
+  keyGesture,
   WHEEL_RATE,
   wheelGesture,
 } from "../src/renderer/model3d/gestures.ts";
@@ -471,6 +472,23 @@ describe("the camera of the 3D view", () => {
     assert.ok(fitOrbit([0, 0, 0], [100, 60, 40], 0).distance > 0);
     // A tiny or empty model still shows.
     assert.equal(fitOrbit([0, 0, 0], [0, 0, 0], 1).radius, 5);
+    // From each view it stands on that side of the middle, as far away.
+    const looks = (from: "front" | "side" | "back" | "top") => {
+      const orbit = fitOrbit([0, 0, 0], [100, 60, 40], 1.5, from);
+      near(orbit.distance, fit.distance);
+      return eyeOf(orbit).map(
+        (at, axis) =>
+          Math.round(
+            ((at - (orbit.target[axis] as number)) / orbit.distance) * 10,
+          ) /
+            10 +
+          0,
+      );
+    };
+    assert.deepEqual(looks("front"), [0, -1, 0]);
+    assert.deepEqual(looks("side"), [1, 0, 0]);
+    assert.deepEqual(looks("back"), [0, 1, 0]);
+    assert.deepEqual(looks("top"), [0, 0, 1]);
   });
 
   it("turns by a drag, never over the top", () => {
@@ -553,6 +571,48 @@ describe("what the hands do to the 3D view", () => {
   });
 });
 
+describe("the keys on the 3D view", () => {
+  const press = (
+    key: string,
+    held: Partial<Parameters<typeof keyGesture>[0]> = {},
+  ) =>
+    keyGesture({
+      key,
+      shiftKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      ...held,
+    });
+
+  it("turn the model by 15°, move it with Shift, and zoom", () => {
+    const right = press("ArrowRight");
+    assert.ok(right?.kind === "turn");
+    near(right.dx * TURN_RATE, (15 * Math.PI) / 180);
+    assert.equal(right.dy, 0);
+    const up = press("ArrowUp");
+    assert.ok(up?.kind === "turn" && up.dy < 0);
+    assert.deepEqual(press("ArrowDown", { shiftKey: true }), {
+      kind: "pan",
+      dx: 0,
+      dy: 40,
+    });
+    const [nearer, farther] = [press("+"), press("-")];
+    assert.ok(nearer?.kind === "zoom" && farther?.kind === "zoom");
+    assert.ok(nearer.factor < 1);
+    near(nearer.factor * farther.factor, 1);
+    assert.deepEqual(press("="), nearer);
+  });
+
+  it("leave every other key, and those with a modifier, to the window", () => {
+    assert.equal(press("a"), null);
+    assert.equal(press("Tab"), null);
+    for (const held of ["ctrlKey", "metaKey", "altKey"] as const) {
+      assert.equal(press("+", { [held]: true }), null);
+    }
+  });
+});
+
 describe("the controls round the 3D view", () => {
   const en = textOf("en");
   const de = textOf("de");
@@ -599,7 +659,7 @@ describe("the controls round the 3D view", () => {
     );
     const html = controlsHtml(model, en, "en", false);
     assert.doesNotMatch(html, /model3d-note/);
-    assert.match(html, /Drag turns/);
+    assert.match(html, /Drag or the arrow keys turn/);
     assert.match(
       html,
       /<span>Lid &lt;top&gt;<\/span><input type="range" data-joint="Lid &lt;top&gt;" min="0" max="120" step="1" value="0"><output>0°<\/output>/,
@@ -610,7 +670,7 @@ describe("the controls round the 3D view", () => {
     );
     assert.match(
       html,
-      /<button type="button" class="model3d-reset" data-reset>Reset view<\/button><\/div>$/,
+      /<div class="model3d-views" role="group" aria-label="View from"><button type="button" class="model3d-view" data-view="front">Front<\/button><button type="button" class="model3d-view" data-view="side">Side<\/button><button type="button" class="model3d-view" data-view="back">Back<\/button><button type="button" class="model3d-view" data-view="top">Top<\/button><button type="button" class="model3d-reset" data-reset>Reset view<\/button><\/div><\/div>$/,
     );
   });
 

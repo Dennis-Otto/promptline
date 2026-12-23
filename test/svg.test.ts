@@ -48,6 +48,30 @@ describe("the SVG for xTool Studio", () => {
     );
   });
 
+  it("keeps corners round that are rounder than half of a side, as the canvas draws them", () => {
+    const { svg } = documentSvg(
+      applyAll(createDocument(), [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "slot",
+            kind: "rect",
+            name: "Slot",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: DEFAULT_STYLE,
+            process: null,
+            width: 40,
+            height: 10,
+            cornerRadius: 12,
+          },
+        },
+      ]).document,
+    );
+    assert.match(svg, /width="40" height="10" rx="5" ry="5"/);
+  });
+
   it("leaves hidden layers out, and names an own process, a turn and odd names safely", () => {
     let document: Document = createDocument({ width: 100.5, height: 50 });
     document = applyAll(document, [

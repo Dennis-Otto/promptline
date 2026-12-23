@@ -80,11 +80,13 @@ export function materialListHtml(
   locale: Locale,
 ): string {
   const text = textOf(locale);
+  // One stop for the Tab key, from which the arrow keys go on.
+  const stop = chosen ?? view.materials[0]?.id;
   return view.materials
     .map((material) => {
       const name = escapeHtml(material.name[locale]);
       return (
-        `<button type="button" role="option" class="material-item" data-material="${escapeHtml(material.id)}" aria-selected="${material.id === chosen}" title="${name}">` +
+        `<button type="button" role="option" class="material-item" data-material="${escapeHtml(material.id)}" aria-selected="${material.id === chosen}" title="${name}" tabindex="${material.id === stop ? 0 : -1}">` +
         `<span class="material-item-name">${name}</span>` +
         `<span class="material-item-thickness">${escapeHtml(formatValue(material.thickness, locale))} mm</span>` +
         // A mark for the materials of the user's and those changed, as the details say.
@@ -95,6 +97,25 @@ export function materialListHtml(
       );
     })
     .join("");
+}
+
+/**
+ * The place in the list of materials that a key goes to from the one at `at` of `count`:
+ * the arrows to the one below or above, Home and End to the first and the last; null for
+ * another key, or where there is none.
+ */
+export function materialStep(
+  key: string,
+  at: number,
+  count: number,
+): number | null {
+  const to = {
+    ArrowDown: at + 1,
+    ArrowUp: at - 1,
+    Home: 0,
+    End: count - 1,
+  }[key];
+  return to === undefined || at < 0 || to < 0 || to >= count ? null : to;
 }
 
 /** A number as the fields show it, with the decimal mark of the language. */
@@ -249,7 +270,7 @@ function priceHtml(price: MaterialPrice | undefined, locale: Locale): string {
   return (
     `<label class="material-field" title="${say("materials.priceHint")}"><span>${say("materials.price")}</span><span class="material-number">` +
     field("price-amount", value(price?.amount), say("materials.price")) +
-    `<select class="material-input" name="price-per" aria-label="${say("materials.price")}">` +
+    `<select class="material-input" name="price-per" aria-label="${say("materials.priceFor")}">` +
     ["", ...PRICE_UNITS]
       .map(
         (unit) =>
@@ -258,9 +279,9 @@ function priceHtml(price: MaterialPrice | undefined, locale: Locale): string {
       .join("") +
     "</select></span></label>" +
     `<label class="material-field" title="${say("materials.priceHint")}"><span>${say("materials.priceSheet")}</span><span class="material-number">` +
-    field("price-width", value(sheet?.width), say("materials.priceSheet")) +
+    field("price-width", value(sheet?.width), say("materials.priceWidth")) +
     '<span class="unit">×</span>' +
-    field("price-height", value(sheet?.height), say("materials.priceSheet")) +
+    field("price-height", value(sheet?.height), say("materials.priceHeight")) +
     '<span class="unit">mm</span></span></label>'
   );
 }
@@ -272,29 +293,52 @@ function numberOf(typed: string): number | null {
 }
 
 /**
+ * What a field says that showed a number `before`: that number itself while the field
+ * still shows it, as it shows no more than three decimals, so that a sheet of 1.5875 mm
+ * stays one when its name changes; else what was typed.
+ */
+function keptNumber(
+  typed: string,
+  before: number | undefined,
+  locale: Locale,
+): number | null {
+  return before !== undefined && typed === formatValue(before, locale)
+    ? before
+    : numberOf(typed);
+}
+
+/**
  * What the laser does by three fields: none where all are empty, else the power with
  * the speed and the passes, 100 mm/s and one pass where they are empty, as the fields
- * of a layer take them; "wrong" where they are wrong. What the sheet has no field for,
- * the lines per cm, the dots of a picture and the beam, stays as it was `before`.
+ * of a layer take them; the name of the field that is wrong where one is. What the sheet
+ * has no field for, the lines per cm, the dots of a picture and the beam, stays as it
+ * was `before`.
  */
 function typedLaser(
   read: (key: string) => string,
   prefix: string,
   before: Laser | undefined,
-): Laser | null | "wrong" {
+  locale: Locale,
+): Laser | null | { readonly wrong: string } {
   const [power, speed, passes] = (["power", "speed", "passes"] as const).map(
     (key) => read(`${prefix}:${key}`),
   ) as [string, string, string];
   if (power === "" && speed === "" && passes === "") {
     return null;
   }
-  const laser = laserOnly({
-    ...before,
-    power: numberOf(power) ?? Number.NaN,
-    speed: speed === "" ? 100 : (numberOf(speed) ?? Number.NaN),
-    passes: passes === "" ? 1 : (numberOf(passes) ?? Number.NaN),
-  });
-  return laserProblem(laser) ? "wrong" : laser;
+  const value = (key: "power" | "speed" | "passes", typed: string) =>
+    keptNumber(typed, before?.[key], locale) ?? Number.NaN;
+  const typed = {
+    power: value("power", power),
+    speed: speed === "" ? 100 : value("speed", speed),
+    passes: passes === "" ? 1 : value("passes", passes),
+  };
+  for (const key of ["power", "speed", "passes"] as const) {
+    if (laserProblem({ ...FIRST_LASER, [key]: typed[key] })) {
+      return { wrong: `${prefix}:${key}` };
+    }
+  }
+  return laserOnly({ ...before, ...typed });
 }
 
 /** The material as the fields of the sheet say it, or the text of why not and the field it is about. */
@@ -318,21 +362,27 @@ export function sheetMaterial(
   if (!name) {
     return { refused: "materials.refused.name", field: "name" };
   }
-  const thickness = numberOf(read("thickness"));
+  const thickness = keptNumber(read("thickness"), material.thickness, locale);
   if (thickness === null || thickness <= 0 || thickness > MAX_THICKNESS) {
     return { refused: "materials.refused.thickness", field: "thickness" };
   }
-  const kerf = read("kerf") === "" ? 0 : numberOf(read("kerf"));
+  const kerf =
+    read("kerf") === "" ? 0 : keptNumber(read("kerf"), material.kerf, locale);
   if (kerf === null || kerf < 0 || kerf > MAX_KERF) {
     return { refused: "materials.refused.kerf", field: "kerf" };
   }
   // A price that came after the fields were drawn, as by an agent, stays as it is.
   const price =
-    values["price-per"] === undefined ? material.price : typedPrice(read);
-  if (price === "amount" || price === "sheet") {
+    values["price-per"] === undefined
+      ? material.price
+      : typedPrice(read, material.price, locale);
+  if (typeof price === "string") {
     return {
-      refused: "materials.refused.price",
-      field: price === "amount" ? "price-amount" : "price-width",
+      refused:
+        price === "price-per"
+          ? "materials.refused.priceFor"
+          : "materials.refused.price",
+      field: price,
     };
   }
   const laser: Partial<Record<MaterialProcess, Laser>> = {};
@@ -342,9 +392,10 @@ export function sheetMaterial(
       read,
       `${process}:${STANDARD}`,
       material.laser[process],
+      locale,
     );
-    if (standard === "wrong") {
-      return { refused: "refused.laser", field: `${process}:${STANDARD}` };
+    if (standard && "wrong" in standard) {
+      return { refused: "refused.laser", field: standard.wrong };
     }
     if (standard) {
       laser[process] = standard;
@@ -367,9 +418,12 @@ export function sheetMaterial(
         };
       }
       names.add(own.toLowerCase());
-      const typed = typedLaser(read, prefix, preset.laser);
-      if (typed === null || typed === "wrong") {
-        return { refused: "refused.laser", field: `${prefix}:power` };
+      const typed = typedLaser(read, prefix, preset.laser, locale);
+      if (typed === null || "wrong" in typed) {
+        return {
+          refused: "refused.laser",
+          field: typed?.wrong ?? `${prefix}:power`,
+        };
       }
       kept.push({ ...preset, name: own, laser: typed });
     }
@@ -403,27 +457,31 @@ export function sheetMaterial(
 }
 
 /**
- * The price of a material as its fields say it: none where it is for nothing; else
- * the field that is wrong, the amount or the size of the sheet.
+ * The price of a material as its fields say it: none where it is for nothing; else the
+ * name of the field that is wrong, the amount, a side of the sheet, or what an amount is
+ * for where the material had no price `before` that this takes away.
  */
 function typedPrice(
   read: (key: string) => string,
-): MaterialPrice | undefined | "amount" | "sheet" {
+  before: MaterialPrice | undefined,
+  locale: Locale,
+): MaterialPrice | undefined | string {
   const per = read("price-per");
   if (per === "") {
-    return undefined;
+    return !before && read("price-amount") !== "" ? "price-per" : undefined;
   }
-  const amount = numberOf(read("price-amount"));
+  const sheet = before?.per === "sheet" ? before : undefined;
+  const amount = keptNumber(read("price-amount"), before?.amount, locale);
   if (!materialPriceFrom({ per: "m2", amount })) {
-    return "amount";
+    return "price-amount";
   }
+  const width = keptNumber(read("price-width"), sheet?.width, locale);
+  const height = keptNumber(read("price-height"), sheet?.height, locale);
   return (
-    materialPriceFrom({
-      per,
-      amount,
-      width: numberOf(read("price-width")),
-      height: numberOf(read("price-height")),
-    }) ?? "sheet"
+    materialPriceFrom({ per, amount, width, height }) ??
+    (materialPriceFrom({ per, amount, width, height: width })
+      ? "price-height"
+      : "price-width")
   );
 }
 

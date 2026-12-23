@@ -162,7 +162,7 @@ describe("following a side from the window", () => {
     for (const [field, value] of [
       ["at", 101],
       ["at", -1],
-      ["offset", 1000.01],
+      ["offset", 10_000.01],
       ["offset", null],
       ["at", Number.NaN],
     ] as const) {

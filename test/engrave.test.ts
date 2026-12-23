@@ -22,6 +22,7 @@ import {
   levelled,
   linesOf,
   MAX_RASTER_PIXELS,
+  RASTER_MODES,
   type RasterMode,
   rasterProblem,
   sharpened,
@@ -196,6 +197,67 @@ describe("raster engraving", () => {
     assert.match(
       String(rasterProblem({ mode: "grey", invert: "yes" })),
       /inverted/,
+    );
+  });
+
+  it("leaves what is clear in a picture, however its greys are adjusted and also inverted", () => {
+    // A cut-out: a light part of 4 × 4 in the middle of a clear picture of 12 × 12.
+    const cutOut = (grey: number) => {
+      const rgba = new Uint8Array(12 * 12 * 4);
+      for (let y = 4; y < 8; y += 1) {
+        for (let x = 4; x < 8; x += 1) {
+          rgba.set([grey, grey, grey, 255], (y * 12 + x) * 4);
+        }
+      }
+      return rgba;
+    };
+    const burnt = (rgba: Uint8Array, raster: Parameters<typeof engrave>[3]) => {
+      const out = engrave(rgba, 12, 12, raster);
+      let [part, around] = [0, 0];
+      for (let at = 0; at < 144; at += 1) {
+        const alpha = out[at * 4 + 3] as number;
+        if (rgba[at * 4 + 3] === 0) {
+          around += alpha;
+        } else {
+          part += alpha;
+        }
+      }
+      return { part: Math.round(part / 16), around };
+    };
+    for (const mode of RASTER_MODES) {
+      for (const more of [
+        { invert: true },
+        { brightness: -60 },
+        { contrast: -80 },
+        { invert: true, brightness: 60, sharpen: 3 },
+        engravingRaster("dark"),
+      ]) {
+        const { around } = burnt(cutOut(200), { ...more, mode });
+        assert.equal(around, 0, `${mode} ${JSON.stringify(more)}`);
+      }
+    }
+    // On a dark material, its light part is what the laser burns.
+    assert.deepEqual(burnt(cutOut(255), { mode: "grey", invert: true }), {
+      part: 255,
+      around: 0,
+    });
+    // An edge that is half clear burns half as deep, on either material.
+    const edge = new Uint8Array([255, 255, 255, 128]);
+    assert.equal(engrave(edge, 1, 1, { mode: "grey", invert: true })[3], 128);
+    const dark = new Uint8Array([0, 0, 0, 128]);
+    assert.equal(engrave(dark, 1, 1, { mode: "grey" })[3], 128);
+    // Its greys stretch by themselves, not by the clear pixels round them: of a part of
+    // 100 and 200, the lighter goes to white.
+    const two = cutOut(100);
+    for (let at = 0; at < 144; at += 1) {
+      if (two[at * 4] === 100 && at % 2 === 0) {
+        two.set([200, 200, 200], at * 4);
+      }
+    }
+    const levels = engrave(two, 12, 12, { mode: "grey", levels: true });
+    assert.deepEqual(
+      [...new Set(levels.filter((_, at) => at % 4 === 3))].sort(),
+      [0, 255],
     );
   });
 

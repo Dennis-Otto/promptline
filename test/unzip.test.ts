@@ -48,6 +48,33 @@ describe("the entries of a project file", () => {
     assert.deepEqual(Object.keys(unzipped(bytes)), ["é"]);
   });
 
+  it("say which of them aren't as they were packed, as after a copy that lost bytes", () => {
+    const zip = zipSync({ ...files });
+    const found = (bytes: Uint8Array) => {
+      const damaged = new Set<string>();
+      unzipped(bytes, damaged);
+      return [...damaged];
+    };
+    assert.deepEqual(found(zip), []);
+    // A byte of the stored picture, which is still read.
+    const at = Buffer.from(zip).indexOf("blobs/a") + "blobs/a".length + 100;
+    zip[at] = (zip[at] as number) ^ 0xff;
+    assert.deepEqual(found(zip), ["blobs/a"]);
+  });
+
+  it("unpack to no more than they may together, stored ones aside", () => {
+    const zip = zipSync({ ...files, more: new Uint8Array(4000) });
+    const packed =
+      files["manifest.json"].length +
+      files["document.json"].length +
+      files["Größe.txt"].length +
+      4000;
+    const read = (most: number) => unzipped(zip, undefined, most);
+    assert.equal(Object.keys(read(packed)).length, 6);
+    assert.throws(() => read(packed - 1), /larger than/);
+    assert.throws(() => read(files["manifest.json"].length), /larger than/);
+  });
+
   it("are left to fflate in a zip too large for its fields", () => {
     const zip = zipSync({ a: strToU8("one") });
     const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);

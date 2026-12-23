@@ -190,7 +190,7 @@ function fakeLaser(
     },
     alignCamera: async (thickness) => {
       calls.push(["align", thickness]);
-      return { found: 5, of: 5, alignment: [67, 33], bedZ: -11 };
+      return { found: 5, of: 5, off: 0.2, alignment: [67, 33], bedZ: -11 };
     },
     measureHeights: async (points) => {
       calls.push(["measureHeights", points]);
@@ -397,8 +397,11 @@ describe("the tools of the X1's bed", () => {
     assert.equal(space.history.document.bed?.kept, true);
     assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
     await call("capture_bed", { material: "plywood-6", measure: false });
-    // A material that isn't a preset names nothing either.
-    await call("capture_bed", { material: "unobtainium", measure: false });
+    // A material that the library lacks is refused with those that it has.
+    await assert.rejects(
+      call("capture_bed", { material: "unobtainium", measure: false }),
+      /The library has no material unobtainium\. Its materials: plywood-3 /,
+    );
     // The close camera's photo lies at the heights too.
     const near = (await call("capture_bed", {
       camera: "near",
@@ -422,7 +425,6 @@ describe("the tools of the X1's bed", () => {
     assert.deepEqual(calls, [
       ["capture", "far", 3, 49.5],
       ["capture", "far", 6, 49.5],
-      ["capture", "far", 3, 49.5],
       ["capture", "near", 4, 49.5],
       ["captureMeasured", 3, false, 49.5],
       ["capture", "far", 3, 49.5],
@@ -610,6 +612,20 @@ describe("the tools of the X1's bed", () => {
     assert.match(again.text, /as nothing says which material and bed/);
   });
 
+  it("lay their photos at the thickness of the drawing's material where a call names none", async () => {
+    const { laser, calls } = fakeLaser();
+    const { space, call } = workspace(laser);
+    await call("set_material", { material: "poplar-6" });
+    await call("capture_bed", { measure: false });
+    assert.deepEqual(calls.at(-1), ["capture", "far", 6]);
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+      async () => true;
+    const detail = (await call("capture_detail_photo")) as unknown as ToolImage;
+    assert.match(detail.text, /made straight for material of 6 mm\./);
+    await call("capture_bed", { measure: false, material: "acrylic-3" });
+    assert.deepEqual(calls.at(-1), ["capture", "far", 3]);
+  });
+
   it("take a detail photo of an area, of the largest piece, or of the whole bed, once the user lets the head move", async () => {
     const { laser, calls } = fakeLaser();
     const { space, call } = workspace(laser);
@@ -754,8 +770,12 @@ describe("the tools of the X1's bed", () => {
       /Give the thickness/,
     );
     await assert.rejects(
-      workspace(fakeLaser().laser).call("align_camera", { material: "steel" }),
+      workspace(fakeLaser().laser).call("align_camera"),
       /Give the thickness/,
+    );
+    await assert.rejects(
+      workspace(fakeLaser().laser).call("align_camera", { material: "steel" }),
+      /The library has no material steel/,
     );
   });
 
@@ -1113,6 +1133,10 @@ describe("the tools of the X1's bed", () => {
         [250, 80],
       ],
     ]);
+    assert.equal(
+      (set as { leftOut?: string }).leftOut,
+      "Rectangle 2: nothing of it is left within the margin of 3 mm.",
+    );
     assert.equal(set.photo, null);
     assert.equal(space.history.document.bed?.shown, true);
     await call("set_material_zone", {
@@ -1267,6 +1291,7 @@ describe("the tools of the X1's bed", () => {
     assert.deepEqual(await call("align_camera", { thickness: 1.5 }), {
       found: 5,
       of: 5,
+      off: 0.2,
       alignment: [67, 33],
       bedZ: -11,
     });
@@ -1653,7 +1678,7 @@ describe("the bed under any plate, from the chat", () => {
     assert.equal(space.history.document.bed?.plate, 1);
     await assert.rejects(
       call("set_bed_photo", { plate: 4 }),
-      /The drawing takes 3 plate\(s\), so there is no plate 4\./,
+      /There is no plate 4: the drawing takes 3/,
     );
   });
 

@@ -71,7 +71,7 @@ const REASONS: readonly (readonly [RegExp, MessageKey])[] = [
   [/fal\.ai made no model within/, "look.why.late"],
   [/model of fal\.ai didn't download \((?<why>.+?)\)/s, "look.why.falDownload"],
   [
-    /fal\.ai (?:answered with addresses|gave no model|gave a file)/,
+    /answer of fal\.ai can't be read|fal\.ai (?:answered with addresses|gave no model|gave a file)/,
     "look.why.falWrong",
   ],
 ];

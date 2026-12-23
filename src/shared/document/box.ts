@@ -342,11 +342,12 @@ export function boxEdit(
     readonly name?: string;
   },
 ): { label: string; operations: Operation[]; group: Id; panels: Id[] } {
-  const panels = boxPanels(size);
+  // First, as numbers of a typo make a million fingers.
   const refusal = boxRefusal(size);
   if (refusal) {
     throw new RangeError(refusal);
   }
+  const panels = boxPanels(size);
   let number = 1;
   while (
     Object.values(document.groups ?? {}).some(

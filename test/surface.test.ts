@@ -175,18 +175,44 @@ describe("the surface of the canvas", () => {
     assert.deepEqual(drawnOn, ["page"]);
   });
 
-  it("says why when WebGL fails half-way, or there is no software surface", () => {
+  it("draws in software on a layer where WebGL fails half-way, as where the system took it away a moment ago", () => {
     for (const webgl of ["no context", "no surface"] as const) {
-      assert.throws(
-        () =>
-          surfaces(fakeKit(webgl).kit, () => canvas("layer")).surface(
-            canvas(),
-            10,
-            10,
-          ),
-        /context of WebGL, but CanvasKit could make no surface/,
-      );
+      const { kit, drawnOn } = fakeKit(webgl);
+      const layer = canvas("layer");
+      let layers = 0;
+      const made = surfaces(kit, () => {
+        layers += 1;
+        return layer;
+      });
+      made.surface(canvas(), 640, 480);
+      assert.equal(made.renderer, "software");
+      assert.deepEqual([layer.width, layer.height], [640, 480]);
+      // The page hears of the loss after the drawing: it draws on on the same layer.
+      made.lost();
+      made.surface(canvas(), 320, 240);
+      assert.deepEqual([drawnOn, layers], [["layer", "layer"], 1]);
     }
+    // While the window changes its size, the context is gone at once.
+    const { kit, drawnOn, becomes } = fakeKit("works");
+    const made = surfaces(kit, () => canvas("layer"));
+    made.surface(canvas(), 800, 600);
+    becomes("no surface");
+    made.surface(canvas(), 1024, 768);
+    assert.equal(made.renderer, "software");
+    assert.deepEqual(drawnOn, ["layer"]);
+  });
+
+  it("gives a canvas without any room a pixel, as CanvasKit makes no surface of none", () => {
+    const { kit, counts } = fakeKit("works");
+    const page = canvas();
+    const made = surfaces(kit, () => canvas("layer"));
+    const none = made.surface(page, 0, 0);
+    assert.deepEqual([page.width, page.height], [1, 1]);
+    assert.equal(made.surface(page, 0, 0), none);
+    assert.equal(counts.surfaces, 1);
+  });
+
+  it("says why where there is no software surface", () => {
     assert.throws(
       () =>
         surfaces(fakeKit("none", false).kit, () => canvas("layer")).surface(

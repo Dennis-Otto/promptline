@@ -124,6 +124,8 @@ export type DepthLook =
   | { readonly kind: "model3d-failed"; readonly why: string }
   /** The tab stays, as a device brings a photo or a scan for its project. */
   | { readonly kind: "tab-kept" }
+  /** The window closes once a device has brought its head home. */
+  | { readonly kind: "closing" }
   /** No depth map came, and why; `why` in the words of the picture model where it said. */
   | {
       readonly kind: "failed";

@@ -16,12 +16,14 @@ import {
 } from "./formula.ts";
 import {
   GENERATOR_KEYS,
+  type Generator,
   type GeneratorKey,
   generatorPath,
-  generatorWith,
+  generatorWithAll,
 } from "./generator.ts";
 import type { Document, DrawObject, Id, Parameter } from "./model.ts";
-import type { ObjectPatch, Operation } from "./operations.ts";
+import { type ObjectPatch, type Operation, own, put } from "./operations.ts";
+import { resizedPatch } from "./transform.ts";
 
 /** The fields that take a formula. */
 export const FORMULA_KEYS = [
@@ -49,6 +51,47 @@ export function valuesOf(document: Document): Map<string, number> {
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
+/** Whether a field is a number of a parametric shape, which draws its outline. */
+const ofShape = (key: FormulaKey): key is GeneratorKey =>
+  (GENERATOR_KEYS as readonly string[]).includes(key);
+
+/** The parametric shape that an object is drawn from, where it is. */
+const shapeOf = (object: DrawObject): Generator | undefined =>
+  object.kind === "path" ? object.generator : undefined;
+
+/** Why an object has no field for a formula, or null for one that it has. */
+function fieldProblem(object: DrawObject, key: FormulaKey): string | null {
+  if (key === "cornerRadius" && object.kind !== "rect") {
+    return "A formula of the corner radius takes a rectangle.";
+  }
+  return (key === "width" || key === "height") &&
+    !["rect", "ellipse", "image"].includes(object.kind)
+    ? "A formula of the size takes a rectangle, an ellipse or a picture."
+    : null;
+}
+
+/**
+ * Why a field of an object that has it can't be a value, or null for one that it can be:
+ * the object would keep the number that it had, and be made in a size that no formula
+ * says.
+ */
+function valueProblem(
+  object: DrawObject,
+  key: FormulaKey,
+  value: number,
+): string | null {
+  const size = tidy(value);
+  if (key === "width" && size <= 0) {
+    return `${object.name} would be ${size} mm wide; a width is more than 0.`;
+  }
+  if (key === "height" && size <= 0) {
+    return `${object.name} would be ${size} mm high; a height is more than 0.`;
+  }
+  return key === "cornerRadius" && size < 0
+    ? `${object.name} would have corners of ${size} mm; a radius is 0 or more.`
+    : null;
+}
+
 /**
  * The change of an object that sets a field to a value, as the inspector sets it:
  * its box to a place, a size from its left and top edges; null where the object has
@@ -60,13 +103,8 @@ export function formulaPatch(
   value: number,
 ): ObjectPatch | null {
   const [a, b, c, d, e, f] = object.transform;
-  if ((GENERATOR_KEYS as readonly string[]).includes(key)) {
-    const generator = object.kind === "path" ? object.generator : undefined;
-    const next =
-      generator && generatorWith(generator, key as GeneratorKey, value);
-    return next && JSON.stringify(next) !== JSON.stringify(generator)
-      ? { generator: next, d: generatorPath(next) }
-      : null;
+  if (ofShape(key)) {
+    return shapePatch(object, [[key, value]]);
   }
   if (key === "x" || key === "y") {
     const box = boxOf(object);
@@ -96,40 +134,106 @@ export function formulaPatch(
       ? { cornerRadius: size }
       : null;
   }
-  if (size <= 0) {
-    return null;
+  return size <= 0
+    ? null
+    : resizedPatch(object, key as "width" | "height", size);
+}
+
+/**
+ * The change of an object that sets numbers of the shape it is drawn from, all of them at
+ * once; null where they make none, or the one that it is.
+ */
+function shapePatch(
+  object: DrawObject,
+  values: readonly (readonly [GeneratorKey, number])[],
+): ObjectPatch | null {
+  const generator = shapeOf(object);
+  const next = generator && generatorWithAll(generator, values);
+  return next && JSON.stringify(next) !== JSON.stringify(generator)
+    ? { generator: next, d: generatorPath(next) }
+    : null;
+}
+
+/** The fields beside the numbers of a shape in the order in which they are computed: the place last. */
+const COMPUTED_KEYS = FORMULA_KEYS.filter((key) => !ofShape(key)).sort(
+  (p, q) => Number(p === "x" || p === "y") - Number(q === "x" || q === "y"),
+);
+
+/** The values of the formulas of an object for the numbers of its shape, those that it has. */
+function shapeValues(
+  object: DrawObject,
+  formulas: Readonly<Record<string, string>>,
+  values: ReadonlyMap<string, number>,
+): (readonly [GeneratorKey, number])[] {
+  const generator = shapeOf(object) ?? {};
+  return GENERATOR_KEYS.flatMap((key) => {
+    const formula = formulas[key];
+    return formula !== undefined && key in generator
+      ? [[key, evaluate(formula, values)] as const]
+      : [];
+  });
+}
+
+/** The values of the parameters before a change of one; none where they go round in a loop, which the change may end. */
+function valuesBefore(document: Document): ReadonlyMap<string, number> {
+  try {
+    return valuesOf(document);
+  } catch {
+    return new Map();
   }
-  if (object.kind === "rect" || object.kind === "image") {
-    return size === object[key as "width" | "height"] ? null : { [key]: size };
-  }
-  if (object.kind === "ellipse") {
-    const radius = size / 2;
-    if (key === "width") {
-      return radius === object.radiusX
-        ? null
-        : {
-            radiusX: radius,
-            transform: [a, b, c, d, tidy(e - object.radiusX + radius), f],
-          };
+}
+
+/**
+ * Why new values of the parameters would give a field a value that it can't be, or the
+ * shape of an object numbers that make none; null where none does. A formula whose value
+ * they leave as it was holds no change up, as a file may bring one from before.
+ */
+function refusedBy(
+  document: Document,
+  before: ReadonlyMap<string, number>,
+  values: ReadonlyMap<string, number>,
+): string | null {
+  const changes = (formula: string) => {
+    try {
+      return evaluate(formula, values) !== evaluate(formula, before);
+    } catch {
+      // It had no value before, as in a file whose parameters go round in a loop.
+      return true;
     }
-    return radius === object.radiusY
-      ? null
-      : {
-          radiusY: radius,
-          transform: [a, b, c, d, e, tidy(f - object.radiusY + radius)],
-        };
+  };
+  for (const object of Object.values(document.objects)) {
+    const { formulas } = object;
+    if (!formulas) {
+      continue;
+    }
+    for (const key of COMPUTED_KEYS) {
+      const formula = formulas[key];
+      const problem =
+        formula === undefined || fieldProblem(object, key)
+          ? null
+          : valueProblem(object, key, evaluate(formula, values));
+      if (problem && changes(formula as string)) {
+        return problem;
+      }
+    }
+    const generator = shapeOf(object);
+    const numbers = shapeValues(object, formulas, values);
+    if (
+      generator &&
+      !generatorWithAll(generator, numbers) &&
+      numbers.some(([key]) => changes(formulas[key] as string))
+    ) {
+      const said = numbers.map(([key, value]) => `${key} ${tidy(value)}`);
+      return `${object.name} makes no shape of ${said.join(", ")}.`;
+    }
   }
   return null;
 }
 
-/** The fields in the order in which they are computed: the place last. */
-const COMPUTED_KEYS = [...FORMULA_KEYS].sort(
-  (p, q) => Number(p === "x" || p === "y") - Number(q === "x" || q === "y"),
-);
-
 /**
  * The operations that compute every field with a formula again, from the values of
- * the parameters, the place last so that it follows the size.
+ * the parameters: the numbers of a shape together, as one alone may make none, such as a
+ * wider screw before its wider nut, and the place last so that it follows the size.
  */
 export function recompute(
   document: Document,
@@ -143,15 +247,17 @@ export function recompute(
     }
     let current = object;
     let patch: Record<string, unknown> = {};
-    for (const key of COMPUTED_KEYS) {
-      const formula = formulas[key];
-      if (formula === undefined) {
-        continue;
-      }
-      const step = formulaPatch(current, key, evaluate(formula, values));
+    const take = (step: ObjectPatch | null) => {
       if (step) {
         patch = { ...patch, ...step };
         current = { ...current, ...step } as DrawObject;
+      }
+    };
+    take(shapePatch(object, shapeValues(object, formulas, values)));
+    for (const key of COMPUTED_KEYS) {
+      const formula = formulas[key];
+      if (formula !== undefined) {
+        take(formulaPatch(current, key, evaluate(formula, values)));
       }
     }
     if (Object.keys(patch).length > 0) {
@@ -168,7 +274,8 @@ export function recompute(
 /**
  * The step that sets a parameter to an expression, or takes it away with null, and
  * computes every field that depends on it; why not where the name or the expression
- * isn't one, a loop forms, or a formula would lose its parameter.
+ * isn't one, a loop forms, a formula would lose its parameter, or a field or a shape
+ * would get a value that it can't take, as the object would keep its old size unsaid.
  */
 export function parameterEdit(
   document: Document,
@@ -180,7 +287,7 @@ export function parameterEdit(
     return `A name of a parameter is letters, digits and underscores, a letter first: ${name}`;
   }
   const parameters = { ...document.parameters };
-  const before = parameters[name];
+  const before = own(parameters, name);
   const trimmed = expression?.trim().replace(/^=/, "");
   if (
     (expression === null && !before) ||
@@ -193,31 +300,33 @@ export function parameterEdit(
   if (expression === null) {
     delete parameters[name];
   } else {
-    parameters[name] = {
+    put(parameters, name, {
       name,
       expression: expression.trim().replace(/^=/, ""),
       ...((description ?? before?.description)
         ? { description: (description ?? before?.description) as string }
         : {}),
-    };
+    });
   }
-  let values: Map<string, number>;
   let refreshed: Operation[];
   try {
     if (expression !== null) {
       checkWritten(expression);
     }
     const next = { ...document, parameters };
-    values = valuesOf(next);
+    const values = valuesOf(next);
     refreshed = recompute(next, values);
+    const refused = refusedBy(next, valuesBefore(document), values);
+    if (refused) {
+      return refused;
+    }
   } catch (error) {
     return (error as FormulaError).message;
   }
-  void values;
   return {
     label: expression === null ? `Remove the parameter ${name}` : `Set ${name}`,
     operations: [
-      { type: "set-parameter", name, parameter: parameters[name] ?? null },
+      { type: "set-parameter", name, parameter: own(parameters, name) },
       ...refreshed,
     ],
   };
@@ -225,7 +334,8 @@ export function parameterEdit(
 
 /**
  * The step that gives the fields of objects a formula and its value at once, or
- * takes the formula away with null; why not where it can't be computed.
+ * takes the formula away with null; why not where it can't be computed, or an object
+ * has no such field or can't take the value, as it would keep the formula for nothing.
  */
 export function formulaEdit(
   document: Document,
@@ -242,20 +352,18 @@ export function formulaEdit(
       return (error as FormulaError).message;
     }
   }
-  // A number of a shape that would make none, it refuses.
-  if (
-    computed !== null &&
-    (GENERATOR_KEYS as readonly string[]).includes(key) &&
-    ids.some((id) => {
-      const object = document.objects[id];
-      return !(
-        object?.kind === "path" &&
-        object.generator &&
-        generatorWith(object.generator, key as GeneratorKey, computed)
-      );
-    })
-  ) {
-    return `The shape takes no ${key} of ${computed}.`;
+  for (const id of computed === null ? [] : ids) {
+    const object = document.objects[id] as DrawObject;
+    const value = computed as number;
+    const generator = shapeOf(object);
+    const refused = ofShape(key)
+      ? generator && generatorWithAll(generator, [[key, value]])
+        ? null
+        : `The shape takes no ${key} of ${value}.`
+      : (fieldProblem(object, key) ?? valueProblem(object, key, value));
+    if (refused) {
+      return refused;
+    }
   }
   const operations: Operation[] = ids.map((id) => {
     const object = document.objects[id] as DrawObject;

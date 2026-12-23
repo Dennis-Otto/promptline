@@ -56,6 +56,7 @@ import {
   phoneChatHtml,
   phoneRepliesHtml,
   photosHtml,
+  pickSizeText,
   pinchView,
   staleBuild,
   typedCode,
@@ -1257,6 +1258,83 @@ describe("the server of the phone", () => {
     }
   });
 
+  it("measures the objects that a paired phone points at as the window does", async () => {
+    const { running, pair, set } = await served();
+    try {
+      const rect = (id: string, x: number, group?: string) => ({
+        id,
+        kind: "rect" as const,
+        name: id,
+        transform: [1, 0, 0, 1, x, 5] as const,
+        style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+        process: null,
+        width: 30,
+        height: 20,
+        cornerRadius: 0,
+        ...(group ? { group } : {}),
+      });
+      const start = startDocument();
+      const objects = {
+        one: rect("one", 10),
+        two: rect("two", 50, "pair"),
+        three: rect("three", 70, "pair"),
+      };
+      set.document({
+        ...start,
+        objects,
+        groups: { pair: { id: "pair", name: "Pair" } },
+        layers: [
+          {
+            ...(start.layers[0] as (typeof start.layers)[number]),
+            objects: Object.keys(objects),
+          },
+        ],
+      } as Document);
+      const size = (ids: string[], cookie?: string) =>
+        call(
+          running.port,
+          "GET",
+          `/api/size?${ids.map((id) => `id=${encodeURIComponent(id)}`).join("&")}`,
+          { headers: cookie ? { cookie } : {} },
+        );
+      assert.equal((await size(["one"])).status, 401);
+      const cookie = await pair();
+      const read = async (ids: string[]) =>
+        JSON.parse((await size(ids, cookie)).body.toString());
+      assert.deepEqual(await read(["one"]), { width: 30, height: 20 });
+      // Two parts say how far apart they are, a group as one part, by its own id too.
+      assert.deepEqual(await read(["one", "two", "three"]), {
+        width: 90,
+        height: 20,
+        gap: 10,
+      });
+      assert.deepEqual(await read(["one", "pair"]), {
+        width: 90,
+        height: 20,
+        gap: 10,
+      });
+      assert.deepEqual(await read(["two", "three"]), {
+        width: 50,
+        height: 20,
+      });
+      set.document({
+        ...start,
+        objects: { one: rect("one", 10), two: rect("two", 30) },
+      } as Document);
+      assert.deepEqual(await read(["one", "two"]), {
+        width: 50,
+        height: 20,
+        gap: 0,
+      });
+      // One that is gone, or a name that every object of JavaScript has.
+      for (const id of ["gone", "constructor"]) {
+        assert.equal((await size([id], cookie)).status, 404);
+      }
+    } finally {
+      await running.close();
+    }
+  });
+
   it("ends the pages of a phone taken off the list, and all as it closes", async () => {
     const { running, pair, phones } = await served({}, ["every", "heartbeat"]);
     const one = await pair("iPhone Safari");
@@ -1475,7 +1553,7 @@ describe("the control of the phone", () => {
     photo: () => null,
     file: () => null,
     picture: () => null,
-    prompt: () => {},
+    prompt: () => true,
     stop: () => {},
     undo: () => {},
     redo: () => {},
@@ -1723,6 +1801,38 @@ describe("the page of the phone", () => {
     );
     // Without jobs, the chat shows none.
     assert.doesNotMatch(phoneChatHtml([], text), /picture-job/);
+  });
+
+  it("shows a message that takes a while to Promptline at its end, with its photos", () => {
+    const html = phoneChatHtml([], text, [{ prompt: "Later", chips: [] }], {
+      sending: [
+        { prompt: "A <star>", files: ["photo.jpg"] },
+        { prompt: "", files: ["a.jpg", "b.jpg"] },
+      ],
+    });
+    assert.ok(
+      html.endsWith(
+        '<li class="steer sending"><span class="steer-text">A &lt;star&gt;\nphoto.jpg</span><span class="steer-state">Sending …</span></li>' +
+          '<li class="steer sending"><span class="steer-text">a.jpg\nb.jpg</span><span class="steer-state">Sending …</span></li>',
+      ),
+      html,
+    );
+  });
+
+  it("says the size of what a tap points at as the window says it of a selection", () => {
+    const german = textOf("de");
+    assert.equal(
+      pickSizeText({ width: 30.004, height: 12.5 }, text),
+      "30 × 12.5 mm",
+    );
+    assert.equal(
+      pickSizeText({ width: 70, height: 30, gap: 10.256 }, german),
+      "70 × 30 mm · 10,26 mm Abstand",
+    );
+    assert.equal(
+      pickSizeText({ width: 70, height: 30, gap: 0 }, text),
+      "70 × 30 mm · overlapping",
+    );
   });
 
   it("counts the time of a job from nought where the clock of the phone is behind, in German too", () => {

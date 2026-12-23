@@ -48,6 +48,12 @@ const REFUSALS: readonly [RegExp, MessageKey][] = [
     /^The shape takes no (?<key>\S+) of (?<value>.+)\.$/,
     "formula.shapeRefuses",
   ],
+  [/^(?<name>.*) makes no shape of (?<numbers>.+)\.$/, "formula.noShape"],
+  [/^A formula of the size takes a /, "refused.formulaSize"],
+  [/^A formula of the corner radius takes a /, "refused.formulaCorners"],
+  [/^(?<name>.*) would be (?<value>\S+) mm wide; /, "formula.noWidth"],
+  [/^(?<name>.*) would be (?<value>\S+) mm high; /, "formula.noHeight"],
+  [/^(?<name>.*) would have corners of (?<value>\S+) mm; /, "formula.noRadius"],
 ];
 
 /** Why a formula is refused, in the language of the window; as it is where none of the texts fits. */

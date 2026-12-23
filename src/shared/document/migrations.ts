@@ -118,6 +118,7 @@ export function migrated(
   if (from > to) {
     throw new DocumentError(
       `The document has the format ${from}; this Promptline reads up to the format ${to}. A newer Promptline reads it.`,
+      { key: "file.newer" },
     );
   }
   let data = raw;

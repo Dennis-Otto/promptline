@@ -25,7 +25,7 @@ describe("the sheet that scales and keeps the slots", () => {
     assert.match(html, /<p class="hint">Slots stay as wide as the material/);
     assert.ok(
       html.endsWith(
-        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-slots="cancel">Cancel</button>' +
+        '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-slots="cancel">Cancel</button>' +
           '<button type="submit" class="default">Scale</button></div>',
       ),
     );

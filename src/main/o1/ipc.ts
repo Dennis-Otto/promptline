@@ -27,6 +27,7 @@ import {
   plateTop,
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
+import { artboardOperations } from "../../shared/document/plates.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { traceLook } from "../../shared/trace-look.ts";
@@ -119,16 +120,11 @@ export function boardScanOperations(
     artboard.width === BOARD_WIDTH &&
     artboard.height === BOARD_HEIGHTS[board]
       ? []
-      : [
-          {
-            type: "set-artboard" as const,
-            artboard: {
-              width: BOARD_WIDTH,
-              height: BOARD_HEIGHTS[board],
-              machine: board,
-            },
-          },
-        ]),
+      : artboardOperations(document, {
+          width: BOARD_WIDTH,
+          height: BOARD_HEIGHTS[board],
+          machine: board,
+        })),
     {
       type: "set-bed",
       bed: photographedBed(

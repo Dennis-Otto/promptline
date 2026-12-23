@@ -78,6 +78,20 @@ export function moduleOf(
   return layer.module ?? (kind ? modules[kind] : DEFAULT_MODULE);
 }
 
+/**
+ * What the laser does on an object of a layer: the values of the layer, but none where the
+ * object has a process of its own for other work, as a line that cuts on a layer that
+ * engraves: burnt with the power of a cut, an engraving chars, or catches fire.
+ */
+export function laserOn(
+  layer: { readonly process: Process; readonly laser?: Laser | undefined },
+  process: Process,
+): Laser | undefined {
+  return moduleKind(process) === moduleKind(layer.process)
+    ? layer.laser
+    : undefined;
+}
+
 /** Whether a value is a module of the X1. */
 export function isModule(value: unknown): value is LaserModule {
   return LASER_MODULES.includes(value as LaserModule);

@@ -14,6 +14,7 @@ import {
   stacked,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
+import { JOIN_TOLERANCE } from "./rings.ts";
 import { running } from "./running.ts";
 
 /** A step of the history, as the window and the chat commit it. */
@@ -29,9 +30,6 @@ import {
   parsePath,
   toPathData,
 } from "./path-data.ts";
-
-/** How near two ends lie, in mm, that they count as one point. */
-export const JOIN_TOLERANCE = 0.05;
 
 /** How many path data the open parts are kept of: more than a large drawing has. */
 const KEPT_PATHS = 20_000;

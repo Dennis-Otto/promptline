@@ -184,9 +184,12 @@ describe("the keys of other providers of pictures", () => {
     });
     assert.match(
       field,
-      /<input type="password" id="key-openai" name="key" autocomplete="off" spellcheck="false"><button type="submit">Save<\/button>/,
+      /<input type="password" id="key-openai" name="key" autocomplete="off" spellcheck="false" aria-describedby="key-openai-refusal"><button type="submit">Save<\/button>/,
     );
-    assert.match(field, /<p class="refusal" hidden><\/p><\/form>$/);
+    assert.match(
+      field,
+      /<p class="refusal" id="key-fal-refusal" hidden><\/p><\/form>$/,
+    );
     assert.match(
       field,
       /<label for="key-fal">fal\.ai API key, for 3D models online<\/label><span class="key-field"><input type="password" id="key-fal"/,
@@ -244,9 +247,9 @@ describe("the keys of other providers of pictures", () => {
     const rows = refused.split("</form>");
     assert.match(
       rows[1] ?? "",
-      /data-provider="google"><label for="key-google">Gemini-API-Schlüssel von Google, für Nano Banana<\/label>.*aria-invalid="true".*<p class="refusal">Der Anbieter nimmt diesen Schlüssel nicht an/,
+      /data-provider="google"><label for="key-google">Gemini-API-Schlüssel von Google, für Nano Banana<\/label>.*aria-invalid="true".*<p class="refusal" id="key-google-refusal" role="alert">Der Anbieter nimmt diesen Schlüssel nicht an/,
     );
-    assert.doesNotMatch(rows[0] ?? "", /aria-invalid|class="refusal">/);
+    assert.doesNotMatch(rows[0] ?? "", /aria-invalid|role="alert"/);
     assert.match(
       refused,
       /<button type="button" class="key-page" data-key-page="google" title="Einen Schlüssel für Gemini-API-Schlüssel von Google, für Nano Banana auf der Seite des Anbieters holen"><svg[\s\S]*?<span>Schlüssel holen<\/span><\/button>/,
@@ -289,7 +292,7 @@ describe("the keys of other providers of pictures", () => {
           refused: { provider: "openrouter", saved: "timeout" },
         }),
       ),
-      /<p class="refusal">The sign-in at OpenRouter took longer than 10 minutes: sign in again\.<\/p>$/,
+      /<p class="refusal" id="key-openrouter-refusal" role="alert">The sign-in at OpenRouter took longer than 10 minutes: sign in again\.<\/p>$/,
     );
     // Signed in, its credit where OpenRouter told it, and the page that adds credit.
     const signed = { ...out, openrouter: true };
@@ -323,12 +326,12 @@ describe("the keys of other providers of pictures", () => {
     });
     assert.match(
       none,
-      /<form class="setting budget-form" data-setting="pictureBudget"><label for="setting-pictureBudget">Budget of pictures a month<\/label><span class="with-unit"><input name="pictureBudget" id="setting-pictureBudget" inputmode="decimal" placeholder="–" autocomplete="off" value=""><span class="unit">\$<\/span><\/span>/,
+      /<form class="setting budget-form" data-setting="pictureBudget"><label for="setting-pictureBudget">Budget of pictures a month<\/label><span class="with-unit"><input name="pictureBudget" id="setting-pictureBudget" aria-describedby="setting-pictureBudget-hint setting-pictureBudget-refusal" inputmode="decimal" placeholder="–" autocomplete="off" value=""><span class="unit">\$<\/span><\/span>/,
     );
     assert.match(none, /by the prices of the providers on 2026-12-20\./);
     assert.match(
       none,
-      /<p class="spent">This month: \$0\.067<\/p><p class="refusal" hidden><\/p><\/form>$/,
+      /<p class="spent">This month: \$0\.067<\/p><p class="refusal" id="setting-pictureBudget-refusal" hidden><\/p><\/form>$/,
     );
     const german = providerKeysHtml(listed, "de", {
       spend: { spent: 3.5, budget: 12.5 },
@@ -341,7 +344,7 @@ describe("the keys of other providers of pictures", () => {
     );
     assert.match(
       german,
-      /<p class="refusal">Erlaubt ist ein Betrag von 0 bis 10000 Dollar oder nichts\.<\/p>/,
+      /<p class="refusal" id="setting-pictureBudget-refusal" role="alert">Erlaubt ist ein Betrag von 0 bis 10000 Dollar oder nichts\.<\/p>/,
     );
   });
 });

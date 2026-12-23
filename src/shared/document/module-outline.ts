@@ -82,7 +82,8 @@ export function gridOutline(
     do {
       const [dx, dy] = STEPS[heading] as readonly [number, number];
       [x, y] = [x + dx, y + dy];
-      // Of the edges that leave the corner, the one that turns least to the right.
+      // Of the edges that leave the corner, the one that turns farthest to the right, so
+      // that the way stays on its own module where another touches it there.
       const at = (y * width + x) * 2;
       const turn = [1, 0, 3].find(
         (each) =>

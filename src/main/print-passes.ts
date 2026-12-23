@@ -151,13 +151,19 @@ const turns: (() => void)[] = [];
 async function inTurn<T>(make: () => Promise<T>): Promise<T> {
   if (making >= PASS_PICTURES_AT_ONCE) {
     await new Promise<void>((go) => turns.push(go));
+  } else {
+    making += 1;
   }
-  making += 1;
   try {
     return await make();
   } finally {
-    making -= 1;
-    turns.shift()?.();
+    // Handed on to the one that waits longest, so that no other comes in between.
+    const next = turns.shift();
+    if (next) {
+      next();
+    } else {
+      making -= 1;
+    }
   }
 }
 

@@ -153,6 +153,19 @@ describe("the sheet of a hinge or a lock", () => {
     });
     assert.ok(lock.includes('<input name="code" value="042"'));
     assert.ok(lock.includes('<input name="clearance" value="0.3"'));
+    // A kit that only gets another number keeps the others to a thousandth of a mm.
+    const inch = mechanismSheetHtml("de", "pin-hinge", {
+      thickness: 3,
+      mechanism: { kind: "pin-hinge", thickness: 3.175, kerf: 0.125 } as never,
+    });
+    assert.ok(inch.includes('<input name="thickness" value="3,175"'));
+    assert.ok(inch.includes('<input name="kerf" value="0,125"'));
+    const start = mechanismSheetHtml("en", "latch", {
+      thickness: 3.175,
+      kerf: 0.125,
+    });
+    assert.ok(start.includes('<input name="thickness" value="3.175"'));
+    assert.ok(start.includes('<input name="kerf" value="0.125"'));
     // Another kind chosen in the sheet starts with the numbers of that kind.
     const latch = mechanismSheetHtml("en", "latch", {
       thickness: 3,

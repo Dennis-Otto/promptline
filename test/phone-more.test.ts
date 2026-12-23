@@ -495,7 +495,7 @@ describe("the objects that a tap on the canvas points at", () => {
   it("goes with a message of the phone", async () => {
     const pointed: string[][] = [];
     const { running, pair } = await served({
-      prompt: (_prompt, _files, objects) => pointed.push([...objects]),
+      prompt: (_prompt, _files, objects) => pointed.push([...objects]) > 0,
     });
     try {
       const cookie = await pair();

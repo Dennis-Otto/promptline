@@ -4,6 +4,7 @@
  * that runs, and Codex, which reads its input once, stops there and goes on with it in
  * the same session. Nothing is lost of what the agent did before.
  */
+import { cutText } from "../../shared/cut-text.ts";
 
 /**
  * A part of a message beside its words, as Claude Code takes it on its input: a picture,
@@ -144,7 +145,7 @@ export function messageBlocks(
       continue;
     }
     const whole = new TextDecoder().decode(file.data);
-    const data = whole.slice(0, MAX_TEXT_CHARACTERS);
+    const data = cutText(whole, MAX_TEXT_CHARACTERS);
     if (fits(data)) {
       blocks.push({
         type: "document",

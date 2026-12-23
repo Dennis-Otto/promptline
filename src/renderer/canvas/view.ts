@@ -122,6 +122,18 @@ export function viewMatrix(view: View): Matrix {
   return [view.scale, 0, 0, view.scale, view.offsetX, view.offsetY];
 }
 
+/**
+ * How much a transform enlarges what it moves at most, in the direction in which it does
+ * so most: a shape drawn three times as wide and as high as it was has 3.
+ */
+export function mostEnlarged([a, b, c, d]: Matrix): number {
+  const squares = a * a + b * b + c * c + d * d;
+  const area = a * d - b * c;
+  return Math.sqrt(
+    (squares + Math.sqrt(Math.max(0, squares * squares - 4 * area * area))) / 2,
+  );
+}
+
 /** The product a × b of two matrices: b first, then a. */
 export function multiply(a: Matrix, b: Matrix): Matrix {
   return [

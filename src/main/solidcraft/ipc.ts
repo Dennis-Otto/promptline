@@ -6,11 +6,11 @@
  * the page to show.
  */
 import type { IpcMain } from "electron";
-import type { Document } from "../../shared/document/model.ts";
+import { type Document, DocumentError } from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
 import { problemText } from "../../shared/solid/check.ts";
 import { buildSummary, type SolidcraftHost } from "./build.ts";
-import { SolidcraftError, type SolidcraftProblem } from "./link.ts";
+import { SolidcraftError, type SolidcraftProblem, START_TIME } from "./link.ts";
 
 /** What a build answers the page. */
 export type SolidcraftBuilt =
@@ -42,6 +42,23 @@ export interface ShownProject {
   readonly document: Document;
   readonly name: string;
   readonly file: string | null;
+}
+
+/** Why a build made nothing, in the language of the window as far as Promptline knows why itself. */
+function whyNot(error: unknown, text: Text): string {
+  // The refusals of a build (planOf) name nothing that their text would take.
+  if (error instanceof DocumentError && error.refusal) {
+    return text(error.refusal.key);
+  }
+  if (error instanceof SolidcraftError) {
+    if (error.problem === "closed") {
+      return text("solidcraft.closed");
+    }
+    if (error.problem === "start") {
+      return text("solidcraft.notStarted", { seconds: START_TIME / 1000 });
+    }
+  }
+  return (error as Error).message;
 }
 
 /** Answers the page's build in SolidCraft. */
@@ -81,16 +98,10 @@ export function solidcraftHandlers(
         problems: built.problems.map((problem) => problemText(problem, text())),
       };
     } catch (error) {
-      const problem =
-        error instanceof SolidcraftError ? error.problem : "design";
       return {
         ok: false,
-        problem,
-        // That the user closed SolidCraft meanwhile, in the language of the window.
-        detail:
-          problem === "closed"
-            ? text()("solidcraft.closed")
-            : (error as Error).message,
+        problem: error instanceof SolidcraftError ? error.problem : "design",
+        detail: whyNot(error, text()),
       };
     }
   });

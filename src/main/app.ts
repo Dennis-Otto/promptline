@@ -65,6 +65,7 @@ import {
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { needsWindow } from "../shared/document/image.ts";
+import { machineOf } from "../shared/document/machines.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -97,6 +98,7 @@ import {
   resolveLocale,
   type Text,
   textOf,
+  timeText,
 } from "../shared/i18n.ts";
 import {
   type CreditLook,
@@ -164,6 +166,7 @@ import { solidModel } from "../shared/solid/model.ts";
 import { modelSender } from "../shared/solid/model-delta.ts";
 import { packedModel } from "../shared/solid/packed.ts";
 import { percentText, resetText } from "../shared/usage-text.ts";
+import { webLink } from "../shared/web-address.ts";
 import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
 import { pageView } from "./agent-view.ts";
 import {
@@ -231,6 +234,7 @@ import {
   THUMB_PIXELS,
 } from "./chat-pictures.ts";
 import {
+  clipboardFiles,
   clipboardPdf,
   copyText,
   readClipboard,
@@ -258,6 +262,7 @@ import {
   Tabs,
   unpackTabs,
 } from "./document-tabs.ts";
+import { IMPORTED_FILE, OPENED_FILE, takesDropped } from "./dropped.ts";
 import { falModel, falQueue } from "./fal.ts";
 import { flatIpc } from "./flat-ipc.ts";
 import { learnFont, mainLayout } from "./font.ts";
@@ -441,6 +446,7 @@ import {
   type Updater,
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
+import { versionsIn } from "./versions.ts";
 import { webBrowser } from "./web/browser.ts";
 import { WebTrail } from "./web/guard.ts";
 import { pageWebp, readableFiles } from "./webp.ts";
@@ -455,7 +461,7 @@ import { inlineWork, type Work } from "./work/jobs.ts";
 import { filesPutAside } from "./write-whole.ts";
 import { writtenFiles } from "./written-files.ts";
 import { laserHandlers } from "./x1/ipc.ts";
-import type { Laser } from "./x1/laser.ts";
+import type { HeadMove, Laser } from "./x1/laser.ts";
 import { type LiveHost, liveHandlers } from "./x1/live-ipc.ts";
 import { launchDetached, openInXtool } from "./xtool.ts";
 
@@ -495,6 +501,12 @@ const OTHER_WAIT = 5000;
 
 /** How long the window waits for the agent to end that it stopped as it closes, in ms. */
 const STOP_WAIT = 5000;
+
+/**
+ * How long the app waits at most, before it closes, for a device that moves its head to
+ * finish and bring it home, in ms: a measurement at several points takes some minutes.
+ */
+const DEVICE_WAIT = 5 * 60_000;
 
 export interface AppPaths {
   /** The folder of the pages, dist/renderer. */
@@ -553,6 +565,10 @@ export interface AppPaths {
    * it, the main process nests itself, a slice at a time.
    */
   nestWorker?: string;
+  /**
+   * The folder of the earlier versions of the projects; without it, the app keeps none.
+   */
+  versions?: string;
   /**
    * The folder of the models that the app downloads, such as that of depth maps;
    * without it, the app makes depth maps with the picture model alone.
@@ -625,6 +641,10 @@ export interface RecentMenu {
   readonly files: readonly string[];
   open(file: string): void;
   clear(): void;
+  /** The earlier versions of the project worked on, the newest first; none where the app keeps none. */
+  readonly versions?:
+    | readonly { readonly label: string; open(): void }[]
+    | undefined;
 }
 
 /** A command of the menus: of the project, or of its tabs. */
@@ -689,6 +709,20 @@ export function fileMenu(
       accelerator: "CmdOrCtrl+Shift+S",
       click: () => run("save-as"),
     },
+    ...(recent?.versions
+      ? [
+          {
+            label: text("file.earlier"),
+            submenu:
+              recent.versions.length === 0
+                ? [{ label: text("file.noEarlier"), enabled: false }]
+                : recent.versions.map(({ label, open }) => ({
+                    label,
+                    click: open,
+                  })),
+          },
+        ]
+      : []),
     { type: "separator" },
     {
       label: text("file.import"),
@@ -1363,6 +1397,17 @@ export function startApp(
     }
     const text: Text = (key, values) => textOf(locale)(key, values);
     windowText = text;
+    /**
+     * Writes a small file of the app's data. Where the disk takes none, as a full one,
+     * the report of problems says so, and what the user did goes on without it.
+     */
+    const kept = (write: () => void) => {
+      try {
+        write();
+      } catch (error) {
+        problems.record("app", error);
+      }
+    };
     ipcMain.handle("settings", () => settings);
     ipcMain.handle("set-settings", (_event, changes: unknown) =>
       changeSettings(changes),
@@ -1385,8 +1430,9 @@ export function startApp(
         setMenuBar();
         changed(history.document);
       }
-      if (paths.settings) {
-        writeSettings(paths.settings, settings);
+      const file = paths.settings;
+      if (file) {
+        kept(() => writeSettings(file, settings));
       }
       for (const window of appWindows()) {
         window.webContents.send("settings-changed", settings);
@@ -1462,6 +1508,8 @@ export function startApp(
         }
       }
     };
+    /** The file of the project whose earlier versions the menu bar of macOS has; undefined once there are more. */
+    let barOf: string | null | undefined = null;
     const changed = (document: Document) => {
       // A step of the drawing ends the nesting of the drawing before it.
       if (nesting.drawing && nesting.drawing !== document) {
@@ -1491,6 +1539,11 @@ export function startApp(
       // message before it would hold it back behind the answer to the page's step.
       showTurns();
       phones?.update();
+      // The menu bar of macOS has the earlier versions of the project shown, which a save adds to.
+      if (platform === "darwin" && project && project.file !== barOf) {
+        barOf = project.file;
+        setMenuBar();
+      }
       // A project opened or saved goes to the top of Open Recent.
       if (project?.file && project.file !== recent[0]) {
         remember(withRecent(recent, project.file, platform));
@@ -1552,6 +1605,14 @@ export function startApp(
       ),
     );
     ipcMain.handle("open-issue", () => electron.shell.openExternal(ISSUES));
+    // A link of an answer in the browser of the system, of the public web alone.
+    ipcMain.handle("open-link", async (_event, address: unknown) => {
+      const link = webLink(address);
+      if (link) {
+        await electron.shell.openExternal(link.address);
+      }
+      return link !== null;
+    });
     // The plates of an order, each a document that the page laid out: each is built
     // again as a file is, saved as a project of xTool Studio in a folder that the user
     // chooses, and the folder shown. How many files, or null.
@@ -1781,8 +1842,12 @@ export function startApp(
     const ownDrawing = new OwnDrawing(history, () => showDepth(null));
     // The drawing that each job of pictures was started for.
     const jobDrawings = new Map<string, object>();
+    // The drawing of a job that starts a while after it was asked for, as it starts.
+    let startsFor: object | null = null;
     const drawingOf = (job: string | undefined) =>
-      (job === undefined ? undefined : jobDrawings.get(job)) ?? history.drawing;
+      (job === undefined ? undefined : jobDrawings.get(job)) ??
+      startsFor ??
+      history.drawing;
     // A word of the app between the messages, which the chat keeps, on the phone too.
     const noteInChat = (said: string, drawing = history.drawing) => {
       const note = { type: "note" as const, text: said };
@@ -1910,6 +1975,7 @@ export function startApp(
     // One region of a picture of the chat remade, in the window or on the phone: a job
     // of the picture model, whose new pictures keep the rest exactly.
     const changeRegion = async (raw: unknown) => {
+      const { drawing } = history;
       const ask = regionAskOf(raw);
       return ask
         ? startRegionEdit(
@@ -1917,8 +1983,16 @@ export function startApp(
               read: attached.read,
               generate,
               work,
-              start: (count, make, hooks) =>
-                pictureJobs.start(count, make, hooks),
+              // For the chat that asked, though its mask is read first and the user may
+              // be in another tab by then.
+              start: (count, make, hooks) => {
+                startsFor = drawing;
+                try {
+                  return pictureJobs.start(count, make, hooks);
+                } finally {
+                  startsFor = null;
+                }
+              },
             },
             ask,
           )
@@ -1939,7 +2013,7 @@ export function startApp(
       options: PictureOptions = {},
     ): Promise<Made> => {
       // The chat that asked hears what they cost, wherever the user is by then.
-      const { drawing } = history;
+      const drawing = drawingOf(options.run?.id);
       const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
       const request = pictureRequest(prompt, count, from, framed, options);
       const model = settings.pictureModel;
@@ -2143,6 +2217,8 @@ export function startApp(
       history,
       geometry: askGeometry,
       upscaleModel,
+      lines: ({ artboard }) =>
+        machineOf(artboard, settings.machines)?.linesPerMm,
       showDepth,
       changed,
     });
@@ -2550,20 +2626,32 @@ export function startApp(
             text,
           ),
       );
+    /**
+     * Whether a step of the drawing opens now: where its material goes through a step
+     * before it that isn't done, the user is asked first, as the X1 cuts out what the O1
+     * printed only once it is printed. Never where another drawing shows by the answer,
+     * whose steps have the same keys.
+     */
+    const opensNow = async (key: string): Promise<boolean> => {
+      const { drawing } = history;
+      const question = waitQuestion(history.document, key, text);
+      return (
+        (question === null || (await dialogs.stepFirst(question))) &&
+        drawing === history.drawing
+      );
+    };
     ipcMain.handle("workflow", (_event, raw: unknown) => {
       const ask = (raw ?? {}) as Record<string, unknown>;
-      if (ask.type === "open-step" && typeof ask.key === "string") {
-        // A step whose material goes through a step before it that isn't done asks
-        // first, as the X1 cuts out what the O1 printed only once it is printed.
-        const question = waitQuestion(history.document, ask.key, text);
+      const { key } = ask;
+      if (ask.type === "open-step" && typeof key === "string") {
         return (async () => {
-          if (question && !(await dialogs.stepFirst(question))) {
+          if (!(await opensNow(key))) {
             return null;
           }
-          const went = await openStep(stepHost(), ask.key as string);
+          const went = await openStep(stepHost(), key);
           // The alignment marks that the O1's step got, which the chat of the window says.
           if (went?.marks) {
-            chatNote(marksNoteText(went.marks, locale));
+            noteInChat(marksNoteText(went.marks, locale));
           }
           return went;
         })();
@@ -2745,6 +2833,7 @@ export function startApp(
               // A view of the model in the chat of each window and of the phone: kept
               // as a file, by its key, with a small preview, as a slideshow's pictures.
               view: async (document: Document, ask: ViewAsk, title: string) => {
+                const { drawing } = history;
                 const design = designFile(await savedFirst());
                 const shown = await solid.view(
                   document,
@@ -2768,15 +2857,14 @@ export function startApp(
                       }
                     : {}),
                 };
-                chatLog = logged(chatLog, {
-                  type: "views",
-                  title,
-                  pictures: [picture],
-                });
                 const type =
                   shown.view.kind === "picture" ? "image/jpeg" : "image/gif";
-                for (const window of appWindows()) {
-                  window.webContents.send("chat-event", {
+                // Into the chat of the drawing that it shows, wherever the user is by now.
+                intoChat(
+                  drawing,
+                  (chat) =>
+                    logged(chat, { type: "views", title, pictures: [picture] }),
+                  {
                     type: "views",
                     title,
                     pictures: [
@@ -2785,8 +2873,8 @@ export function startApp(
                         url: `data:${type};base64,${Buffer.from(shown.view.bytes).toString("base64")}`,
                       },
                     ],
-                  });
-                }
+                  },
+                );
                 return { ...shown, file, still };
               },
             },
@@ -2828,19 +2916,13 @@ export function startApp(
       // The 3D model in the chat of each window and of the phone, which the user turns.
       offerModel: (title) => {
         const event = { type: "model", title } as const;
-        chatLog = logged(chatLog, event);
-        for (const window of appWindows()) {
-          window.webContents.send("chat-event", event);
-        }
+        intoChat(history.drawing, (chat) => logged(chat, event), event);
       },
       // Where the user's task stands, in the chat of each window and of the phone, which
       // the agent that goes on after a limit of the plan reads.
       noteProgress: (progress) => {
         const event = { type: "progress", ...progress } as const;
-        chatLog = logged(chatLog, event);
-        for (const window of appWindows()) {
-          window.webContents.send("chat-event", event);
-        }
+        intoChat(history.drawing, (chat) => logged(chat, event), event);
         phones?.update();
       },
       offerGuide: guideInChat,
@@ -2853,7 +2935,7 @@ export function startApp(
       offerFile,
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
-      confirmMove: (move) => dialogs.measure(move),
+      confirmMove: (move) => mayMove(move),
       // A scan that the agent started shows its steps in each window, as the window's.
       scanProgress: (device, progress) => {
         for (const window of appWindows()) {
@@ -3282,6 +3364,7 @@ export function startApp(
           offerFile: (bytes, name) => offerFile(bytes, name, drawing),
         },
         asked,
+        locale,
       );
     });
     // A picture of the chat whole, for the sheet of its pictures, which has it small;
@@ -3313,8 +3396,10 @@ export function startApp(
     }
     // A quote as a PDF in the chat, on a card of its own as an export is.
     async function quoteInChat(html: string, name: string): Promise<string> {
+      const { drawing } = history;
       const bytes = await guidePdf(electron, html, folders.exports());
-      return offered(keptDownload(bytes, name, folders.exports()), name);
+      const made = keptDownload(bytes, name, folders.exports());
+      return offered(made, name, false, drawing);
     }
     // The quote of the open document for its sheet, the time of the newest guide of
     // the chat for its assembly where the user typed none, and its PDF where the user
@@ -3346,6 +3431,7 @@ export function startApp(
         made.html,
         made.name,
         folders.exports(),
+        text,
       );
       return saved && "file" in saved
         ? { name: path.basename(saved.file) }
@@ -3444,6 +3530,19 @@ export function startApp(
     });
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
+    // Whether the user let a device move its head, for the window or an agent: it brings
+    // the head home and its bed down at the end, which the end of the app would cut off.
+    let headMoves = false;
+    const mayMove = async (move: HeadMove): Promise<boolean> => {
+      const may = await dialogs.measure(move);
+      // The C1 pulls its mat through by itself. A no to one device leaves another moving.
+      headMoves = moving() || (may && move.kind !== "c1-scan");
+      return may;
+    };
+    /** Whether the head of a device moves for Promptline now. */
+    const moving = () =>
+      headMoves &&
+      [laser, printer].some((device) => device?.status().busy === true);
     claude = agents
       ? new ClaudeChat(
           (args, command) => agents.spawn(args, command, CLAUDE_ENVIRONMENT),
@@ -3466,10 +3565,10 @@ export function startApp(
       for (const { id } of pictureJobs.running()) {
         pictureJobs.cancel(id);
       }
-      if (chatting?.running || processes.any) {
+      if (chatting?.running || processes.any || moving()) {
         event.preventDefault();
-        void Promise.all([chatting?.end(), processes.end()]).then(() =>
-          app.quit(),
+        void Promise.all([chatting?.end(), processes.end(), headHome()]).then(
+          () => app.quit(),
         );
       }
     });
@@ -3477,11 +3576,22 @@ export function startApp(
     const stopTurn = () => {
       turn?.abort();
     };
-    /** Settles once no agent works in the chat, or after the time given. */
-    const atRest = async (most = Number.POSITIVE_INFINITY) => {
+    /** Settles once something is over, which it looks for every moment, or after the time given. */
+    const over = async (works: () => boolean, most: number) => {
       const since = Date.now();
-      while (turn !== null && Date.now() - since < most) {
+      while (works() && Date.now() - since < most) {
         await new Promise((resolve) => setTimeout(resolve, 50).unref());
+      }
+    };
+    /** Settles once no agent works in the chat, or after the time given. */
+    const atRest = (most = Number.POSITIVE_INFINITY) =>
+      over(() => turn !== null, most);
+    /** Settles once the device whose head moves brought it home; a detail photo ends early. */
+    const headHome = async () => {
+      if (moving()) {
+        laser?.cancelMosaic();
+        await over(moving, DEVICE_WAIT);
+        headMoves = false;
       }
     };
     ipcMain.handle("chat-stop", stopTurn);
@@ -3495,6 +3605,7 @@ export function startApp(
       configFile: (agents as AgentHost).configFile(mcpConfig(url, chatToken)),
       session: sessionOf(chatLog, "claude"),
       read,
+      folder: paths.chatFiles,
       web: settings.webAccess,
       model,
       effort: settings.chatEffort,
@@ -4224,6 +4335,38 @@ export function startApp(
           images = [];
           blocks = [];
         }
+        // Where a limit stopped it: when the task goes on, and whether the other agent may
+        // take it over, asked while the turn keeps its tab, as the chat says it last. Asked
+        // after it, the answer came seconds later into the chat of a tab chosen meanwhile.
+        const stopped = hit as { readonly resets: number | null } | null;
+        let goesOn: { resets: number | null; other?: ChatAgent } | null = null;
+        if (went && !stopped) {
+          limitedUntil.delete(agent);
+        }
+        if (stopped && !stopping.signal.aborted) {
+          const now = Date.now();
+          const resets = resumeTime(stopped.resets, knownLimits[agent], now);
+          limitedUntil.set(agent, resets ?? Number.POSITIVE_INFINITY);
+          const other: ChatAgent = agent === "claude" ? "codex" : "claude";
+          const takes =
+            (limitedUntil.get(other) ?? 0) <= now &&
+            hasQuota(knownLimits[other], now) &&
+            (await untilStopped(
+              pictureHost
+                .program()
+                .then((program) =>
+                  agentReadiness(
+                    other,
+                    (args, program) => agents.spawn(args, program),
+                    settings.claudeCommand,
+                    program,
+                    OTHER_WAIT,
+                  ),
+                ),
+              stopping.signal,
+            ).catch(() => null)) === "ready";
+          goesOn = { resets, ...(takes ? { other } : {}) };
+        }
         // What the agent didn't read, as the turn was stopped, goes back into the field
         // of the window, which learns it by the answer: what the agent read may reach
         // the window only after it.
@@ -4278,32 +4421,13 @@ export function startApp(
         }
         // The stop at the limit, last under the task: when it goes on, by itself where
         // the settings say so, and the other agent where it is set up and has quota.
-        const stopped = hit as { readonly resets: number | null } | null;
-        if (went && !stopped) {
-          limitedUntil.delete(agent);
-        }
-        if (stopped && !stopping.signal.aborted) {
-          const now = Date.now();
-          const resets = resumeTime(stopped.resets, knownLimits[agent], now);
-          limitedUntil.set(agent, resets ?? Number.POSITIVE_INFINITY);
-          const other: ChatAgent = agent === "claude" ? "codex" : "claude";
-          const takes =
-            (limitedUntil.get(other) ?? 0) <= now &&
-            hasQuota(knownLimits[other], now) &&
-            (await agentReadiness(
-              other,
-              (args, program) => agents.spawn(args, program),
-              settings.claudeCommand,
-              await pictureHost.program(),
-              OTHER_WAIT,
-            )) === "ready";
+        if (goesOn && !stopping.signal.aborted) {
           emit({
             type: "limit",
             agent,
-            resets,
-            resume: settings.limitResume && resets !== null,
+            resume: settings.limitResume && goesOn.resets !== null,
             steps: stepNames(made.map((step) => step.label)),
-            ...(takes ? { other } : {}),
+            ...goesOn,
           });
         }
         return unread;
@@ -4321,7 +4445,7 @@ export function startApp(
           laser,
           history,
           changed,
-          (move) => dialogs.measure(move),
+          mayMove,
           materials.list.bind(materials),
           () => opened.plate,
           showLook,
@@ -4355,7 +4479,7 @@ export function startApp(
         changed,
         text,
         () => opened.plate,
-        (move) => dialogs.measure(move),
+        mayMove,
         work,
       );
       // The cut around the print on the X1's photo under the drawing: the codec of the
@@ -4388,7 +4512,7 @@ export function startApp(
           picture: (src) => cutter?.picture(src) ?? null,
           laser,
           cutter,
-          confirm: (move) => dialogs.measure(move),
+          confirm: mayMove,
           look: showLook,
           offsets: () => settings.deviceOffsets,
         },
@@ -4406,7 +4530,7 @@ export function startApp(
         changed,
         () => opened.plate,
         text,
-        (move) => dialogs.measure(move),
+        mayMove,
         showLook,
         work,
       );
@@ -4760,12 +4884,16 @@ export function startApp(
         },
         // An assembly guide of the chat, which the phone shows step by step.
         guide: (file) => keptGuideOf(file),
-        prompt: (prompt, files, objects) =>
-          appWindow()?.webContents.send("phone-prompt", {
-            prompt,
-            files,
-            objects,
-          }),
+        prompt: (prompt, files, objects) => {
+          const contents = appWindow()?.webContents;
+          // Without a page that hears it, as where macOS runs the app on without a
+          // window, the message went nowhere, and the phone took it for sent.
+          if (!contents || contents.isLoading() || contents.isCrashed()) {
+            return false;
+          }
+          contents.send("phone-prompt", { prompt, files, objects });
+          return true;
+        },
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),
@@ -5073,6 +5201,17 @@ export function startApp(
     if (paths.written) {
       project.written = writtenFiles(paths.written);
     }
+    if (paths.versions) {
+      const versions = versionsIn(paths.versions, platform);
+      project.versions = {
+        ...versions,
+        saved: async (file, bytes) => {
+          await versions.saved(file, bytes);
+          barOf = undefined;
+        },
+      };
+    }
+    project.when = (time) => timeText(time, locale);
     const opened = project;
     // The file of the project, saved first where it has none, for a model of SolidCraft
     // that goes beside it; an error for the agent where the user cancels.
@@ -5097,18 +5236,23 @@ export function startApp(
       () => turn !== null || deviceWork.keepsTab(),
       // A project given while the agent works, as by a double click, opens after.
       () => noteInChat(text("tabs.opensLater")),
+      platform,
     );
     tabs = tabbed;
     atStake = () =>
-      tabbed.dirty || turn !== null || pictureJobs.running().length > 0;
+      tabbed.dirty ||
+      turn !== null ||
+      pictureJobs.running().length > 0 ||
+      moving();
     // One question at a time, which a second click on the button of the window waits for.
     let asking: Promise<boolean> | null = null;
-    const askToGo = async () => {
+    const askToGo = async (): Promise<boolean> => {
       const running = {
         agent: turn !== null,
         pictures: pictureJobs.running().length > 0,
+        device: moving(),
       };
-      if (running.agent || running.pictures) {
+      if (running.agent || running.pictures || running.device) {
         if (!(await dialogs.stopWork(running))) {
           return false;
         }
@@ -5116,9 +5260,19 @@ export function startApp(
         // of it goes into the project of another.
         stopTurn();
         await atRest(STOP_WAIT);
+        // A device brings its head home first, which the window says while it waits.
+        if (moving()) {
+          showDepth({ kind: "closing" });
+          await headHome();
+          showDepth(null);
+        }
       }
       if (!(await tabbed.mayLeave())) {
         return false;
+      }
+      // A message of a phone may have set the agent to work while the window asked.
+      if (turn !== null || moving()) {
+        return askToGo();
       }
       for (const { id } of pictureJobs.running()) {
         pictureJobs.cancel(id);
@@ -5133,24 +5287,16 @@ export function startApp(
     };
     // The drawing that the app starts with, empty, in the tab that shows first.
     photoSeen.tab = tabbed.active;
-    // A note in the chat of the window, as a step of the window explains itself there.
-    const chatNote = (said: string) => {
-      const note = { type: "note" as const, text: said };
-      chatLog = logged(chatLog, note);
-      for (const window of appWindows()) {
-        window.webContents.send("chat-event", note);
-      }
-    };
     // What opening in xTool Studio came to, in the chat of the window, as the agent's
     // answer says it for the agent: the alignment marks that the O1's file got for the
     // X1 or the C1, and why, and a new state in a new tab beside the tab of the state
     // before.
     const sayOpened = (went: XtoolOpened | null) => {
       if (went?.marks) {
-        chatNote(marksNoteText(went.marks, locale));
+        noteInChat(marksNoteText(went.marks, locale));
       }
       if (went?.earlier) {
-        chatNote(
+        noteInChat(
           text("xtool.newTab", {
             tab: went.tab,
             earlier: went.earlier,
@@ -5177,11 +5323,7 @@ export function startApp(
           next && pass !== undefined
             ? stepOfPrint(document, opened.plate, pass)
             : next;
-        if (next && !step) {
-          return false;
-        }
-        const question = step ? waitQuestion(document, step.key, text) : null;
-        if (question && !(await dialogs.stepFirst(question))) {
+        if ((next && !step) || (step && !(await opensNow(step.key)))) {
           return false;
         }
         const went = step
@@ -5226,6 +5368,9 @@ export function startApp(
         residual: found.residual,
       };
     });
+    /** Opens the project of a file: in a tab, and in the one that has it already where one does. */
+    const openFile = (file: string): Promise<boolean> =>
+      tabbed.open((place) => opened.open(file, place), file);
     const runCommand = async (command: AppCommand): Promise<boolean> => {
       if (TAB_COMMANDS.includes(command as TabCommand)) {
         return tabbed.run(command as TabCommand);
@@ -5235,10 +5380,10 @@ export function startApp(
       }
       if (command === "open") {
         const file = await dialogs.open();
-        return file ? tabbed.open(() => opened.open(file)) : false;
+        return file ? openFile(file) : false;
       }
       if (command === "sample") {
-        return tabbed.open(() => opened.openSample());
+        return tabbed.open((place) => opened.openSample(place));
       }
       if (command === "open-in-xtool") {
         // A plate that several devices make opens its next step, alone on its device.
@@ -5255,7 +5400,7 @@ export function startApp(
         // The folder of the files, shown where they went, as an order's.
         const files = await opened.saveXtool();
         for (const marks of opened.savedMarks) {
-          chatNote(marksNoteText(marks, locale));
+          noteInChat(marksNoteText(marks, locale));
         }
         if (files) {
           electron.shell.showItemInFolder(files[0] as string);
@@ -5269,8 +5414,9 @@ export function startApp(
     // leaves it when it can't be opened.
     const remember = (files: string[]) => {
       recent = files;
-      if (paths.recent) {
-        writeRecent(paths.recent, files);
+      const file = paths.recent;
+      if (file) {
+        kept(() => writeRecent(file, files));
       }
       setMenuBar();
     };
@@ -5279,14 +5425,24 @@ export function startApp(
         return recent;
       },
       open: (file) =>
-        void tabbed
-          .open(() => opened.open(file))
-          .then((done) => {
-            if (!done && !existsSync(file)) {
-              remember(withoutRecent(recent, file));
-            }
-          }),
+        void openFile(file).then((done) => {
+          if (!done && !existsSync(file)) {
+            remember(withoutRecent(recent, file));
+          }
+        }),
       clear: () => remember([]),
+      get versions() {
+        const { file } = opened;
+        return paths.versions
+          ? (file ? opened.versions.of(file) : []).map((version) => ({
+              label: opened.when(version.saved),
+              open: () =>
+                void tabbed.open((place) =>
+                  opened.openVersion(file as string, version, place),
+                ),
+            }))
+          : undefined;
+      },
     };
     // The projects opened last, which the start page offers; only one of them opens.
     ipcMain.handle("recent-files", () =>
@@ -5303,19 +5459,19 @@ export function startApp(
     // A file dropped onto the window: a project opens in a tab, as Open does, a drawing or
     // a picture comes into the document, as Import does, and a model of 3D waits in the
     // sheet that takes it apart.
-    ipcMain.handle("drop-file", (_event, file: unknown) => {
-      if (typeof file !== "string" || !path.isAbsolute(file)) {
-        return false;
-      }
-      if (/\.(promptline|xc?s)$/i.test(file)) {
-        return tabbed.open(() => opened.open(file));
+    const takeDropped = (file: string) => {
+      if (OPENED_FILE.test(file)) {
+        return openFile(file);
       }
       return (
-        droppedModel(file) ??
-        (/\.(svg|dxf|pdf|ai|png|jpe?g|webp)$/i.test(file) &&
-          opened.import(file))
+        droppedModel(file) ?? (IMPORTED_FILE.test(file) && opened.import(file))
       );
-    });
+    };
+    ipcMain.handle("drop-file", (_event, file: unknown) =>
+      typeof file === "string" && path.isAbsolute(file)
+        ? takeDropped(file)
+        : false,
+    );
     // The recipes of the chat, which hold for every project.
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
     const keepRecipes = (next: Recipe[]) => {
@@ -5542,10 +5698,21 @@ export function startApp(
       );
     setMenuBar();
     // The clipboard of the system, which other drawing programs share.
-    ipcMain.handle("read-clipboard", () => readClipboard(clipboard));
-    // A PDF that the clipboard holds comes in as an import does.
+    ipcMain.handle("read-clipboard", () =>
+      readClipboard(clipboard, takesDropped),
+    );
+    /** What the clipboard holds; nothing where it can't be read. */
+    const onClipboard = () => clipboard.read().catch(() => []);
+    // A file copied in a file manager, by its place among those that read-clipboard
+    // named, comes in as one dropped onto the window does.
+    ipcMain.handle("paste-file", async (_event, at: unknown) => {
+      const files = await clipboardFiles(await onClipboard(), takesDropped);
+      const file = typeof at === "number" ? files[at] : undefined;
+      return file !== undefined && takeDropped(file);
+    });
+    // The data of a PDF that the clipboard holds comes in as an import does.
     ipcMain.handle("paste-pdf", async () => {
-      const pdf = await clipboardPdf(await clipboard.read().catch(() => []));
+      const pdf = await clipboardPdf(await onClipboard());
       return pdf !== null && opened.pastePdf(pdf);
     });
     ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
@@ -5583,9 +5750,11 @@ export function startApp(
         return null;
       }
       const bytes = await readFile(file).catch(() => null);
-      const loaded = bytes
-        ? loadedFont(new Uint8Array(bytes), path.basename(file))
-        : `${path.basename(file)} couldn't be read.`;
+      const loaded = loadedFont(
+        bytes && new Uint8Array(bytes),
+        path.basename(file),
+        text,
+      );
       return typeof loaded === "string" ? { why: loaded } : loaded;
     });
     ipcMain.handle("appearance", () => ({
@@ -5599,8 +5768,7 @@ export function startApp(
     copyWaits = left !== null;
     // The projects given to open, once the page shows and a copy that a crash left
     // was offered back, which would take the place of a project opened before.
-    const openGiven = () =>
-      given.ready((file) => tabbed.open(() => opened.open(file)));
+    const openGiven = () => given.ready(openFile);
     const keepCopy = recovery ? recoveryKeeper(recovery) : null;
     const version = app.getVersion();
     const keep = async () => {
@@ -5641,10 +5809,12 @@ export function startApp(
           // Each tab with changes comes back in a tab of its own, read off the main
           // process, as a large project takes long to read.
           const { document, chat } = await work.run("unpack", packed);
-          if (!opened.pristine) {
-            tabbed.add();
-          }
-          opened.restore(document, chat);
+          // Where the user set an agent to work or opened a file meanwhile, it waits for
+          // that: put into the tab at once, it took the place of what was there.
+          await tabbed.open(async () => {
+            opened.restore(document, chat);
+            return true;
+          });
           restored += 1;
         } catch (error) {
           broken += 1;

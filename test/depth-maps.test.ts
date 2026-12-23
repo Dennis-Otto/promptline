@@ -446,6 +446,25 @@ describe("a depth map by the picture model", () => {
     );
     await jobs.wait("pictures-1");
     await until(() => failing.looks.at(-1)?.kind === "failed");
+    // The file of the picture went before the depth map was made of it.
+    const unread = host({
+      generate: pictureModel({ files: ["gone.png"] }).generate,
+      attachment: () => {
+        throw new Error("The picture is gone.");
+      },
+      pictureJobs: jobs,
+    });
+    await makeDepthMap(
+      unread.space,
+      { id: "photo", method: "picture-model" },
+      unread.commit,
+    );
+    await until(() => unread.looks.at(-1)?.kind === "failed");
+    assert.deepEqual(unread.looks.at(-1), {
+      kind: "failed",
+      reason: "broke",
+      why: "The picture is gone.",
+    });
     // The picture went while the picture model drew.
     const gone = host({ attachment: read });
     const goneSpace: DepthHost = {

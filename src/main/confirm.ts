@@ -5,7 +5,9 @@
  * answer from its page alone, which loads nothing but the app's own file, so that no
  * page that wants the head to move can answer for the user (decisions 0231 and 0306).
  * Closing it cancels; a window that can't open answers null, so that the message box
- * of the system asks instead.
+ * of the system asks instead. The agent asks while the user types to it, and the window
+ * takes the keyboard as it comes, its default button first: a yes within the first
+ * moment is a key meant for the chat, and counts as none.
  */
 import type * as Electron from "electron";
 import type { AlertRequest } from "../shared/alert.ts";
@@ -25,6 +27,13 @@ export const CONFIRM_MIN_HEIGHT = 120;
 export const CONFIRM_MAX_HEIGHT = 560;
 /** How long the window waits for its page to say its height before it shows anyway, in ms. */
 export const SHOW_WAIT = 1500;
+
+/**
+ * How long after the window shows a button other than Cancel counts as none, in ms: as
+ * long as a word that was begun in the chat goes on, and shorter than anyone reads the
+ * question.
+ */
+export const YES_WAIT = 600;
 
 /** Where the window of a question opens: across the middle of its owner, a third down. */
 export function confirmBounds(owner: Electron.Rectangle): Electron.Rectangle {
@@ -50,6 +59,8 @@ export interface ConfirmDeps {
   /** The accent of the system as #rrggbb, or null for the app's own. */
   readonly accent: () => string | null;
   readonly wait?: (run: () => void, ms: number) => void;
+  /** The time in ms, which only runs forward. */
+  readonly now?: () => number;
 }
 
 /** What the main process keeps of a question while its window is open. */
@@ -63,11 +74,13 @@ interface Asked {
  * Questions in windows of their own: the window opens hidden over the main window,
  * its page asks for the question on "confirm-request", says how high it is on
  * "confirm-fit", whereupon it shows, and answers on "confirm-answer" with the number
- * of a button. Each channel hears only the page of a window that asks.
+ * of a button, which counts once the window has shown for YES_WAIT, Cancel at once.
+ * Each channel hears only the page of a window that asks.
  */
 export function windowConfirms(deps: ConfirmDeps): Alert {
   const asked = new Map<number, Asked>();
   const wait = deps.wait ?? ((run, ms) => setTimeout(run, ms));
+  const now = deps.now ?? (() => performance.now());
   deps.ipc.handle(
     "confirm-request",
     (event) => asked.get(event.sender.id)?.request ?? null,
@@ -90,7 +103,8 @@ export function windowConfirms(deps: ConfirmDeps): Alert {
         return;
       }
       const id = window.webContents.id;
-      let shown = false;
+      /** When the window showed; null while it is hidden. */
+      let shown: number | null = null;
       let done = false;
       const end = (response: number | null) => {
         if (done) {
@@ -104,8 +118,8 @@ export function windowConfirms(deps: ConfirmDeps): Alert {
         }
       };
       const show = () => {
-        if (!(shown || done || window.isDestroyed())) {
-          shown = true;
+        if (!(shown !== null || done || window.isDestroyed())) {
+          shown = now();
           window.show();
         }
       };
@@ -125,14 +139,21 @@ export function windowConfirms(deps: ConfirmDeps): Alert {
           }
           show();
         },
-        answer: (response) =>
-          end(
+        answer: (response) => {
+          const button =
             Number.isInteger(response) &&
-              (response as number) >= 0 &&
-              (response as number) < request.buttons.length
+            (response as number) >= 0 &&
+            (response as number) < request.buttons.length
               ? (response as number)
-              : request.cancelId,
-          ),
+              : request.cancelId;
+          // The question stays for an answer that was meant for it.
+          if (
+            button === request.cancelId ||
+            (shown !== null && now() - shown >= YES_WAIT)
+          ) {
+            end(button);
+          }
+        },
       });
       // Closed by the system, or with its owner: Cancel.
       window.once("closed", () => end(request.cancelId));

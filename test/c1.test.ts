@@ -663,6 +663,125 @@ describe("the user's C1", () => {
     assert.equal(forgetting.store.record, null);
   });
 
+  describe("that the router gave another address", () => {
+    /** A cutter whose C1 answers at one address alone, where the certificate names it. */
+    const movedTo = (
+      ip: string,
+      options: { heard?: Uint8Array; forget?: boolean } = {},
+    ) => {
+      const c1 = fakeC1({
+        ...PAIRED,
+        [UCP_PATHS.pair]: () => ok({ ...AUTHORIZED, token: "token-0" }),
+      });
+      const store = memoryStore(RECORD);
+      const asked: string[] = [];
+      let searches = 0;
+      const cutter = new Cutter({
+        link: (at, pinned) => {
+          asked.push(at);
+          const link = c1.link(at, pinned);
+          return at === ip
+            ? link
+            : {
+                ...link,
+                host: () => null,
+                transport: {
+                  ...link.transport,
+                  post: async () => {
+                    throw new LaserError(
+                      "unreachable",
+                      `The C1 at ${at} doesn't answer.`,
+                    );
+                  },
+                },
+              };
+        },
+        udp: () => {
+          searches += 1;
+          let hear: Parameters<Udp["listen"]>[0] = () => {};
+          return {
+            send: () => {
+              if (options.forget) {
+                store.record = null;
+              }
+              hear(options.heard ?? C1_ANSWER, ip);
+            },
+            listen: (message) => {
+              hear = message;
+            },
+            close: () => {},
+          };
+        },
+        clock: { wait: async () => {} },
+        store,
+        codec: { decode: () => RAW, jpeg: () => new Uint8Array([1]) },
+        now: () => new Date(0),
+      });
+      return { cutter, store, asked, searches: () => searches };
+    };
+    /** The answer of the C1 to the search, which names no address of its own. */
+    const nameless = (serial: string) =>
+      answerOf(
+        [],
+        [
+          recordOf(
+            SERVICE,
+            16,
+            textOf("deviceCode=DQ003", `deviceSN=${serial}`, "ip=c1.local"),
+          ),
+        ],
+      );
+
+    it("is found there by its serial number, and kept so without its button", async () => {
+      const { cutter, store, asked, searches } = movedTo("192.168.1.77", {
+        heard: nameless("SERIAL1"),
+      });
+      assert.equal((await cutter.lastScan()).photo.camera, "scan");
+      assert.deepEqual(store.record, { ...RECORD, ip: "192.168.1.77" });
+      assert.deepEqual(asked, ["192.168.1.30", "192.168.1.77"]);
+      // From then on at once.
+      await cutter.lastScan();
+      assert.equal(asked.length, 3);
+      assert.equal(searches(), 1);
+    });
+
+    it("stays as it was where no C1 answers, another one does, or it is at its address after all", async () => {
+      for (const heard of [
+        new Uint8Array(),
+        nameless("SERIAL2"),
+        nameless(""),
+        // The very C1, at the address where it just didn't answer.
+        C1_ANSWER,
+      ]) {
+        const { cutter, store, asked } = movedTo("192.168.1.77", { heard });
+        await assert.rejects(cutter.lastScan(), {
+          problem: "unreachable",
+          message: "The C1 at 192.168.1.30 doesn't answer.",
+        });
+        assert.equal(store.record, RECORD);
+        assert.deepEqual(asked, ["192.168.1.30"]);
+      }
+    });
+
+    it("stays forgotten where the user forgets it while it is looked for", async () => {
+      const { cutter, store } = movedTo("192.168.1.77", {
+        heard: nameless("SERIAL1"),
+        forget: true,
+      });
+      await assert.rejects(cutter.lastScan(), { problem: "unreachable" });
+      assert.equal(store.record, null);
+    });
+
+    it("isn't looked for where it answered itself", async () => {
+      const { cutter, links } = cutterWith({
+        ...PAIRED,
+        [UCP_PATHS.pair]: () => ({ status: 500, body: {} }),
+      });
+      await assert.rejects(cutter.lastScan(), /refused to pair: HTTP 500/);
+      assert.equal(links.length, 1);
+    });
+  });
+
   it("finds the material on the mat, the bare mat left out by its colour", async () => {
     const { cutter } = cutterWith(PAIRED, RECORD, { raw: matRaw() });
     const { zone, pieces } = await cutter.lastScan();

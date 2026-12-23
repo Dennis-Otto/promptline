@@ -28,6 +28,7 @@ import {
 import { textOf } from "../../shared/i18n.ts";
 import { knownFont } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
+import { argumentsOf } from "./arguments.ts";
 import { askedNow } from "./asked.ts";
 import { AT_ONCE, CORE_TOOLS } from "./core.ts";
 import {
@@ -154,7 +155,7 @@ export interface McpOptions {
   readonly papercraft?: Workspace["papercraft"];
   /** The icons of the library, for search_icons and add_icon. */
   readonly icons?: Workspace["icons"];
-  /** The user's templates, for list_templates, insert_template and save_template. */
+  /** The user's templates, for list_templates, insert_template, save_template and rename_template. */
   readonly templates?: Workspace["templates"];
   /** Who does the long work, such as check_document, off the main process. */
   readonly work?: Workspace["work"];
@@ -271,7 +272,8 @@ function toolServer(workspace: Workspace | null): McpServer {
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.input,
+        // To list the tools their input alone, else what refuses an unknown argument too.
+        inputSchema: workspace ? argumentsOf(tool.input) : tool.input,
         annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
       },
       // The signal is aborted once the connection closes before the answer, as after Stop.

@@ -2,8 +2,9 @@
  * The findings of the check in the status bar: a button with their number, in the
  * colour of the worst, and the list that it opens, each finding a button that
  * selects its objects and shows its places one after the other, with a button that
- * lets it stand, and a word where it came with a file. As plain functions, so that
- * the tests run them without a page.
+ * fixes it where that takes no eye for the design, one that lets it stand, and a word
+ * where it came with a file. As plain functions, so that the tests run them without a
+ * page.
  */
 import { Check } from "lucide";
 import type {
@@ -11,6 +12,7 @@ import type {
   FindingKind,
   Severity,
 } from "../shared/document/check.ts";
+import { fixEdit } from "../shared/document/check-fix.ts";
 import type { Document, Process } from "../shared/document/model.ts";
 import { formatNumber, type Locale, type Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
@@ -30,6 +32,8 @@ const PLACE_COUNTED: readonly FindingKind[] = [
   "mark-sideways",
   "mark-unreadable",
   "mark-across",
+  // The material of the drawing, whatever is made of it.
+  "unsafe-material",
   // The findings across devices by their steps.
   "print-height",
   "print-limit",
@@ -87,6 +91,7 @@ export function checkListHtml(
       process: finding.process
         ? text(`process.${finding.process as Exclude<Process, "none">}`)
         : "",
+      material: finding.material ?? "",
       size: formatNumber(locale, finding.size ?? 0),
     });
     const source = finding.source
@@ -97,6 +102,10 @@ export function checkListHtml(
       state.shown?.finding === index && finding.places.length > 1
         ? `<span class="place">${escapeHtml(text("check.place", { at: state.shown.place + 1, of: finding.places.length }))}</span>`
         : "";
+    // What a click fixes at once, on a button that says what it does.
+    const fix = fixEdit(document, finding)
+      ? `<button type="button" class="fix" data-fix="${index}">${escapeHtml(text(`check.fix.${finding.kind as "duplicate"}`, { count: finding.ids.length }))}</button>`
+      : "";
     // A note of a layer stays until the layer changes; the others may stand.
     const accept =
       finding.severity === "info"
@@ -104,7 +113,7 @@ export function checkListHtml(
         : `<button type="button" class="accept" data-accept="${index}" title="${escapeHtml(text("check.accept"))}" aria-label="${escapeHtml(text("check.accept"))}">${iconSvg(Check)}</button>`;
     return (
       `<li><button type="button" class="finding ${finding.severity}" data-finding="${index}">` +
-      `<span class="mark" aria-hidden="true"></span><span class="what">${escapeHtml(message)}${source}${place}</span></button>${accept}</li>`
+      `<span class="mark" aria-hidden="true"></span><span class="what">${escapeHtml(message)}${source}${place}</span></button>${accept}${fix}</li>`
     );
   });
   return `<ul class="findings">${items.join("")}</ul>${standing}`;

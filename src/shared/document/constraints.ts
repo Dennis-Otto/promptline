@@ -265,6 +265,69 @@ export function constraintsAfterRemove(
   );
 }
 
+/** The paths with a point pinned on another object, each with what a function makes of those pins. */
+function repinned(
+  document: Document,
+  id: Id,
+  pin: (
+    constraint: SideConstraint,
+    on: { readonly id: Id; readonly point: number },
+  ) => SideConstraint,
+): Operation[] {
+  return pinnedPaths(document.objects).flatMap((other): Operation[] => {
+    const kept = pathConstraints(document.objects[other]);
+    const constraints = kept.map((each) =>
+      each.on?.id === id ? pin(each, each.on) : each,
+    );
+    return constraints.some((each, at) => each !== kept[at])
+      ? [{ type: "update-object", id: other, patch: { constraints } }]
+      : [];
+  });
+}
+
+/**
+ * The changes of the points of other paths that are pinned on the points of a path, after
+ * a point was added to it at a place among all its points: each stays on its own point,
+ * whose number is one more now where it comes after the new one.
+ */
+export function pinsAfterInsert(
+  document: Document,
+  id: Id,
+  at: number,
+): Operation[] {
+  return repinned(document, id, (each, on) =>
+    on.point < at ? each : { ...each, on: { ...on, point: on.point + 1 } },
+  );
+}
+
+/**
+ * The changes of the points of other paths that are pinned on the points of a path, after
+ * a point was taken from it: one that was pinned on that point is held where it lies,
+ * and each other stays on its own point.
+ */
+export function pinsAfterRemove(
+  document: Document,
+  id: Id,
+  at: number,
+): Operation[] {
+  return repinned(document, id, (each, on) => {
+    if (on.point === at) {
+      const { on: _on, offset: _offset, ...held } = each;
+      return held;
+    }
+    return on.point < at
+      ? each
+      : { ...each, on: { ...on, point: on.point - 1 } };
+  });
+}
+
+/** A step of the points of a path with the pins of other paths on them; null for no step. */
+export function withPins<
+  Edit extends { readonly operations: readonly Operation[] },
+>(edit: Edit | null, pins: readonly Operation[]): Edit | null {
+  return edit && { ...edit, operations: [...edit.operations, ...pins] };
+}
+
 /**
  * The constraints of a path that a matrix on the artboard transforms, its points scaled
  * by sx across and sy down: a length, a distance and the place of a pin go with the
