@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { styleOn } from "../src/shared/document/import-plan.ts";
 import {
   createDocument,
   type Document,
@@ -12,7 +13,7 @@ import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { parsePath } from "../src/shared/document/path-data.ts";
 import { outlinesOfData, type Point } from "../src/shared/document/region.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
-import { styleOn, svgFilesEdit } from "../src/shared/document/svg-files.ts";
+import { svgFilesEdit } from "../src/shared/document/svg-files.ts";
 import { importSvg } from "../src/shared/document/svg-import.ts";
 import {
   evenOdd,

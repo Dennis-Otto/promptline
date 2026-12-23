@@ -1110,6 +1110,44 @@ async function traceColours(stage) {
   await still(stage, "trace-colours");
 }
 
+/** A side of a lamp shade as Illustrator would save it: red outlines, folds in dashes, a blue ring and a star. */
+const LAMP_SHADE = `<svg xmlns="http://www.w3.org/2000/svg" width="340mm" height="150mm" viewBox="0 0 340 150" fill="none" stroke-width="0.1">
+  <path d="M10 10 H330 V140 H10 Z" stroke="#ff0000"/>
+  ${[25, 315].map((x) => [30, 75, 120].map((y) => `<circle cx="${x}" cy="${y}" r="3" stroke="#ff0000"/>`).join("")).join("")}
+  <path d="M90 10 V140 M170 10 V140 M250 10 V140" stroke="#000000" stroke-dasharray="4 2"/>
+  ${[130, 210].map((x) => `<circle cx="${x}" cy="75" r="31" stroke="#0000ff"/><path transform="translate(${x} 77)" d="M0 -25 L6 -8 L24 -8 L9.5 3 L15 20 L0 9.5 L-15 20 L-9.5 3 L-24 -8 L-6 -8 Z" fill="#222222"/>`).join("")}
+</svg>`;
+
+/** A lamp shade that came in as an SVG: the card says what is cut, scored and engraved. */
+async function imported(stage) {
+  const { page, app } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.evaluate(() =>
+    window.app.edit("The sheet", [
+      {
+        type: "set-artboard",
+        artboard: { width: 400, height: 260, machine: "x1" },
+      },
+    ]),
+  );
+  const file = path.join(
+    mkdtempSync(path.join(tmpdir(), "import-")),
+    "Lamp shade.svg",
+  );
+  writeFileSync(file, LAMP_SHADE);
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, file);
+  await page.evaluate(() => window.app.project("import"));
+  await page.locator("#import-card .import-row").nth(3).waitFor();
+  await page.locator('[data-panel="layers"]').click();
+  await fit(page);
+  await still(stage, "import");
+}
+
 /** A photo in every raster method on birch, side by side. */
 async function compare(stage) {
   const { page } = stage;
@@ -1459,5 +1497,6 @@ await session(["kerf-test"], kerfTest);
 await session(["unsure-edge"], unsureEdge, { size: CANVAS_SIZE });
 await session(["small-parts"], smallParts);
 await session(["trace-colours"], traceColours);
+await session(["import"], imported);
 // The connection to the app that was ended at once would keep Node waiting.
 process.exit(0);

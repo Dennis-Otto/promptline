@@ -331,6 +331,10 @@ contextBridge.exposeInMainWorld("app", {
     onPlateShown: (listener: (at: unknown) => void): void => {
         ipcRenderer.on("plate-shown", (_event, at) => listener(at));
     },
+    // A file that came in, with the layers that it added.
+    onImported: (listener: (file: unknown) => void): void => {
+        ipcRenderer.on("imported", (_event, file) => listener(file));
+    },
     // The phone in the home network: on or off, its QR code, the phones paired, and
     // each message of a phone, which the page sends as its own.
     phone: {

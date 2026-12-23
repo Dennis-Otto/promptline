@@ -133,7 +133,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `import_svg` | Places drawings of SVG files sent with the chat, at their size, a size given, or as large as they fit |
+| `import_svg` | Places drawings of SVG and DXF files sent with the chat, at their size, a size given, or as large as they fit; with `as_in_file` on layers that cut, score and engrave as the file says |
 | `read_svg` | Reads what an SVG file holds, its markup included, to build on it |
 | `import_pdf` | Places a PDF or an Illustrator file as vectors true to size, each page on a plate |
 | `import_xs` | Places a project of xTool Studio or xTool Creative Space with its layers, values and canvases |
@@ -472,7 +472,7 @@ The paperclip, a drop or a paste adds files to the next message: pictures, PDFs,
 
 A picture of WebP, as browsers save pictures from the web, goes as far as a PNG or a JPEG: the window writes it again as it comes, as a JPEG where it was lossy and opaque, else as a PNG with its clear background, and the agent gets that file, which `add_picture`, `show_pictures`, `set_style_reference`, `add_material_sample` and `generate_pictures` take. A WebP that a link of the message loads, and one that the picture model makes, comes the same way, and so does one that File > Import brings in or that is dropped onto the window. Where the window can't read one, as it is closed or the WebP is broken or larger than 40 megapixels, the WebP stays as it came, and the tools that place it say so. An upright photo of a phone, which is stored lying with a note to turn it, comes the same way, as an upright JPEG.
 
-The agent reads an SVG file with `read_svg`, which shows all of it, where the Read tool cuts long lines of path data: it can build on a design, change it or improve it, not only place it. It places the drawing with `import_svg`, with `own_size` to keep the size of the file, rather than writing its paths out again, the symbols of Illustrator and the clones of Inkscape, which `use` draws again, among them, and changes the shapes there with the tools, such as `join_paths`, `smooth_path`, `normalize_paths` and `update_object`.
+The agent reads an SVG file with `read_svg`, which shows all of it, where the Read tool cuts long lines of path data: it can build on a design, change it or improve it, not only place it. It places the drawing with `import_svg`, with `own_size` to keep the size of the file, rather than writing its paths out again, the symbols of Illustrator and the clones of Inkscape, which `use` draws again, among them, and changes the shapes there with the tools, such as `join_paths`, `smooth_path`, `normalize_paths` and `update_object`. A DXF it places the same way. With `as_in_file`, each kind of shape goes onto a new layer that [cuts, scores or engraves it](editor.md#what-is-cut-scored-and-engraved) as Import does it in the window, and `layers` of the answer says which, for the agent to tell you.
 
 A PDF or an Illustrator file, such as a template bought to cut, the agent places with `import_pdf`, as vectors true to size on a layer for each colour, rather than drawing it again or placing a picture of it, and tells you of the text that came without outlines. `import_svg`, `read_svg` and `add_picture` send a PDF there.
 

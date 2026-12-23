@@ -101,11 +101,22 @@ function iconMarkup(node: IconNode): string {
   return `<svg class="lucide" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${children}</svg>`;
 }
 
+/** The choices of what is done with a layer, the one that it has chosen. */
+export function processOptions(
+  chosen: Process,
+  text: Text,
+  printer: boolean,
+): string {
+  return PROCESSES.map((process) =>
+    processOption(process, chosen, text, printer),
+  ).join("");
+}
+
 function processOption(
   process: Process,
   chosen: Process,
   text: Text,
-  printer = false,
+  printer: boolean,
 ): string {
   // The O1 prints what Promptline prints and cuts, and cuts nothing.
   const label =
@@ -545,9 +556,7 @@ export function layerRows(
         `<button type="button" data-act="locked" aria-pressed="${layer.locked}" aria-label="${escapeHtml(text(layer.locked ? "layers.unlock" : "layers.lock", { name: layer.name }))}" title="${escapeHtml(text(layer.locked ? "layers.unlock" : "layers.lock", { name: layer.name }))}">${iconSvg(layer.locked ? Lock : LockOpen)}</button>` +
         `<span class="name" title="${escapeHtml(text("layers.rename"))}">${name}</span>` +
         `<select class="process process-${layer.process}" data-act="process" aria-label="${escapeHtml(text("layers.process", { name: layer.name }))}" title="${escapeHtml(text("layers.processHint"))}">` +
-        PROCESSES.map((process) =>
-          processOption(process, layer.process, text, printer),
-        ).join("") +
+        processOptions(layer.process, text, printer) +
         "</select>" +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         // The presets of the material for the process, which set what the laser does.

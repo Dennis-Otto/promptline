@@ -117,6 +117,7 @@ import type { TabList } from "./doc-tabs.ts";
 import type { FlatMadeShown } from "./flat-sheet.ts";
 import { escapeHtml } from "./html.ts";
 import type { Image3dProgress } from "./image3d.ts";
+import type { ImportedFile } from "./import-view.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 import type { PaperMadeShown } from "./papercraft-sheet.ts";
@@ -579,6 +580,8 @@ export interface AppApi {
   plate(at?: number): Promise<number>;
   /** Calls the listener with a plate, counted from 0, that the agent shows, as a click on it does. */
   onPlateShown(listener: (at: number) => void): void;
+  /** Calls the listener with each SVG or DXF that came in, and the ids of the layers that it added. */
+  onImported(listener: (file: ImportedFile) => void): void;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;

@@ -130,6 +130,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:icon": ["search_icons", "add_icon"],
   "command:template": TEMPLATES,
   "command:import": IMPORT,
+  // The card of a file that came in: its layers with what is done there.
+  "click:data-import": ["import_svg", "update_layer"],
   "command:series": ["make_series"],
   "command:stamp": ["make_stamp"],
   "command:inlay": ["make_inlay"],

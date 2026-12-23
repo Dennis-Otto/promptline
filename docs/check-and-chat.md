@@ -70,7 +70,7 @@ Each finding says what is wrong and what to do about it. Where that takes no eye
 
 ## What a template brought
 
-A file or a template that the user puts in, an SVG, a DXF or a project of xTool Studio, may already have parts close together or on each other on purpose, such as the teeth of two gears that mesh. Each finding that such a file brought, at the moment it came in, is marked **In the template** in the list and stays there. A file comes in on a layer of its own that has no process yet; its shapes count as cut for this, so that the mark is there once the user chooses a process for the layer. The check that follows a turn of the agent never gives such a finding to the agent, so that the agent doesn't change geometry that is meant so.
+A file or a template that the user puts in, an SVG, a DXF or a project of xTool Studio, may already have parts close together or on each other on purpose, such as the teeth of two gears that mesh. Each finding that such a file brought, at the moment it came in, is marked **In the template** in the list and stays there. Shapes that come in on a layer that scores or has no process yet, count as cut for this as well, so that the mark is there where the user has the layer cut later. The check that follows a turn of the agent never gives such a finding to the agent, so that the agent doesn't change geometry that is meant so.
 
 ## Leaving a finding as it is
 

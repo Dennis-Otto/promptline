@@ -684,6 +684,7 @@ import {
   segmentOf,
   type WorkerLike,
 } from "./image3d.ts";
+import { ImportCard } from "./import-card/index.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -3714,6 +3715,22 @@ function note(words: string, action?: NoteAction) {
   showNote(words, action);
   announcer.say(words);
 }
+/** What the machine does with the files that came in, over the canvas until the drawing goes on. */
+const importCard = new ImportCard(
+  document.querySelector("#import-card") as HTMLElement,
+  {
+    select: (layer) => {
+      const lies = current?.layers.find(({ id }) => id === layer);
+      selection = [...(lies?.objects ?? [])];
+      repaint();
+    },
+    process: setLayerProcess,
+    material: () => showWorkLayer(true),
+    say: (words) => announcer.say(words),
+  },
+);
+window.app.onImported((file) => importCard.add(file, current));
+canvas.addEventListener("pointerdown", () => importCard.close());
 /** Says that every layer is locked, so that nothing new has a place, with a button that opens one. */
 function noteLockedLayers() {
   note(text("note.allLocked"), {
@@ -4027,6 +4044,7 @@ function enterTab(id: number, shown: Document | undefined) {
   }
   shownTab = id;
   pictureTab = id;
+  importCard.close();
   const kept = tabViews.get(id);
   selection = kept?.selection ?? [];
   // A tab with a view of its own keeps it; a new one shows all its variants.
@@ -4571,6 +4589,7 @@ const documents = new DocumentStream(
     }
     // The lists first, so that they show the document whether the canvas can draw or not.
     showLayers(changed, true);
+    importCard.show(changed);
     void showHistory();
     showFeatures(changed);
     // A large drawing of a tab chosen again shows as its picture at once, and is drawn
@@ -14131,22 +14150,28 @@ layerList.addEventListener("change", (event) => {
     return;
   }
   // With what the drawing's material says for the process, never the values of the one before.
-  if (current && id && select.dataset.act === "process") {
-    const process = select.value as Document["layers"][number]["process"];
-    void commit(
-      layerPatchEdit(current, id, {
-        process,
-        ...valuesOfProcess(
-          current,
-          current.layers.find((layer) => layer.id === id) ?? null,
-          process,
-          modulesHere(),
-          library.materials,
-        ),
-      }),
-    );
+  if (id && select.dataset.act === "process") {
+    setLayerProcess(id, select.value as Process);
   }
 });
+/** Has the machine do something else with a layer, with the values of the material for it. */
+function setLayerProcess(id: Id, process: Process) {
+  if (!current) {
+    return;
+  }
+  void commit(
+    layerPatchEdit(current, id, {
+      process,
+      ...valuesOfProcess(
+        current,
+        current.layers.find((layer) => layer.id === id) ?? null,
+        process,
+        modulesHere(),
+        library.materials,
+      ),
+    }),
+  );
+}
 // A series of names of the selection: a sheet takes the names, or a table such as a
 // CSV, the text of the design that each column goes into, and how a name fits; what
 // becomes of the names shows before anything is made. Each name then makes a copy,

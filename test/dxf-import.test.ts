@@ -237,7 +237,13 @@ describe("the import of DXF", () => {
     const empty = importDxf(
       dxf({ HEADER: ["9 $INSUNITS 70 0"], ENTITIES: [] }),
     );
-    assert.deepEqual(empty, { shapes: [], skipped: [], size: null });
+    assert.deepEqual(empty, {
+      shapes: [],
+      origins: [],
+      maker: null,
+      skipped: [],
+      size: null,
+    });
     // A section cut off at the end of the file holds nothing.
     assert.deepEqual(importDxf("0\nSECTION\n").shapes, []);
     const points = Array.from({ length: MAX_ELEMENTS + 1 }, () => "0 POINT");

@@ -16906,16 +16906,22 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "import_svg",
-    title: "Place SVG files",
+    title: "Place SVG and DXF files",
     description:
-      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; read_svg shows what a file holds, to build on it or improve it, and this tool places it rather than you writing its paths out again. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. With own_size, each keeps the size that its file gives, in mm from its width, height and viewBox, such as the parts of a box drawn to measure, and they lie in rows from x, y. Else all take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
+      "Places the drawings of SVG and DXF files that the user sent with a message of the chat, by the paths that the message names; read_svg shows what a file holds, to build on it or improve it, and this tool places it rather than you writing its paths out again. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. With own_size, each keeps the size that its file gives, in mm from its width, height and viewBox, such as the parts of a box drawn to measure, and they lie in rows from x, y. Else all take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one, as outlines. With as_in_file, each kind of shape goes onto a new layer that does what the file says of it, as Import of the window: by the names of its layers, its colours (red is cut, blue scored), its dashes (folds) and its filled areas (engraved); take that for a file that isn't all one outline to cut, and tell the user what `layers` says that each does, so that he can correct it with update_layer. Returns the ids of the groups, the new layers with their process, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
     input: {
       files: z
         .array(z.string().min(1))
         .min(1)
         .max(50)
         .describe(
-          "The paths of the SVG files, as the message of the chat names them",
+          "The paths of the SVG or DXF files, as the message of the chat names them",
+        ),
+      as_in_file: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each kind of shape goes onto a new layer that cuts, scores or engraves it as the file says, in place of layer; false unless given",
         ),
       fill: z
         .boolean()
@@ -16972,6 +16978,11 @@ export const TOOLS: readonly Tool[] = [
           "Give own_size without a size or fill: each keeps the size of its file.",
         );
       }
+      if (args.as_in_file && args.layer !== undefined) {
+        throw new DocumentError(
+          "Give layer or as_in_file: with as_in_file, the shapes go onto new layers.",
+        );
+      }
       const fill = args.fill ?? (by === undefined && !own);
       if (!own && fill === (by !== undefined)) {
         throw new DocumentError(
@@ -16981,6 +16992,7 @@ export const TOOLS: readonly Tool[] = [
       const files = args.files.map((file) => chatSvg(workspace, file));
       const options = {
         layer: args.layer,
+        asInFile: args.as_in_file,
         gap: args.gap,
         margin: args.margin,
         turn: args.turn,
@@ -16996,6 +17008,7 @@ export const TOOLS: readonly Tool[] = [
             size,
             options: {
               layer: args.layer,
+              asInFile: args.as_in_file,
               x: args.x,
               y: args.y,
               gap: args.gap,
@@ -17007,6 +17020,7 @@ export const TOOLS: readonly Tool[] = [
         const after = step(workspace, made.label, made.operations);
         return {
           groups: made.groups,
+          ...(args.as_in_file ? { layers: made.layers } : {}),
           size,
           turned: 0,
           skipped: made.skipped,
@@ -17034,6 +17048,7 @@ export const TOOLS: readonly Tool[] = [
       const made = outcome.result;
       return {
         groups: made.groups,
+        ...(args.as_in_file ? { layers: made.layers } : {}),
         size: made.size,
         turned: made.turned,
         skipped: made.skipped,

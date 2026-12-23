@@ -31,7 +31,7 @@
 #     in 3D apart (the chest taken apart), lock (a number lock and its lid) and crystal
 #     (an armillary sphere in its block, turning once), and next-blanks (the second round
 #     of a series on the board of the O1);
-#   - the pictures start, clock-look, look, features, price, palette, devices, quote,
+#   - the pictures start, import (a lamp shade that came in as an SVG), clock-look, look, features, price, palette, devices, quote,
 #     check, slots (a crate whose slots are too wide), small-parts (tokens that fall
 #     through the honeycomb), kerf-test, compare, trace-colours, stickers, vinyl, blanks,
 #     unsure-edge (a board in a shadow on the bed of the X1), variants, live, phone (three
