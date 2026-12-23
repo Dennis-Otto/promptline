@@ -18,6 +18,17 @@ import {
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 
 /**
+ * Waits until a page shows what a step asks for next, as some of it comes a moment after
+ * the rest, later on a busy computer: what `check` gave then, or null where it never did,
+ * so that the step says what the page shows instead.
+ */
+const shows = (who, check) =>
+  who
+    .waitForFunction(check, null, { timeout: 20_000 })
+    .then((found) => found.jsonValue())
+    .catch(() => null);
+
+/**
  * The X1's live video on two phones at once, with a stand-in of the X1 that the main
  * process plays as it would the laser's, its H.264 made by the page's own encoder: each
  * phone's Live tab plays it and offers picture-in-picture; a camera chosen on one phone
@@ -134,9 +145,16 @@ export async function phoneLiveSteps(page, app) {
     });
     await phone.click('[data-tab="live"]');
     await playing(phone, "far");
+    // The player jumps to the newest part of the video, so that this has a time before a
+    // picture shows; the mark comes with the first picture, its rate a second after that.
+    const rate = await shows(phone, () => {
+      const badge = document.querySelector(".live-badge");
+      const fps = document.querySelector(".live-fps").textContent;
+      return !badge.hidden && Number.parseInt(fps, 10) > 0 && fps;
+    });
     const first = await stage(phone);
     expect(
-      first.mode === "mse" && first.badge && /\d/.test(first.fps),
+      rate !== null && first.mode === "mse",
       `The phone plays the video as ${JSON.stringify(first)}.`,
     );
     // Picture-in-picture is offered, where the browser has it.
@@ -186,6 +204,10 @@ export async function phoneLiveSteps(page, app) {
       await touch("touchMove", apart);
     }
     await touch("touchEnd", null);
+    await shows(
+      phone,
+      () => document.querySelector(".live-level").textContent === "4×",
+    );
     const pinched = await zoomOf();
     expect(
       pinched.zoomed &&
@@ -210,10 +232,14 @@ export async function phoneLiveSteps(page, app) {
     );
     await fullScreenSettled(phone);
     await phone.click(".live-full");
+    // The button hears of it with the event, a moment after the page has no more element
+    // on the full screen.
     await phone.waitForFunction(
       () =>
         !document.fullscreenElement &&
-        !document.querySelector(".live-stage").classList.contains("full"),
+        !document.querySelector(".live-stage").classList.contains("full") &&
+        document.querySelector(".live-full").getAttribute("aria-pressed") ===
+          "false",
       null,
       { timeout: 15_000 },
     );
@@ -863,6 +889,16 @@ export async function liveSteps(page, app) {
       hidden: document.querySelector("#live-bar").hidden,
       layer: !document.querySelector("#live-layer").hidden,
     }));
+  /** Whether the window asked for no more video, which reaches the X1 a moment after the page stopped it. */
+  const stopped = async () => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      if ((await fake()).calls.at(-1)?.camera === null) {
+        return true;
+      }
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
   const framesOver = (frames, camera) =>
     page.waitForFunction(
       ({ frames, camera }) => {
@@ -1206,11 +1242,13 @@ export async function liveSteps(page, app) {
       .click(),
   );
   await page.waitForSelector("#live-bar", { state: "hidden" });
-  expect(
-    (await fake()).calls.at(-1)?.camera === null,
-    "The live video ran on with nothing showing it.",
-  );
-  const gone = await brownish();
+  expect(await stopped(), "The live video ran on with nothing showing it.");
+  // The canvas draws itself without the video with its next frame.
+  let gone = await brownish();
+  for (let tries = 0; tries < 20 && gone.video >= through.video; tries += 1) {
+    await page.waitForTimeout(100);
+    gone = await brownish();
+  }
   expect(
     gone.video < through.video,
     `The video still shows under the artboard: ${JSON.stringify(gone)}`,
@@ -1220,15 +1258,6 @@ export async function liveSteps(page, app) {
 
   // Minimised, the window watches nothing and the X1 sends nothing; shown, it goes on.
   const calls = (await fake()).calls.length;
-  const stopped = async () => {
-    for (let tries = 0; tries < 50; tries += 1) {
-      if ((await fake()).calls.at(-1)?.camera === null) {
-        return true;
-      }
-      await page.waitForTimeout(100);
-    }
-    return false;
-  };
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.minimize(),
   );
@@ -1326,11 +1355,12 @@ export async function liveSteps(page, app) {
   // One click stops it.
   await page.click('#live-bar [data-live="stop"]');
   await page.waitForSelector("#live-bar", { state: "hidden" });
+  const ended = await stopped();
   shown = await bar();
   expect(
-    !shown.layer &&
-      (await page.getAttribute("#toggle-live", "aria-pressed")) === "false" &&
-      (await fake()).calls.at(-1)?.camera === null,
+    ended &&
+      !shown.layer &&
+      (await page.getAttribute("#toggle-live", "aria-pressed")) === "false",
     `The stop left the video running: ${JSON.stringify(shown)}`,
   );
   console.log(

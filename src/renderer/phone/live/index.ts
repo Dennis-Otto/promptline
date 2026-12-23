@@ -410,6 +410,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     if (playing && standsStill(movedAt, now)) {
       playing = false;
       stood = true;
+      shownAt = [];
       show();
     } else if (playing && !badge.hidden) {
       showFps();
@@ -426,8 +427,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     }
     movedAt = performance.now();
     shownAt.push(performance.now());
-    if (shownAt.length > 60) {
-      shownAt = shownAt.slice(-30);
+    // Two seconds at least of the quickest video, as the rate takes a whole one.
+    if (shownAt.length > 240) {
+      shownAt = shownAt.slice(-120);
     }
   };
 
@@ -818,9 +820,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   };
 
   const showFps = () => {
-    fpsText.textContent = host.text()("live.fps", {
-      fps: picturesPerSecond(shownAt, performance.now()),
-    });
+    const fps = picturesPerSecond(shownAt, performance.now());
+    fpsText.textContent = fps === null ? "" : host.text()("live.fps", { fps });
   };
 
   for (const button of cameraButtons) {
