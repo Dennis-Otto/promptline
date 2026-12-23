@@ -309,11 +309,24 @@ describe("the arguments of Claude Code", () => {
         THOUGHTS,
       ),
     );
-    const reading = claudeArgs("config.json", null, true, "sonnet", "low");
+    // The files of the chat alone, by their folder: no tool is allowed everywhere.
+    const reading = claudeArgs(
+      "config.json",
+      null,
+      true,
+      "sonnet",
+      "low",
+      true,
+      true,
+      false,
+      "/data/chat-files",
+    );
+    assert.equal(reading[reading.indexOf("--add-dir") + 1], "/data/chat-files");
+    assert.ok(!args.includes("--add-dir"));
     assert.equal(reading[reading.indexOf("--tools") + 1], "ToolSearch,Read");
     assert.equal(
       reading[reading.indexOf("--allowedTools") + 1],
-      "mcp__promptline,Read",
+      "mcp__promptline",
     );
     assert.equal(reading[reading.indexOf("--model") + 1], "sonnet");
     assert.equal(reading[reading.indexOf("--effort") + 1], "low");
@@ -334,7 +347,7 @@ describe("the arguments of Claude Code", () => {
     );
     assert.equal(
       searching[searching.indexOf("--allowedTools") + 1],
-      "mcp__promptline,WebSearch,Read",
+      "mcp__promptline,WebSearch",
     );
     // The rare tools of Promptline wait behind the search, and the descriptions and the
     // rules of the server come whole.

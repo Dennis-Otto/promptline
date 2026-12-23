@@ -4867,7 +4867,16 @@ describe("the chat of the app", () => {
   it("saves the files that go with a message, gives their paths with it, and lets the agent read them", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, saved } = host(recording);
-    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    const chatFiles = tempFolder("promptline-chat-files-");
+    startApp(
+      fake.electron,
+      { ...paths, chatFiles },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      agents,
+    );
     await fake.becomeReady();
     const chat = fake.handlers.get("chat");
     const sent: unknown[][] = [];
@@ -4879,7 +4888,9 @@ describe("the chat of the app", () => {
       runs[0]?.prompt,
       `A box like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/sketch.png${languageNote("en")}${REPLIES_NOTE}`,
     );
-    assert.ok(runs[0]?.args.includes("mcp__promptline,WebSearch,Read"));
+    const reading = runs[0]?.args ?? [];
+    assert.ok(reading.includes("ToolSearch,WebSearch,Read"));
+    assert.equal(reading[reading.indexOf("--add-dir") + 1], chatFiles);
     // Files alone make a message too; a file that can't go says why, and nothing runs.
     await chat?.(...([event, "", [sketch]] as never[]));
     assert.equal(runs.length, 2);
@@ -4902,8 +4913,8 @@ describe("the chat of the app", () => {
     ]);
     // Without files, the agent keeps to the tools of Promptline.
     await chat?.(...([event, "Plain"] as never[]));
-    assert.ok(runs[2]?.args.includes("mcp__promptline,WebSearch"));
-    assert.ok(!runs[2]?.args.includes("mcp__promptline,WebSearch,Read"));
+    assert.ok(runs[2]?.args.includes("ToolSearch,WebSearch"));
+    assert.ok(!runs[2]?.args.includes("--add-dir"));
   });
 
   it("goes on with the picture that the user chose of a slideshow, in the window, while the agent works and from the phone", async () => {

@@ -3605,6 +3605,7 @@ export function startApp(
       configFile: (agents as AgentHost).configFile(mcpConfig(url, chatToken)),
       session: sessionOf(chatLog, "claude"),
       read,
+      folder: paths.chatFiles,
       web: settings.webAccess,
       model,
       effort: settings.chatEffort,
