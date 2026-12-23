@@ -312,6 +312,31 @@ describe("the prints of the passes as steps", () => {
     assert.equal(stepOfPrint(document, 0, 7), null);
   });
 
+  it("print a picture without passes, and a depth map that no relief takes, with the first", () => {
+    const plain = nightPicture({ id: "plain", name: "Plain" });
+    const depth = nightPicture({
+      id: "depth",
+      name: "Depth",
+      depth: { from: "night", method: "local" },
+    });
+    const of = (...passes: PrintPass[]) => {
+      const document = onO1([night({ passes }), plain, depth]);
+      return stepPrints(document, ["night", "plain", "depth"], INK_LAYER)?.map(
+        (print) => print.ids,
+      );
+    };
+    assert.deepEqual(
+      of(newPass("color"), newPass("white"))?.map((ids) => [...ids].sort()),
+      [["depth", "night", "plain"], ["night"]],
+    );
+    assert.deepEqual(
+      of(newPass("color"), { ...newPass("relief"), thickness: 1 })?.map((ids) =>
+        [...ids].sort(),
+      ),
+      [["night", "plain"], ["night"]],
+    );
+  });
+
   it("leave out a pass that is hidden and a print that nothing prints in, and the depth maps of a relief", () => {
     const depth = nightPicture({
       id: "depth",
