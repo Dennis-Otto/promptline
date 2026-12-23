@@ -546,6 +546,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
   [/^Change the (.+)$/, (a) => `${field(a)} ändern`],
   [/^Change (.+)$/, (a) => `${a} ändern`],
+  [
+    /^Rename the parameter (\S+) to (\S+)$/,
+    (a, b) => `Parameter ${a} in ${b} umbenennen`,
+  ],
   [/^Remove the parameter (.+)$/, (a) => `Parameter ${a} entfernen`],
   [
     /^Remove (\d+) subpath\(s\)$/,

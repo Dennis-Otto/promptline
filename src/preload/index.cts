@@ -220,6 +220,8 @@ contextBridge.exposeInMainWorld("app", {
     guideRead: (file: string): Promise<unknown> =>
         ipcRenderer.invoke("guide-read", file),
     guidePictures: (): Promise<unknown> => ipcRenderer.invoke("guide-pictures"),
+    guideUpdate: (draft: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("guide-update", draft),
     guideSave: (draft: unknown): Promise<unknown> =>
         ipcRenderer.invoke("guide-save", draft),
     selectTab: (id: number): Promise<boolean> =>

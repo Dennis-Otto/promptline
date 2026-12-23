@@ -20,7 +20,8 @@ import {
   movedSteps,
   type StepCounts,
 } from "../shared/assembly-guide.ts";
-import type { Text } from "../shared/i18n.ts";
+import type { GuideUpdate } from "../shared/guide-update.ts";
+import type { MessageKey, Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconOfSize } from "./page.ts";
 
@@ -418,6 +419,24 @@ export function outdatedText(
   });
 }
 
+/**
+ * What the editor says after it brought a guide to the design of now: that it did, and
+ * what is left for the user, each as a sentence.
+ */
+export function updatedText(
+  { gone, kept, added }: GuideUpdate,
+  text: Text,
+): string {
+  const listed = (key: MessageKey, items: readonly (string | number)[]) =>
+    items.length > 0 ? [text(key, { list: items.join(", ") })] : [];
+  return [
+    text("guide.updated"),
+    ...listed("guide.updatedGone", gone),
+    ...listed("guide.updatedKept", kept),
+    ...listed("guide.updatedAdded", added),
+  ].join(" ");
+}
+
 /** What the editor says for why a guide can't be saved, each reason a sentence. */
 export function editRefusalText(
   refusals: readonly GuideEditRefusal[],
@@ -429,6 +448,7 @@ export function editRefusalText(
   const plain = {
     title: "guide.refusedTitle",
     gone: "guide.refusedGone",
+    model: "guide.refusedModel",
   } as const;
   const steps = {
     text: "guide.refusedText",
@@ -437,7 +457,9 @@ export function editRefusalText(
   } as const;
   return refusals
     .map((refusal) =>
-      refusal.kind === "title" || refusal.kind === "gone"
+      refusal.kind === "title" ||
+      refusal.kind === "gone" ||
+      refusal.kind === "model"
         ? text(plain[refusal.kind])
         : refusal.kind === "letters"
           ? text("guide.refusedLetters", {

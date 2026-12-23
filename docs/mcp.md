@@ -96,7 +96,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `save_xtool_files` | Writes a file for xTool Studio for each plate that holds something, in a folder that the user chooses |
 | `make_assembly_guide` | Makes an assembly guide of the design as a PDF, with pictures of each step, and checks its steps first ([assembly guides](#assembly-guides)) |
-| `edit_assembly_guide` | Changes a guide of the chat, such as its texts, its cover or one step, as a new version |
+| `edit_assembly_guide` | Changes a guide of the chat, such as its texts, its cover or one step, or brings it to the design of now, as a new version |
 | `quote_price` | Reckons [the quote](xtool-devices.md#a-quote-for-a-job) for one piece and for a count, with what it still needs to know; as a PDF where asked |
 
 ### The model in 3D
@@ -177,7 +177,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `set_parameter` | Sets a named parameter, a number or a formula; every field that names it follows |
+| `set_parameter` | Sets a named parameter, a number or a formula, or renames it in every formula; every field that names it follows |
 | `constrain_side` | Keeps a point pinned or at a distance, curves tangent, or a side at a direction, a length or an angle |
 | `unconstrain_side` | Takes constraints off a side of a path |
 | `follow_side` | Keeps an object on a side of a path, or lets it go |
@@ -526,7 +526,20 @@ Beside the PDF Promptline keeps what the guide is made of: its texts, its parts 
 
 A step that moves comes into the chapter that it lies in then, so that no chapter is cut in two, and a chapter with a new title keeps its picture on the cover. A note of what to hold goes once the part that it waits for is on already, as after a move, and speaks the language of the guide after a change of it.
 
-**When the design changes,** a guide of before stays as it is: its list of the parts, its map of the plates and its pictures show the parts as they were. The editor then says so and names the parts by their letters, and `edit_assembly_guide` tells the agent in `outdated` which of them are gone, have another size or shape or lie elsewhere on their plate, and which came to the piece: ask the chat to make the guide anew where you build the new design.
+**When the design changes,** a guide of before stays as it is: its list of the parts, its map of the plates and its pictures show the parts as they were. The editor then says so and names the parts by their letters, and `edit_assembly_guide` tells the agent in `outdated` which of them are gone, have another size or shape or lie elsewhere on their plate, and which came to the piece.
+
+**Update to the Design** in the editor, or `update` of `edit_assembly_guide`, brings the guide to the design of now, as a new version:
+
+- **Drawn anew:** the 3D picture of each step, of the chapters and of the cover, the list of the parts, the map of the plates, how many parts each step puts on and what to hold. Each picture shows the parts that it showed, from the same side; a step that you moved shows the piece as it stands there now.
+- **As it was:** your words, tips and cautions, the photos, and the letter of each part, which may be on the wood already. Read the words that name a size.
+- **Left for you:** a step whose parts are gone keeps its old picture and is named, to delete or to change; so is a part that came to the design, which has no letter and no step until the chat makes the guide anew.
+
+A guide made before Promptline kept what each picture shows keeps those pictures, and says which steps they are. The pictures need the whole model: where a part has no place in 3D yet, the chat places it first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/guide-update.dark.png">
+  <img src="images/screenshots/guide-update.png" alt="The editor of an assembly guide whose design changed since: it names the part that is another now, above the steps with their 3D pictures, and has the button Update to the Design." width="1280">
+</picture>
 
 Both keep the rules of `make_assembly_guide`: every step has words, at least one picture of its own that no other step shows, and only parts of the guide. The editor refuses to save otherwise and says which steps and why, and the sheet stays open. **Cancel** and Escape ask before they throw changes away. **Save** makes the PDF again as a new version with its date. It goes by its title, so the same title folds it over the older versions, and a new title starts a group of its own. The files of a guide lie beside its PDF in the app's data, so a chat that comes back, as after a start of Promptline, has its guides to edit and to show step by step.
 

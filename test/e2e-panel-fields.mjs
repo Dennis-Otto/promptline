@@ -314,6 +314,38 @@ export async function panelFieldSteps(page, layers, { expect }) {
     `After Enter in the second parameter, the focus is on ${JSON.stringify(entered)}.`,
   );
 
+  // Another name for it goes into the formulas that have it, and Tab goes on to its value.
+  await page.evaluate(() =>
+    window.app.edit("A third edge", [
+      {
+        type: "set-parameter",
+        name: "third_edge",
+        parameter: { name: "third_edge", expression: "second_edge / 2" },
+      },
+    ]),
+  );
+  await page.waitForSelector(`#panel-inspector ${field("third_edge")}`);
+  await page.click(
+    '#panel-inspector [data-parameter="second_edge"] input[name="parameter-rename"]',
+  );
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("rim");
+  await mark();
+  await page.keyboard.press("Tab");
+  await until(
+    ({ parameters }) =>
+      !parameters.second_edge &&
+      parameters.rim.expression === "9" &&
+      parameters.third_edge.expression === "rim / 2",
+    "the second parameter under the name rim, in the third as well.",
+  );
+  await redrawn("parameter-expression");
+  const renamed = await active();
+  expect(
+    renamed.parameter === "rim" && renamed.value === "9",
+    `After Tab out of the name of a parameter, the focus is on ${JSON.stringify(renamed)}.`,
+  );
+
   // The laser of a layer: its power, Tab, its speed, whose field has the 100 mm/s that
   // came with the power and is ready to be typed over; and a step after its first digit
   // that adds an object, so that the count of the layer is drawn anew.

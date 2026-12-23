@@ -75,6 +75,7 @@ import type {
   AskedPicture,
   GeometryAnswer,
 } from "../shared/geometry-request.ts";
+import type { GuideUpdate } from "../shared/guide-update.ts";
 import {
   formatNumber,
   type Locale,
@@ -370,6 +371,16 @@ export interface AppApi {
     draft: GuideDraft,
   ): Promise<
     | { readonly file: string }
+    | { readonly refused: readonly GuideEditRefusal[] }
+  >;
+  /**
+   * A guide edited and brought to the design of now, as a new version in the chat: its
+   * file with what the update left, or why it can't be.
+   */
+  guideUpdate(
+    draft: GuideDraft,
+  ): Promise<
+    | ({ readonly file: string } & GuideUpdate)
     | { readonly refused: readonly GuideEditRefusal[] }
   >;
   /**

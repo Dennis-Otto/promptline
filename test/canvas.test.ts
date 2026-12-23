@@ -3248,6 +3248,7 @@ describe("mount", () => {
     guideRead: async () => null,
     guidePictures: async () => [],
     guideSave: async () => ({ refused: [] }),
+    guideUpdate: async () => ({ refused: [] }),
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => ({ undone: 0, later: 0 }),

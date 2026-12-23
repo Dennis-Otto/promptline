@@ -8,6 +8,7 @@ import {
   inspectorHtml,
   parameterRows,
 } from "../src/renderer/inspector.ts";
+import { stepLabel } from "../src/renderer/step-labels.ts";
 import { documentFrom } from "../src/shared/document/file.ts";
 import {
   checkWritten,
@@ -25,6 +26,7 @@ import {
 } from "../src/shared/document/generator.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  createDocument,
   type Document,
   DocumentError,
   type DrawObject,
@@ -35,6 +37,7 @@ import {
   formulaPatch,
   parameterEdit,
   recompute,
+  renameParameterEdit,
   valuesOf,
 } from "../src/shared/document/parametric.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -663,7 +666,7 @@ describe("parameters and formulas in the inspector", () => {
     const html = inspectorHtml(inspect(more, [], bounds, "de"), "de");
     assert.match(
       html,
-      /<li data-parameter="Höhe"><span class="name">Höhe<\/span><input name="parameter-expression" value="Breite \* 1,5"/,
+      /<li data-parameter="Höhe"><input name="parameter-rename" class="name" value="Höhe" title="Ein anderer Name [^"]+" [^>]*aria-label="Name von Höhe"><input name="parameter-expression" value="Breite \* 1,5"/,
     );
     assert.match(html, /<output>150<\/output>/);
     assert.match(
@@ -677,6 +680,69 @@ describe("parameters and formulas in the inspector", () => {
       parameters: { a: { name: "a", expression: "a" } },
     };
     assert.match(parameterRows(broken)[0]?.value ?? "", /loop/);
+  });
+});
+
+describe("a parameter with another name", () => {
+  const welcome = welcomeDocument();
+  const wide = step(welcome, parameterEdit(welcome, "Breite", "100"));
+  const thick = step(wide, parameterEdit(wide, "t", "3"));
+  const named = step(
+    thick,
+    parameterEdit(thick, "gap", "=max(t; 2) + Breite/t", "Between the parts"),
+  );
+
+  it("has it in every formula of the parameters and the objects, whose values stay", () => {
+    const using = step(
+      named,
+      formulaEdit(named, ["frame"], "width", "=t*10 + sqrt(4)"),
+    );
+    const edit = renameParameterEdit(using, "t", "thickness");
+    assert.ok(edit && typeof edit !== "string");
+    assert.equal(edit.label, "Rename the parameter t to thickness");
+    const after = step(using, edit);
+    assert.deepEqual(Object.keys(after.parameters ?? {}).sort(), [
+      "Breite",
+      "gap",
+      "thickness",
+    ]);
+    assert.deepEqual(after.parameters?.gap, {
+      name: "gap",
+      expression: "max(thickness; 2) + Breite/thickness",
+      description: "Between the parts",
+    });
+    const [before, frame] = [using, after].map((each) => each.objects.frame);
+    assert.equal(frame?.formulas?.width, "thickness*10 + sqrt(4)");
+    assert.deepEqual({ ...frame, formulas: 0 }, { ...before, formulas: 0 });
+    // The others don't change, and the new name works as the old one did.
+    assert.equal(after.objects.circle, using.objects.circle);
+    const thicker = step(after, parameterEdit(after, "thickness", "4"));
+    const width = (thicker.objects.frame as { width: number }).width;
+    assert.equal(Math.round(width), 42);
+    // As one step, which undo takes back.
+    const history = new History(using);
+    history.commit({ ...edit, author: { kind: "user" } });
+    history.undo();
+    assert.deepEqual(history.document.parameters, using.parameters);
+    assert.deepEqual(history.document.objects, using.objects);
+  });
+
+  it("stays where the new name is none, is taken or means a number, and says so in German", () => {
+    const refused = (to: string) =>
+      formulaRefusal(renameParameterEdit(named, "t", to) as string, "de");
+    assert.match(refused("2t"), /^Ein Name /);
+    assert.equal(refused("gap"), "Es gibt schon einen Parameter gap.");
+    assert.equal(
+      refused("PI"),
+      "PI ist in Formeln selbst eine Zahl. Nimm einen anderen Namen.",
+    );
+    assert.equal(renameParameterEdit(named, "t", "t"), null);
+    assert.equal(renameParameterEdit(named, "none", "some"), null);
+    assert.equal(renameParameterEdit(createDocument(), "t", "u"), null);
+    assert.equal(
+      stepLabel("Rename the parameter t to thickness", "de"),
+      "Parameter t in thickness umbenennen",
+    );
   });
 });
 
@@ -763,5 +829,43 @@ describe("parameters and formulas for the chat", () => {
       (call("get_document", {}) as { parameters: unknown[] }).parameters,
       [{ name: "a", expression: "a", value: null }],
     );
+  });
+
+  it("rename a parameter, alone or with a new value, as one step", () => {
+    const { space, call } = workspace();
+    call("set_parameter", { name: "t", expression: "3" });
+    call("set_parameter", { name: "slot", expression: "t + 0.1" });
+    const steps = space.history.steps.length;
+    assert.deepEqual(call("set_parameter", { name: "t", rename: "board" }), {
+      parameters: [
+        { name: "slot", expression: "board + 0.1", value: 3.1 },
+        { name: "board", expression: "3", value: 3 },
+      ],
+      changed: 1,
+    });
+    assert.deepEqual(
+      call("set_parameter", { name: "board", rename: "ply", expression: "4" }),
+      {
+        parameters: [
+          { name: "slot", expression: "ply + 0.1", value: 4.1 },
+          { name: "ply", expression: "4", value: 4 },
+        ],
+        changed: 1,
+      },
+    );
+    assert.equal(space.history.steps.length, steps + 2);
+    // The same name changes nothing.
+    assert.equal(
+      call("set_parameter", { name: "ply", rename: "ply" }).changed,
+      0,
+    );
+    assert.equal(space.history.steps.length, steps + 2);
+    for (const [args, why] of [
+      [{ name: "ply" }, /Give the expression, or rename/],
+      [{ name: "gone", rename: "back" }, /no parameter gone/],
+      [{ name: "ply", rename: "slot" }, /a parameter slot already/],
+    ] as const) {
+      assert.throws(() => call("set_parameter", args), why);
+    }
   });
 });

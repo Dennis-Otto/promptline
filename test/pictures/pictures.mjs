@@ -907,6 +907,34 @@ async function guide(stage) {
   });
 }
 
+/** The editor of a guide whose design changed since, which says so and has the button that updates it. */
+async function guideUpdate(stage) {
+  const { page } = stage;
+  await draw(stage, "lock");
+  await draw(stage, "guide");
+  const card = page.locator("#messages .download-edit").last();
+  await page.evaluate(
+    async (file) => {
+      const { source } = await window.app.guideRead(file);
+      const [id] = source.parts[0].objects;
+      const { objects } = await window.app.document();
+      const [a, b, c, d, e, f] = objects[id].transform;
+      await window.app.edit("A larger part", [
+        {
+          type: "update-object",
+          id,
+          patch: { transform: [a * 1.05, b, c, d, e, f] },
+        },
+      ]);
+    },
+    await card.getAttribute("data-file"),
+  );
+  await card.click();
+  await page.locator("#guide-editor .guide-edit-outdated").waitFor();
+  await page.evaluate(() => document.activeElement.blur());
+  await still(stage, "guide-update");
+}
+
 /** The list of what the check found in a gearbox, with the ring round one place. */
 async function check(stage) {
   const { page } = stage;
@@ -1482,6 +1510,7 @@ await session(["blanks", "next-blanks"], blanks, {
 });
 await session(["stickers"], stickers, { size: CANVAS_SIZE });
 await session(["guide"], guide);
+await session(["guide-update"], guideUpdate);
 await session(["check"], check);
 await session(["compare"], compare);
 await session(["phone"], phones, {

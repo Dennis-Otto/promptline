@@ -4367,7 +4367,7 @@ function parametersHtml(rows: readonly ParameterRow[], text: Text): string {
   const items = rows
     .map(
       (row) =>
-        `<li data-parameter="${escapeHtml(row.name)}"><span class="name">${escapeHtml(row.name)}</span>` +
+        `<li data-parameter="${escapeHtml(row.name)}"><input name="parameter-rename" class="name" value="${escapeHtml(row.name)}" title="${escapeHtml(text("parameters.renameHint"))}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(text("parameters.rename", { name: row.name }))}">` +
         `<input name="parameter-expression" value="${escapeHtml(row.expression)}" spellcheck="false" autocomplete="off" data-formula="parameter" aria-label="${escapeHtml(text("parameters.expression"))}">` +
         `<output>${escapeHtml(row.value)}</output>` +
         `<button type="button" data-act="parameter:remove" aria-label="${escapeHtml(text("parameters.remove", { name: row.name }))}">×</button></li>`,

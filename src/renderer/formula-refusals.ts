@@ -44,6 +44,8 @@ const REFUSALS: readonly [RegExp, MessageKey][] = [
     /^A name of a parameter is letters, digits and underscores, a letter first: (?<name>.*)$/,
     "formula.name",
   ],
+  [/^The document has a parameter (?<name>.+) already\.$/, "formula.nameTaken"],
+  [/^(?<name>\S+) is a number that formulas know: /, "formula.nameIsNumber"],
   [
     /^The shape takes no (?<key>\S+) of (?<value>.+)\.$/,
     "formula.shapeRefuses",

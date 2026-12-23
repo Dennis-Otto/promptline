@@ -83,5 +83,13 @@ describe("the card of the files that came in", () => {
     ]).document;
     assert.match(importHtml(renamed, [one.file], "en"), />Rim</);
     assert.equal(importHtml(startDocument(), files, "en"), "");
+    // A layer whose shapes all went has no colour to show.
+    const emptied = applyAll(one.document, [
+      { type: "remove-object", id: cut?.objects[0] as string },
+    ]).document;
+    assert.match(
+      importHtml(emptied, [one.file], "en"),
+      /class="import-swatch"[^>]*><\/svg><button[^>]*><span class="import-words">Red lines<\/span>/,
+    );
   });
 });

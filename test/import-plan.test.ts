@@ -376,6 +376,23 @@ describe("what the machine does with a file that comes in", () => {
     assert.equal(made.layers[0]?.name, "Axis (Plate)");
   });
 
+  it("cuts no centre line on the C1 either", () => {
+    const text = dxf([
+      "0 LINE 6 CENTER 11 5 21 0",
+      "0 CIRCLE 10 5 20 5 40 2",
+      "0 LINE 8 Cut 6 CENTER 11 0 21 9",
+    ]);
+    const cutter = startDocument(
+      "en",
+      MACHINES.find(({ id }) => id === "c1"),
+    );
+    assert.deepEqual(layersOf(text, cutter, importDxf), [
+      "Centre lines (Lid): none 1",
+      "Black lines (Lid): cut 1",
+      "Cut (Lid): cut 1",
+    ]);
+  });
+
   it("leaves a block of one shape without a group, and names one without a name", () => {
     const text = dxf(
       ["0 INSERT 2 Hole 10 5", "0 INSERT 10 5"],

@@ -3599,6 +3599,50 @@ export function startApp(
         ),
       };
     });
+    // The guide of the editor, with what was changed there, brought to the design of now as
+    // a new version in the chat: its file with what the update couldn't mend, or why not.
+    ipcMain.handle("guide-update", async (_event, raw: unknown) => {
+      const draft = guideDraftFrom(raw);
+      const read = draft && chatGuide(draft.from);
+      if (!read) {
+        return { refused: [{ kind: "gone" }] };
+      }
+      const saved = savedGuide(read, draft, (file) =>
+        guidePictureFile(file, attached.read),
+      );
+      if ("refused" in saved) {
+        return saved;
+      }
+      const { updatedGuide } = await import("./mcp/tools.ts");
+      const updated = await updatedGuide(
+        {
+          ...workHere(),
+          materials,
+          stills: pageStills(ipcMain, pageWindow),
+          keep: attached.keep,
+        },
+        {
+          source: saved.kept.source,
+          picture: (name) => saved.kept.pictures.get(name) as Uint8Array,
+        },
+        // The model lacks parts, or the window drew none.
+      ).catch(() => null);
+      if (!updated) {
+        return { refused: [{ kind: "model" }] };
+      }
+      const { source, pictures, gone, kept, added } = updated;
+      const made = { source, pictures };
+      return {
+        file: await guideInChat(
+          guidePage(made),
+          guideFileName(source.title),
+          made,
+        ),
+        gone,
+        kept,
+        added,
+      };
+    });
     // The models of Codex that the chat offers, read from its catalog once it has any.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.

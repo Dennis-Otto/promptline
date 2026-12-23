@@ -27,6 +27,7 @@ import { areCopies } from "./solid/copies.ts";
 import { type SolidPart, solidParts } from "./solid/parts.ts";
 import { burnOf } from "./solid/product.ts";
 import { ownThicknesses } from "./solid/sheets.ts";
+import { LOOKS, type Look } from "./solid/views.ts";
 
 /** The colours of the parts: the outline of each, and the fill and line of those a step takes. */
 const OUTLINE = "#4a4a52";
@@ -923,6 +924,30 @@ export function isGuidePicture(value: unknown): value is string {
   return typeof value === "string" && PICTURE_NAME.test(value);
 }
 
+/**
+ * What the 3D picture of a step shows, by the parts themselves rather than by their places
+ * in the order, so that an update draws it anew once the design or the order is another.
+ */
+export interface GuideStepView {
+  /** The picture, by its name among those of the step. */
+  readonly picture: string;
+  /** The new parts of the step, by their ids in the model. */
+  readonly focus: readonly string[];
+  /**
+   * The last part that shows, in the order of the steps, where that isn't the last new one;
+   * without it, a view of no new part shows the whole piece.
+   */
+  readonly last?: string | undefined;
+  /** Whether the whole piece shows round the new parts. */
+  readonly whole?: true | undefined;
+  readonly look?: Look | undefined;
+  /** Where joints stand, by their ids; the others at 0. */
+  readonly pose?: Readonly<Record<string, number | "min" | "max">> | undefined;
+  readonly apart?: true | undefined;
+  /** Whether the new parts show in place rather than lifted out of it. */
+  readonly inPlace?: true | undefined;
+}
+
 /** A step of a kept guide: its pictures by their names in the folder of the guide. */
 export interface GuideStepSource {
   readonly text: string;
@@ -930,6 +955,8 @@ export interface GuideStepSource {
   readonly parts: readonly string[];
   readonly counts?: StepCounts | undefined;
   readonly pictures: readonly string[];
+  /** What its 3D picture shows; none for a step of photos, or of a guide made before. */
+  readonly view?: GuideStepView | undefined;
   readonly tip?: string | undefined;
   readonly warning?: string | undefined;
   readonly hold?: string | undefined;
@@ -1101,6 +1128,45 @@ function chapterFrom(raw: unknown): GuideChapter | null {
     : null;
 }
 
+/** What the picture of a step shows, as the file of a guide holds it; undefined for anything else, which loses only the update. */
+function viewFrom(
+  raw: unknown,
+  pictures: readonly string[],
+): GuideStepView | undefined {
+  const view = (raw ?? {}) as Record<string, unknown>;
+  const id = (value: unknown) => (typeof value === "string" ? value : null);
+  const focus = listOf(view.focus, id, GUIDE_LIMITS.objects);
+  const last = view.last === undefined ? undefined : id(view.last);
+  const pose = Object.entries((view.pose ?? {}) as Record<string, unknown>);
+  if (
+    !(
+      pictures.includes(view.picture as string) &&
+      focus &&
+      last !== null &&
+      (view.look === undefined || LOOKS.includes(view.look as Look)) &&
+      pose.every(
+        ([, at]) => at === "min" || at === "max" || Number.isFinite(at),
+      )
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    picture: view.picture as string,
+    focus,
+    ...(last === undefined ? {} : { last }),
+    ...(view.whole === true ? { whole: true } : {}),
+    ...(view.look === undefined ? {} : { look: view.look as Look }),
+    ...(pose.length === 0
+      ? {}
+      : {
+          pose: Object.fromEntries(pose) as NonNullable<GuideStepView["pose"]>,
+        }),
+    ...(view.apart === true ? { apart: true } : {}),
+    ...(view.inPlace === true ? { inPlace: true } : {}),
+  };
+}
+
 function stepFrom(raw: unknown): GuideStepSource | null {
   const step = (raw ?? {}) as Record<string, unknown>;
   const parts = listOf(
@@ -1118,6 +1184,7 @@ function stepFrom(raw: unknown): GuideStepSource | null {
   const hold = optional(step.hold, GUIDE_LIMITS.hold);
   const chapter = optional(step.chapter, GUIDE_LIMITS.chapter);
   const counts = parts ? stepCountsFrom(step.counts, parts) : null;
+  const view = viewFrom(step.view, pictures ?? []);
   return textUpTo(step.text, GUIDE_LIMITS.text) &&
     parts &&
     pictures &&
@@ -1132,6 +1199,7 @@ function stepFrom(raw: unknown): GuideStepSource | null {
         parts,
         ...(counts === undefined ? {} : { counts }),
         pictures,
+        ...(view === undefined ? {} : { view }),
         ...(tip === undefined ? {} : { tip }),
         ...(warning === undefined ? {} : { warning }),
         ...(hold === undefined ? {} : { hold }),
@@ -1417,7 +1485,7 @@ export function changesText(
         `${letter === undefined ? name : `${name} ${letter}`} ${said[change]}`,
     );
   const more = changes.length - named.length;
-  return `The design changed since this guide was made: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}. The list of its parts, its map of the plates and its pictures still show it as it was: tell the user, and make it anew with make_assembly_guide where they build the design of now.`;
+  return `The design changed since this guide was made: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}. The list of its parts, its map of the plates and its pictures still show it as it was: tell the user, and call edit_assembly_guide with update where they build the design of now.`;
 }
 
 /** Why a guide can't be made: its steps counted from 1. */
@@ -1493,8 +1561,8 @@ export interface GuideStepEdit {
   readonly parts?: readonly string[] | undefined;
   /** The names of the pictures of the step, all of them, or all after that of its view. */
   readonly pictures?: readonly string[] | undefined;
-  /** The name of the picture that the view of the step drew. */
-  readonly view?: string | undefined;
+  /** What the view of the step drew, with the name of its picture. */
+  readonly view?: GuideStepView | undefined;
   /** How many of each part the view shows new, and what to hold, which come with a view drawn anew. */
   readonly counts?: StepCounts | undefined;
   readonly hold?: string | undefined;
@@ -1539,8 +1607,14 @@ function changedStep(
   const pictures =
     edit.view === undefined
       ? edit.pictures
-      : [edit.view, ...(edit.pictures ?? step.pictures.slice(1))];
-  const { counts: _counts, hold: _hold, ...rest } = step;
+      : [edit.view.picture, ...(edit.pictures ?? step.pictures.slice(1))];
+  const { counts: _counts, hold: _hold, view: _view, ...rest } = step;
+  // What a picture shows goes with it.
+  const view =
+    edit.view ??
+    (step.view && (pictures ?? step.pictures).includes(step.view.picture)
+      ? step.view
+      : undefined);
   // A view drawn anew names the parts that it puts on besides those that the step named.
   const parts =
     edit.parts ??
@@ -1562,6 +1636,7 @@ function changedStep(
         parts,
         ...(kept && Object.keys(kept).length > 0 ? { counts: kept } : {}),
         ...(pictures === undefined ? {} : { pictures }),
+        ...(view === undefined ? {} : { view }),
         ...(hold === undefined ? {} : { hold }),
       },
       "tip",
@@ -1738,7 +1813,9 @@ export type GuideEditRefusal =
   /** Steps without words. */
   | { readonly kind: "text"; readonly steps: readonly number[] }
   /** The files of the guide or of a picture are gone, as after Promptline started again. */
-  | { readonly kind: "gone" };
+  | { readonly kind: "gone" }
+  /** Its pictures can't be drawn anew, as parts of the design aren't placed in 3D. */
+  | { readonly kind: "model" };
 
 /**
  * Why a guide as the editor of the window has it can't be saved, as the main process

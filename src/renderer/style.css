@@ -2898,6 +2898,16 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
+#panel-inspector .parameters li input.name {
+  padding: 0 4px;
+  font-family: inherit;
+}
+
+/* The name reads as one until the pointer or the keyboard is on it. */
+#panel-inspector .parameters li input.name:not(:hover, :focus) {
+  background: transparent;
+}
+
 #panel-inspector .parameters input[aria-invalid="true"] {
   outline: 1px solid var(--danger);
 }
@@ -10574,6 +10584,15 @@ button.live-camera[aria-pressed="true"] {
   border-radius: 8px;
   background: color-mix(in srgb, var(--warning) 14%, transparent);
   color: var(--warning);
+  font-size: 12px;
+}
+
+/* What an update did, and what it left for the user. */
+.guide-edit-updated {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill);
   font-size: 12px;
 }
 

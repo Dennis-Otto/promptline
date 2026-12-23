@@ -297,7 +297,10 @@ import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { documentLook } from "../shared/document/own-look.ts";
-import { parameterEdit } from "../shared/document/parametric.ts";
+import {
+  parameterEdit,
+  renameParameterEdit,
+} from "../shared/document/parametric.ts";
 import {
   greyBoard,
   materialLook,
@@ -10456,6 +10459,20 @@ inspector.addEventListener("change", (event) => {
       input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
     if (name) {
       commitParameter(input, parameterEdit(current, name, input.value));
+    }
+    return;
+  }
+  // Its name, which every formula with it takes over.
+  if (input.name === "parameter-rename") {
+    const name =
+      input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
+    const to = input.value.trim();
+    if (name) {
+      const edit = renameParameterEdit(current, name, to);
+      if (edit && typeof edit !== "string") {
+        inspectorRedraw.renamed(name, to);
+      }
+      commitParameter(input, edit);
     }
     return;
   }
