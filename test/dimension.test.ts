@@ -271,7 +271,7 @@ describe("dimension lines", () => {
 });
 
 describe("distances while moving", () => {
-  const artboard = { width: 100, height: 50 };
+  const artboard = { x: 0, y: 0, width: 100, height: 50 };
   const left = { x: 0, y: 10, width: 10, height: 10 };
   const right = { x: 50, y: 10, width: 10, height: 10 };
   const below = { x: 20, y: 40, width: 10, height: 5 };
@@ -310,12 +310,21 @@ describe("distances while moving", () => {
   it("snap to the middle between two neighbours", () => {
     const moved = { x: 23, y: 12, width: 10, height: 6 };
     // 13 before, 17 after: 2 on to the middle.
-    assert.deepEqual(evenSnap(moved, [left, right], 3), { dx: 2, dy: 0 });
-    assert.deepEqual(evenSnap(moved, [left, right], 1), { dx: 0, dy: 0 });
+    assert.deepEqual(evenSnap(moved, [left, right], artboard, 3), {
+      dx: 2,
+      dy: 0,
+    });
+    assert.deepEqual(evenSnap(moved, [left, right], artboard, 1), {
+      dx: 0,
+      dy: 0,
+    });
     // Between the one above and the one below, on y.
     const above = { x: 20, y: 0, width: 10, height: 4 };
-    assert.deepEqual(evenSnap(moved, [above, below], 10), { dx: 0, dy: 7 });
-    assert.deepEqual(evenSnap(moved, [left], 10), { dx: 0, dy: 0 });
+    assert.deepEqual(evenSnap(moved, [above, below], artboard, 10), {
+      dx: 0,
+      dy: 7,
+    });
+    assert.deepEqual(evenSnap(moved, [left], artboard, 10), { dx: 0, dy: 0 });
   });
 
   it("leave a document without objects alone", () => {

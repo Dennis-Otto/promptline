@@ -238,6 +238,8 @@ describe("the 3D model of a design", () => {
       width: 20,
       height: 10,
       transform: [1, 0, 0, 1, 15 - (base?.box.x ?? 0), 25 - (base?.box.y ?? 0)],
+      // As the laser burns it into birch plywood, for a layer that engraves.
+      burn: "#5b3a1f",
     });
     assert.doesNotMatch(JSON.stringify(model), /data:image/);
     assert.equal(byId.wall?.front, null);

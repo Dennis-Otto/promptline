@@ -22,9 +22,10 @@ import type { Bounds } from "./document/region.ts";
 import { elementOf, svgNumber } from "./document/svg.ts";
 import { simplified } from "./document/trace.ts";
 import { onPlates, partSize } from "./guide-plates.ts";
-import type { Text } from "./i18n.ts";
+import { type Text, textOf } from "./i18n.ts";
 import { areCopies } from "./solid/copies.ts";
 import { type SolidPart, solidParts } from "./solid/parts.ts";
+import { burnOf } from "./solid/product.ts";
 import { ownThicknesses } from "./solid/sheets.ts";
 
 /** The colours of the parts: the outline of each, and the fill and line of those a step takes. */
@@ -79,8 +80,8 @@ function placesOf(document: Document): Map<string, Place[]> {
 /**
  * The objects as a picture of their own, an SVG fitted to what they draw with a
  * margin, and their size in mm: each outline in a dark grey, filled in the accent
- * where `highlighted`, in the order that they lie, the lines over all the fills, as a
- * guide shows its parts with their holes; null where none draws.
+ * where `highlighted`, in the order that they lie, the pictures over all the fills and the
+ * lines over both, as a guide shows its parts with their holes; null where none draws.
  */
 export function partsPicture(
   document: Document,
@@ -101,10 +102,16 @@ export function partsPicture(
   const drawn = [...new Set(ids)]
     .flatMap((id) => places.get(id) ?? [])
     .sort((a, b) => a.order - b.order);
+  const pictured = ({ id }: Place) => document.objects[id]?.kind === "image";
   // The fills of all first, then all the lines, so that no fill covers the line of a
-  // hole that lies before its outline.
-  const styled = (fill: string | null, stroke: string | null) =>
-    drawn.map(({ id, layer }) =>
+  // hole that lies before its outline; the pictures once between them, as they would
+  // cover the lines else, and a photo twice makes the guide twice as large.
+  const styled = (
+    places: readonly Place[],
+    fill: string | null,
+    stroke: string | null,
+  ) =>
+    places.map(({ id, layer }) =>
       elementOf(
         {
           ...(document.objects[id] as DrawObject),
@@ -113,9 +120,18 @@ export function partsPicture(
         layer.process,
       ),
     );
+  const shapes = drawn.filter((place) => !pictured(place));
+  // An engraved picture in greys, as the laser burns it: its light is the material.
+  const images = drawn.filter(pictured).map((place) => {
+    const [image] = styled([place], null, null);
+    return burnOf(document, place.id) !== undefined
+      ? `<g style="filter:grayscale(1)">${image}</g>`
+      : image;
+  });
   const elements = [
-    ...styled(highlighted ? HIGHLIGHT_FILL : "#ffffff", null),
-    ...styled(null, highlighted ? HIGHLIGHT_LINE : OUTLINE),
+    ...styled(shapes, highlighted ? HIGHLIGHT_FILL : "#ffffff", null),
+    ...images,
+    ...styled(shapes, null, highlighted ? HIGHLIGHT_LINE : OUTLINE),
   ];
   const view = [
     box.x - margin,
@@ -149,6 +165,11 @@ export interface GuidePart {
   readonly plates?: readonly number[] | undefined;
   /** How thick its pieces are, in mm, each thickness once, where the parts of the guide aren't all alike. */
   readonly sheets?: readonly number[] | undefined;
+  /**
+   * How much material its first piece has, in mm², its holes left out, by which an edit
+   * finds that the design has it otherwise now; none for a part that the laser cuts none of.
+   */
+  readonly area?: number | undefined;
 }
 
 /** How many of each of its parts a step puts on, by their letters, as its view shows them new. */
@@ -224,6 +245,9 @@ export interface PartAsked {
  */
 const COPY_SHARE = 0.01;
 
+/** A number to a hundredth. */
+const hundredth = (value: number) => Math.round(value * 100) / 100;
+
 /** How far the marks on a part may reach past its box, in mm. */
 const COPY_EDGE = 0.05;
 
@@ -277,6 +301,22 @@ function drawnOf(
     return !outlines.has(id) && box !== null && holdsBox(first.box, box);
   });
   return { ids: [...own, ...on], copies: outlined.length };
+}
+
+/** A text cut to so many characters, never in the middle of one that takes two, such as an emoji. */
+function cutTo(text: string, most: number): string {
+  return text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+/**
+ * The name of a part as a guide keeps it: one that is longer than it may be, as the id
+ * of a shape in an SVG, cut with an ellipsis, and the letter of the part for an empty one.
+ */
+function partName(name: string, letter: string): string {
+  const words = name.trim() || letter;
+  return words.length > GUIDE_LIMITS.name
+    ? `${cutTo(words, GUIDE_LIMITS.name - 1)}…`
+    : words;
 }
 
 /**
@@ -343,13 +383,16 @@ export function guideParts(
     })
     .map(({ part, picture, copies }, at) => ({
       letter: partLetter(at),
-      name: part.name,
+      name: partName(part.name, partLetter(at)),
       count: part.count ?? copies,
       picture: picture.svg,
       width: picture.width,
       height: picture.height,
       objects: memberIds(document, part.ids, { layers: true }),
     }));
+  const areas = parts.map(
+    (part) => part.objects.flatMap((id) => cut.get(id) ?? [])[0]?.area,
+  );
   const plates = parts.map((part) => platesOf(part.objects));
   const sheets = parts.map((part) => sheetsOf(part.objects));
   const several = (each: readonly number[][]) => new Set(each.flat()).size > 1;
@@ -358,6 +401,7 @@ export function guideParts(
     ...part,
     ...(onSeveral ? { plates: plates[at] as number[] } : {}),
     ...(ofSeveral ? { sheets: sheets[at] as number[] } : {}),
+    ...(areas[at] === undefined ? {} : { area: hundredth(areas[at]) }),
   }));
 }
 
@@ -457,6 +501,19 @@ function letterSpots(): (part: SolidPart) => {
   };
 }
 
+/** What the picture of a plate shows, in mm on the artboard: the plate with a margin round it. */
+function plateView(document: Document, plate: number): Bounds {
+  const [x, y] = plateCornerOf(document, plate);
+  const { width, height } = plateArtboard(document, plate);
+  const margin = Math.max(width, height) * 0.01;
+  return {
+    x: x - margin,
+    y: y - margin,
+    width: width + 2 * margin,
+    height: height + 2 * margin,
+  };
+}
+
 /**
  * The plates that the parts of the guide are cut from, each as a picture with the
  * letter of each part on its material, so that the user finds a part on the plates by
@@ -495,13 +552,8 @@ export function guidePlates(
         return `<text x="${svgNumber(at[0])}" y="${svgNumber(at[1])}" font-size="${svgNumber(size)}" stroke-width="${svgNumber(size / 5)}">${letter}</text>`;
       })
       .join("");
-    const margin = longest * 0.01;
-    const view = [
-      x - margin,
-      y - margin,
-      width + 2 * margin,
-      height + 2 * margin,
-    ]
+    const shown = plateView(document, plate);
+    const view = [shown.x, shown.y, shown.width, shown.height]
       .map(svgNumber)
       .join(" ");
     // The outlines once, in the colours of the plate in place of those of their layers:
@@ -515,17 +567,20 @@ export function guidePlates(
   });
 }
 
+/** Parts of a step that hold only once another part is on: their letters, how many pieces they are, and the letter of that part. */
+export interface HoldGroup {
+  readonly letters: readonly string[];
+  readonly pieces: number;
+  readonly by: string;
+}
+
 /**
  * The note of a step about its new parts that hold only once a part of a later step is
  * on, as the outer ring of a wheel holds only with its tyre: each group of them with
  * the letter of that part, in the language of `text`.
  */
 export function holdNote(
-  groups: readonly {
-    readonly letters: readonly string[];
-    readonly pieces: number;
-    readonly by: string;
-  }[],
+  groups: readonly HoldGroup[],
   text: Text,
   language: string,
 ): string {
@@ -544,6 +599,55 @@ export function holdNote(
           }),
     )
     .join(" ");
+}
+
+/** The sentences of a note of what to hold in the words of `text`, with the values in them by their names. */
+function holdSentences(
+  note: string,
+  text: Text,
+  key: "guide.holdOne" | "guide.holdMany",
+): { readonly at: number; readonly values: Record<string, string> }[] {
+  // The template with a mark for each value, which stays as the text is made a pattern.
+  const names = ["part", "by", "count", "parts"];
+  const marked = Object.fromEntries(names.map((name) => [name, `<${name}>`]));
+  const values: Record<string, string> = {
+    part: "[A-Z]{1,2}",
+    by: "[A-Z]{1,2}",
+    count: "\\d+",
+    parts: ".+?",
+  };
+  const pattern = text(key, marked)
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/<(\w+)>/g, (_, name: string) => `(?<${name}>${values[name]})`);
+  return [...note.matchAll(new RegExp(pattern, "g"))].map((match) => ({
+    at: match.index,
+    values: match.groups as Record<string, string>,
+  }));
+}
+
+/**
+ * The groups of a note of what to hold, read back from the words that holdNote writes in
+ * the language of `text`; none for a note in other words.
+ */
+export function holdGroups(note: string, text: Text): HoldGroup[] {
+  return [
+    ...holdSentences(note, text, "guide.holdOne").map(({ at, values }) => ({
+      at,
+      letters: [values.part as string],
+      pieces: 1,
+      by: values.by as string,
+    })),
+    ...holdSentences(note, text, "guide.holdMany").map(({ at, values }) => ({
+      at,
+      letters: [...(values.parts as string).matchAll(/\b[A-Z]{1,2}\b/g)].map(
+        ([letter]) => letter,
+      ),
+      pieces: Number(values.count),
+      by: values.by as string,
+    })),
+  ]
+    .sort((one, other) => one.at - other.at)
+    .map(({ at: _, ...group }) => group);
 }
 
 const ESCAPED: Record<string, string> = {
@@ -572,7 +676,7 @@ const STYLE = `
 @page { size: A4; margin: 14mm 14mm 16mm; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-body { margin: 0; font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1d1d22; }
+body { margin: 0; font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1d1d22; overflow-wrap: anywhere; }
 h1 { margin: 0 0 4mm; font-size: 28pt; line-height: 1.1; letter-spacing: -0.02em; }
 h2 { margin: 0 0 5mm; font-size: 18pt; letter-spacing: -0.01em; }
 h3.sub { margin: 0 0 3mm; color: #55555c; font-size: 9pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -596,7 +700,7 @@ section.need { break-after: page; }
 .tools li { break-inside: avoid; margin-bottom: 1.5mm; padding-left: 7mm; position: relative; }
 .tools li::before { content: ""; position: absolute; left: 0; top: 1mm; width: 3.4mm; height: 3.4mm; border: 0.35mm solid #8a8a92; border-radius: 0.8mm; }
 .lettered, .hint { margin: -1mm 0 3mm; color: #55555c; }
-.parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+.parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4mm; }
 .part { break-inside: avoid; display: flex; flex-direction: column; padding: 3mm; border: 0.3mm solid #e1e2e6; border-radius: 3mm; }
 .part .shape { display: flex; align-items: center; justify-content: center; height: 30mm; margin: 1mm 0 2mm; }
 .part .shape svg { max-width: 100%; max-height: 100%; }
@@ -764,13 +868,16 @@ export function guideHtml(guide: Guide, text: Text): string {
   return `<!doctype html><html lang="${text("guide.lang")}"><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover${overview ? " chaptered" : ""}"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}${overview}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3>${lettered}<div class="parts">${parts}</div></section>${plates}<section class="steps">${steps}${finish}</section></body></html>`;
 }
 
-/** A name for the file of a guide: its title without the characters that a file name can't hold. */
+/** The names that Windows keeps for its devices, whatever ending a file gives them. */
+const DEVICE_NAME = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i;
+
+/**
+ * A name for the file of a guide: its title without the characters that a file name
+ * can't hold, and none that Windows would take for a device, such as AUX.
+ */
 export function guideFileName(title: string): string {
-  const name = title
-    .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
-    .trim()
-    .slice(0, 100);
-  return `${name || "Guide"}.pdf`;
+  const name = cutTo(title.replace(/[\\/:*?"<>|\p{Cc}]/gu, "-").trim(), 100);
+  return `${name || "Guide"}${DEVICE_NAME.test(name) ? "-" : ""}.pdf`;
 }
 
 /**
@@ -786,6 +893,8 @@ export const GUIDE_LIMITS = {
   tools: 30,
   /** As many as the letters of one and two characters, A to ZZ. */
   parts: 702,
+  /** The name of a part. */
+  name: 80,
   /** The most of one part, as make_assembly_guide takes a count. */
   count: 999,
   /** The most objects of one part, and the most plates, as a drawing has them. */
@@ -870,9 +979,12 @@ function textUpTo(
   );
 }
 
-/** An optional text of at most `most` characters, as a kept guide holds it. */
+/**
+ * An optional text of at most `most` characters, as a kept guide holds it; an empty one,
+ * as an agent gives a field that it has nothing for, is none.
+ */
 function optional(value: unknown, most: number): string | undefined | null {
-  if (value === undefined) {
+  if (value === undefined || value === "") {
     return undefined;
   }
   return textUpTo(value, most) ? value : null;
@@ -922,7 +1034,7 @@ function partFrom(raw: unknown): GuidePart | null {
           GUIDE_LIMITS.plates,
         );
   return textUpTo(part.letter, 2) &&
-    textUpTo(part.name, 80) &&
+    typeof part.name === "string" &&
     Number.isSafeInteger(part.count) &&
     (part.count as number) >= 1 &&
     typeof part.picture === "string" &&
@@ -933,7 +1045,7 @@ function partFrom(raw: unknown): GuidePart | null {
     sheets !== null
     ? {
         letter: part.letter,
-        name: part.name,
+        name: partName(part.name, part.letter),
         count: part.count as number,
         picture: part.picture,
         width: part.width as number,
@@ -941,6 +1053,7 @@ function partFrom(raw: unknown): GuidePart | null {
         ...(objects === undefined ? {} : { objects }),
         ...(plates === undefined ? {} : { plates }),
         ...(sheets === undefined ? {} : { sheets }),
+        ...(Number.isFinite(part.area) ? { area: part.area as number } : {}),
       }
     : null;
 }
@@ -1146,6 +1259,162 @@ export function guideOf(
   };
 }
 
+/**
+ * What a new guide would have more of than its file holds, so that it could be neither
+ * edited nor shown on the phone, each as a reason: its parts, the letters of a step, and
+ * its steps together with the `turns` that Promptline puts before them.
+ */
+export function guideOverflow(
+  parts: number,
+  steps: readonly (readonly string[])[],
+  turns: number,
+): string[] {
+  const crowded = steps.flatMap((letters, at) =>
+    letters.length > GUIDE_LIMITS.stepParts ? [at + 1] : [],
+  );
+  const count = steps.length + turns;
+  return [
+    ...(parts > GUIDE_LIMITS.parts
+      ? [
+          `The guide has ${parts} parts, and the letters A to ZZ name ${GUIDE_LIMITS.parts}: name the parts of the piece in parts, copies as one part.`,
+        ]
+      : []),
+    ...(crowded.length > 0
+      ? [
+          `Step ${crowded.join(", ")} takes parts of more than ${GUIDE_LIMITS.stepParts} letters: put them on in several steps.`,
+        ]
+      : []),
+    ...(count > GUIDE_LIMITS.steps
+      ? [
+          `A guide has at most ${GUIDE_LIMITS.steps} steps, and this one ${count} with the ${turns} that turn a plate of two sides over: join steps that put on alike parts.`,
+        ]
+      : []),
+  ];
+}
+
+/** What the design has otherwise now than as a guide was made: a part by its letter, or a new one, which has none. */
+export interface GuideChange {
+  readonly letter?: string;
+  readonly name: string;
+  readonly change: "gone" | "size" | "shape" | "moved" | "new";
+}
+
+/** How far a part may lie or measure otherwise and still be the same, in mm, as numbers are kept to a ten-thousandth. */
+const SAME_PART = 0.02;
+
+/** How much more or less material a part may have and still be the same: so many mm², and so large a share of it. */
+const SAME_AREA = 0.05;
+const SAME_SHARE = 1e-4;
+
+/** The top left corner of what a picture of the guide shows, in mm on the artboard, from the view of its SVG. */
+function cornerOf(svg: string): Point {
+  const [x = 0, y = 0] = (/viewBox="([^"]*)"/.exec(svg)?.[1] ?? "")
+    .split(" ")
+    .map(Number);
+  return [x, y];
+}
+
+/**
+ * What the design has otherwise now than as a guide was made, so that the user hears that
+ * its list, its map of the plates and its pictures show the piece as it was: parts that
+ * are gone, of another size or shape, or elsewhere on their plates, and, of a guide whose
+ * views put on every part of the piece, those that came to it. A guide made before its
+ * parts knew their objects tells nothing.
+ */
+export function guideChanges(
+  document: Document,
+  guide: Pick<GuideSource, "parts" | "plates" | "steps">,
+): GuideChange[] {
+  const known = guide.parts.flatMap((part) => {
+    const ids = part.objects?.filter((id) => document.objects[id]);
+    return ids && part.objects?.length
+      ? [{ part, ids, there: boxOfIds(document, ids) !== null }]
+      : [];
+  });
+  // The parts of now in one go, by the letters of the guide.
+  const there = known.filter((each) => each.there);
+  const drawn = new Map(
+    guideParts(
+      document,
+      there.map(({ part, ids }) => ({ name: part.name, ids })),
+    ).map((now, at) => [
+      (there[at] as (typeof there)[number]).part.letter,
+      now,
+    ]),
+  );
+  // How far each plate of the map lies elsewhere on the canvas, which moves no part on it.
+  const plates = (guide.plates ?? []).map(({ number, svg }) => {
+    const { x, y } = plateView(document, number - 1);
+    const [wasX, wasY] = cornerOf(svg);
+    return [x - wasX, y - wasY] as const;
+  });
+  const near = (one: number, other: number) =>
+    Math.abs(one - other) <= SAME_PART;
+  const changes = known.flatMap(({ part }): GuideChange[] => {
+    const { letter, name } = part;
+    const now = drawn.get(letter);
+    if (!now) {
+      return [{ letter, name, change: "gone" }];
+    }
+    if (!(near(now.width, part.width) && near(now.height, part.height))) {
+      return [{ letter, name, change: "size" }];
+    }
+    if (
+      part.area !== undefined &&
+      Math.abs((now.area ?? 0) - part.area) > SAME_AREA + part.area * SAME_SHARE
+    ) {
+      return [{ letter, name, change: "shape" }];
+    }
+    const [[x, y], [wasX, wasY]] = [
+      cornerOf(now.picture),
+      cornerOf(part.picture),
+    ];
+    return plates.length === 0 ||
+      plates.some(([dx, dy]) => near(x - wasX, dx) && near(y - wasY, dy))
+      ? []
+      : [{ letter, name, change: "moved" }];
+  });
+  if (!guide.steps.some((step) => step.counts)) {
+    return changes;
+  }
+  const letters = partLettersOf(document, guide.parts);
+  return [
+    ...changes,
+    ...solidParts(document).flatMap((part): GuideChange[] =>
+      document.assembly?.parts[part.id] && !letters.has(part.id)
+        ? [{ name: part.name, change: "new" }]
+        : [],
+    ),
+  ];
+}
+
+/** The most parts that changed that the answer of an edit names. */
+const NAMED_CHANGES = 12;
+
+/** What the agent hears of the changes of the design since a guide was made; undefined for none. */
+export function changesText(
+  changes: readonly GuideChange[],
+): string | undefined {
+  if (changes.length === 0) {
+    return undefined;
+  }
+  const said: Record<GuideChange["change"], string> = {
+    gone: "is gone",
+    size: "has another size",
+    shape: "has another shape",
+    moved: "lies elsewhere on the plates",
+    new: "is new and has no letter",
+  };
+  const named = changes
+    .slice(0, NAMED_CHANGES)
+    .map(
+      ({ letter, name, change }) =>
+        `${letter === undefined ? name : `${name} ${letter}`} ${said[change]}`,
+    );
+  const more = changes.length - named.length;
+  return `The design changed since this guide was made: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}. The list of its parts, its map of the plates and its pictures still show it as it was: tell the user, and make it anew with make_assembly_guide where they build the design of now.`;
+}
+
 /** Why a guide can't be made: its steps counted from 1. */
 export type GuideRefusal =
   /** Steps without a picture, as the user wants one or more in each. */
@@ -1299,6 +1568,99 @@ function changedStep(
 }
 
 /**
+ * The steps with the one at `from` moved to `to`, both counted from 0, in the chapter that
+ * it comes to lie in, as one moved from the wheels into the cabin would cut the cabin in
+ * two: it keeps its own beside a step of that, or where it is all of its chapter and lies
+ * between two others, else it takes that of the step before it, or of the one after it as
+ * the first.
+ */
+export function movedSteps<T extends { readonly chapter?: string | undefined }>(
+  steps: readonly T[],
+  from: number,
+  to: number,
+): T[] {
+  const step = steps[from] as T;
+  const rest = steps.filter((_, at) => at !== from);
+  const beside = [rest[to - 1], rest[to]].filter((each) => each !== undefined);
+  const own = step.chapter;
+  const [first, second] = beside;
+  const within = second !== undefined && first?.chapter === second.chapter;
+  const alone = rest.every((each) => each.chapter !== own);
+  const keeps =
+    first === undefined ||
+    beside.some((each) => each.chapter === own) ||
+    (alone && !within);
+  let moved = step;
+  if (!keeps) {
+    const { chapter: _gone, ...others } = step;
+    const chapter = first.chapter;
+    moved = { ...others, ...(chapter === undefined ? {} : { chapter }) } as T;
+  }
+  return [...rest.slice(0, to), moved, ...rest.slice(to)];
+}
+
+/**
+ * The steps with their notes of what to hold as the steps stand now, in `language`, from
+ * the words of `was`: a part waits only for one that a later step puts on, so that after a
+ * move or a removal no note says to hold it for a part that is on already or never comes.
+ * A note in other words stays as it is.
+ */
+export function heldSteps(
+  steps: readonly GuideStepSource[],
+  was: GuideSource["language"],
+  language: GuideSource["language"] = was,
+): GuideStepSource[] {
+  return steps.map((step, at) => {
+    const groups = holdGroups(step.hold ?? "", textOf(was));
+    if (groups.length === 0) {
+      return step;
+    }
+    const waiting = groups.filter(({ by }) =>
+      steps
+        .slice(at + 1)
+        .some((later) =>
+          later.counts ? by in later.counts : later.parts.includes(by),
+        ),
+    );
+    if (waiting.length === groups.length && language === was) {
+      return step;
+    }
+    const { hold: _gone, ...rest } = step;
+    return waiting.length === 0
+      ? rest
+      : { ...rest, hold: holdNote(waiting, textOf(language), language) };
+  });
+}
+
+/**
+ * The chapters with their pictures after a change of the steps: one that has another title
+ * now keeps its picture, found by the pictures of its steps, and one that is gone goes.
+ */
+export function keptChapters(
+  chapters: readonly GuideChapter[],
+  before: readonly GuideStepSource[],
+  after: readonly GuideStepSource[],
+): GuideChapter[] {
+  const titles = new Set(chaptersOf(after).map(({ title }) => title));
+  const old = new Set(chaptersOf(before).map(({ title }) => title));
+  return chapters.flatMap(({ title, picture }) => {
+    if (titles.has(title)) {
+      return [{ title, picture }];
+    }
+    const own = new Set(
+      before.flatMap((step) => (step.chapter === title ? step.pictures : [])),
+    );
+    const now = after.find(
+      ({ chapter, pictures }) =>
+        chapter !== undefined &&
+        !old.has(chapter) &&
+        pictures.some((each) => own.has(each)),
+    )?.chapter;
+    return now === undefined ? [] : [{ title: now, picture }];
+  });
+}
+
+/**
  * The steps of a guide after the changes, one after another; a DocumentError names
  * the first change that can't be made, such as a step that isn't there.
  */
@@ -1339,13 +1701,7 @@ export function editedSteps(
         return now.filter((_, each) => each !== step);
       }
       if (edit.op === "move") {
-        const to = place(edit.to, "to") - 1;
-        const rest = now.filter((_, each) => each !== step);
-        return [
-          ...rest.slice(0, to),
-          now[step] as GuideStepSource,
-          ...rest.slice(to),
-        ];
+        return movedSteps(now, step, place(edit.to, "to") - 1);
       }
       if (edit.text === "") {
         throw new DocumentError(

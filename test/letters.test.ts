@@ -445,6 +445,46 @@ describe("letters welded into one piece", () => {
     assert.equal(piecesShown(welded).length, 1);
   });
 
+  it("makes bridges and connectors as wide as asked where the letters lie, however their transform scales them", async () => {
+    // An O of 20 mm with a hole of 10 mm, and two bars 4 mm apart.
+    const o = "M0 0 H20 V20 H0 Z M5 5 V15 H15 V5 Z";
+    const bars = "M0 0 H10 V20 H0 Z M14 0 H24 V20 H14 Z";
+    const area = (object: DrawObject) =>
+      outlinesOf(object).loops.reduce(
+        (sum, loop) =>
+          sum +
+          loop.reduce((part, [x, y], at) => {
+            const [nx, ny] = loop[(at + 1) % loop.length] as Point;
+            return part + (x * ny - nx * y) / 2;
+          }, 0),
+        0,
+      );
+    const near = (value: number, wanted: number, what: string) =>
+      assert.ok(Math.abs(value - wanted) < 0.01 * wanted, `${what}: ${value}`);
+    for (const scale of [1, 0.25, 3]) {
+      const scaled = { transform: [scale, 0, 0, scale, 10, 10] };
+      const document = board([path("p", o, scaled), path("q", bars, scaled)]);
+      const { p, q } = document.objects as Record<string, DrawObject>;
+      const cut = after(document, await stencilEdit(document, ["p"], 1, here))
+        .objects.p;
+      // A bridge 1 mm wide, with a hair more on both sides, through a stroke of 5 mm.
+      near(
+        area(p as DrawObject) - area(cut as DrawObject),
+        5.25 * scale,
+        `bridge at ${scale}`,
+      );
+      const welded = after(
+        document,
+        await weldEdit(document, "q", { width: 1 }, here),
+      ).objects.q;
+      near(
+        Math.abs(area(welded as DrawObject)) - Math.abs(area(q as DrawObject)),
+        4 * scale,
+        `connector at ${scale}`,
+      );
+    }
+  });
+
   it("joins pieces that stand on no line at their nearest points", () => {
     const pieces = piecesOf([square(0, 0, 10), square(20, 30, 10)]);
     const connectors = connectorsOf(pieces, 100, 1);
@@ -560,6 +600,15 @@ describe("letters welded into one piece", () => {
     assert.equal(joinWidth(5), 1);
     assert.equal(joinWidth(30), 3.6);
     assert.equal(lettersWidth(words("t", "A")), joinWidth(14));
+    // A text dragged larger keeps the size of its font, and one made flat too.
+    assert.equal(
+      lettersWidth(words("t", "A", { transform: [3, 0, 0, 3, 0, 0] })),
+      joinWidth(42),
+    );
+    assert.equal(
+      lettersWidth(words("t", "A", { transform: [0, 0, 0, 0, 0, 0] })),
+      joinWidth(14),
+    );
     assert.equal(
       lettersWidth(path("p", polygonData([square(0, 0, 50)]))),
       joinWidth(35),

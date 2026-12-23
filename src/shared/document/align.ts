@@ -85,7 +85,10 @@ function boxesOf(document: Document, ids: readonly Id[], boxOf: BoxOf): Box[] {
 }
 
 /** The plate that a box lies on by its middle, as a box on the canvas. */
-function plateUnder(document: Document, { x, y, width, height }: Box): Box {
+export function plateUnder(
+  document: Document,
+  { x, y, width, height }: Box,
+): Box {
   const plate = plateAt(document, x + width / 2, y + height / 2);
   const [left, top] = plateCornerOf(document, plate);
   const artboard = plateArtboard(document, plate);

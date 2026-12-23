@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import {
+  changesText,
   chaptersOf,
   editedSteps,
   GUIDE_LIMITS,
@@ -15,13 +16,17 @@ import {
   type GuideSource,
   type GuideStepEdit,
   type GuideStepSource,
+  guideChanges,
   guideDesign,
   guideFileName,
+  guideOverflow,
   guideParts,
   guidePictureNames,
   guidePlates,
   guideRefusals,
+  heldSteps,
   holdNote,
+  keptChapters,
   partLettersOf,
   type StepCounts,
 } from "../../shared/assembly-guide.ts";
@@ -10620,6 +10625,13 @@ export const TOOLS: readonly Tool[] = [
       if (viewsChecked) {
         reasons.push(...untakenParts(stepParts, parts));
       }
+      reasons.push(
+        ...guideOverflow(
+          parts.length,
+          stepParts,
+          (document.plateBacks ?? []).length,
+        ),
+      );
       check(() => noModelGaps(workspace, "The guide"));
       const given = [
         args.picture,
@@ -10763,7 +10775,7 @@ export const TOOLS: readonly Tool[] = [
     name: "edit_assembly_guide",
     title: "Edit an assembly guide",
     description:
-      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. A view draws the 3D picture of the step anew in this call, as make_assembly_guide draws it, with the same fields: in place of the step\'s first picture, which is the picture of its view where it had one, its other pictures staying; with pictures, those follow it in place of all the others. As make_assembly_guide, a view counts the parts that its step puts on, takes them into its parts unless given, and says what to hold until a later part holds them, and it waits while parts lie inside each other, below the floor or touching none. It keeps every rule of make_assembly_guide: each step has a picture of its own at least that no other step shows, and names only parts of the guide; of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2" (a view from another side), rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has, and where changes have views a sheet of their pictures, numbered, to look at, with for each its change, its file of the chat and the parts that it shows new and see-through.',
+      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. A view draws the 3D picture of the step anew in this call, as make_assembly_guide draws it, with the same fields: in place of the step\'s first picture, which is the picture of its view where it had one, its other pictures staying; with pictures, those follow it in place of all the others. As make_assembly_guide, a view counts the parts that its step puts on, takes them into its parts unless given, and says what to hold until a later part holds them, and it waits while parts lie inside each other, below the floor or touching none. It keeps every rule of make_assembly_guide: each step has a picture of its own at least that no other step shows, and names only parts of the guide; of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under its title with its date, the older versions folded under it, and the phone step by step. Returns its file, the file it changed, how many steps it has, in outdated where the design changed since, and where changes have views a sheet of their pictures, numbered, to look at, with for each its change, its file of the chat and the parts that it shows new and see-through.',
     input: {
       guide: z
         .string()
@@ -10986,7 +10998,11 @@ export const TOOLS: readonly Tool[] = [
           ...(hold === undefined ? {} : { hold }),
         };
       });
-      const steps = editedSteps(old.steps, edits);
+      const steps = heldSteps(
+        editedSteps(old.steps, edits),
+        old.language,
+        args.language,
+      );
       if (steps.length === 0 || steps.length > GUIDE_LIMITS.steps) {
         throw new DocumentError(
           `A guide has 1 to ${GUIDE_LIMITS.steps} steps; the changes leave ${steps.length}.`,
@@ -10998,6 +11014,11 @@ export const TOOLS: readonly Tool[] = [
           old.parts.map((part) => part.letter),
         ).map(guideRefusalText),
         ...crowdedSteps(steps),
+        ...guideOverflow(
+          0,
+          steps.map((step) => step.parts),
+          0,
+        ),
       ];
       if (refusals.length > 0) {
         throw new DocumentError(refusals.join(" "));
@@ -11018,6 +11039,9 @@ export const TOOLS: readonly Tool[] = [
         difficulty: args.difficulty ?? old.difficulty,
         tools: args.tools ?? old.tools,
         cover,
+        ...(old.chapters
+          ? { chapters: keptChapters(old.chapters, old.steps, steps) }
+          : {}),
         steps,
         finish: cleared(old.finish, args.finish),
       };
@@ -11027,7 +11051,15 @@ export const TOOLS: readonly Tool[] = [
         guideFileName(source.title),
         kept,
       );
-      const made = { file, from: chosen.file, steps: steps.length };
+      const outdated = changesText(
+        guideChanges(workspace.history.document, old),
+      );
+      const made = {
+        file,
+        from: chosen.file,
+        steps: steps.length,
+        ...(outdated ? { outdated } : {}),
+      };
       return drawn
         ? viewsSheet(
             made,

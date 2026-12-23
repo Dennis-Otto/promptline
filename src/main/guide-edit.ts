@@ -11,7 +11,9 @@ import {
   type GuideEditRefusal,
   type GuideSource,
   type GuideStepSource,
+  heldSteps,
   isGuidePicture,
+  keptChapters,
   type StepCounts,
   stepCountsFrom,
 } from "../shared/assembly-guide.ts";
@@ -274,7 +276,10 @@ export function savedGuide(
     ...from.source,
     title: draft.title.trim(),
     cover,
-    steps: shown,
+    ...(from.source.chapters
+      ? { chapters: keptChapters(chapters, from.source.steps, shown) }
+      : {}),
+    steps: heldSteps(shown, from.source.language),
   };
   return { kept: { source, pictures } };
 }

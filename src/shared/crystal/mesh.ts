@@ -177,7 +177,11 @@ export function readModel(bytes: Uint8Array, format: ModelFormat): Mesh {
 function readStl(bytes: Uint8Array): Mesh {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = bytes.length >= 84 ? view.getUint32(80, true) : -1;
-  const binary = count >= 0 && 84 + count * 50 === bytes.length;
+  // Some programs write more after the last triangle. A text has letters where the count
+  // is, which make it more triangles than any file has room for.
+  const length = 84 + count * 50;
+  const binary =
+    length === bytes.length || (count > 0 && length < bytes.length);
   const positions: number[] = [];
   const triangles: number[] = [];
   if (binary) {
@@ -425,11 +429,40 @@ const UNITS: Readonly<Record<string, number>> = {
 /** The attributes of a tag of XML, by their names. */
 function attributes(tag: string): Record<string, string> {
   return Object.fromEntries(
-    [...tag.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)].map((match) => [
-      match[1] as string,
-      match[2] as string,
-    ]),
+    [...tag.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(
+      (match) => [match[1] as string, (match[2] ?? match[3]) as string],
+    ),
   );
+}
+
+/** The most bytes that the files of a zipped model unpack to, so that a small file can't take all the memory. */
+export const MOST_UNPACKED = 500 * 1024 * 1024;
+
+/** The files of a zipped model whose names `wanted` takes, unpacked; a ModelError where it can't be. */
+function unpacked(
+  bytes: Uint8Array,
+  what: string,
+  wanted: (name: string) => boolean = () => true,
+): Record<string, Uint8Array> {
+  let size = 0;
+  let files: Record<string, Uint8Array> = {};
+  try {
+    files = unzipSync(bytes, {
+      filter: ({ name, originalSize }) => {
+        const take = wanted(name);
+        size += take ? originalSize : 0;
+        return take && size <= MOST_UNPACKED;
+      },
+    });
+  } catch {
+    throw new ModelError(`The ${what} is no zip.`);
+  }
+  if (size > MOST_UNPACKED) {
+    throw new ModelError(
+      `The ${what} unpacks to more than ${MOST_UNPACKED / 1024 / 1024} MB.`,
+    );
+  }
+  return files;
 }
 
 /** A matrix of 3MF, 12 numbers: the 3 × 3 rotation by columns and the shift. */
@@ -470,31 +503,41 @@ function moved(
   ];
 }
 
-/** A 3MF: the meshes of the objects that its build places, each where it places it. */
-function read3mf(bytes: Uint8Array): Mesh {
-  let files: Record<string, Uint8Array>;
-  try {
-    files = unzipSync(bytes);
-  } catch {
-    throw new ModelError("The 3MF is no zip.");
-  }
-  const names = Object.keys(files).filter((name) => /\.model$/i.test(name));
-  const xml = names
-    .map((name) => strFromU8(files[name] as Uint8Array))
-    .join("\n");
-  const unit =
-    UNITS[
-      attributes(/<model\b[^>]*>/.exec(xml)?.[0] ?? "").unit ?? "millimeter"
-    ] ?? 1;
-  const objects = new Map<
-    string,
-    {
-      name: string;
-      positions: number[];
-      triangles: number[];
-      parts: { id: string; matrix: Affine }[];
-    }
-  >();
+/** An object of a 3MF: its mesh, and the objects that it is made of. */
+interface Object3mf {
+  readonly name: string;
+  readonly positions: number[];
+  readonly triangles: number[];
+  readonly parts: readonly Placed3mf[];
+}
+
+/** An object that a 3MF places, by its id and the file of the 3MF that has it, and where. */
+interface Placed3mf {
+  readonly file: string;
+  readonly id: string;
+  readonly matrix: Affine;
+}
+
+/** The name of a file of a 3MF as its other files name it: without the slash at its front, in any case. */
+const file3mf = (name: string) => name.replace(/^\//, "").toLowerCase();
+
+/**
+ * An object that a tag of a 3MF places: one of its own file, or of the one that it names,
+ * as the programs that slice for a printer keep each object in a file of its own.
+ */
+function placed3mf(tag: string, own: string): Placed3mf {
+  const at = attributes(tag);
+  const path = Object.entries(at).find(([name]) => /(?:^|:)path$/.test(name));
+  return {
+    file: path ? file3mf(path[1]) : own,
+    id: at.objectid as string,
+    matrix: matrixOf(at.transform),
+  };
+}
+
+/** The objects of a file of a 3MF, by their ids, which count within that file alone. */
+function objects3mf(xml: string, file: string): Map<string, Object3mf> {
+  const objects = new Map<string, Object3mf>();
   for (const match of xml.matchAll(/<object\b([^>]*)>([\s\S]*?)<\/object>/g)) {
     const own = attributes(match[1] as string);
     const id = own.id as string;
@@ -513,19 +556,48 @@ function read3mf(bytes: Uint8Array): Mesh {
       },
     );
     const parts = [...body.matchAll(/<component\b([^>]*)\/?>/g)].map(
-      (component) => {
-        const at = attributes(component[1] as string);
-        return { id: at.objectid as string, matrix: matrixOf(at.transform) };
-      },
+      (component) => placed3mf(component[1] as string, file),
     );
     objects.set(id, { name, positions, triangles, parts });
   }
+  return objects;
+}
+
+/** A 3MF: the meshes of the objects that its build places, each where it places it. */
+function read3mf(bytes: Uint8Array): Mesh {
+  const files = Object.entries(
+    unpacked(bytes, "3MF", (name) => /\.model$/i.test(name)),
+  ).map(([name, data]) => ({ name: file3mf(name), xml: strFromU8(data) }));
+  const objects = new Map(
+    files.map(({ name, xml }) => [name, objects3mf(xml, name)]),
+  );
+  /** An object by its file, or, of a file that names it wrongly, the one of its id in any. */
+  const objectOf = (file: string, id: string) =>
+    objects.get(file)?.get(id) ??
+    [...objects.values()].find((each) => each.has(id))?.get(id);
+  const items = files.flatMap(({ name, xml }) =>
+    [...xml.matchAll(/<item\b([^>]*)\/?>/g)].map((item) =>
+      placed3mf(item[1] as string, name),
+    ),
+  );
+  // The unit of the file that builds the piece.
+  const main = files.find(({ xml }) => /<item\b/.test(xml)) ?? files[0];
+  const unit =
+    UNITS[
+      attributes(/<model\b[^>]*>/.exec(main?.xml ?? "")?.[0] ?? "").unit ??
+        "millimeter"
+    ] ?? 1;
   const positions: number[] = [];
   const triangles: number[] = [];
   const named: MeshObject[] = [];
   const placed = placesOf("3MF");
-  const place = (id: string, matrix: Affine, depth: number, of: string) => {
-    const object = objects.get(id);
+  const place = (
+    { file, id }: Pick<Placed3mf, "file" | "id">,
+    matrix: Affine,
+    depth: number,
+    of: string,
+  ) => {
+    const object = objectOf(file, id);
     if (!object || depth > 16) {
       return;
     }
@@ -552,21 +624,15 @@ function read3mf(bytes: Uint8Array): Mesh {
       triangles.push(index + base);
     }
     for (const part of object.parts) {
-      place(part.id, after(matrix, part.matrix), depth + 1, name);
+      place(part, after(matrix, part.matrix), depth + 1, name);
     }
   };
-  const items = [...xml.matchAll(/<item\b([^>]*)\/?>/g)].map((item) =>
-    attributes(item[1] as string),
-  );
   for (const item of items.length > 0
     ? items
-    : [...objects.keys()].map((objectid) => ({ objectid }))) {
-    place(
-      item.objectid as string,
-      matrixOf((item as Record<string, string>).transform),
-      0,
-      "",
-    );
+    : [...objects].flatMap(([file, own]) =>
+        [...own.keys()].map((id) => ({ file, id, matrix: IDENTITY })),
+      )) {
+    place(item, item.matrix, 0, "");
   }
   return meshOf(positions, triangles, named);
 }
@@ -580,11 +646,19 @@ const XML_NAMES: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
-/** The value of an attribute of XML as it reads, such as "Front & back". */
+/** The value of an attribute of XML as it reads, such as "Front & back", its characters written by names or by numbers. */
 function xmlRead(value: string): string {
   return value.replace(
-    /&(amp|lt|gt|quot|apos);/g,
-    (_, name: string) => XML_NAMES[name] as string,
+    /&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([\da-f]{1,6}));/gi,
+    (whole, name?: string, decimal?: string, hex?: string) => {
+      if (name !== undefined) {
+        return XML_NAMES[name.toLowerCase()] as string;
+      }
+      const code = decimal === undefined ? `0x${hex}` : decimal;
+      return Number(code) > 0x10ffff
+        ? whole
+        : String.fromCodePoint(Number(code));
+    },
   );
 }
 
@@ -600,12 +674,7 @@ function matrixOf(transform: string | undefined): Affine {
 function readAmf(bytes: Uint8Array): Mesh {
   let xml: string;
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    let files: Record<string, Uint8Array>;
-    try {
-      files = unzipSync(bytes);
-    } catch {
-      throw new ModelError("The AMF is no zip.");
-    }
+    const files = unpacked(bytes, "AMF");
     xml = strFromU8(files[Object.keys(files)[0] as string] as Uint8Array);
   } else {
     xml = decoder.decode(bytes);
@@ -653,28 +722,42 @@ function accessorOf(
     throw new ModelError("The GLB names data that it hasn't.");
   }
   const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[accessor.type] ?? 1;
-  const component: Readonly<
-    Record<number, readonly [number, (view: DataView, at: number) => number]>
-  > = {
-    5121: [1, (view, at) => view.getUint8(at)],
-    5123: [2, (view, at) => view.getUint16(at, true)],
-    5125: [4, (view, at) => view.getUint32(at, true)],
-    5126: [4, (view, at) => view.getFloat32(at, true)],
-  };
-  const [bytes, get] = component[accessor.componentType] ?? [
+  // The bytes of each kind of number, how to read it, and what stands for 1 where the
+  // numbers are shares, as a program that makes a file small writes its points.
+  const float = [
     4,
     (view: DataView, at: number) => view.getFloat32(at, true),
-  ];
-  // A stride of 0, which glTF doesn't allow, as none, so that no accessor reads more
-  // numbers than its file holds.
-  const stride = viewOf.byteStride || bytes * size;
+    1,
+  ] as const;
+  const component: Readonly<
+    Record<
+      number,
+      readonly [number, (view: DataView, at: number) => number, number]
+    >
+  > = {
+    5120: [1, (view, at) => view.getInt8(at), 127],
+    5121: [1, (view, at) => view.getUint8(at), 255],
+    5122: [2, (view, at) => view.getInt16(at, true), 32_767],
+    5123: [2, (view, at) => view.getUint16(at, true), 65_535],
+    5125: [4, (view, at) => view.getUint32(at, true), 1],
+    5126: float,
+  };
+  const [bytes, get, whole] = component[accessor.componentType] ?? float;
+  const share = accessor.normalized === true ? whole : 1;
+  // A stride of less than an item, which glTF doesn't allow, as none, so that no accessor
+  // reads more numbers than its file holds.
+  const given = viewOf.byteStride ?? 0;
+  const stride =
+    Number.isInteger(given) && given >= bytes * size ? given : bytes * size;
   const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
   const start = (viewOf.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
   const values: number[] = [];
   try {
     for (let item = 0; item < accessor.count; item += 1) {
       for (let at = 0; at < size; at += 1) {
-        values.push(get(view, start + item * stride + at * bytes));
+        const value = get(view, start + item * stride + at * bytes);
+        // Of a share, the least number stands for -1 as well as the one above it.
+        values.push(share === 1 ? value : Math.max(value / share, -1));
       }
     }
   } catch {
@@ -686,6 +769,7 @@ function accessorOf(
 
 /** What Promptline reads of the JSON of a GLB. */
 interface GltfJson {
+  readonly extensionsRequired?: readonly string[];
   readonly scene?: number;
   readonly scenes?: readonly { readonly nodes?: readonly number[] }[];
   readonly nodes?: readonly {
@@ -709,6 +793,7 @@ interface GltfJson {
     readonly bufferView?: number;
     readonly byteOffset?: number;
     readonly componentType: number;
+    readonly normalized?: boolean;
     readonly count: number;
     readonly type: string;
   }[];
@@ -771,6 +856,12 @@ function times(outer: readonly number[], inner: readonly number[]): number[] {
   return result;
 }
 
+/** The extensions of glTF that compress the points of a model, by Draco or by meshopt. */
+const COMPRESSED: readonly string[] = [
+  "KHR_draco_mesh_compression",
+  "EXT_meshopt_compression",
+];
+
 /** A GLB, binary glTF: the triangles of every mesh of its scene, each where its nodes place it, in mm. */
 function readGlb(bytes: Uint8Array): Mesh {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -784,7 +875,11 @@ function readGlb(bytes: Uint8Array): Mesh {
     const type = view.getUint32(at + 4, true);
     const chunk = bytes.subarray(at + 8, at + 8 + length);
     if (type === 0x4e4f534a) {
-      json = JSON.parse(decoder.decode(chunk)) as GltfJson;
+      try {
+        json = JSON.parse(decoder.decode(chunk)) as GltfJson;
+      } catch {
+        throw new ModelError("The JSON of the GLB is broken.");
+      }
     } else if (type === 0x004e4942) {
       bin = chunk;
     }
@@ -794,6 +889,14 @@ function readGlb(bytes: Uint8Array): Mesh {
     throw new ModelError("The GLB has no JSON.");
   }
   const gltf = json;
+  const packed = gltf.extensionsRequired?.find((name) =>
+    COMPRESSED.includes(name),
+  );
+  if (packed) {
+    throw new ModelError(
+      `The GLB is compressed (${packed}), which Promptline doesn't read: export it without compression.`,
+    );
+  }
   const positions: number[] = [];
   const triangles: number[] = [];
   const objects: MeshObject[] = [];

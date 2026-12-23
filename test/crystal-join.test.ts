@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { dataUrlBytes } from "../src/shared/base64.ts";
 import { firstModelMiddle, joinModels } from "../src/shared/crystal/join.ts";
 import {
   type Mesh,
@@ -11,7 +12,6 @@ import {
   bytesUrl,
   CLOUD_URL,
   MESH_URL,
-  urlBytes,
 } from "../src/shared/crystal/model3d.ts";
 import type { SolidNode } from "../src/shared/crystal/solid.ts";
 import { crystalArtboard } from "../src/shared/document/crystal.ts";
@@ -181,7 +181,7 @@ describe("models of the drawing joined in a solid", () => {
     assert.ok(turned.startsWith(MESH_URL));
     assert.notEqual(turned, DOG);
     // Its width and its depth swap, about its middle.
-    const { min, max } = meshBox(readModel(urlBytes(turned), "glb"));
+    const { min, max } = meshBox(readModel(dataUrlBytes(turned), "glb"));
     assert.deepEqual(
       [0, 1, 2].map((axis) =>
         Math.round((max[axis] as number) - (min[axis] as number)),

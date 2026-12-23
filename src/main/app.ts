@@ -25,7 +25,11 @@ import {
   usedAt,
   WEEK,
 } from "../shared/agent-usage.ts";
-import { guideFileName, guidePictureNames } from "../shared/assembly-guide.ts";
+import {
+  guideChanges,
+  guideFileName,
+  guidePictureNames,
+} from "../shared/assembly-guide.ts";
 import {
   type Attachment,
   attachmentsOf,
@@ -34,6 +38,7 @@ import {
   withReferences,
   withShownAttachments,
 } from "../shared/attachments.ts";
+import { dataUrlBytes } from "../shared/base64.ts";
 import {
   CHAT_AGENTS,
   type ChatAgent,
@@ -53,7 +58,6 @@ import {
   withSession,
 } from "../shared/chat-log.ts";
 import { ChatFeed } from "../shared/chat-patch.ts";
-import { urlBytes } from "../shared/crystal/model3d.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
@@ -2479,7 +2483,7 @@ export function startApp(
         ),
       // The picture goes no larger than TRELLIS sees it.
       shrink: (picture) => {
-        const small = shrink(urlBytes(picture), FAL_PIXELS);
+        const small = shrink(dataUrlBytes(picture), FAL_PIXELS);
         return small
           ? `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`
           : picture;
@@ -3484,6 +3488,9 @@ export function startApp(
       }
       return {
         source: read.source,
+        changed: guideChanges(history.document, read.source).map(
+          ({ letter, name }) => letter ?? name,
+        ),
         pictures: Object.fromEntries(
           guidePictureNames(read.source).flatMap((name) => {
             const bytes = read.picture(name);

@@ -493,6 +493,8 @@ const EN = {
   "guide.refusedGone":
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
+  "guide.outdated":
+    "The design changed since this guide was made (parts {parts}): its sizes, its plates and its pictures show the parts as they were. Ask the chat to make the guide anew.",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.tool.web_search": "Search the web",
   "chat.web.search": "Searching the web: {query}",
@@ -5171,6 +5173,8 @@ const DE: Record<MessageKey, string> = {
   "guide.refusedGone":
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
+  "guide.outdated":
+    "Der Entwurf hat sich geändert, seit diese Anleitung entstand (Teile {parts}): Ihre Maße, Platten und Bilder zeigen die Teile, wie sie waren. Bitte den Chat, die Anleitung neu zu erstellen.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.tool.web_search": "Im Internet suchen",
   "chat.web.search": "Sucht im Internet: {query}",

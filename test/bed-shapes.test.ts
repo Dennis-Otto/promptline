@@ -500,6 +500,23 @@ describe("keeping the holders free", () => {
       { type: "update-layer", id: "layer-1", patch: { locked: true } },
     ]).document;
     assert.throws(() => keepHoldersFreeEdit(locked), /Every layer is locked/);
+    // Without a layer named, on one that shows, as nobody sees what lands on a hidden one.
+    const hidden = applyAll(document, [
+      {
+        type: "add-layer",
+        layer: {
+          id: "hidden",
+          name: "Hidden",
+          visible: false,
+          locked: false,
+          process: "none",
+          objects: [],
+        },
+        index: 1,
+      },
+    ]).document;
+    const [placed] = keepHoldersFreeEdit(hidden).operations;
+    assert.equal(placed?.type === "add-object" && placed.layer, "layer-1");
     assert.throws(
       () => keepHoldersFreeEdit(documentOn({ shown: true, kept: false })),
       /found no holders/,

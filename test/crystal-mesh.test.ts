@@ -5,6 +5,7 @@ import {
   type Mesh,
   MODEL_FORMATS,
   MOST_PLACES,
+  MOST_UNPACKED,
   MOST_VERTICES,
   ModelError,
   meshBox,
@@ -494,6 +495,13 @@ describe("reading an STL", () => {
     const mesh = readModel(bytes, "stl");
     assert.deepEqual([...mesh.positions], [...TRIANGLE.positions]);
     assert.deepEqual([...mesh.triangles], [0, 1, 2]);
+  });
+
+  it("reads one in binary with more after its last triangle, as some programs append it", () => {
+    const stl = writeModel(CUBE, "stl");
+    const longer = new Uint8Array(stl.length + 5);
+    longer.set(stl);
+    assert.deepEqual(cornersOf(readModel(longer, "stl")), cornersOf(CUBE));
   });
 
   it("reads one in binary that lies inside a larger buffer", () => {
@@ -1028,6 +1036,54 @@ ${meshObject(
     );
   });
 
+  it("tells the objects of its files apart where each counts them from 1, as the programs that slice write them", () => {
+    const corner = (x: number, id = "1") =>
+      `<model unit='millimeter'><resources>${meshObject(
+        id,
+        [
+          [x, 0, 0],
+          [x + 1, 0, 0],
+          [x, 1, 0],
+        ],
+        [[0, 1, 2]],
+      )}</resources></model>`;
+    const mesh = readModel(
+      threeMf({
+        "3D/Objects/object_1.model": corner(10),
+        "3D/Objects/object_2.model": corner(20),
+        "3D/3dmodel.model": `<model unit="centimeter"><resources>
+<object id="1" type="model"><components><component p:path="/3D/Objects/object_2.model" objectid="1"/></components></object>
+<object id='2' type='model'><components><component p:path='/3D/objects/object_1.model' objectid='1'/></components></object>
+</resources><build><item objectid="1"/><item objectid="2"/><item p:path="/3D/Objects/object_1.model" objectid="1"/></build></model>`,
+      }),
+      "3mf",
+    );
+    // In the cm of the file that builds the piece.
+    assert.deepEqual(
+      cornersOf(mesh).map(([x]) => x),
+      [200, 100, 100],
+    );
+  });
+
+  it("refuses a small zip that unpacks to more than MOST_UNPACKED", () => {
+    // Bytes that hardly shrink, so that their size in the zip has room for what it claims.
+    const noise = Uint8Array.from({ length: 600_000 }, (_, at) =>
+      Math.floor(Math.abs(Math.sin(at + 1)) * 2 ** 28),
+    );
+    const bytes = zipSync({ "3D/3dmodel.model": noise });
+    // The size that the list of the zip gives its file, which unpacking would make.
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    let listed = -1;
+    for (let at = 0; at + 4 <= bytes.length; at += 1) {
+      listed = view.getUint32(at, true) === 0x02014b50 ? at : listed;
+    }
+    view.setUint32(listed + 24, MOST_UNPACKED + 1, true);
+    refuses(
+      () => readModel(bytes, "3mf"),
+      "The 3MF unpacks to more than 500 MB.",
+    );
+  });
+
   it("refuses a 3MF that is no zip, or whose zip has no model", () => {
     refuses(
       () => readModel(strToU8("PK but no zip"), "3mf"),
@@ -1295,6 +1351,78 @@ describe("reading a GLB", () => {
     );
   });
 
+  it("reads points that a program made small, as shares of whole numbers with a sign or without", () => {
+    const small = (
+      componentType: number,
+      kind: "u8" | "u16",
+      values: readonly number[],
+      normalized: boolean,
+    ) =>
+      positionsOf(
+        readModel(
+          glb(
+            {
+              nodes: [{ mesh: 0 }],
+              meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+              accessors: [
+                {
+                  bufferView: 0,
+                  componentType,
+                  normalized,
+                  count: 3,
+                  type: "VEC3",
+                },
+              ],
+              // A stride of less than a point is none.
+              bufferViews: [{ byteStride: 0.5 }],
+            },
+            binOf(values.map((value) => [kind, value] as const)),
+          ),
+          "glb",
+        ),
+      );
+    const zeros = [0, 0, 0, 0, 0, 0];
+    // -32768 and -32767 both stand for -1, 32767 for 1.
+    assert.deepEqual(
+      small(5122, "u16", [32_768, 32_769, 32_767, ...zeros], true),
+      [-1000, -1000, 1000, ...zeros],
+    );
+    assert.deepEqual(small(5123, "u16", [65_535, 0, 0, ...zeros], true), [
+      1000,
+      0,
+      0,
+      ...zeros,
+    ]);
+    assert.deepEqual(small(5120, "u8", [129, 127, 0, ...zeros], true), [
+      -1000,
+      1000,
+      0,
+      ...zeros,
+    ]);
+    // Without being shares, as whole metres.
+    assert.deepEqual(small(5122, "u16", [65_535, 2, 0, ...zeros], false), [
+      -1000,
+      2000,
+      0,
+      ...zeros,
+    ]);
+  });
+
+  it("says that a GLB is compressed, or its JSON broken", () => {
+    refuses(
+      () =>
+        readModel(
+          glb({ extensionsRequired: ["KHR_draco_mesh_compression"] }),
+          "glb",
+        ),
+      "The GLB is compressed (KHR_draco_mesh_compression), which Promptline doesn't read: export it without compression.",
+    );
+    refuses(
+      () => readModel(glbOf([[JSON_CHUNK, strToU8('{"nodes": ')]]), "glb"),
+      "The JSON of the GLB is broken.",
+    );
+  });
+
   it("refuses a file that is no binary glTF, or has no JSON", () => {
     refuses(
       () => readModel(new Uint8Array(10), "glb"),
@@ -1427,6 +1555,22 @@ describe("the objects that a file names", () => {
       { name: "Front & back", from: 0 },
       { name: "Frame", from: 1 },
     ]);
+    // Characters written by their numbers, as Promptline and others write them.
+    for (const [written, name] of [
+      ["Rad &#38; Tr&#xE4;ger", "Rad & Träger"],
+      ["&#x1F3E0; &#9999999;", "🏠 &#9999999;"],
+    ] as const) {
+      const one = `<model><resources>${TRIANGLE_3MF("1", written)}</resources></model>`;
+      assert.equal(
+        readModel(zipSync({ "a.model": strToU8(one) }), "3mf").objects?.[0]
+          ?.name,
+        name,
+      );
+    }
+    assert.deepEqual(
+      readModel(writeModel(TRIANGLE, "3mf", 'A & "B"'), "3mf").objects,
+      [{ name: 'A & "B"', from: 0 }],
+    );
   });
 
   it("keep them in an OBJ, without the triangles that name a vertex it lacks, and none where it names none", () => {

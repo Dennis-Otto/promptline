@@ -300,6 +300,31 @@ describe("alignment marks of the O1", () => {
     );
   });
 
+  it("leaves a layer of marks that is hidden or no longer prints, and takes a new one", () => {
+    const document = marked();
+    const id = document.layers.find((each) => MARK_LAYERS.includes(each.name))
+      ?.id as string;
+    const shifted = {
+      type: "update-object",
+      id: "contour",
+      patch: { transform: [1, 0, 0, 1, 90, 78] },
+    } as const;
+    for (const patch of [{ process: "cut" }, { visible: false }] as const) {
+      const before = applyAll(document, [
+        shifted,
+        { type: "update-layer", id, patch },
+      ]).document;
+      const made = marksEdit(before, 0) as { operations: Operation[] };
+      const after = applyAll(before, made.operations).document;
+      const holding = after.layers.find((each) =>
+        each.objects.includes(markGroups(after)[0]?.objects[0] as string),
+      );
+      assert.notEqual(holding?.id, id);
+      assert.equal(holding?.process, "print-and-cut");
+      assert.equal(holding?.visible, true);
+    }
+  });
+
   it("finds no room near the edge of the plate, and nothing without a design", () => {
     const sticker = stickerDocument();
     const edge = applyAll(sticker, [
