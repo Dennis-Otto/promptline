@@ -2,7 +2,7 @@
 
 - **A guide says where the design changed since:** the editor of an assembly guide names the parts that have another size or shape now, lie elsewhere on their plate or are gone, and the chat hears it with every edit of the guide, where an old guide went on showing the old parts without a word.
 - **Engraved pictures in a guide in the greys of their burn:** the list of the parts shows a photo that the laser engraves as it comes out, and only a printed one in its colours.
-- **More 3D files open:** a 3MF whose objects lie in files of their own, as slicers for 3D printers write it, a GLB with shortened numbers, and an STL with more after its last triangle. A GLB that is compressed says so, and how to export it.
+- **More 3D files open:** a 3MF whose objects lie in files of their own, as slicers for 3D printers write it, and a GLB with shortened numbers. A GLB that is compressed says so, and how to export it.
 
 ### Bug fixes
 

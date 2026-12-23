@@ -1913,7 +1913,10 @@ describe("a PDF imported into the project", () => {
       ),
       true,
     );
-    assert.match(dashed.asked[0] ?? "", /Dashed lines came in solid\./);
+    assert.match(
+      dashed.asked[0] ?? "",
+      /Dashed lines came in solid, on a layer of their own: /,
+    );
     const text = pdfProject(welcomeDocument(), "de");
     assert.equal(await text.opened.importPdf("Text.pdf", textPdf()), true);
     assert.match(

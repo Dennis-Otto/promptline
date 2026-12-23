@@ -78,9 +78,10 @@ describe("tracing a picture in colours", () => {
     });
   });
 
-  it("splits the colours of the most pixels first where it takes fewer than the picture has", () => {
-    // Four dark reds of 3 pixels each and two light ones of 5: the dark ones, 12
-    // together, are split first, in two pairs of 6, then the light ones, 10 together.
+  it("splits the colours that scatter most first where it takes fewer than the picture has", () => {
+    // Four dark reds of 3 pixels each and two light ones of 5: the dark ones lie further
+    // from their mean and are split first, in two pairs, then the light ones, which take
+    // the first of the two until then, as neither has more pixels.
     const reds = [
       [0, 3],
       [16, 3],
@@ -98,7 +99,7 @@ describe("tracing a picture in colours", () => {
       quantized(rgba, 22, 1, count)
         .palette.map(([red]) => red)
         .sort((a, b) => a - b);
-    assert.deepEqual(taken(3), [8, 48, 220]);
+    assert.deepEqual(taken(3), [8, 48, 200]);
     assert.deepEqual(taken(4), [8, 48, 200, 240]);
   });
 

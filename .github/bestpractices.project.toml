@@ -44,7 +44,7 @@ justification = "Actively maintained since the repository went public on 2026-11
 
 [release_notes_vulns]
 status = "N/A"
-justification = "No publicly known vulnerability of Promptline has been fixed in a release so far; the repository has no security advisory."
+justification = "No release has fixed a vulnerability that was publicly known when it came out, with a CVE or an advisory: those of Promptline itself were found in its own reviews and published as advisories once a release had fixed them: https://github.com/Dennis-Otto/promptline/security/advisories"
 
 [report_responses]
 status = "Met"
@@ -128,7 +128,7 @@ justification = "All keys, tokens, pairing codes and the certificate's key and s
 
 [vulnerabilities_fixed_60_days]
 status = "Met"
-justification = "There are no unpatched vulnerabilities of medium or higher severity: no security advisory, no open Dependabot alert and no open alert of code scanning of medium or higher severity; Renovate and OSV-Scanner watch the dependencies."
+justification = "There are no unpatched vulnerabilities of medium or higher severity: every security advisory names the release that fixes it (https://github.com/Dennis-Otto/promptline/security/advisories), and there is no open Dependabot alert and no open alert of code scanning of medium or higher severity; Renovate and OSV-Scanner watch the dependencies."
 
 [vulnerabilities_critical_fixed]
 status = "Met"
@@ -184,7 +184,7 @@ justification = "An installed app finds every new release itself and, once the u
 
 [vulnerability_report_credit]
 status = "N/A"
-justification = "No vulnerability was reported or resolved in the last 12 months; the repository has no security advisory. SECURITY.md promises credit in the advisory and the release notes to every reporter who doesn't prefer to stay anonymous: https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#what-happens-next"
+justification = "Nobody has reported a vulnerability in the last 12 months; those resolved were found in the project's own reviews: https://github.com/Dennis-Otto/promptline/security/advisories. SECURITY.md promises credit in the advisory and the release notes to every reporter who doesn't prefer to stay anonymous: https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#what-happens-next"
 
 [build_standard_variables]
 status = "N/A"

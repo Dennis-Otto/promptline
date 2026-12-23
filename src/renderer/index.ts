@@ -12366,7 +12366,7 @@ inspector.addEventListener("click", (event) => {
         openVectorSheet(id, picture.raster?.threshold ?? null);
       }
     } else if (what === "trace") {
-      // The dark shapes of a picture as a drawing above it, at its threshold or 128.
+      // The dark shapes of a picture as a drawing above it, by its threshold or its own.
       const id = stillThere(current, selection)[0] as string;
       void pictureStep(
         id,

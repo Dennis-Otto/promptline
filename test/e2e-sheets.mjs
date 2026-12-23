@@ -1,7 +1,8 @@
 // The sheets that no other step opens: test/e2e.mjs runs these steps with its own helpers.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { removeFolder } from "./remove-folder.mjs";
 
 /** The sheets of the recipes, of a picture as a drawing and of an update, one after the other. */
 export async function rareSheetSteps(page, app, helpers) {
@@ -97,7 +98,7 @@ async function recipeSteps(page, { expect, useEchoAgent, agentSays }) {
       await page.waitForFunction(gone, tab, { timeout: 15_000 });
     }
     await page.evaluate((was) => window.app.setSettings(was), restore);
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 

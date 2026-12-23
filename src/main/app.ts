@@ -26,6 +26,7 @@ import {
   WEEK,
 } from "../shared/agent-usage.ts";
 import {
+  changedParts,
   guideChanges,
   guideFileName,
   guidePictureNames,
@@ -3500,9 +3501,7 @@ export function startApp(
       }
       return {
         source: read.source,
-        changed: guideChanges(history.document, read.source).map(
-          ({ letter, name }) => letter ?? name,
-        ),
+        changed: changedParts(guideChanges(history.document, read.source)),
         pictures: Object.fromEntries(
           guidePictureNames(read.source).flatMap((name) => {
             const bytes = read.picture(name);

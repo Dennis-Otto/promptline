@@ -116,6 +116,16 @@ export async function vectorizeSheetSteps(page, { expect }) {
       first.shown === String(first.threshold),
     `The faint sketch gave the threshold ${JSON.stringify(first)}.`,
   );
+  // The preview gives way in a small window, so that the buttons below it stay in sight.
+  const [whole, seen, high] = await page.$eval("#vector-sheet", (sheet) => [
+    sheet.scrollHeight,
+    sheet.clientHeight,
+    innerHeight,
+  ]);
+  expect(
+    whole <= seen || high < 700,
+    `The sheet of ${whole} px shows ${seen} of them in a window of ${high}.`,
+  );
   await page.focus('#vector-form [name="threshold"]');
   await page.keyboard.press("Home");
   await says("^Nothing in the picture is dark enough");

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { outdatedText } from "../src/renderer/guide-editor.ts";
 import {
+  changedParts,
   changesText,
   chaptersOf,
   GUIDE_LIMITS,
@@ -460,6 +461,11 @@ describe("a guide whose design changed", () => {
     const all = guideChanges(
       drawing([a, hole(9), rect("b", 80, 10, 31, 20)]),
       guide,
+    );
+    // The editor calls a part of the guide by its letter, a new one has only its name.
+    assert.deepEqual(
+      changedParts([...all, { name: "Peg", change: "new" }]).slice(-2),
+      [all.at(-1)?.letter, "Peg"],
     );
     assert.equal(
       changesText([...all, { name: "Peg", change: "new" }]),

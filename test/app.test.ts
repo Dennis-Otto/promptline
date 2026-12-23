@@ -1856,6 +1856,26 @@ describe("the MCP server of the app", () => {
     }
   });
 
+  it("says why papercraft made no paper in the language of the window", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
+    await fake.becomeReady();
+    const refused = async () => {
+      const design = { source: { kind: "design" } };
+      const answer = await fake.handlers.get("papercraft")?.(
+        ...([{}, design] as never[]),
+      );
+      return (answer as { refused: string }).refused;
+    };
+    const english = await refused();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "de" }] as never[]),
+    );
+    const german = await refused();
+    assert.match(english, /\bparts\b/);
+    assert.match(german, /\bTeile\b/);
+  });
+
   it("takes another port and the token of a developer from the environment", async () => {
     const fake = fakeElectron(false);
     // A token of 16 characters, made here so that no scan of secrets takes it for one.
@@ -4582,16 +4602,27 @@ describe("the chat of the app", () => {
     assert.deepEqual(await call("guide-pictures"), [
       { file: picture, url: "data:image/jpeg;base64,/9gC" },
     ]);
-    // A guide that keeps what it is made of, its card marked to edit.
+    // A guide that keeps what it is made of, its card marked to edit. Its parts are gone
+    // from the drawing since.
     const name = guidePictureName(bytes, "png");
+    const lidOfBefore = {
+      count: 1,
+      picture: '<svg viewBox="0 0 10 10"></svg>',
+      width: 10,
+      height: 10,
+      objects: ["gone"],
+    };
     const source = {
       title: "Box",
       language: "en" as const,
       tools: [],
       cover: null,
       design: null,
-      parts: [],
-      steps: [{ text: "Lay it.", parts: [], pictures: [name] }],
+      parts: [
+        { ...lidOfBefore, letter: "A", name: "Lid" },
+        { ...lidOfBefore, letter: "B", name: "Base" },
+      ],
+      steps: [{ text: "Lay it.", parts: ["A", "B"], pictures: [name] }],
     };
     const plain =
       (await options?.offerGuide?.("<p>Plain</p>", "Plain.pdf")) ?? "";
@@ -4610,9 +4641,12 @@ describe("the chat of the app", () => {
     assert.deepEqual(options?.guides?.read(guide)?.source, source);
     const read = (await call("guide-read", guide)) as {
       source: unknown;
+      changed: string[];
       pictures: Record<string, string>;
     };
     assert.deepEqual(read.source, source);
+    // The editor names them by their letters.
+    assert.deepEqual(read.changed, ["A", "B"]);
     assert.deepEqual(Object.keys(read.pictures), [name]);
     assert.match(read.pictures[name] ?? "", /^data:image\/png;base64,/);
     // A PDF that keeps nothing, or that isn't a guide of the chat, has nothing to edit.
@@ -5786,6 +5820,70 @@ describe("the chat of the app", () => {
         text: "No conversation found with session ID: session-1",
       },
     );
+  });
+
+  it("has Codex read the chat again too, in a new session", async () => {
+    const fake = fakeElectron(false);
+    const codex = readFileSync("test/fixtures/codex-add-rect.jsonl", "utf8");
+    // What codex-cli 0.179.0 says of a session of another computer, on its errors.
+    const lost =
+      "Error: thread/resume: thread/resume failed: no rollout found for thread id thread-1 (code -32600).";
+    const left: (readonly [output: string, errors: string, code: number])[] = [
+      [codex, "", 0],
+      ["", lost, 1],
+      [codex, "", 0],
+    ];
+    const runs: { args: readonly string[]; prompt: string }[] = [];
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: (args) => {
+        if (args[0] !== "exec") {
+          return answering("");
+        }
+        const [output, errors, code] = left.shift() ?? [codex, "", 0];
+        const run = { args, prompt: "" };
+        runs.push(run);
+        return {
+          ...answering(output, code),
+          stderr: chunks(errors),
+          stdin: {
+            write: () => true,
+            end: (text: string) => {
+              run.prompt = text;
+            },
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => {} } };
+    await chat?.(...([event, "One"] as never[]));
+    await chat?.(...([event, "Two"] as never[]));
+    assert.equal(runs.length, 3);
+    assert.ok(runs[1]?.args.includes("thread-1"));
+    assert.ok(!runs[2]?.args.includes("thread-1"));
+    assert.match(runs[2]?.prompt ?? "", /The chat so far[^\n]*\nUser: One\n/);
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    assert.match(
+      (log.entries.find((entry) => entry.type === "note") as { text: string })
+        .text,
+      /^Codex no longer has its own notes of this chat/,
+    );
+    assert.ok(log.entries.every((entry) => entry.type !== "error"));
   });
 
   it("gives a session up where the agent ended without a word of why, and starts a new one after", async () => {

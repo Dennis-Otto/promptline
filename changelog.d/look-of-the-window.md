@@ -9,7 +9,7 @@
 
 - **Several objects at once in the layers panel:** a drag of one of the selected objects onto another layer takes all of them along, where only the one under the pointer moved.
 - **Cut in Vinyl and Iron-on Template:** both sheets have the look of all others now. They were as wide as their longest line and lay over the drawing, and their buttons were bare words.
-- **Names in the inspector are no longer cut off** in German, such as *Materialstärke* and *Fingerbreite*.
+- **Names in the inspector are no longer cut off** in German, such as *Materialstärke* and *Zinkenbreite*.
 - **Sheets are solid,** so that no dark drawing shines through their words, and words on the sidebar stay readable over a black engraving.
 - **The start page** covers no tools in a small window and stands in the middle once the sidebar is hidden.
 - **The title bar** begins at the edge on Windows and Linux, where a gap stood, and the bars that scroll are slim.

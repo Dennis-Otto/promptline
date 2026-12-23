@@ -844,12 +844,16 @@ async function steps(page, app) {
     );
     const bar = await page.evaluate(() => {
       const shown = document.querySelector("#nest-look");
-      return (
-        shown && { hidden: shown.hidden, role: shown.getAttribute("role") }
+      const said = [...document.querySelectorAll("#chat-status > *")].map(
+        (line) => line.textContent,
       );
+      return shown && { hidden: shown.hidden, said };
     });
+    // A screen reader hears once that it nests, never each try.
     expect(
-      bar?.hidden === true && bar.role === "status",
+      bar?.hidden === true &&
+        bar.said.filter((line) => line.startsWith("Nesting")).join() ===
+          "Nesting",
       `The bar of the nesting didn't go: ${JSON.stringify(bar)}`,
     );
     await page.evaluate(() => window.app.undo());
@@ -17219,7 +17223,8 @@ async function model3dSteps(page, app) {
     const wood = ([r, , b]) => r > 140 && r > b + 30;
     // The middle of the picture on the second lid, which lies as the first does.
     const picture = [W + GAP + lid2.width * 0.5, D - lid2.height * 0.5, H];
-    const blue = ([r, g, b]) => b > r + 60 && b > g + 30;
+    // Blue as it is in the document, the laser burns it brown.
+    const burnt = ([r, g, b]) => r > b + 30 && r > g && r + g + b < 330;
     // The middle of the third lid, plain wood, which the view draws with the other plain
     // parts in one batch.
     const plainLid = [
@@ -17315,7 +17320,7 @@ async function model3dSteps(page, app) {
       `The engraving shows on top of the first lid, not mirrored: ${onMark} at it, ${onMirror} across.`,
     );
     expect(
-      blue(onPicture),
+      burnt(onPicture),
       `The picture on the second lid shows ${onPicture} in the window.`,
     );
     expect(
@@ -17650,7 +17655,7 @@ async function model3dSteps(page, app) {
           `On the phone the engraving shows ${phoneMark}, across ${phoneMirror}.`,
         );
         expect(
-          blue(phonePicture),
+          burnt(phonePicture),
           `On the phone the picture on the second lid shows ${phonePicture}.`,
         );
         const touches = (moves) =>
@@ -22148,6 +22153,14 @@ async function startPageRoom(page, app) {
   await page.waitForFunction(() => innerWidth === 1280, null, {
     timeout: 10_000,
   });
+  // The room beside the buttons of the system comes a moment after the size of the window.
+  await page
+    .waitForFunction(
+      () => document.querySelector(".to-studio-name").offsetWidth > 20,
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
   const names = await page.$$eval(
     '#titlebar [data-command="open-in-xtool"] span, .segmented [data-panel] span',
     (all) =>

@@ -1,10 +1,11 @@
 // What the user has begun, while something else happens in the window: another choice on
 // the canvas, another tab, a step meanwhile. test/e2e.mjs runs these steps in tabs of their
 // own with its own helpers.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { packProject } from "../src/shared/document/file.ts";
+import { removeFolder } from "./remove-folder.mjs";
 
 const canvasData = (page, name) =>
   page.evaluate(
@@ -816,7 +817,7 @@ async function chatEndSteps(page, app, { expect }) {
     if (tab !== active) {
       await closeTab(page, tab);
     }
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 

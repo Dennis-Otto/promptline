@@ -14,7 +14,7 @@ export const WITHOUT = {
   hand: "it needs the user's own hand: a dialog of the system that chooses a file or a folder, pairing a device or the phone, a secret such as a key, or the user's answer to a question of the window",
   chat: "it is the user's side of the chat: what they write, attach, sketch, point at or look at there, and which model answers",
   window:
-    "it arranges or opens a part of the window for the user, such as a panel, the sidebar, a menu, a picker or the search, and changes nothing of the drawing; what is chosen there is listed on its own",
+    "it arranges, opens or goes to a part of the window for the user, such as a panel, the sidebar, a menu, a picker or the search, and changes nothing of the drawing; what is chosen there is listed on its own",
   pointer:
     "it is a gesture of the pointer that picks a target or ends a pick, which the agent's tool takes as an argument",
   documents:
@@ -403,7 +403,15 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ],
     ["set_view"],
   ),
-  ...same(["key:palette.searchLabel", "key:shortcuts.title"], "window"),
+  ...same(
+    [
+      "key:palette.searchLabel",
+      "key:shortcuts.title",
+      "key:shortcuts.nextPart",
+      "key:shortcuts.previousPart",
+    ],
+    "window",
+  ),
 
   // The controls of the page outside its sheets.
   ...same(

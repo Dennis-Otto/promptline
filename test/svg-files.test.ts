@@ -536,7 +536,7 @@ describe("the largest size at which the drawings fit", () => {
       drawn('<path d="M0 0 L10 0 L10 3 L3 3 L3 10 L0 10 Z"/>'),
       drawn('<rect width="10" height="7"/>'),
     ];
-    const files = [0, 1, 2, 3].map((n) => ({
+    const files = [0, 1, 2, 3, 4].map((n) => ({
       name: `Part ${n}.svg`,
       markup: shapes[n % 3] as string,
     }));
@@ -550,9 +550,10 @@ describe("the largest size at which the drawings fit", () => {
       );
     };
     const size = await largestSize(document, files);
-    // Nesting fits some sizes above one that it doesn't fit.
+    // Nesting fits some sizes above two that it doesn't fit.
     assert.ok(fits(size));
-    assert.ok(!fits(size - 1) || !fits(size - 2 * SIZE_STEP), `size ${size}`);
+    assert.ok(!fits(size - SIZE_STEP), `size ${size}`);
+    assert.ok(!fits(size - 2 * SIZE_STEP), `size ${size}`);
     // The search ends after some sizes in a row that don't fit.
     for (let more = 1; more <= CLIMB_MISSES; more += 1) {
       assert.ok(!fits(size + more * SIZE_STEP));

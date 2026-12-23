@@ -2822,9 +2822,10 @@ dialog.previews::backdrop {
   height: 100%;
 }
 
-/* The lines of weeding, the cuts of a sticker sheet and the kinds of a hinge have long
-   names: their menus take the room of the sheet. */
+/* The lines of weeding, the cuts of a sticker sheet, the kinds of a hinge and what a
+   picture becomes have long names: their menus take the room of the sheet. */
 #mechanism-sheet .setting select,
+#vector-sheet .setting select,
 #weeding-sheet .setting select,
 #sticker-sheet .setting select {
   width: 230px;
@@ -8093,7 +8094,8 @@ svg.setup-step-icon {
   /* How many times as wide as high the picture is, which the page says. */
   --shape: 1;
   position: relative;
-  width: min(100%, min(260px, 32vh) * var(--shape));
+  /* As high as the window leaves it, so that the buttons of the sheet stay in sight. */
+  width: min(100%, clamp(120px, 100vh - 560px, 260px) * var(--shape));
   margin: 12px auto 0;
   overflow: hidden;
   border-radius: var(--radius-control);
@@ -8903,6 +8905,8 @@ svg.sheet-font-icon {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
+  /* As high as the button, which puts both words in its middle, on one baseline. */
+  line-height: 24px;
   background: var(--fill);
 }
 

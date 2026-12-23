@@ -642,7 +642,7 @@ describe("parameters and formulas in the inspector", () => {
       String(
         fieldEdit(document, ["frame", "circle"], "x", "=Breite", bounds, "de"),
       ),
-      /ein Objekt auf einmal/,
+      /gilt für ein Objekt/,
     );
     assert.match(
       String(fieldEdit(document, ["star"], "width", "=Breite", bounds)),

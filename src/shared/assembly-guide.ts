@@ -1388,6 +1388,11 @@ export function guideChanges(
   ];
 }
 
+/** What the editor of a guide calls the parts that changed: each by its letter, one that came to the piece by its name. */
+export function changedParts(changes: readonly GuideChange[]): string[] {
+  return changes.map(({ letter, name }) => letter ?? name);
+}
+
 /** The most parts that changed that the answer of an edit names. */
 const NAMED_CHANGES = 12;
 
