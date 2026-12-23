@@ -278,6 +278,11 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
       `${a} ${a === "1" ? "doppeltes Objekt" : "doppelte Objekte"} entfernen`,
   ],
   [
+    /^Hold (\d+) small part\(s\) with tabs$/,
+    (a) =>
+      `${a} ${a === "1" ? "kleines Teil" : "kleine Teile"} mit Haltestegen halten`,
+  ],
+  [
     /^Close (\d+) outline\(s\)$/,
     (a) => `${count(a, "Kontur", "en")} schließen`,
   ],

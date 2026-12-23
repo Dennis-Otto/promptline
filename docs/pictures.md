@@ -43,7 +43,13 @@ In the chat these are `remove_background` and `cut_out_object`. A picture of few
 - **You see it first.** The sheet shows the drawing over the picture as it will be, and how many shapes it has; it follows each change. *Dark below* starts halfway between the ink and the paper of the picture itself, so that a faint pencil sketch and a sheet photographed in the light of a room come out as they are; the slider takes another grey, and *Automatic* brings the first back.
 - **A scan or a photo with grain.** *Leave out specks up to (mm²)* drops the small shapes and holes that a laser would burn as dots, one after the other. Above 2,000 shapes, the sheet and the chat say what helps. Middle lines leave out the hairs and the pinholes of a rough stroke by themselves, and are straight and sharp where the pen was.
 - **Line drawing.** The chat draws a photo again as clean black lines on white with `draw_as_lines`, as for engraving it as a drawing or for a colouring page.
-- **Trace.** *Trace* under *More… → Picture* turns the dark shapes into paths; *Trace in colours* gives each colour a drawing of its own, up to 16. The soft edges of a logo belong to the colours beside them, so that no edge is cut twice, and the paper stays out, also where a photo shows it grey.
+- **Trace.** *Trace* under *More… → Picture* turns the dark shapes into paths. *Trace in colours* opens the sheet of *Vectorize* with the result *In colours*: each colour gets a drawing of its own, 2 to 16 of them with the paper, which stays out. The sheet shows them over the picture and names each, so that you see where two shades should be one before anything is cut; specks stay out as above. The soft edges of a logo belong to the colours beside them, so that no edge is cut twice, and the paper stays out, also where a photo shows it grey. In the chat, `trace_picture` takes `colors` and `specks`.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/trace-colours.dark.png">
+    <img src="images/screenshots/trace-colours.png" alt="The sheet Vectorize for the Laser with a badge of mountains in four colours, each named by a swatch below it, and the slider for how many." width="1280">
+  </picture>
+
 - **Few pixels.** A small picture is traced at its own pixels made up to four times larger, so that its edges run between them: a circle comes out as a true circle, and curves come without steps. Where steps are left, the chat says so.
 - **Smooth.** *Smooth Paths* in the context menu of paths makes steps and jagged lines smooth curves, arcs and circles within a tolerance. Corners stay corners, and a part that would stray farther than the tolerance, a small one, and teeth or battlements stay as they are.
 

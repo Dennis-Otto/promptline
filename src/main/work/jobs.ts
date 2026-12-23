@@ -281,20 +281,18 @@ export function timeOf(
 }
 
 /**
- * The check of a design for the machine, parts nearer than the gap counted too close,
- * with the findings let stand where asked for, and the lengths and the time of its job.
+ * The check of a design for the machine, parts nearer than the gap counted too close and
+ * those smaller than a cell of the bed as falling through, with the findings let stand
+ * where asked for, and the lengths and the time of its job.
  */
 export function checkReport(
   document: Document,
   machines: readonly Machine[],
   gap?: number,
   accepted = false,
+  cell?: number | null,
 ): CheckReport {
-  const report = findingsOf(
-    document,
-    machines,
-    gap === undefined ? {} : { gap },
-  );
+  const report = findingsOf(document, machines, { gap, cell });
   return {
     gap: gap ?? MIN_GAP,
     findings: report.findings.map(listedFinding),
@@ -613,22 +611,26 @@ export const JOBS = {
     machines,
     gap,
     accepted,
+    cell,
   }: {
     document: Document;
     machines: readonly Machine[];
     gap?: number | undefined;
     accepted?: boolean | undefined;
-  }) => checkReport(document, machines, gap, accepted),
+    cell?: number | null | undefined;
+  }) => checkReport(document, machines, gap, accepted, cell),
   /** Every finding of a design with all its places, as acknowledge_findings lets them stand. */
   findings: ({
     document,
     machines,
     gap,
+    cell,
   }: {
     document: Document;
     machines: readonly Machine[];
     gap?: number | undefined;
-  }) => findingsOf(document, machines, gap === undefined ? {} : { gap }),
+    cell?: number | null | undefined;
+  }) => findingsOf(document, machines, { gap, cell }),
   /** How long the laser runs a document, as timeOf. */
   time: ({
     document,
@@ -690,12 +692,14 @@ export const JOBS = {
     after,
     machines,
     told,
+    cell,
   }: {
     before: Document;
     after: Document;
     machines: readonly Machine[];
     told: readonly string[];
-  }) => newProblems(before, after, machines, new Set(told)),
+    cell?: number | null;
+  }) => newProblems(before, after, machines, new Set(told), cell),
   /** The steps of the pixels that drawings traced from a picture keep, as drawingStairs. */
   stairs: ({
     drawings,

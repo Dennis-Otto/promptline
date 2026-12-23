@@ -53,12 +53,13 @@ import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import { rareSheetSteps } from "./e2e-sheets.mjs";
+import { smallPartsSteps } from "./e2e-small-parts.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { surePhotoSteps } from "./e2e-sure-photo.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { thicknessSteps } from "./e2e-thickness.mjs";
-import { vectorizeSheetSteps } from "./e2e-vectorize.mjs";
+import { traceColorsSteps, vectorizeSheetSteps } from "./e2e-vectorize.mjs";
 import { waitForAnswers } from "./e2e-waits.ts";
 import { webSteps } from "./e2e-web.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
@@ -5548,12 +5549,20 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  // Traced in colours by the page: the green of the picture over white, one drawing
-  // above it, which undo takes back.
+  // Traced in colours by the page: the sheet shows the green of the picture over white,
+  // and its button lays that one drawing above it, which undo takes back.
   const pictured = await page.evaluate(
     () => document.querySelector("#canvas").dataset.objects,
   );
   await page.click('#panel-inspector [data-act="trace:colors"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#vector-sheet[open] .vector-swatches li")
+        .length === 1,
+    null,
+    { timeout: 10_000 },
+  );
+  await page.click('#vector-form [type="submit"]');
   await page.waitForFunction(
     (n) =>
       document.querySelector("#canvas").dataset.objects ===
@@ -6514,6 +6523,8 @@ The folder holds: ${JSON.stringify(saved)}`,
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
   await vectorizeSheetSteps(page, { expect });
+  await traceColorsSteps(page, { expect });
+  await smallPartsSteps(page, { expect });
   await newestDocumentSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);

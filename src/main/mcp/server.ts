@@ -97,6 +97,8 @@ export interface McpOptions {
   readonly offerQuote?: Workspace["offerQuote"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
   readonly machines?: Workspace["machines"];
+  /** How wide a cell of the user's bed is, for check_document. */
+  readonly bedCell?: Workspace["bedCell"];
   /** The modules of the X1 for each kind of work, which set_laser_modules chooses. */
   readonly modules?: Workspace["modules"];
   /** What the canvas shows of the bed, the toggles of the status bar, which set_bed_photo turns. */
@@ -524,6 +526,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         quoteRates: options.quoteRates,
         offerQuote: options.offerQuote,
         machines: options.machines,
+        bedCell: options.bedCell,
         modules: options.modules,
         keepMachines: options.keepMachines,
         view: options.view,

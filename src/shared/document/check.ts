@@ -77,6 +77,7 @@ import { ringed } from "./rings.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
 import { leftOpen } from "./slits.ts";
+import { fallingParts } from "./small-parts.ts";
 import { deviceName, projectSteps } from "./steps.ts";
 import { unsafeForLaser } from "./unsafe-material.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
@@ -109,6 +110,7 @@ export const FINDINGS = [
   "pin-loose",
   "slot-loose",
   "tiny",
+  "falls-through",
   "text",
   "no-process",
   "hidden",
@@ -203,6 +205,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "pin-loose": "warning",
   "slot-loose": "warning",
   tiny: "warning",
+  "falls-through": "warning",
   text: "warning",
   "no-process": "info",
   hidden: "info",
@@ -908,7 +911,9 @@ function twiceKey(object: DrawObject, process: Process, layer: Id): string {
 /** What a check may be asked for beside the document. */
 export interface CheckOptions {
   /** The least gap between parts and from areas kept free, in mm; MIN_GAP unless given. */
-  readonly gap?: number;
+  readonly gap?: number | undefined;
+  /** How wide a cell of the user's bed is, in mm, through which a small part falls; not looked at unless given. */
+  readonly cell?: number | null | undefined;
 }
 
 /** The findings of a check, and those of them that the user or the agent let stand. */
@@ -1465,6 +1470,13 @@ export function checkReport(
       } else {
         seen.set(key, object.id);
       }
+    }
+  }
+  // Small parts that fall through the bed, once the user measured its cells.
+  if (options.cell) {
+    for (const part of fallingParts(document, options.cell)) {
+      const { object } = part.sources[0] as { object: Id };
+      add("falls-through", [object], part.inside, { size: options.cell });
     }
   }
   // The material of the drawing, once for all that a laser burns of it.

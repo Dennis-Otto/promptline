@@ -34,6 +34,7 @@ The check looks at the parts of all layers at once. A part is a group, or an obj
 - **Parts of another thickness with the same values:** a part of [a thickness of its own](3d.md#parts-of-several-thicknesses) that the laser cuts by the same power and speed as parts of another thickness, on one layer or on two with the same values, as a material gives them to every layer. 5 mm doesn't come apart by the values for 3 mm. On a layer with values of its own, the part is no finding.
 - **What the laser makes otherwise than the canvas shows it:** a line to engrave drawn 1 mm wide or wider, which it engraves as thin as its beam, until *Outline stroke* turns the line into an area; a white or light area to engrave, such as the white background of an SVG, which burns like any dark one, as the laser goes by the layer and not by the colour; and a picture on a layer that cuts or scores, of which no machine makes anything.
 - **Marks over a cut:** a text or a small closed shape that the laser burns mostly onto one part, and that reaches over the part's edge, into a slot of a finger joint or over a hole, by more than 0.3 mm, so that the cut takes a piece of it away. Its place is where it reaches furthest over the cut. What crosses a cut on purpose is left out: a pattern of many shapes or of six or more alike, an area that runs over the edge across most of its own width, as a bleed does, a picture, anything printed, a mark that lies across several parts, an ornament round a hole, a mark in a group with its cut, and marks to build by, such as glue lines.
+- **Parts that fall through the bed:** a part to cut that is smaller than a cell of the honeycomb every way, or than the space between two slats, falls below the bed or stands up in it, where the head runs into it. How wide a cell is, only you know: measure it with a ruler and enter it as *Cell of the bed* under *Laser* in the settings. Until then, the check doesn't look for small parts, as a text to cut has many. What falls out of a hole is waste and doesn't count, nor does a strip that lies across the walls, nor a part with tabs.
 - **Pins that don't fit their holes:** once the parts are placed in 3D (`place_parts`), a hole whose part through it, such as an axle or a pin, doesn't fit it. Its place is the middle of the hole on its plate, with the hole and the part through it.
   - **Too tight:** the part through the hole, or the board in a slot open at an edge, is larger than it and reaches more than 0.2 mm into the material around it, so it doesn't go in or splits the part. Where the outlines of a box or a kit make up for their kerf, a press fit overlaps by as much in the drawing, which counts as a fit.
   - **Too loose:** the part through it fills less than 85 % of the hole, such as a square axle in a round hole, so it turns loose or doesn't grip. A slot, in which a part slides by design, is never loose along its length, and neither is a hole that turns on its pin by a hinge of the assembly, such as the knuckles of a lid or the discs of a lock.
@@ -58,6 +59,13 @@ Each finding says what is wrong and what to do about it. Where that takes no eye
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/slots.dark.png">
   <img src="images/screenshots/slots.png" alt="A crate whose slots are too wide for its boards of 3 mm: the check says by how much, with the button Bring Slots to 3 mm." width="1280">
+</picture>
+
+- **Hold with Tabs** gives each part that would fall through the bed two tabs of 1 mm, across from each other, which keep it in the sheet until you break it out. The inspector changes how many and how wide. The letters of a text and a path with a large part beside its small ones stay as they are, as tabs are of the whole object.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/small-parts.dark.png">
+  <img src="images/screenshots/small-parts.png" alt="A plate and tokens to cut: the check names the two small ones that fall through the cells of the bed of 8 mm, with the button Hold with Tabs." width="1280">
 </picture>
 
 ## What a template brought
