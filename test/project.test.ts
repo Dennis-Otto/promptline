@@ -191,6 +191,7 @@ function dialogs(answers: {
   folder?: string | null;
   over?: SaveOver;
   earlier?: boolean;
+  rest?: boolean | "earlier";
   /** Runs while the user is asked about a file changed elsewhere. */
   asking?: (() => void) | undefined;
 }) {
@@ -219,6 +220,10 @@ function dialogs(answers: {
     earlier: async (message, detail) => {
       asked.push(`earlier ${message} ${detail}`);
       return answers.earlier ?? false;
+    },
+    rest: async (message, detail, earlier) => {
+      asked.push(`rest ${message} ${detail}${earlier ? " or earlier" : ""}`);
+      return answers.rest ?? false;
     },
     exportTo: async (suggested) => {
       asked.push(`export ${suggested}`);
@@ -869,6 +874,69 @@ describe("the project of the window", () => {
       "failed deep.promptline couldn't be saved.",
     );
     assert.equal(failing.opened.file, null);
+  });
+
+  it("offers what is left of a damaged project, and opens it as a copy without a file", async () => {
+    const file = path.join(folder, "Damaged.promptline");
+    const damaged = zip({
+      "manifest.json": JSON.stringify({ format: "promptline" }),
+      "document.json": JSON.stringify({
+        ...welcomeDocument(),
+        layers: [
+          ...welcomeDocument().layers.map((layer, at) =>
+            at === 0
+              ? { ...layer, objects: ["ghost", ...layer.objects] }
+              : layer,
+          ),
+        ],
+      }),
+    });
+    writeFileSync(file, damaged);
+    const answers: Parameters<typeof project>[0] = {};
+    const { history, opened, asked } = project(answers);
+    opened.versions = versionsIn(tempFolder("promptline-damaged-"));
+    opened.when = () => "12:00";
+    history.commit(hide);
+    answers.unsaved = "discard";
+    const before = history.document;
+    // Neither: the drawing that is open stays.
+    assert.equal(await opened.open(file), false);
+    assert.equal(history.document, before);
+    assert.match(
+      asked.at(-1) ?? "",
+      /^rest Damaged\.promptline couldn't be opened\. .*damaged[\s\S]*\d of \d objects can still be read\. Gone: ghost\. They open as a new drawing, and the file stays as it is\.$/,
+    );
+    answers.rest = true;
+    assert.equal(await opened.open(file, () => false), false);
+    assert.equal(await opened.open(file), true);
+    assert.deepEqual(
+      Object.keys(history.document.objects),
+      Object.keys(welcomeDocument().objects),
+    );
+    assert.equal(opened.file, null);
+    assert.equal(opened.name, "Damaged (rescued)");
+    assert.deepEqual(readFileSync(file), Buffer.from(damaged));
+    // The version kept of it is offered beside it, and comes first.
+    await opened.versions.saved(file, packProject(before, "1.0.0"));
+    answers.rest = "earlier";
+    assert.equal(await opened.open(file), true);
+    assert.match(
+      asked.at(-1) ?? "",
+      /kept its version of 12:00[\s\S]*objects can still be read[\s\S]* or earlier$/,
+    );
+    assert.equal(opened.name, "Damaged (12:00)");
+    // One that a newer Promptline wrote is for that, not to be opened in part.
+    asked.length = 0;
+    answers.unsaved = "discard";
+    writeFileSync(
+      file,
+      zip({
+        "manifest.json": JSON.stringify({ format: "promptline" }),
+        "document.json": JSON.stringify({ ...welcomeDocument(), version: 99 }),
+      }),
+    );
+    assert.equal(await opened.open(file), false);
+    assert.match(asked.at(-1) ?? "", /^earlier .*A newer Promptline saved it/);
   });
 
   it("exports the document as SVG, says what the file lacks, and keeps its changes", async () => {

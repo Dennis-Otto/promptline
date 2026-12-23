@@ -164,6 +164,7 @@ import type {
   PassMask,
 } from "../../shared/document/print-passes.ts";
 import { quoteJob } from "../../shared/document/quote.ts";
+import { type Rescued, rescueProject } from "../../shared/document/rescue.ts";
 import {
   drawingStairs,
   smoothEdit,
@@ -600,6 +601,15 @@ export const JOBS = {
       ...(left ? { left } : {}),
     };
   },
+  /** What is left of a project that doesn't open; null where nothing of it can be read. */
+  rescue: ({
+    file,
+    layer,
+  }: {
+    readonly file: string;
+    /** The name of the layer for objects that no layer holds any more. */
+    readonly layer: string;
+  }): Rescued | null => rescueProject(readFileSync(file), layer),
   /**
    * What is asked first of the project opened last (workedAhead), which the main process
    * and the window take rather than work out themselves, the boxes of its objects on the

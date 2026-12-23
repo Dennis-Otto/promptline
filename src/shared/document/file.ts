@@ -89,6 +89,18 @@ function refuse(why: string, key: MessageKey = "file.broken"): never {
  * says what is wrong with it.
  */
 export function documentFrom(data: unknown): Document {
+  const { empty, operations } = documentSteps(data);
+  return applyAll(empty, operations).document;
+}
+
+/**
+ * The operations that build the document in data read from a file, and the empty document
+ * that they start from; a DocumentError where the data is none.
+ */
+export function documentSteps(data: unknown): {
+  readonly empty: Document;
+  readonly operations: readonly Operation[];
+} {
   if (!data || typeof data !== "object") {
     refuse("its document is no object.");
   }
@@ -277,7 +289,7 @@ export function documentFrom(data: unknown): Document {
     layers: [],
     objects: {},
   };
-  return applyAll(empty, operations).document;
+  return { empty, operations };
 }
 
 /**
@@ -419,12 +431,17 @@ export function packProject(
  * is, also a text that only looks like a reference. Each data URL of PNG or JPEG that it
  * makes goes into the set, as one whose base64 needs no check. After the parse, not as
  * its reviver, which JSON.parse calls for every number of every path of a drawing: four
- * times as long as the parse and this look together.
+ * times as long as the parse and this look together. What stands for an entry that the
+ * file lacks says `missing`, which refuses the file unless given.
  */
-function blobPlacer(
+export function blobPlacer(
   files: Record<string, Uint8Array>,
   types: Readonly<Record<string, string>>,
   made: Set<string>,
+  missing: (reference: string) => string = (reference) =>
+    refuse(
+      `it lacks the entry ${BLOBS}${reference.slice(BLOB_REFERENCE.length)}.`,
+    ),
 ): (value: unknown) => unknown {
   const urls = new Map<string, string>();
   const urlOf = (reference: string): string => {
@@ -439,7 +456,7 @@ function blobPlacer(
     }
     const bytes = files[`${BLOBS}${hash}`];
     if (!bytes) {
-      refuse(`it lacks the entry ${BLOBS}${hash}.`);
+      return missing(reference);
     }
     const url = `data:${type};base64,${bytesBase64(bytes)}`;
     urls.set(hash, url);

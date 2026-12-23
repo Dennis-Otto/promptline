@@ -46,6 +46,7 @@ import {
 import {
   createDocument,
   type Document,
+  type DocumentError,
   type DrawObject,
   MAX_PLATES,
   newId,
@@ -69,6 +70,7 @@ import {
   plateTop,
   takeAhead,
 } from "../shared/document/plates.ts";
+import type { Rescued } from "../shared/document/rescue.ts";
 import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { stepDocument } from "../shared/document/step-job.ts";
 import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
@@ -96,6 +98,7 @@ import {
   printOfStep,
   printsInPasses,
 } from "./print-passes.ts";
+import { restText } from "./rest-text.ts";
 import { SeenFile } from "./seen-file.ts";
 import { NO_VERSIONS, type Version, type Versions } from "./versions.ts";
 import type { ConvertWebp } from "./webp.ts";
@@ -124,6 +127,16 @@ export interface Dialogs {
   failed(message: string, detail: string): Promise<void>;
   /** Tells the user that a project can't be opened, and why; true where they open the version kept of it instead. */
   earlier(message: string, detail: string): Promise<boolean>;
+  /**
+   * Tells the user that a project can't be opened, and why, but that something is left of
+   * it: true where they open that, "earlier" where they open the version kept of it, which
+   * is offered where there is one, and false where neither.
+   */
+  rest(
+    message: string,
+    detail: string,
+    earlier: boolean,
+  ): Promise<boolean | "earlier">;
   /** The path to export an SVG to, or null when the user cancels. */
   exportTo(suggested: string): Promise<string | null>;
   /** Tells the user what a file lacks, which they may want to know. */
@@ -1772,20 +1785,38 @@ export class Project {
     const seen = new SeenFile();
     await seen.read(file);
     const [newest] = this.versions.of(file);
-    let instead = false;
-    const opened = await this.#read(
-      file,
+    /** What opens in its place, as the user answers: what is left of it, or its earlier version. */
+    const instead: { rest: Rescued | null; earlier: boolean } = {
+      rest: null,
+      earlier: false,
+    };
+    const opened = await this.#read(file, async (message, why, error) => {
       // What Promptline kept of it at the last save, where there is something.
-      newest &&
-        (async (message, why) => {
-          instead = await this.#dialogs.earlier(
-            message,
-            `${why}\n\n${this.#text("file.earlierKept", { when: this.when(newest.saved) })}`,
-          );
-        }),
-    );
-    if (instead) {
+      const kept = newest
+        ? [this.#text("file.earlierKept", { when: this.when(newest.saved) })]
+        : [];
+      const rest = await this.#rescued(file, error);
+      if (rest) {
+        const detail = [why, ...kept, restText(rest, this.#text)];
+        const answer = await this.#dialogs.rest(
+          message,
+          detail.join("\n\n"),
+          newest !== undefined,
+        );
+        instead.rest = answer === true ? rest : null;
+        instead.earlier = answer === "earlier";
+      } else if (newest) {
+        const detail = [why, ...kept].join("\n\n");
+        instead.earlier = await this.#dialogs.earlier(message, detail);
+      } else {
+        await this.#dialogs.failed(message, why);
+      }
+    });
+    if (instead.earlier) {
       return this.#openVersion(file, newest as Version, place);
+    }
+    if (instead.rest) {
+      return this.#openRest(file, instead.rest, place);
     }
     if (!(opened && place())) {
       return false;
@@ -1860,6 +1891,33 @@ export class Project {
     );
   }
 
+  /** What is left of a project that didn't open; null where that is nothing, or its error is no damage. */
+  async #rescued(file: string, error: unknown): Promise<Rescued | null> {
+    const { refusal } = error as Partial<Pick<DocumentError, "refusal">>;
+    const key = refusal?.key;
+    return key === undefined || key === "file.broken"
+      ? this.#work
+          .run("rescue", { file, layer: this.#text("file.rescuedLayer") })
+          .catch(() => null)
+      : null;
+  }
+
+  /** Opens what is left of a project as a document without a file, so that the damaged one stays as it is. */
+  #openRest(
+    file: string,
+    { document, chat }: Rescued,
+    place: () => boolean,
+  ): boolean {
+    if (!place()) {
+      return false;
+    }
+    const name = path.basename(file).replace(ENDING, "");
+    this.#replace(document, null, chat, {
+      title: this.#text("file.restTitle", { name }),
+    });
+    return true;
+  }
+
   /** Opens a project as a copy without a file under a name, so that its own file stays as it is. */
   async #openCopy(
     file: string,
@@ -1894,8 +1952,10 @@ export class Project {
   /** A project read from its file; null where it can't be, which a dialog says, unless another is given. */
   async #read(
     file: string,
-    failed: (message: string, why: string) => Promise<void> = (message, why) =>
-      this.#dialogs.failed(message, why),
+    failed: (message: string, why: string, error: unknown) => Promise<void> = (
+      message,
+      why,
+    ) => this.#dialogs.failed(message, why),
   ): Promise<{ document: Document; chat: ChatLog; left?: LeftBehind } | null> {
     try {
       const read = await this.#work.run("open", { file, app: this.#app });
@@ -1912,6 +1972,7 @@ export class Project {
       await failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
         this.#why(error),
+        error,
       );
       return null;
     }
