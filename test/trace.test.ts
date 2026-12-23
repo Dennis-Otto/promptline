@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   pictureColors,
-  pictureDrawing,
   pictureLayers,
   pictureOutline,
   pictureVectorized,
@@ -19,6 +18,7 @@ import {
   loopsOf,
   MIN_HOLE_AREA,
   maskOf,
+  PLAIN_THRESHOLD,
   simplified,
   tracedEdit,
   traceOutline,
@@ -301,11 +301,32 @@ describe("the sticker contour of a picture", () => {
       smoothness: "medium",
     } as const;
     const white = fakeKit();
-    assert.equal(pictureVectorized(white.kit, picture, options), null);
+    assert.deepEqual(pictureVectorized(white.kit, picture, options), {
+      d: null,
+      threshold: 128,
+    });
     assert.deepEqual(white.calls, ["surface 20 10", "clear #ffffff"]);
-    assert.match(
-      pictureVectorized(fakeKit(true, 0).kit, picture, options) as string,
-      /^M.* Z$/,
+    assert.equal(
+      pictureVectorized(fakeKit(true, 0).kit, picture, options)?.d,
+      "M7 5 L7 6 L5 6 L5 5 L7 5 Z",
+    );
+    // A grey of 100 is dark below 128, and light below 50; a picture without an edge
+    // says nothing of what is dark.
+    const grey = (threshold: number | null) =>
+      pictureVectorized(fakeKit(true, 100).kit, picture, {
+        ...options,
+        threshold,
+      });
+    assert.ok(grey(128)?.d);
+    assert.equal(grey(50)?.d, null);
+    assert.equal(grey(null)?.threshold, PLAIN_THRESHOLD);
+    // An area of 2 mm² is a speck where asked.
+    assert.equal(
+      pictureVectorized(fakeKit(true, 0).kit, picture, {
+        ...options,
+        speck: 3,
+      })?.d,
+      null,
     );
     assert.equal(pictureVectorized(fakeKit(false).kit, picture, options), null);
     const large = fakeKit(true, 255, [20_000, 20_000]);
@@ -326,20 +347,19 @@ describe("the sticker contour of a picture", () => {
       smoothness: "medium",
     });
     assert.deepEqual(coarse.calls, ["surface 10 5", "clear #ffffff"]);
-    // Its four sides, straight, their corners within the middles of the pixels.
-    assert.equal(d, "M6.95 5 L7 5.95 L5.05 6 L5 5.05 L6.95 5 Z");
-    assert.equal(
-      pictureDrawing(fakeKit(true, 0, [10, 5]).kit, picture),
-      "M5 5 L7 5 L7 6 L5 6 Z",
-    );
+    // Its four sides, straight, with the corners of the picture.
+    assert.equal(d?.d, "M7 5 L7 6 L5 6 L5 5 L7 5 Z");
     assert.deepEqual(
       pictureColors(fakeKit(true, 128, [10, 5]).kit, picture, 4),
-      [{ color: "#808080", d: "M5 5 L7 5 L7 6 L5 6 Z" }],
+      [{ color: "#808080", d: "M7 5 L7 6 L5 6 L5 5 L7 5 Z" }],
     );
     // A picture of a single pixel is no speck: it shows that pixel, all over.
-    assert.equal(
-      pictureDrawing(fakeKit(true, 0, [1, 1]).kit, picture),
-      "M5 5 L7 5 L7 6 L5 6 Z",
+    assert.ok(
+      pictureVectorized(fakeKit(true, 0, [1, 1]).kit, picture, {
+        mode: "outline",
+        threshold: 128,
+        smoothness: "medium",
+      })?.d,
     );
   });
 
@@ -371,29 +391,17 @@ describe("the sticker contour of a picture", () => {
     assert.deepEqual(large.calls[0], "surface 2000 2000");
   });
 
-  it("traces a picture into a drawing of its dark shapes at 10 dots per mm, on white", () => {
-    const white = fakeKit();
-    assert.equal(pictureDrawing(white.kit, picture), null);
-    assert.deepEqual(white.calls, ["surface 20 10", "clear #ffffff"]);
-    assert.equal(
-      pictureDrawing(fakeKit(true, 0).kit, picture),
-      "M5 5 L7 5 L7 6 L5 6 Z",
-    );
-    // A grey of 100 is dark below 128, and light below 50.
-    assert.ok(pictureDrawing(fakeKit(true, 100).kit, picture));
-    assert.equal(pictureDrawing(fakeKit(true, 100).kit, picture, 50), null);
-    assert.equal(pictureDrawing(fakeKit(false).kit, picture), null);
-    const large = fakeKit(true, 255, [20_000, 20_000]);
-    pictureDrawing(large.kit, { ...picture, width: 1000, height: 1000 });
-    assert.deepEqual(large.calls[0], "surface 2000 2000");
-  });
-
   it("traces a picture in colours at 10 dots per mm, on white", () => {
     // The fake fills each byte with the grey, its alpha too: 128 is opaque.
     const grey = fakeKit(true, 128);
     assert.deepEqual(pictureColors(grey.kit, picture, 4), [
-      { color: "#808080", d: "M5 5 L7 5 L7 6 L5 6 Z" },
+      { color: "#808080", d: "M7 5 L7 6 L5 6 L5 5 L7 5 Z" },
     ]);
+    assert.deepEqual(
+      pictureColors(fakeKit(true, 128).kit, picture, 4, 3),
+      [],
+      "a speck of 2 mm²",
+    );
     assert.deepEqual(grey.calls, ["surface 20 10", "clear #ffffff"]);
     // White is the paper, and nothing else shows.
     assert.deepEqual(pictureColors(fakeKit().kit, picture, 4), []);

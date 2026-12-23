@@ -10,6 +10,7 @@
  * so that the tests run them without a page.
  */
 
+import { quantized } from "./color-areas.ts";
 import type { Look } from "./look.ts";
 import {
   type Document,
@@ -26,7 +27,7 @@ import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import { SINGLE_LINE_STROKE, singleLineFont } from "./single-line.ts";
 import { type OutlineFont, textOutline } from "./text.ts";
-import { loopsOf, pathOfLoops, quantized, turning } from "./trace.ts";
+import { loopsOf, pathOfLoops, turning } from "./trace.ts";
 
 /** How the layers are found: by even steps of brightness, or by the picture's own tones. */
 export const LAYERED_MODES = ["levels", "tones"] as const;

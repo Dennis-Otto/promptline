@@ -102,9 +102,9 @@ async function recipeSteps(page, { expect, useEchoAgent, agentSays }) {
 }
 
 /**
- * A picture made into a drawing by its sheet: a threshold that is no number is refused
- * there with why; with one, the dark disc of the picture becomes a path above it, in one
- * step that undo takes back.
+ * A picture made into a drawing by its sheet: an area of the specks that is no number is
+ * refused there with why; with one, the dark disc of the picture becomes a path above it,
+ * in one step that undo takes back. test/e2e-vectorize.mjs has the rest of the sheet.
  */
 async function vectorizeSteps(page, { expect }) {
   const refused = await page.evaluate(async () => {
@@ -156,10 +156,10 @@ async function vectorizeSteps(page, { expect }) {
   }
   await page.click('#panel-inspector [data-act="vectorize"]');
   await page.waitForSelector("#vector-sheet[open]");
-  await page.fill('#vector-form [name="threshold"]', "dark");
+  await page.fill('#vector-form [name="speck"]', "dust");
   await page.click('#vector-form [type="submit"]');
   await page.waitForSelector("#vector-form .refusal:not([hidden])");
-  await page.fill('#vector-form [name="threshold"]', "128");
+  await page.fill('#vector-form [name="speck"]', "0");
   await page.click('#vector-form [type="submit"]');
   await page.waitForSelector("#vector-sheet", {
     state: "hidden",

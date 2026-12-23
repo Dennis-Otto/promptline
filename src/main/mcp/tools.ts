@@ -663,11 +663,14 @@ import {
   textOfLines,
 } from "../../shared/document/text-read.ts";
 import {
-  MAX_TRACE_COLORS,
+  MAX_SPECK,
   MIN_HOLE_AREA,
-  MIN_TRACE_COLORS,
   simplified,
 } from "../../shared/document/trace.ts";
+import {
+  MAX_TRACE_COLORS,
+  MIN_TRACE_COLORS,
+} from "../../shared/document/trace-colors.ts";
 import { turnPicture, turnStepText } from "../../shared/document/turn-step.ts";
 import { MOST_UPSCALE } from "../../shared/document/upscale.ts";
 import {
@@ -677,7 +680,11 @@ import {
   VARIANTS,
   variantsOf,
 } from "../../shared/document/variants.ts";
-import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import {
+  drawnSize,
+  MANY_SHAPES,
+  VECTORIZE_MODES,
+} from "../../shared/document/vectorize.ts";
 import {
   DEFAULT_VINYL,
   MAX_VINYL_MARGIN,
@@ -2531,9 +2538,20 @@ async function stairsWarning(
     drawings,
     longest: 1.5 * pixel,
   });
-  return steps >= STAIRS_WARNING
-    ? `The drawing still has ${steps} steps of the pixels of ${picture.name}, a pixel being ${Math.round(pixel * 100) / 100} mm: smooth_path on it smooths them, or a picture with more pixels traces finer.`
-    : undefined;
+  const shapes = drawings.reduce((sum, { d }) => sum + drawnSize(d).shapes, 0);
+  const warnings = [
+    ...(steps >= STAIRS_WARNING
+      ? [
+          `The drawing still has ${steps} steps of the pixels of ${picture.name}, a pixel being ${Math.round(pixel * 100) / 100} mm: smooth_path on it smooths them, or a picture with more pixels traces finer.`,
+        ]
+      : []),
+    ...(shapes > MANY_SHAPES
+      ? [
+          `The drawing has ${shapes} shapes, which the machine makes one after the other, as of a photo or a grainy scan: undo it and leave the small ones out with specks, such as 0.5 mm², have the picture prepared as line-art or silhouette, or engrave the picture itself with engrave_picture.`,
+        ]
+      : []),
+  ];
+  return warnings.length > 0 ? warnings.join(" ") : undefined;
 }
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
@@ -4507,6 +4525,20 @@ function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
 }
 
 const mm = (what: string) => z.number().describe(`${what}, in mm`);
+
+/** What a threshold of grey says to the tools that trace a picture. */
+const DARK_BELOW =
+  "The grey from 0 (black) to 255 (white) under which a pixel is dark; halfway between the ink and the paper of the picture itself unless given";
+
+/** The specks that the tools that trace a picture leave out. */
+const SPECKS = z
+  .number()
+  .min(0)
+  .max(MAX_SPECK)
+  .optional()
+  .describe(
+    "An area in mm² below which a shape or a hole is a speck and stays out, such as 0.5 for the grain of a scan or a photo; only those of fewer than four pixels unless given",
+  );
 
 /** The parts cut from other sheets than the material, as place_parts and assemble_parts take them. */
 const sheetsInput = z
@@ -15201,17 +15233,11 @@ export const TOOLS: readonly Tool[] = [
     name: "trace_picture",
     title: "Trace a picture",
     description:
-      "Traces a picture (PNG or JPEG), named by its id or name, into a drawing of its dark shapes: the pixels below a threshold of grey become filled paths with their holes, right above the picture, at 10 dots per mm, specks left out, to cut or engrave as vectors. With colors, it traces the picture in at most that many colours instead, one filled path of each colour but the paper white, for a color cutter or for engraving each colour as its own layer. Returns the id of the drawing, and the ids of all for colours.",
+      "Traces a picture (PNG or JPEG), named by its id or name, into a drawing of its dark shapes: the pixels below a threshold of grey become filled paths with their holes, right above the picture, at 10 dots per mm, specks left out, to cut or engrave as vectors. With colors, it traces the picture in at most that many colours instead, one filled path of each colour but the paper, white or as a photo shows it, for a color cutter or for engraving each colour as its own layer; the soft edges between two colours belong to them, not to a colour of their own. Returns the id of the drawing, and the ids of all for colours.",
     input: {
       id: z.string(),
-      threshold: z
-        .number()
-        .min(0)
-        .max(255)
-        .optional()
-        .describe(
-          "The grey from 0 (black) to 255 (white) under which a pixel is dark, 128 unless given",
-        ),
+      threshold: z.number().min(0).max(255).optional().describe(DARK_BELOW),
+      specks: SPECKS,
       colors: z
         .number()
         .int()
@@ -15223,7 +15249,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: async (workspace, { id, threshold, colors }) => {
+    run: async (workspace, { id, threshold, specks, colors }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -15236,7 +15262,8 @@ export const TOOLS: readonly Tool[] = [
         {
           kind: "trace",
           ids: [picture.id],
-          threshold: threshold ?? 128,
+          threshold: threshold ?? null,
+          ...(specks === undefined ? {} : { speck: specks }),
           ...(colors ? { colors } : {}),
         },
         colors
@@ -16293,9 +16320,8 @@ export const TOOLS: readonly Tool[] = [
         .min(1)
         .max(254)
         .optional()
-        .describe(
-          "The grey from 0 (black) to 255 (white) under which a pixel is dark, 128 unless given",
-        ),
+        .describe(DARK_BELOW),
+      specks: SPECKS,
       smoothness: z
         .enum(["fine", "medium", "strong"])
         .optional()
@@ -16324,6 +16350,7 @@ export const TOOLS: readonly Tool[] = [
         mode,
         prepare,
         threshold,
+        specks,
         smoothness,
         keepPicture,
         saveSvg,
@@ -16378,7 +16405,8 @@ export const TOOLS: readonly Tool[] = [
           kind: "vectorize",
           ids: [picture.id],
           mode: mode ?? "outline",
-          threshold: threshold ?? 128,
+          threshold: threshold ?? null,
+          ...(specks === undefined ? {} : { speck: specks }),
           smoothness: smoothness ?? "medium",
           keepPicture: keepPicture ?? false,
         },

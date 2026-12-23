@@ -392,18 +392,15 @@ import {
   textOutline,
   textWidth,
 } from "../shared/document/text.ts";
-import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
+import { tracedEdit } from "../shared/document/trace.ts";
+import { colorTracedEdit } from "../shared/document/trace-colors.ts";
 import {
   pickVariantEdit,
   type VariantName,
   variantsOf,
   variantsWidth,
 } from "../shared/document/variants.ts";
-import {
-  type Smoothness,
-  type VectorizeMode,
-  vectorizedEdit,
-} from "../shared/document/vectorize.ts";
+import { vectorizedEdit } from "../shared/document/vectorize.ts";
 import { modulesOn } from "../shared/document/x1-rotary.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
@@ -496,6 +493,7 @@ import {
   DRAW_TRACE_PER_MM,
   pngOf,
   rasterEdit,
+  type VectorizeOptions,
 } from "./canvas/engrave.ts";
 import { kitGeometry } from "./canvas/geometry.ts";
 import {
@@ -917,6 +915,7 @@ import {
 } from "./phone-sheet.ts";
 import {
   type PictureHere,
+  type PictureJob,
   type PictureWorker,
   pictureWork,
   pictureWorkDone,
@@ -1118,9 +1117,12 @@ import {
 import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
+  oneAtATime,
   readVectorizeSheet,
   vectorizeAsk,
   vectorizeSheetHtml,
+  vectorPreviewSvg,
+  vectorSizeText,
 } from "./vectorize-sheet.ts";
 import { type PicturePage, webpAs } from "./webp.ts";
 import { zoomable } from "./zoomable/index.ts";
@@ -12284,7 +12286,7 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
       if (picture?.kind === "image") {
-        openVectorSheet(id, picture.raster?.threshold ?? 128);
+        openVectorSheet(id, picture.raster?.threshold ?? null);
       }
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
@@ -12292,16 +12294,14 @@ inspector.addEventListener("click", (event) => {
       void pictureStep(
         id,
         async (shown, picture) => {
-          const d = await pictureJobs({
-            kind: "trace",
-            picture,
-            threshold: picture.raster?.threshold ?? 128,
-          });
-          return d
+          const made = await pictureJobs(
+            traceJob(picture, picture.raster?.threshold ?? null),
+          );
+          return made?.d
             ? tracedEdit(
                 shown,
                 id,
-                d,
+                made.d,
                 text("inspector.tracedOf", { name: picture.name }),
               )
             : null;
@@ -16523,6 +16523,19 @@ function selectedPointHtml(shown: Document): string {
   });
 }
 
+/** The work that traces the dark shapes of a picture as they are, for a drawing above it. */
+function traceJob(
+  picture: Picture,
+  threshold: number | null,
+  speck?: number,
+): Extract<PictureJob, { kind: "vectorize" }> {
+  return {
+    kind: "vectorize",
+    picture,
+    options: { mode: "outline", threshold, smoothness: "fine", speck },
+  };
+}
+
 /**
  * The step that makes a picture into a drawing for the laser, on a layer that lasers
  * it as it is, named in the language of the window, traced off the page; null where
@@ -16531,15 +16544,10 @@ function selectedPointHtml(shown: Document): string {
 async function vectorizeStep(
   asked: Document,
   id: string,
-  options: {
-    readonly mode: VectorizeMode;
-    readonly threshold: number;
-    readonly smoothness: Smoothness;
-    readonly keepPicture: boolean;
-  },
+  options: VectorizeOptions & { readonly keepPicture: boolean },
 ) {
   const picture = asked.objects[id];
-  const d =
+  const made =
     picture?.kind === "image"
       ? await pictureJobs({
           kind: "vectorize",
@@ -16548,11 +16556,12 @@ async function vectorizeStep(
             mode: options.mode,
             threshold: options.threshold,
             smoothness: options.smoothness,
+            speck: options.speck,
           },
         })
       : null;
-  return d && picture
-    ? vectorizedEdit(asked, id, d, {
+  return made?.d && picture
+    ? vectorizedEdit(asked, id, made.d, {
         mode: options.mode,
         keepPicture: options.keepPicture,
         name: text("vectorize.of", { name: picture.name }),
@@ -16870,6 +16879,7 @@ async function answerOf(
               kind: "colors",
               picture,
               count: request.colors,
+              speck: request.speck,
             }),
             text("inspector.tracedOf", { name: picture.name }),
           )
@@ -16898,20 +16908,16 @@ async function answerOf(
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
-    const d =
+    const made =
       picture?.kind === "image"
-        ? await pictureJobs({
-            kind: "trace",
-            picture,
-            threshold: request.threshold,
-          })
+        ? await pictureJobs(traceJob(picture, request.threshold, request.speck))
         : null;
     edit =
-      d && picture
+      made?.d && picture
         ? tracedEdit(
             asked,
             id,
-            d,
+            made.d,
             text("inspector.tracedOf", { name: picture.name }),
           )
         : null;
@@ -17691,24 +17697,11 @@ const vectorSheet = document.querySelector(
 ) as HTMLDialogElement;
 const vectorForm = document.querySelector("#vector-form") as HTMLFormElement;
 let vectorPicture = "";
-function openVectorSheet(id: string, threshold: number) {
-  vectorPicture = id;
-  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
-  vectorSheet.showModal();
-}
-vectorForm.addEventListener("click", (event) => {
-  if ((event.target as HTMLElement).closest('[value="cancel"]')) {
-    vectorSheet.close();
-  }
-});
-vectorForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const picture = current?.objects[vectorPicture];
-  if (!current || picture?.kind !== "image") {
-    vectorSheet.close();
-    return;
-  }
-  const values: Record<string, string | boolean> = {};
+/** What the sheet asks for, from its fields and its button of the threshold. */
+function vectorChoice() {
+  const values: Record<string, string | boolean> = {
+    automatic: saysItself(),
+  };
   for (const field of vectorForm.querySelectorAll<
     HTMLInputElement | HTMLSelectElement
   >("input, select")) {
@@ -17717,13 +17710,123 @@ vectorForm.addEventListener("submit", (event) => {
         ? field.checked
         : field.value;
   }
-  const choice = readVectorizeSheet(values, locale);
+  return readVectorizeSheet(values, locale);
+}
+const vectorAutomatic = () =>
+  vectorForm.querySelector('[value="automatic"]') as HTMLElement;
+/** Whether the picture says itself what is dark. */
+const saysItself = () =>
+  vectorAutomatic().getAttribute("aria-pressed") === "true";
+/** Shows a threshold on the slider and beside it. */
+function showVectorThreshold(value: number) {
+  const slider = vectorForm.elements.namedItem("threshold") as HTMLInputElement;
+  slider.value = String(value);
+  (slider.nextElementSibling as HTMLOutputElement).value = slider.value;
+}
+/**
+ * The drawing over the picture as the sheet asks for it, traced off the page at the
+ * pixels of the step itself, so that it is what the button makes, and its size.
+ */
+const showVectorPreview = oneAtATime(async () => {
+  const picture = current?.objects[vectorPicture];
+  const choice = vectorChoice();
+  if (!vectorSheet.open || picture?.kind !== "image") {
+    return;
+  }
+  const refusal = vectorForm.querySelector(".refusal") as HTMLElement;
+  const size = vectorForm.querySelector(".vector-size") as HTMLElement;
+  const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
+  const wrong = typeof choice === "string";
+  refusal.hidden = !wrong;
+  refusal.textContent = wrong ? choice : "";
+  if (wrong) {
+    return;
+  }
+  const prepared = choice.prepare !== "none";
+  preview.hidden = prepared;
+  size.textContent = text(
+    prepared ? "vectorize.noPreview" : "vectorize.previewing",
+  );
+  const made = prepared
+    ? null
+    : await pictureJobs({
+        kind: "vectorize",
+        picture: { ...picture, transform: [1, 0, 0, 1, 0, 0] },
+        options: choice,
+      });
+  // The sheet may show another picture by now, or none.
+  if (!made || !preview.isConnected || !vectorSheet.open) {
+    return;
+  }
+  // The slider stays where the user put it meanwhile.
+  if (choice.threshold === null && saysItself()) {
+    showVectorThreshold(made.threshold);
+  }
+  (preview.lastElementChild as Element).outerHTML = vectorPreviewSvg(
+    made.d ?? "",
+    choice.mode,
+    picture.width,
+    picture.height,
+  );
+  size.textContent = made.d
+    ? vectorSizeText(made.d, locale)
+    : text("vectorize.nothing");
+});
+function openVectorSheet(id: string, threshold: number | null) {
+  const picture = current?.objects[id];
+  if (picture?.kind !== "image") {
+    return;
+  }
+  vectorPicture = id;
+  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
+  const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
+  preview.style.aspectRatio = `${picture.width} / ${picture.height}`;
+  preview.style.setProperty("--shape", `${picture.width / picture.height}`);
+  (preview.firstElementChild as HTMLImageElement).src =
+    picture.original ?? picture.src;
+  vectorSheet.showModal();
+  void showVectorPreview();
+}
+vectorForm.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement;
+  if (field.name === "threshold") {
+    showVectorThreshold(Number(field.value));
+    vectorAutomatic().setAttribute("aria-pressed", "false");
+  }
+  if (field.name !== "keepPicture" && field.name !== "svg") {
+    void showVectorPreview();
+  }
+});
+vectorForm.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest("button")?.value;
+  if (button === "cancel") {
+    vectorSheet.close();
+  } else if (button === "automatic") {
+    vectorAutomatic().setAttribute("aria-pressed", "true");
+    void showVectorPreview();
+  }
+});
+/** Takes no second click on the button while the first is at work, which would lay two drawings on each other. */
+function vectorBusy(busy: boolean) {
+  const button = vectorForm.querySelector('[type="submit"]');
+  button?.toggleAttribute("disabled", busy);
+  vectorForm.setAttribute("aria-busy", String(busy));
+}
+vectorForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const picture = current?.objects[vectorPicture];
+  if (!current || picture?.kind !== "image") {
+    vectorSheet.close();
+    return;
+  }
+  const choice = vectorChoice();
   const refusal = vectorForm.querySelector(".refusal") as HTMLElement;
   if (typeof choice === "string") {
     refusal.textContent = choice;
     refusal.hidden = false;
     return;
   }
+  vectorBusy(true);
   if (choice.prepare !== "none") {
     // ISNet makes the silhouette here, the model of line drawings the line drawing, and
     // the drawing follows in the same step; the chat's picture model makes them only
@@ -17767,7 +17870,7 @@ vectorForm.addEventListener("submit", (event) => {
         showPanel("chat");
         void send(vectorizeAsk(picture.name, choice, locale), []);
       },
-    );
+    ).finally(() => vectorBusy(false));
     return;
   }
   const id = vectorPicture;
@@ -17782,9 +17885,11 @@ vectorForm.addEventListener("submit", (event) => {
       refusal.textContent = text("vectorize.nothing");
       refusal.hidden = false;
     },
-  ).then((made) =>
-    made && choice.svg ? window.app.exportSelection([made.id]) : undefined,
-  );
+  )
+    .finally(() => vectorBusy(false))
+    .then((made) =>
+      made && choice.svg ? window.app.exportSelection([made.id]) : undefined,
+    );
 });
 
 // The sheet Compare: a picture engraved in each raster method side by side, as the

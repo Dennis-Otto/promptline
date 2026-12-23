@@ -14,6 +14,8 @@ import {
   type Document,
   type DrawObject,
   MAX_PLATES,
+  plateLeft,
+  plateTop,
 } from "../src/shared/document/model.ts";
 import type { PartRead } from "../src/shared/solid/back.ts";
 import { backPoint } from "../src/shared/solid/marks.ts";
@@ -372,6 +374,37 @@ describe("the changes from SolidCraft taken into the plates", () => {
       stroke: "#000000",
       strokeWidth: 0.1,
     });
+  });
+
+  it("lays new parts that don't fit side by side in rows, none on the plate beside theirs", () => {
+    const box = boxDocument();
+    const { width } = box.artboard;
+    const long = Math.floor(width / 2) - NEW_PART_ROOM;
+    const parts = [
+      { ...made("One", long), size: sized(long, 30), loops: square(long, 30) },
+      made("Two", long - NEW_PART_ROOM),
+      made("Three", long),
+      // One wider than the plate takes a row of its own all the same.
+      made("Four", width + 50),
+      made("Five", 20),
+    ];
+    const taken = takeOver(box, [], parts, 3, "SolidCraft");
+    const document = after(box, taken.operations);
+    const left = plateLeft(document, taken.plate as number);
+    const top = plateTop(document, taken.plate as number);
+    const places = taken.added.map(({ id }) => {
+      const { d } = document.objects[id] as { d: string } & DrawObject;
+      const [, x, y] = /^M (\S+) (\S+)/.exec(d) as RegExpExecArray;
+      return [Number(x) - left, Number(y) - top];
+    });
+    const room = NEW_PART_ROOM;
+    assert.deepEqual(places, [
+      [room, room],
+      [room + long + room, room],
+      [room, 2 * room + 30],
+      [room, 3 * room + 40],
+      [room, 4 * room + 50],
+    ]);
   });
 
   it("keeps a plate's name as it is where it would take the name it has", () => {

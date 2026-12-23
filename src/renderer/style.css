@@ -8167,6 +8167,91 @@ body.thinking .quick-actions {
   color: var(--text-secondary);
 }
 
+/* The drawing of a vectorized picture over the picture, which shows faintly below it, on
+   the white that the tracing takes for the paper, in any colours of the window. */
+#vector-sheet .vector-preview {
+  /* How many times as wide as high the picture is, which the page says. */
+  --shape: 1;
+  position: relative;
+  width: min(100%, min(260px, 32vh) * var(--shape));
+  margin: 12px auto 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: #ffffff;
+}
+
+#vector-sheet .vector-preview img,
+#vector-sheet .vector-preview svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#vector-sheet .vector-preview img {
+  opacity: 0.25;
+}
+
+#vector-sheet .vector-drawing .outline {
+  fill: #1c1c1e;
+}
+
+#vector-sheet .vector-drawing .centerline {
+  fill: none;
+  stroke: #d6336c;
+  stroke-linecap: round;
+}
+
+#vector-sheet .vector-size {
+  min-height: 2.6em;
+  margin: 6px 0 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The threshold of the sheet: the slider, its value and the button that lets the picture
+   say it, in a row between others. */
+#vector-sheet div.setting {
+  grid-template-columns: auto minmax(0, 1fr);
+  border-radius: 0;
+}
+
+#vector-sheet .vector-dark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#vector-sheet .vector-value {
+  min-width: 3ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#vector-sheet .vector-dark input[type="range"] {
+  flex: 1;
+  min-width: 60px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--accent);
+}
+
+#vector-sheet .vector-automatic {
+  height: 24px;
+  padding: 0 10px;
+  background: var(--fill);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+#vector-sheet .vector-automatic[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 /* The picture of the layered sheets stacked, as large as the sheet lets it be. */
 #layered-sheet .layered-preview {
   display: flex;

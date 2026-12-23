@@ -155,6 +155,24 @@ describe("the subpaths of a path", () => {
     assert.equal(fillHolesEdit(document, ["stars"], { below: 1 }), null);
   });
 
+  it("are read in good time in the drawing of a traced photo, of thousands of parts", () => {
+    const count = 24_000;
+    const specks = Array.from({ length: count }, (_, at) => {
+      const [x, y] = [(at % 200) + 1, Math.floor(at / 200) + 1];
+      return `M${x} ${y} h0.4 v0.4 h-0.4 Z`;
+    });
+    const { specks: drawn } = drawing([
+      { id: "specks", d: `M0 0 h210 v130 h-210 Z ${specks.join(" ")}` },
+    ]).objects;
+    const before = performance.now();
+    const parts = subpathsOf(drawn as DrawObject);
+    const took = performance.now() - before;
+    assert.equal(parts?.filter((part) => part.depth === 1).length, count);
+    assert.ok(parts?.every((part) => part.index === 0 || part.holder === 0));
+    // Half a second here; each part with each other took more than 20.
+    assert.ok(took < 8000, `${took} ms`);
+  });
+
   it("change nothing of shapes without holes, and of what has no path", () => {
     const document = drawing([
       { id: "plain", d: square(0, 0, 10) },

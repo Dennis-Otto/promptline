@@ -71,10 +71,11 @@ export function circleOf(
 
 /**
  * How far off its circle the points of a closed line, smoothed, may lie at most to be
- * one: just under half a pixel of the picture, and 7 % of the radius, which a polygon
- * of few sides, a rounded square or an ellipse a tenth out of round don't meet.
+ * one: half a pixel of the picture, as far as the pixels of a true circle lie off it,
+ * a large one too, and 7 % of the radius, which a polygon of few sides, a rounded square
+ * or an ellipse a tenth out of round don't meet.
  */
-const ROUND_PIXEL = 0.45;
+const ROUND_PIXEL = 0.51;
 const ROUND_SHARE = 0.07;
 
 /** The fewest points of a closed line that may be a circle, and the least radius in pixels, below which a square looks as round. */
@@ -84,12 +85,13 @@ const ROUND_RADIUS = 3;
 /**
  * The circle that a closed line of the edges of pixels is, or null: its points
  * smoothed twice as often as a pixel is large, so that the steps of the pixels go, and
- * then within ROUND_PIXEL of a pixel and ROUND_SHARE of the radius of their circle,
- * which is ROUND_RADIUS pixels at least.
+ * then within ROUND_PIXEL of a pixel, or as many as `off` says, and ROUND_SHARE of the
+ * radius of their circle, which is ROUND_RADIUS pixels at least.
  */
 export function roundOf(
   points: readonly Point[],
   pixel: number,
+  off = ROUND_PIXEL,
 ): Circle | null {
   const count = points.length;
   if (count < ROUND_POINTS) {
@@ -106,7 +108,7 @@ export function roundOf(
   const found = circleOf(line);
   return found &&
     found.circle.r >= ROUND_RADIUS * pixel &&
-    found.off <= Math.min(ROUND_PIXEL * pixel, ROUND_SHARE * found.circle.r)
+    found.off <= Math.min(off * pixel, ROUND_SHARE * found.circle.r)
     ? found.circle
     : null;
 }

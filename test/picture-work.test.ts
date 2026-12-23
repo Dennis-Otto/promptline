@@ -12,7 +12,6 @@ import {
   keptPicture,
   ownPixels,
   pictureColors,
-  pictureDrawing,
   pictureLayers,
   pictureOutline,
   pictureVectorized,
@@ -436,13 +435,6 @@ describe("the work on pictures, off the page", () => {
       smoothness: "medium",
     } as const;
     const layered = { count: 3, mode: "levels", frame: 2 } as const;
-    assert.equal(
-      await pictureWorkDone(
-        { kind: "trace", picture: shown, threshold: 100 },
-        tools(),
-      ),
-      pictureDrawing(kit, shown, 100),
-    );
     assert.deepEqual(
       await pictureWorkDone(
         { kind: "colors", picture: shown, count: 3 },
@@ -457,7 +449,7 @@ describe("the work on pictures, off the page", () => {
       ),
       pictureOutline(kit, shown, true),
     );
-    assert.equal(
+    assert.deepEqual(
       await pictureWorkDone(
         { kind: "vectorize", picture: shown, options },
         tools(),
@@ -715,7 +707,7 @@ describe("the messages of the worker of pictures", () => {
       picturesMoved({
         type: "job",
         id: 1,
-        job: { kind: "trace", picture: picture(), threshold: 1 },
+        job: { kind: "outline", picture: picture(), holes: true },
       }),
       [],
     );
@@ -801,9 +793,9 @@ describe("the worker of pictures, from the page", () => {
     };
   }
   const trace = (threshold = 128): PictureJob => ({
-    kind: "trace",
+    kind: "vectorize",
     picture: picture(),
-    threshold,
+    options: { mode: "outline", smoothness: "fine", threshold },
   });
   /** The page's own work: what it was asked, with the answer "here". */
   function page() {

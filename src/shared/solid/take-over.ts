@@ -16,6 +16,7 @@ import {
   type DrawObject,
   type Id,
   type Layer,
+  plateArtboard,
   plateLeft,
   plateTop,
 } from "../document/model.ts";
@@ -245,9 +246,18 @@ export function takeOver(
       []) {
       steps.run(operation);
     }
-    let left = plateLeft(laid, plate) + NEW_PART_ROOM;
-    const top = plateTop(laid, plate) + NEW_PART_ROOM;
+    // In rows, so that no part lies on the plate beside it, which the laser cuts as well.
+    const start = plateLeft(laid, plate) + NEW_PART_ROOM;
+    const end = plateLeft(laid, plate) + plateArtboard(laid, plate).width;
+    let [left, top] = [start, plateTop(laid, plate) + NEW_PART_ROOM];
+    let row = 0;
     for (const part of fitting) {
+      const { width, height } = part.size.box;
+      if (left > start && left + width > end) {
+        [left, top] = [start, top + row + NEW_PART_ROOM];
+        row = 0;
+      }
+      row = Math.max(row, height);
       const id = steps.newId("path");
       steps.run({
         type: "add-object",
@@ -264,7 +274,7 @@ export function takeOver(
         },
       });
       madeIds.push({ name: part.name, id });
-      left += part.size.box.width + NEW_PART_ROOM;
+      left += width + NEW_PART_ROOM;
     }
   }
   if (renewed.size > 0 && document.assembly) {

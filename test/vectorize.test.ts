@@ -4,11 +4,15 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import {
+  oneAtATime,
   readVectorizeSheet,
   vectorizeAsk,
   vectorizeSheetHtml,
+  vectorPreviewSvg,
+  vectorSizeText,
 } from "../src/renderer/vectorize-sheet.ts";
 import { History } from "../src/shared/document/history.ts";
+import { strokesOf, thinned } from "../src/shared/document/middle-lines.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { parsePath } from "../src/shared/document/path-data.ts";
@@ -17,9 +21,8 @@ import {
   fitLine,
   fitLoop,
   fitRun,
+  MANY_SHAPES,
   type Segment,
-  strokesOf,
-  thinned,
   vectorized,
   vectorizedEdit,
 } from "../src/shared/document/vectorize.ts";
@@ -454,6 +457,269 @@ describe("a picture made into a drawing", () => {
   });
 });
 
+describe("the middle lines of a drawing", () => {
+  const [W, H] = [120, 80];
+  /** The lines of strokes 6 pixels wide, a pixel a mm, their edges with grain where asked. */
+  const middle = (
+    strokes: readonly (readonly Point[])[],
+    grain = 0,
+    dark: (x: number, y: number) => boolean = () => false,
+  ) => {
+    let seed = 3;
+    const near = (x: number, y: number, [a, b]: readonly Point[]) => {
+      const [from, to] = [a as Point, b as Point];
+      const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+      const share = Math.max(
+        0,
+        Math.min(
+          1,
+          ((x - from[0]) * dx + (y - from[1]) * dy) / (dx * dx + dy * dy),
+        ),
+      );
+      return Math.hypot(x - from[0] - share * dx, y - from[1] - share * dy);
+    };
+    const rgba = picture(W, H, (x, y) => {
+      seed = (seed * 16_807) % 2_147_483_647;
+      const off = (seed / 2_147_483_647) * grain;
+      return (
+        dark(x, y) ||
+        strokes.some((stroke) =>
+          stroke
+            .slice(1)
+            .some(
+              (to, at) =>
+                near(x + 0.5, y + 0.5, [stroke[at] as Point, to]) < 3 + off,
+            ),
+        )
+      );
+    });
+    return parsePath(
+      vectorized(rgba, W, H, W, H, [1, 0, 0, 1, 0, 0], {
+        mode: "centerline",
+        threshold: 128,
+      }) ?? "",
+    ) as NonNullable<ReturnType<typeof parsePath>>;
+  };
+  const close = (point: Point | undefined, [x, y]: Point, within = 0.8) => {
+    const off = Math.hypot((point?.[0] ?? 99) - x, (point?.[1] ?? 99) - y);
+    assert.ok(off <= within, `${point} lies ${off} from ${x}, ${y}`);
+  };
+
+  it("are straight to their ends and sharp at their corners, as the pen went", () => {
+    const corner: Point[] = [
+      [20, 15],
+      [20, 60],
+      [90, 60],
+    ];
+    const [line, ...others] = middle([corner]);
+    assert.equal(others.length, 0);
+    assert.equal(line?.closed, false);
+    // Three points: an end, the corner and the other end, the lines between them straight.
+    assert.deepEqual(
+      line?.anchors.map((anchor) => [anchor.in, anchor.out]),
+      [
+        [undefined, undefined],
+        [undefined, undefined],
+        [undefined, undefined],
+      ],
+    );
+    const at = line?.anchors.map((anchor) => anchor.at) ?? [];
+    close(at[0], [20, 15], 2);
+    close(at[1], [20, 60]);
+    close(at[2], [90, 60], 2);
+    // A frame keeps its four corners, as one ring.
+    const [frame] = middle([
+      [
+        [20, 15],
+        [90, 15],
+        [90, 60],
+        [20, 60],
+        [20, 15],
+      ],
+    ]);
+    assert.equal(frame?.closed, true);
+    assert.equal(frame?.anchors.length, 4);
+    for (const place of [
+      [20, 15],
+      [90, 15],
+      [90, 60],
+      [20, 60],
+    ] as const) {
+      const near = frame?.anchors.find(
+        (anchor) =>
+          Math.hypot(anchor.at[0] - place[0], anchor.at[1] - place[1]) < 1,
+      );
+      close(near?.at, place);
+    }
+  });
+
+  it("meet at a crossing, and leave out the hairs and the pinholes of a rough stroke", () => {
+    const tee = [
+      [
+        [20, 20],
+        [100, 20],
+      ],
+      [
+        [60, 20],
+        [60, 70],
+      ],
+    ] as const;
+    // Bumps all along the edges, and holes of a pixel or two in the strokes.
+    const holes = (x: number, y: number) => x % 17 === 0 && y % 13 === 7;
+    for (const grain of [0, 1.8]) {
+      const lines = middle(tee, grain);
+      assert.equal(lines.length, 3, `grain ${grain}`);
+      const ends = lines.flatMap((line) => [
+        line.anchors[0]?.at as Point,
+        line.anchors.at(-1)?.at as Point,
+      ]);
+      const meeting = ends.filter(([x, y]) => Math.hypot(x - 60, y - 20) < 2.5);
+      assert.equal(meeting.length, 3);
+      assert.ok(meeting.every((each) => `${each}` === `${meeting[0]}`));
+    }
+    const rgba = picture(
+      W,
+      H,
+      (x, y) => y > 30 && y < 40 && x > 10 && x < 110 && !holes(x, y),
+    );
+    const bar = parsePath(
+      vectorized(rgba, W, H, W, H, [1, 0, 0, 1, 0, 0], {
+        mode: "centerline",
+        threshold: 128,
+      }) as string,
+    );
+    assert.equal(bar?.length, 1);
+    assert.equal(bar?.[0]?.anchors.length, 2);
+    // A bump of a pixel every 7 on both edges of a bar 11 pixels wide: each had a hair.
+    const bumps = picture(W, H, (x, y) => {
+      const bump = Math.floor(x) % 7 === 0 ? 2 : 0;
+      return x > 6 && x < 114 && y > 30 - bump && y < 41 + bump;
+    });
+    const whole = parsePath(
+      vectorized(bumps, W, H, W, H, [1, 0, 0, 1, 0, 0], {
+        mode: "centerline",
+        threshold: 128,
+      }) as string,
+    );
+    assert.equal(whole?.length, 1);
+    for (const line of whole ?? []) {
+      for (const { at } of line.anchors) {
+        assert.ok(Math.abs(at[1] - 35.5) < 4, `${at}`);
+      }
+    }
+  });
+
+  it("are a true circle where the stroke is one", () => {
+    const [ring] = middle([], 0, (x, y) => {
+      const far = Math.hypot(x + 0.5 - 60, y + 0.5 - 40);
+      return far > 22 && far < 28;
+    });
+    assert.equal(ring?.closed, true);
+    assert.equal(ring?.anchors.length, 4);
+    for (const { at } of ring?.anchors ?? []) {
+      assert.ok(
+        Math.abs(Math.hypot(at[0] - 60, at[1] - 40) - 25) < 0.8,
+        `${at}`,
+      );
+    }
+  });
+});
+
+describe("the outlines of a drawing", () => {
+  it("have the corners of straight sides where these cross, also where the edges are soft", () => {
+    // A rectangle, and one whose corners lost a pixel, as a soft edge leaves them.
+    const [W, H] = [80, 60];
+    const cut = (x: number, y: number) =>
+      Math.min(x - 11, 69 - x) + Math.min(y - 11, 49 - y);
+    for (const lost of [-1, 0]) {
+      const rgba = picture(
+        W,
+        H,
+        (x, y) => x >= 10 && x < 70 && y >= 10 && y < 50 && cut(x, y) >= lost,
+      );
+      const [part] =
+        parsePath(
+          vectorized(rgba, W, H, W, H, [1, 0, 0, 1, 0, 0], {
+            mode: "outline",
+            threshold: 128,
+          }) as string,
+        ) ?? [];
+      assert.deepEqual(
+        part?.anchors
+          .slice(0, 4)
+          .map(({ at }) => at.map(Math.round).join(" "))
+          .sort(),
+        ["10 10", "10 50", "70 10", "70 50"],
+        lost === 0 ? "a pixel lost" : "whole",
+      );
+    }
+  });
+
+  it("are a true circle where the shape is one, a large one too", () => {
+    for (const r of [8, 40, 95]) {
+      const d = vectorized(
+        picture(200, 200, (x, y) => Math.hypot(x - 100.5, y - 100.5) < r),
+        200,
+        200,
+        200,
+        200,
+        [1, 0, 0, 1, 0, 0],
+        { mode: "outline", threshold: 128 },
+      ) as string;
+      assert.equal(commands(d, "C"), 4, `${r} pixels`);
+      for (const { at } of parsePath(d)?.[0]?.anchors ?? []) {
+        const off = Math.hypot(at[0] - 100.5, at[1] - 100.5) - r;
+        assert.ok(Math.abs(off) < 0.3, `${off}`);
+      }
+    }
+  });
+
+  it("run smoothly round a shape without a corner, within their tolerance", () => {
+    const inside = (x: number, y: number) =>
+      Math.hypot((x - 40) / 30, (y - 30) / 18);
+    const d = vectorized(
+      picture(80, 60, (x, y) => inside(x, y) < 1),
+      80,
+      60,
+      80,
+      60,
+      [1, 0, 0, 1, 0, 0],
+      { mode: "outline", threshold: 128 },
+    ) as string;
+    assert.equal(commands(d, "L"), 0);
+    assert.ok(commands(d, "C") <= 8, d);
+    for (const { at } of parsePath(d)?.[0]?.anchors ?? []) {
+      assert.ok(
+        Math.abs(inside(...(at as [number, number])) - 1) < 0.08,
+        `${at}`,
+      );
+    }
+  });
+
+  it("draw no spike where a few points hardly say how a curve runs", () => {
+    // Three points of a letter: the best curve through them had a handle of 178 pixels,
+    // while they go 9, and passed all three on its way.
+    const points: Point[] = [
+      [85.896, 95.721],
+      [84.291, 103.209],
+      [84.489, 103.989],
+    ];
+    const made = fitRun(
+      points,
+      1.1,
+      [-0.1861, 0.9825],
+      [0.1183, -0.993],
+      false,
+    );
+    assert.deepEqual(made.at(-1)?.to, points.at(-1));
+    for (const segment of made) {
+      for (const [x, y] of "c1" in segment ? [segment.c1, segment.c2] : []) {
+        assert.ok(Math.hypot(x - 85, y - 100) < 9, `${x}, ${y}`);
+      }
+    }
+  });
+});
+
 /** A document with a picture on a raster layer. */
 function withPicture(): Document {
   const document = createDocument({ width: 300, height: 200 });
@@ -541,6 +807,21 @@ describe("the step of a drawing for the laser", () => {
       keepPicture: true,
     });
     assert.equal(second?.operations[0]?.type, "add-object");
+    // The drawing of a picture in a group stays in it, as the picture goes.
+    const grouped = applyAll(onLayer, [
+      { type: "add-group", group: { id: "badge", name: "Badge" } },
+      { type: "update-object", id: "photo", patch: { group: "badge" } },
+    ]).document;
+    const third = vectorizedEdit(grouped, "photo", "M0 0 Z", {
+      ...options,
+      mode: "outline",
+      keepPicture: false,
+    });
+    assert.equal(
+      third?.operations[0]?.type === "add-object" &&
+        third.operations[0].object.group,
+      "badge",
+    );
     assert.equal(
       stepLabel("Vectorize Photo (outline)", "de"),
       "Photo als Umrisse vektorisieren",
@@ -559,16 +840,29 @@ describe("the sheet of vectorizing", () => {
     assert.match(html, /<option value="centerline">Mittellinien/);
     assert.match(html, /<option value="line-art">Als Strichzeichnung/);
     assert.match(html, /<option value="medium" selected>Mittel/);
-    assert.match(html, /name="threshold" value="140"/);
+    assert.match(
+      html,
+      /name="threshold"[^>]* value="140"[^>]*><output class="vector-value">140</,
+    );
+    assert.match(
+      html,
+      /value="automatic" aria-pressed="false"[^>]*>Automatisch</,
+    );
+    assert.match(html, /name="speck" value="0"/);
     assert.match(html, /name="keepPicture"/);
     assert.match(html, /name="svg"/);
-    assert.match(vectorizeSheetHtml(), /name="threshold" value="128"/);
+    // Unless the picture has a threshold of its own, it says itself what is dark.
+    assert.match(
+      vectorizeSheetHtml(),
+      /name="threshold"[^>]* value="128"[\s\S]*value="automatic" aria-pressed="true"/,
+    );
     assert.deepEqual(
       readVectorizeSheet({
         mode: "centerline",
         prepare: "silhouette",
         smoothness: "fine",
         threshold: "100",
+        speck: "0,5",
         keepPicture: true,
         svg: true,
       }),
@@ -577,49 +871,107 @@ describe("the sheet of vectorizing", () => {
         prepare: "silhouette",
         smoothness: "fine",
         threshold: 100,
+        speck: 0.5,
         keepPicture: true,
         svg: true,
       },
     );
-    assert.deepEqual(readVectorizeSheet({ threshold: "128" }), {
-      mode: "outline",
-      prepare: "none",
-      smoothness: "medium",
-      threshold: 128,
-      keepPicture: false,
-      svg: false,
-    });
+    assert.deepEqual(
+      readVectorizeSheet({ automatic: true, threshold: "128" }),
+      {
+        mode: "outline",
+        prepare: "none",
+        smoothness: "medium",
+        threshold: null,
+        speck: 0,
+        keepPicture: false,
+        svg: false,
+      },
+    );
     assert.equal(
       readVectorizeSheet({ threshold: "300" }, "de"),
       "Der Wert liegt zwischen 1 und 254.",
     );
     assert.equal(readVectorizeSheet({}), "The value is 1 to 254.");
+    for (const speck of ["", "-1", "a few", "101"]) {
+      assert.equal(
+        readVectorizeSheet({ automatic: true, speck }, "de"),
+        "Krümel sind 0 bis 100 mm² groß.",
+      );
+    }
     const ask = vectorizeAsk(
       "Photo",
       {
         mode: "outline",
         prepare: "line-art",
         smoothness: "medium",
-        threshold: 128,
+        threshold: null,
+        speck: 0,
         keepPicture: false,
         svg: true,
       },
       "de",
     );
     assert.match(ask, /Photo als saubere schwarze Strichzeichnung/);
-    assert.match(ask, /vectorize_picture: mode outline/);
-    assert.match(ask, /saveSvg true/);
+    assert.match(
+      ask,
+      /vectorize_picture: mode outline, smoothness medium, keepPicture false, saveSvg true\.$/,
+    );
     assert.match(
       vectorizeAsk("Photo", {
         mode: "centerline",
         prepare: "silhouette",
         smoothness: "strong",
         threshold: 90,
+        speck: 0.5,
         keepPicture: true,
         svg: false,
       }),
-      /as a solid black silhouette/,
+      /as a solid black silhouette.* threshold 90, specks 0\.5, keepPicture true/,
     );
+  });
+
+  it("shows the drawing over the picture, how large it is, and what helps against too many shapes", () => {
+    assert.equal(
+      vectorPreviewSvg('M0 0 L1 1 "', "outline", 50, 20),
+      '<svg class="vector-drawing" aria-hidden="true" viewBox="0 0 50 20" preserveAspectRatio="none"><path class="outline" stroke-width="0.2" d="M0 0 L1 1 &quot;"></path></svg>',
+    );
+    assert.equal(
+      vectorSizeText("M0 0 L1 0 C1 1 1 1 0 1 Z M5 5 L6 6"),
+      "2 shapes, 5 points.",
+    );
+    assert.match(
+      vectorSizeText("M0 0 L1 1 ".repeat(MANY_SHAPES + 1), "de"),
+      /^2\.?001 Formen, 4\.?002 Punkte\. Das ist viel für den Laser/,
+    );
+  });
+
+  it("does the work of a slider one at a time, and the last of it once more", async () => {
+    const began: number[] = [];
+    let end = () => {};
+    let asked = 0;
+    const work = oneAtATime(() => {
+      began.push(asked);
+      return new Promise((done) => {
+        end = done;
+      });
+    });
+    asked = 1;
+    const first = work();
+    for (asked = 2; asked < 9; asked += 1) {
+      void work();
+    }
+    assert.deepEqual(began, [1]);
+    end();
+    await new Promise((soon) => setTimeout(soon));
+    // The seven asked meanwhile are one, of how things are now.
+    assert.deepEqual(began, [1, 9]);
+    end();
+    await first;
+    const again = work();
+    assert.equal(began.length, 3);
+    end();
+    await again;
   });
 
   it("is offered for a picture, with what it does as its tooltip", () => {
@@ -710,11 +1062,21 @@ describe("vectorizing from the chat", () => {
         kind: "vectorize",
         ids: ["photo"],
         mode: "outline",
-        threshold: 128,
+        threshold: null,
         smoothness: "medium",
         keepPicture: false,
       },
     ]);
+    await call({ id: "Photo", threshold: 90, specks: 0.5, keepPicture: true });
+    assert.deepEqual(asked[1], {
+      kind: "vectorize",
+      ids: ["photo"],
+      mode: "outline",
+      threshold: 90,
+      speck: 0.5,
+      smoothness: "medium",
+      keepPicture: true,
+    });
     assert.deepEqual(saved, [["path-1"]]);
   });
 
@@ -917,6 +1279,21 @@ describe("vectorizing from the chat", () => {
     assert.deepEqual(await trace.run(workspace, { id: "photo" } as never), {
       id: "copy",
     });
+  });
+
+  it("warns of more shapes than a machine makes in good time, and says what helps", async () => {
+    const shapes = "M0 0 L1 0 L1 1 Z ".repeat(MANY_SHAPES + 1);
+    const { call } = space(() => {
+      const made = drawing();
+      const [step] = made.operations;
+      (step?.object as { d: string }).d = shapes;
+      return made;
+    });
+    const made = (await call({ id: "photo" })) as { warning?: string };
+    assert.match(
+      made.warning as string,
+      /^The drawing has 2001 shapes, .* with specks, such as 0\.5 mm²/,
+    );
   });
 
   it("gives the drawing the size asked for, from its top left corner, in the same step", async () => {
