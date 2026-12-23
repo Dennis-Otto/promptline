@@ -4,7 +4,9 @@
 // dark one. The chat runs test/pictures/demo-agent.mjs in place of Claude Code, which
 // draws with the real tools of Promptline, so that its pictures show what an agent
 // does without a model. Each picture lands in /tmp/pictures as <name>.png or
-// <name>.gif, and as <name>.dark.png or <name>.dark.gif in the dark.
+// <name>.gif, and as <name>.dark.png or <name>.dark.gif in the dark. Beside each GIF,
+// which GitHub shows, lie <name>.mp4, the same film for the website at a tenth of the
+// size, and <name>.webp, its first frame, which shows there until it plays.
 //
 // A GIF has a frame for each step that the chat shows, each as long as one needs to
 // see it, and never the time that a step took: the agent waits for the photo of each
@@ -185,9 +187,43 @@ async function still({ page, suffix }, name, clip) {
 }
 
 /**
- * Makes a GIF of the frames that `shoot` takes with the function that it gets, each
- * for so many seconds, of the window or a part of it. With `poster`, the last frame
- * comes first as well, for so many seconds: what the GIF shows before it moves.
+ * Makes the film of the website beside a GIF, `<stem>.mp4`, of the same frames in all of
+ * their colours, and `<stem>.webp`, its first frame. H.264 in yuv420p, with even sides,
+ * plays in every browser. It has no frames that lean on a later one (`-bf 0`): these
+ * shorten a film whose frames last for seconds, so that it ended before its last picture
+ * had shown. One thread and no version of the encoder in the file make the same bytes of
+ * the same frames.
+ */
+function film(stem, concat, width, first) {
+  const scale = `scale=${width}:-2:flags=lanczos`;
+  const exact = "-fflags +bitexact -flags:v +bitexact -map_metadata -1";
+  execFileSync(
+    "ffmpeg",
+    [
+      ...["-loglevel", "error", "-y", ...concat, "-vf", scale],
+      ...["-c:v", "libx264", "-bf", "0", "-preset", "veryslow", "-crf", "27"],
+      ...["-pix_fmt", "yuv420p", "-threads", "1", "-an"],
+      ...["-movflags", "+faststart", ...exact.split(" ")],
+      ...["-fps_mode", "passthrough", `${stem}.mp4`],
+    ],
+    { stdio: "inherit" },
+  );
+  execFileSync(
+    "ffmpeg",
+    [
+      ...["-loglevel", "error", "-y", "-i", first, "-vf", scale],
+      ...["-frames:v", "1", "-c:v", "libwebp", "-quality", "80"],
+      ...[...exact.split(" "), `${stem}.webp`],
+    ],
+    { stdio: "inherit" },
+  );
+}
+
+/**
+ * Makes a GIF, and the film of the website beside it, of the frames that `shoot` takes
+ * with the function that it gets, each for so many seconds, of the window or a part of
+ * it. With `poster`, the last frame comes first as well, for so many seconds: what the
+ * GIF shows before it moves.
  */
 async function gif(
   { page, suffix },
@@ -248,6 +284,7 @@ async function gif(
     ],
     { stdio: "inherit" },
   );
+  film(`${OUT}/${name}${suffix}`, concat, width, frames[0].file);
   rmSync(folder, { recursive: true, force: true });
   const lasts = frames.reduce((sum, each) => sum + each.seconds, 0);
   console.log(

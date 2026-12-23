@@ -16,7 +16,8 @@
 # the social preview, whose picture of the clock comes from its scenes.
 #
 # It photographs in docs/images/screenshots/, each as <name>.png or <name>.gif in the
-# light theme and <name>.dark.png or <name>.dark.gif in the dark one:
+# light theme and <name>.dark.png or <name>.dark.gif in the dark one; beside each GIF, it
+# puts <name>.mp4, which the website plays in its place, and <name>.webp, its first frame:
 #
 # - website: the home page of the website, which it builds with the tools in
 #   .venv-docs, as CONTRIBUTING.md sets them up;
