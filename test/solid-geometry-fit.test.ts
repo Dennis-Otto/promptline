@@ -485,6 +485,16 @@ describe("the joints that the build makes", () => {
     // The axis of length 1, from 0, 0, 0 toward 0, 4, 3.
     assert.deepEqual((step.params.at as { z: number[] }).z, [0, 0.8, 0.6]);
     assert.deepEqual(step.params.limits, [[-5, 20]]);
+    // From one point toward the other, wherever they lie: 6 mm left, 2 up, 3 back.
+    const slanted = jointStep({
+      ...hinge,
+      joint: { ...HINGE, from: [10, 5, 7], to: [4, 8, 9] },
+    });
+    assert.deepEqual((slanted.params.at as { z: number[] }).z, [
+      -6 / 7,
+      3 / 7,
+      2 / 7,
+    ]);
   });
 });
 
@@ -652,6 +662,12 @@ describe("the parts glued on others", () => {
       "Block:1",
     ]);
     assert.deepEqual(sweep?.step.params.against, ["Base:1", "Wall:1"]);
+    // Listed before the part that it is glued on, a part goes along all the same.
+    assert.deepEqual(
+      buildJoints({ hinge: HINGE }, GLUED, [...glues].reverse()).built[0]
+        ?.glued,
+      ["Hook", "Block"],
+    );
     // What a glued part runs into stops the lid.
     assert.deepEqual(
       jointStop(hinge, "max", {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Vector } from "../src/shared/document/assembly.ts";
+import { frameOf, type Vector } from "../src/shared/document/assembly.ts";
 import {
   freeDistance,
   inPlate,
@@ -46,6 +46,33 @@ describe("the parts of the model as the plates that they are", () => {
     assert.equal(inPlate(BOARD, 3, [2, 2, 3]), false);
     assert.equal(inPlate(BOARD, 3, [20, 2, 1.5]), false);
     assert.equal(inPlate(BOARD, 3, [12, 2, 1.5], [10, 0, 0]), true);
+  });
+
+  it("finds the same in a wall that faces to the side, its material behind its face", () => {
+    // From x 7 to 10, y 0 to 20 and z 0 to 20, with a hole of 4 × 4 mm in its middle.
+    const wall = plate(
+      "wall",
+      frameOf({ at: [10, 0, 20], facing: "right", turn: 0 }),
+      20,
+      20,
+      [square(4, 4, 8, 8)],
+    );
+    for (const [point, inside] of [
+      [[8.5, 2, 5], true],
+      [[7.1, 19, 5], true],
+      [[8.5, 10, 10], false],
+      [[6.5, 2, 5], false],
+      [[10.5, 2, 5], false],
+      [[8.5, 21, 5], false],
+    ] as const) {
+      assert.equal(inPlate(wall, 3, point), inside, point.join());
+    }
+    const left: Vector = [-1, 0, 0];
+    const still: Vector = [0, 0, 0];
+    const way = plateDistance(wall, 3, still, [30, 2, 5], left, 0.5);
+    assert.ok(way >= 20 && way < 21, `${way}`);
+    const through = plateDistance(wall, 3, still, [30, 10, 10], left, 0.5);
+    assert.equal(through, Infinity);
   });
 
   it("finds how far a line runs to its material, past its holes, beyond a length and short of another", () => {
@@ -133,6 +160,20 @@ describe("the parts of the model as the plates that they are", () => {
         (piece.at[1] - 5) * piece.normal[1];
       assert.ok(out > 0);
     }
+    // Each lies on the edge, and together they are as large as it: 40 mm by 3.
+    for (const { at } of edges) {
+      const [x, y] = at;
+      assert.ok(x >= 0 && x <= 10 && y >= 0 && y <= 10, at.join());
+      assert.ok(
+        [x, y].some((value) => value === 0 || value === 10),
+        at.join(),
+      );
+    }
+    assert.equal(new Set(edges.map(({ at }) => at.join())).size, edges.length);
+    assert.equal(
+      Math.round(edges.reduce((sum, { area }) => sum + area, 0)),
+      120,
+    );
     const moved = platePieces(BOARD, 3, [0, 0, 10]);
     assert.equal(moved[0]?.at[2], (pieces[0]?.at[2] as number) + 10);
     assert.ok(platePieces(BOARD, 3, [0, 0, 0], 0.25).length < pieces.length);
