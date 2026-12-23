@@ -102,6 +102,13 @@ async function openChatOptions(page) {
   }
 }
 
+/** Closes them again, as they lie over the end of the chat. */
+function closeChatOptions(page) {
+  return page.evaluate(() =>
+    document.querySelector("#chat-options").hidePopover(),
+  );
+}
+
 /** Waits until the layers of the panel count so many objects together. */
 function layersList(page, count) {
   return page.waitForFunction(
@@ -2443,6 +2450,7 @@ async function steps(page, app) {
       { timeout: 5_000 },
     );
   }
+  await closeChatOptions(page);
 
   // A message to an agent that doesn't start fails, and Send again sends it once more,
   // each time as a message of its own with one button to send it again; a command
@@ -21824,6 +21832,7 @@ async function pictureWorkSteps(page, app, client, home) {
   await page.waitForFunction(
     async () => (await window.app.settings()).pictureStyle === "woodcut",
   );
+  await closeChatOptions(page);
   const placed = await start([0], {
     prompt: "A probe badge",
     count: 1,
@@ -21863,6 +21872,7 @@ async function pictureWorkSteps(page, app, client, home) {
   );
   await openChatOptions(page);
   await page.selectOption("#picture-style", "");
+  await closeChatOptions(page);
   // A job cancelled by its button: the placeholder goes, and the chat says so.
   const notes = () =>
     page.evaluate(
@@ -21997,6 +22007,7 @@ async function pictureWorkSteps(page, app, client, home) {
     async () => !(await window.app.document()).styleReference?.off,
   );
   await page.keyboard.press("Escape");
+  await closeChatOptions(page);
   expect(
     plain.styleReference === false &&
       !unstyled.includes("style reference of this project"),
