@@ -7,6 +7,21 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.53.0](https://github.com/Dennis-Otto/promptline/compare/v1.52.0...v1.53.0) (2026-12-23)
+
+
+### Features
+
+* devices are found again at a new address, and what is left of a damaged project opens ([8dd1a15](https://github.com/Dennis-Otto/promptline/commit/8dd1a156d725da5aab873e62addb4499606c58da))
+* **plates:** a part larger than the machine splits into pieces that join ([3f2d7a2](https://github.com/Dennis-Otto/promptline/commit/3f2d7a220b23a9e28f666a160a7d3b92b6bfe169))
+
+
+### Bug fixes
+
+* **check:** a lone point to cut doesn't stop the check ([3f2d7a2](https://github.com/Dennis-Otto/promptline/commit/3f2d7a220b23a9e28f666a160a7d3b92b6bfe169))
+* what the chat makes reaches the laser with the right size, layer and values ([88b8ccb](https://github.com/Dennis-Otto/promptline/commit/88b8ccbb33622443732f19063b3a1a93287f6d89))
+* **window:** no alert is lost as the app starts, and none outlives its window ([88b8ccb](https://github.com/Dennis-Otto/promptline/commit/88b8ccbb33622443732f19063b3a1a93287f6d89))
+
 ## [1.52.0](https://github.com/Dennis-Otto/promptline/compare/v1.51.0...v1.52.0) (2026-12-23)
 
 ### Features
