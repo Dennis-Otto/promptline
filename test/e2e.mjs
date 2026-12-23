@@ -241,6 +241,12 @@ The page says: ${JSON.stringify(shown)}`);
     await app.evaluate(() => {
       process.env.PROMPTLINE_NO_TERMINAL = "1";
     });
+    // Asked again, as a new profile asked before the command above was set.
+    await page.click('#setup-sheet [data-setup="recheck"]');
+    await page.waitForSelector(
+      '#setup-sheet [data-agent="claude"][data-state="missing"]',
+      { timeout: 40_000 },
+    );
     await page.click(
       '#setup-sheet [data-agent="claude"] [data-step="install"]',
     );
@@ -2404,7 +2410,7 @@ async function steps(page, app) {
     { timeout: 20_000 },
   );
   // What it lacks is said with the button that opens the setup.
-  await page.click("#messages .message.failure:last-of-type .chat-setup");
+  await page.locator("#messages .message.failure .chat-setup").last().click();
   await page.waitForSelector("#setup-sheet[open]", { timeout: 5_000 });
   await page.click('#setup-sheet [data-setup="done"]');
   await page.waitForSelector("#setup-sheet", {
