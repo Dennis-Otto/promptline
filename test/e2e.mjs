@@ -23695,7 +23695,8 @@ async function chatMediaSteps(page, app, saveTo) {
 /**
  * Makes the chat talk to a stand-in for Claude Code in a folder, which says again what
  * it heard, so that a test sees what the agent reads, or another stand-in of the
- * fixtures by its name; gives the settings to put back.
+ * fixtures by its name, which finds the folder in PROMPTLINE_STAND_IN_FOLDER; gives the
+ * settings to put back.
  */
 async function useEchoAgent(page, folder, stand = "echo-claude") {
   const echo = fileURLToPath(
@@ -23708,8 +23709,8 @@ async function useEchoAgent(page, folder, stand = "echo-claude") {
   writeFileSync(
     echoClaude,
     process.platform === "win32"
-      ? `@node "${echo}" %*\r\n`
-      : `#!/bin/sh\nexec node "${echo}" "$@"\n`,
+      ? `@set "PROMPTLINE_STAND_IN_FOLDER=${folder}"\r\n@node "${echo}" %*\r\n`
+      : `#!/bin/sh\nPROMPTLINE_STAND_IN_FOLDER="${folder}" exec node "${echo}" "$@"\n`,
   );
   chmodSync(echoClaude, 0o755);
   const { claudeCommand, chatAgent } = await page.evaluate(() =>
@@ -25746,7 +25747,7 @@ async function streamSteps(page) {
     await page.click('[data-panel="chat"]');
     await page.evaluate(() => document.activeElement?.blur());
     // The click into the field starts Claude Code, which the message then finds.
-    const ahead = path.join(tmpdir(), "promptline-stream-started");
+    const ahead = path.join(home, "started");
     rmSync(ahead, { force: true });
     await page.focus(field);
     await until(

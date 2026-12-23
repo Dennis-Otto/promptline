@@ -3,16 +3,18 @@
 // each with 400 pieces of words, paragraphs and lists, ten at once every 16 ms, holding
 // a while after the first 200 so that the test sees the answer half drawn. The answer
 // ends with the time that the process started, which tells the test whether it was
-// started ahead of the message; a file in the temp folder of the run says at once that
-// it did.
+// started ahead of the message; a file beside the command that started it says at once
+// that it did.
 
 import { writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 
 const started = Date.now();
-writeFileSync(path.join(tmpdir(), "promptline-stream-started"), `${started}`);
+writeFileSync(
+  path.join(process.env.PROMPTLINE_STAND_IN_FOLDER, "started"),
+  `${started}`,
+);
 const write = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const PIECES = 400;
 const HALF = 200;
