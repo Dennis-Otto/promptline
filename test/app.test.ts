@@ -5346,6 +5346,92 @@ describe("the chat of the app", () => {
     );
   });
 
+  for (const way of ["chat-stop", "chat-retry"]) {
+    it(`says no more that a turn says nothing once ${way} ended it, while its program still ends`, async () => {
+      const fake = fakeElectron(false);
+      const line = (event: object) => `${JSON.stringify(event)}\n`;
+      let spawned = 0;
+      let killed = 0;
+      let release = () => {};
+      // A Claude Code that says nothing, and that ends only a while after it was told
+      // to; the one of the try after it answers.
+      const agents: AgentHost = {
+        attachments: () => [],
+        configFile: () => "mcp.json",
+        spawn: () => {
+          spawned += 1;
+          const hangs = spawned === 1;
+          let finish = () => {};
+          const closed = new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          if (hangs) {
+            release = finish;
+          }
+          return {
+            stdin: { write: () => true, end: () => {} },
+            stdout: (async function* () {
+              yield line({
+                type: "system",
+                subtype: "init",
+                session_id: "s-9",
+              });
+              if (!hangs) {
+                yield line({
+                  type: "result",
+                  subtype: "success",
+                  result: "ok",
+                });
+              }
+              await closed;
+            })(),
+            stderr: chunks(""),
+            on: (name: string, listener: (code: number) => void) => {
+              if (name === "close") void closed.then(() => listener(143));
+            },
+            kill: () => {
+              killed += 1;
+              if (!hangs) finish();
+            },
+          } as unknown as AgentProcess;
+        },
+      };
+      startApp(
+        fake.electron,
+        paths,
+        "linux",
+        undefined,
+        fake.mcp,
+        { PROMPTLINE_STALL_MS: "20" },
+        agents,
+      );
+      await fake.becomeReady();
+      const sent: unknown[][] = [];
+      const event = {
+        sender: { send: (...args: unknown[]) => sent.push(args) },
+      };
+      const turn = fake.handlers.get("chat")?.(...([event, "Go"] as never[]));
+      const stalls = () =>
+        sent.filter(
+          ([channel, chat]) =>
+            channel === "chat-event" &&
+            (chat as { type: string }).type === "stalled",
+        ).length;
+      while (stalls() === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      void fake.handlers.get(way)?.();
+      const told = stalls();
+      // Five times as long as it may say nothing: its program is still there.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const meanwhile = stalls();
+      release();
+      await turn;
+      assert.ok(killed > 0);
+      assert.deepEqual([meanwhile, stalls()], [told, told]);
+    });
+  }
+
   it("gives the agent what the user writes while it works, and shows it where the agent read it", async () => {
     const fake = fakeElectron(false);
     const line = (event: object) => `${JSON.stringify(event)}\n`;

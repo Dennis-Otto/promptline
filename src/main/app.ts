@@ -4230,9 +4230,12 @@ export function startApp(
             Number(environment.PROMPTLINE_STALL_MS) || STALL_AFTER,
           )) {
             // That it says nothing goes to the window alone, as what a try that the
-            // user ended says as it ends.
+            // user ended says as it ends; not once the user stopped it or tries again,
+            // while its program still ends: that row would stay in the chat for good.
             if (chat.type === "stalled") {
-              tell(chat);
+              if (!(stopping.signal.aborted || tried.stop.signal.aborted)) {
+                tell(chat);
+              }
               continue;
             }
             // What a turn cost counts for the task, that of a try ended too.
