@@ -108,7 +108,8 @@ export async function papercraftSteps(
       if (title && bar && !bar.hidden) {
         window.papercraftTitles.push(title);
       }
-    }).observe(document.body, {
+    });
+    window.papercraftWatch.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,

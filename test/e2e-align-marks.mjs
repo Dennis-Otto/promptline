@@ -104,7 +104,8 @@ export async function alignMarksSteps(
       if (shown && window.marksLooks.at(-1) !== shown) {
         window.marksLooks.push(shown);
       }
-    }).observe(document.body, {
+    });
+    window.marksWatch.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,
