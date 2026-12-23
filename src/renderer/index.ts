@@ -1127,8 +1127,14 @@ import {
 import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
+  type ColorsChoice,
+  colorsPreviewSvg,
+  colorsSizeText,
   oneAtATime,
   readVectorizeSheet,
+  rowShows,
+  swatchesHtml,
+  type VectorResult,
   vectorizeAsk,
   vectorizeSheetHtml,
   vectorPreviewSvg,
@@ -12349,24 +12355,12 @@ inspector.addEventListener("click", (event) => {
         repaint();
       }
     } else if (what === "trace:colors") {
-      // The picture in six colours, each a drawing above it, as a color cutter takes them.
-      const id = stillThere(current, selection)[0] as string;
-      void pictureStep(
-        id,
-        async (shown, picture) =>
-          colorTracedEdit(
-            shown,
-            id,
-            await pictureJobs({ kind: "colors", picture, count: 6 }),
-            text("inspector.tracedOf", { name: picture.name }),
-          ),
-        (made) => {
-          selection = made.ids;
-        },
-        () => {
-          act.title = text("inspector.traceColorsNothing");
-          act.setAttribute("aria-invalid", "true");
-        },
+      // The picture in its colours, each a drawing above it, as a color cutter takes them:
+      // the sheet shows them first, and how many there are.
+      openVectorSheet(
+        stillThere(current, selection)[0] as string,
+        null,
+        "colors",
       );
     } else if (what === "depth" || what === "depth:local") {
       void makeDepth("local");
@@ -12766,7 +12760,12 @@ async function keepOwnMachines(
 function applySettings(next: Settings) {
   // Other modules show in the layers panel at once, as the chat or the sheet chose them.
   const modulesBefore = JSON.stringify(modulesOf(settings));
+  const cellBefore = settings.bedCell;
   settings = next;
+  // The check looks for the parts that fall through a cell as wide as it is now.
+  if (current && next.bedCell !== cellBefore) {
+    showCheck(current);
+  }
   if (current && JSON.stringify(modulesOf(next)) !== modulesBefore) {
     showLayers(current);
   }
@@ -15753,11 +15752,16 @@ async function combine(op: BooleanOp) {
 function showCheck(shown: Document) {
   checked = shown;
   checkButton.dataset.checking = "";
-  checkSoon(shown, settings.machines, (found, accepted) => {
-    if (checked === shown) {
-      showFindings(shown, found, accepted);
-    }
-  });
+  checkSoon(
+    shown,
+    settings.machines,
+    (found, accepted) => {
+      if (checked === shown) {
+        showFindings(shown, found, accepted);
+      }
+    },
+    settings.bedCell,
+  );
 }
 function showFindings(shown: Document, found: Finding[], accepted = 0) {
   findings = found;
@@ -17852,9 +17856,9 @@ const vectorAutomatic = () =>
 /** Whether the picture says itself what is dark. */
 const saysItself = () =>
   vectorAutomatic().getAttribute("aria-pressed") === "true";
-/** Shows a threshold on the slider and beside it. */
-function showVectorThreshold(value: number) {
-  const slider = vectorForm.elements.namedItem("threshold") as HTMLInputElement;
+/** Shows a value on a slider of the sheet and beside it: the threshold, or how many colours. */
+function showVectorThreshold(value: number, name = "threshold") {
+  const slider = vectorForm.elements.namedItem(name) as HTMLInputElement;
   slider.value = String(value);
   (slider.nextElementSibling as HTMLOutputElement).value = slider.value;
 }
@@ -17875,6 +17879,10 @@ const showVectorPreview = oneAtATime(async () => {
   refusal.hidden = !wrong;
   refusal.textContent = wrong ? choice : "";
   if (wrong) {
+    return;
+  }
+  if (choice.mode === "colors") {
+    await showVectorColors(picture, choice);
     return;
   }
   const prepared = choice.prepare !== "none";
@@ -17907,13 +17915,51 @@ const showVectorPreview = oneAtATime(async () => {
     ? vectorSizeText(made.d, locale)
     : text("vectorize.nothing");
 });
-function openVectorSheet(id: string, threshold: number | null) {
+/** The areas of each colour over the picture as the sheet asks for them, with their swatches. */
+async function showVectorColors(picture: Picture, choice: ColorsChoice) {
+  const size = vectorForm.querySelector(".vector-size") as HTMLElement;
+  const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
+  preview.hidden = false;
+  size.textContent = text("vectorize.previewing");
+  const made = await pictureJobs({
+    kind: "colors",
+    picture: { ...picture, transform: [1, 0, 0, 1, 0, 0] },
+    count: choice.colors,
+    speck: choice.speck,
+  });
+  if (!preview.isConnected || !vectorSheet.open) {
+    return;
+  }
+  (preview.lastElementChild as Element).outerHTML = colorsPreviewSvg(
+    made,
+    picture.width,
+    picture.height,
+  );
+  (vectorForm.querySelector(".vector-swatches") as HTMLElement).innerHTML =
+    swatchesHtml(made);
+  size.textContent =
+    made.length > 0
+      ? colorsSizeText(made, locale)
+      : text("inspector.traceColorsNothing");
+}
+/** Only the rows of the sheet that the result chosen takes. */
+function showVectorRows() {
+  const { value } = vectorForm.elements.namedItem("mode") as HTMLSelectElement;
+  for (const row of vectorForm.querySelectorAll<HTMLElement>("[data-row]")) {
+    row.hidden = !rowShows(row.dataset.row, value);
+  }
+}
+function openVectorSheet(
+  id: string,
+  threshold: number | null,
+  result: VectorResult = "outline",
+) {
   const picture = current?.objects[id];
   if (picture?.kind !== "image") {
     return;
   }
   vectorPicture = id;
-  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
+  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale, result);
   const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
   preview.style.aspectRatio = `${picture.width} / ${picture.height}`;
   preview.style.setProperty("--shape", `${picture.width / picture.height}`);
@@ -17927,6 +17973,10 @@ vectorForm.addEventListener("input", (event) => {
   if (field.name === "threshold") {
     showVectorThreshold(Number(field.value));
     vectorAutomatic().setAttribute("aria-pressed", "false");
+  } else if (field.name === "colors") {
+    showVectorThreshold(Number(field.value), "colors");
+  } else if (field.name === "mode") {
+    showVectorRows();
   }
   if (field.name !== "keepPicture" && field.name !== "svg") {
     void showVectorPreview();
@@ -17962,6 +18012,38 @@ vectorForm.addEventListener("submit", (event) => {
     return;
   }
   vectorBusy(true);
+  if (choice.mode === "colors") {
+    const id = vectorPicture;
+    void pictureStep(
+      id,
+      async (shown, picture) =>
+        colorTracedEdit(
+          shown,
+          id,
+          await pictureJobs({
+            kind: "colors",
+            picture,
+            count: choice.colors,
+            speck: choice.speck,
+          }),
+          text("inspector.tracedOf", { name: picture.name }),
+          choice.keepPicture,
+        ),
+      (made) => {
+        vectorSheet.close();
+        selection = made.ids;
+      },
+      () => {
+        refusal.textContent = text("inspector.traceColorsNothing");
+        refusal.hidden = false;
+      },
+    )
+      .finally(() => vectorBusy(false))
+      .then((made) =>
+        made && choice.svg ? window.app.exportSelection(made.ids) : undefined,
+      );
+    return;
+  }
   if (choice.prepare !== "none") {
     // ISNet makes the silhouette here, the model of line drawings the line drawing, and
     // the drawing follows in the same step; the chat's picture model makes them only

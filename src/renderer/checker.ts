@@ -21,6 +21,8 @@ export interface CheckJob {
   readonly id: number;
   readonly document: Document;
   readonly machines: readonly Machine[];
+  /** How wide a cell of the user's bed is, in mm; none where nobody measured it. */
+  readonly cell?: number | null;
 }
 
 /**
@@ -43,7 +45,7 @@ export interface CheckWorker {
 
 /** The worker's answer to a job, which it computes. */
 export function answerCheck(job: CheckJob): CheckAnswer {
-  const report = checkReport(job.document, job.machines);
+  const report = checkReport(job.document, job.machines, { cell: job.cell });
   return {
     id: job.id,
     findings: report.findings,
@@ -59,6 +61,7 @@ export type Check = (
   document: Document,
   machines: readonly Machine[],
   done: (findings: Finding[], accepted: number) => void,
+  cell?: number | null,
 ) => void;
 
 /** How long the check waits after a change for the next one, in ms. */
@@ -119,12 +122,13 @@ export function checker(
       return null;
     }
   };
-  return (document, machines, done) => {
+  return (document, machines, done, cell = null) => {
     newest += 1;
     const job: CheckJob = {
       id: newest,
       document: leanDocument(document),
       machines,
+      ...(cell === null ? {} : { cell }),
     };
     waiting = { job, done };
     due = false;

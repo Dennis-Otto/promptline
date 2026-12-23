@@ -1113,6 +1113,8 @@ const EN = {
     "{count} objects lie on each other: the machine would work there twice. Keep one of each.",
   "check.tiny":
     "{count} {count:part to cut is|parts to cut are} smaller than 0.5 mm and {count:burns|burn} away: make {count:it|them} larger, or delete {count:it|them}.",
+  "check.falls-through":
+    "{count} {count:part|parts} to cut {count:falls|fall} through the cells of your bed of {size} mm, or {count:stands|stand} up in one, where the head runs into {count:it|them}: hold {count:it|them} with tabs, or lay a board below.",
   "check.text":
     "{count} {count:text without an outline stays|texts without an outline stay} out of the export, as {count:its|their} font isn't here: choose another font.",
   "check.no-process":
@@ -1172,6 +1174,7 @@ const EN = {
     "Already like this in the file or template that was put in",
   "check.fix.duplicate": "Remove Doubles",
   "check.fix.double-line": "Remove Doubles",
+  "check.fix.falls-through": "Hold with Tabs",
   "check.fix.open-cut": "Close {count:Outline|Outlines}",
   "check.fix.slots": "Bring Slots to {size} mm",
   "check.accept": "Leave as it is",
@@ -2442,10 +2445,16 @@ const EN = {
   "inlay.refused.material": "Choose materials that the laser cuts.",
   "vectorize.title": "Vectorize for the Laser",
   "vectorize.hint":
-    "The dark shapes of the picture become smooth curves on a layer that engraves them, or their middle lines on a layer that scores.",
+    "The dark shapes of the picture become smooth curves on a layer that engraves them, or their middle lines on a layer that scores. In colours, each colour becomes a drawing of its own.",
   "vectorize.mode": "Result",
   "vectorize.modeOutline": "Outlines (engrave, cut)",
   "vectorize.modeCenterline": "Middle lines (score)",
+  "vectorize.modeColors": "In colours (vinyl, layers)",
+  "vectorize.colors": "Colours",
+  "vectorize.colorsHint":
+    "At most so many colours, the paper among them, which stays out; the soft edges between two go to them",
+  "vectorize.colorsMade": "{count} {count:colour|colours} besides the paper.",
+  "vectorize.swatches": "The colours of the drawings",
   "vectorize.prepare": "Prepare with AI",
   "vectorize.prepareNone": "No, as it is",
   "vectorize.prepareLineArt": "As a line drawing",
@@ -4065,6 +4074,10 @@ const EN = {
   "settings.engraveModule": "Engrave with",
   "settings.engraveModule.hint":
     "The open drawing takes a module at once, with the values of its material for it where Promptline knows them; a layer may choose another in the layers panel.",
+  "settings.bedCell": "Cell of the bed",
+  "settings.bedCell.hint":
+    "How wide a cell of your honeycomb is, or the space between two slats, measured with a ruler. The check then names parts that fall through it and holds them with tabs. Empty: it doesn't look for them.",
+  "takes.bedCell": "Takes 1 to 200 mm, or nothing.",
   "takes.cutModule": "Takes a module of the X1, such as 55@co2.",
   "takes.scoreModule": "Takes a module of the X1, such as 55@co2.",
   "takes.engraveModule": "Takes a module of the X1, such as 20@blue.",
@@ -5920,6 +5933,8 @@ const DE: Record<MessageKey, string> = {
     "{count} Objekte liegen aufeinander: Die Maschine arbeitet dort doppelt. Behalte von jedem nur eins.",
   "check.tiny":
     "{count} {count:Teil zum Schneiden ist|Teile zum Schneiden sind} kleiner als 0,5 mm und {count:verbrennt|verbrennen}: Mach {count:es|sie} größer oder lösch {count:es|sie}.",
+  "check.falls-through":
+    "{count} {count:Teil|Teile} zum Schneiden {count:fällt|fallen} durch die Waben deines Betts von {size} mm oder {count:stellt|stellen} sich darin auf, wo der Kopf dagegenfährt: Halt {count:es|sie} mit Haltestegen oder leg eine Platte darunter.",
   "check.text":
     "{count} {count:Text ohne Kontur fehlt|Texte ohne Kontur fehlen} im Export, weil {count:seine|ihre} Schrift hier fehlt: Wähl eine andere Schrift.",
   "check.no-process":
@@ -5979,6 +5994,7 @@ const DE: Record<MessageKey, string> = {
     "War schon so in der Datei oder Vorlage, die eingefügt wurde",
   "check.fix.duplicate": "Doppelte entfernen",
   "check.fix.double-line": "Doppelte entfernen",
+  "check.fix.falls-through": "Mit Haltestegen halten",
   "check.fix.open-cut": "{count:Kontur|Konturen} schließen",
   "check.fix.slots": "Schlitze auf {size} mm bringen",
   "check.accept": "Passt so",
@@ -7275,10 +7291,16 @@ const DE: Record<MessageKey, string> = {
   "inlay.refused.material": "Wähle Materialien, die der Laser schneidet.",
   "vectorize.title": "Für den Laser vektorisieren",
   "vectorize.hint":
-    "Die dunklen Formen des Bildes werden zu glatten Kurven auf einer Gravur-Ebene, oder ihre Mittellinien zu Linien auf einer Ritz-Ebene.",
+    "Die dunklen Formen des Bildes werden zu glatten Kurven auf einer Gravur-Ebene, oder ihre Mittellinien zu Linien auf einer Ritz-Ebene. In Farben wird aus jeder Farbe eine eigene Zeichnung.",
   "vectorize.mode": "Ergebnis",
   "vectorize.modeOutline": "Umrisse (gravieren, schneiden)",
   "vectorize.modeCenterline": "Mittellinien (ritzen)",
+  "vectorize.modeColors": "In Farben (Vinyl, Ebenen)",
+  "vectorize.colors": "Farben",
+  "vectorize.colorsHint":
+    "Höchstens so viele Farben, mit dem Papier, das wegbleibt; die weichen Kanten zwischen zweien gehen an diese",
+  "vectorize.colorsMade": "{count} {count:Farbe|Farben} außer dem Papier.",
+  "vectorize.swatches": "Die Farben der Zeichnungen",
   "vectorize.prepare": "Mit KI vorbereiten",
   "vectorize.prepareNone": "Nein, so wie es ist",
   "vectorize.prepareLineArt": "Als Strichzeichnung",
@@ -8931,6 +8953,10 @@ const DE: Record<MessageKey, string> = {
   "settings.engraveModule": "Gravieren mit",
   "settings.engraveModule.hint":
     "Die offene Zeichnung übernimmt ein Modul sofort, mit den Werten ihres Materials dafür, wo Promptline sie kennt; eine Ebene kann im Ebenen-Panel ein anderes wählen.",
+  "settings.bedCell": "Zelle des Betts",
+  "settings.bedCell.hint":
+    "Wie breit eine Zelle deiner Wabe ist oder der Abstand zweier Lamellen, mit dem Lineal gemessen. Die Prüfung nennt dann Teile, die hindurchfallen, und hält sie mit Haltestegen. Leer: Sie sucht nicht danach.",
+  "takes.bedCell": "Erlaubt sind 1 bis 200 mm oder nichts.",
   "takes.cutModule": "Erlaubt ist ein Modul des X1, etwa 55@co2.",
   "takes.scoreModule": "Erlaubt ist ein Modul des X1, etwa 55@co2.",
   "takes.engraveModule": "Erlaubt ist ein Modul des X1, etwa 20@blue.",

@@ -135,6 +135,12 @@ export interface Settings {
   readonly cutModule: LaserModule;
   readonly scoreModule: LaserModule;
   readonly engraveModule: LaserModule;
+  /**
+   * How wide a cell of the honeycomb is, or the space between two slats, in mm, as the
+   * user measured it on their bed: a part smaller than that falls through. None until
+   * then, and the check says nothing of small parts.
+   */
+  readonly bedCell: number | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -186,6 +192,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cutModule: DEFAULT_MODULE,
   scoreModule: DEFAULT_MODULE,
   engraveModule: DEFAULT_MODULE,
+  bedCell: null,
 };
 
 /** The settings' module of each kind of work. */
@@ -303,6 +310,9 @@ function amount(value: unknown, most: number): number | null {
   return rounded >= 0 && rounded <= most ? rounded : null;
 }
 
+/** The widest space between two slats of a bed that a setting takes, in mm. */
+export const MAX_BED_CELL = 200;
+
 /** The settings that may be empty, as a quote's figures are until the user gives them. */
 const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
   "machineRate",
@@ -311,6 +321,7 @@ const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
   "quoteMargin",
   "vatRate",
   "pictureBudget",
+  "bedCell",
 ]);
 
 /** Whether a value empties a setting that may be empty: null, or a field left empty. */
@@ -423,6 +434,10 @@ const CHECKS: {
   cutModule: (value) => (isModule(value) ? value : null),
   scoreModule: (value) => (isModule(value) ? value : null),
   engraveModule: (value) => (isModule(value) ? value : null),
+  bedCell: (value) => {
+    const cell = length(value, 1);
+    return cell !== null && cell <= MAX_BED_CELL ? cell : null;
+  },
 };
 
 /**

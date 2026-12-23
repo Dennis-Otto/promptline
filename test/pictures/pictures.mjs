@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
+import { tokens } from "../e2e-small-parts.mjs";
 import { shadowedBed } from "../e2e-sure-photo.mjs";
 import {
   bedPicture,
@@ -992,6 +993,122 @@ async function kerfTest(stage) {
   await still(stage, "kerf-test");
 }
 
+/** Tokens to cut, two of which fall through the honeycomb: the check names them, with its button that holds them. */
+async function smallParts(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  await page.evaluate(() => window.app.setSettings({ bedCell: 8 }));
+  const layer = await page.evaluate(async () => {
+    await window.app.edit("The plate", [
+      {
+        type: "set-artboard",
+        artboard: { width: 135, height: 70, machine: "x1" },
+      },
+    ]);
+    const { layers } = await window.app.document();
+    return layers.find((each) => each.process === "cut").id;
+  });
+  await page.evaluate(
+    (operations) => window.app.edit("Tokens", operations),
+    tokens(layer),
+  );
+  await fit(page);
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.className === "warning",
+  );
+  await page.locator("#check").click();
+  await page.locator("#check-list .fix").waitFor();
+  await page.mouse.move(2, 2);
+  await still(stage, "small-parts");
+}
+
+/** A picture traced in colours: the sheet with each colour over it before anything is drawn. */
+async function traceColours(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  // A badge drawn by the page: a sun behind two ridges, on paper.
+  const src = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [900, 600];
+    const context = canvas.getContext("2d");
+    const shape = (colour, points) => {
+      context.fillStyle = colour;
+      context.beginPath();
+      for (const [x, y] of points) {
+        context.lineTo(x, y);
+      }
+      context.fill();
+    };
+    context.fillStyle = "#fbfaf7";
+    context.fillRect(0, 0, 900, 600);
+    context.fillStyle = "#f2a541";
+    context.beginPath();
+    context.arc(470, 210, 110, 0, 2 * Math.PI);
+    context.fill();
+    shape("#6c8ebf", [
+      [90, 470],
+      [300, 150],
+      [420, 330],
+      [560, 190],
+      [810, 470],
+    ]);
+    shape("#ffffff", [
+      [300, 150],
+      [350, 225],
+      [318, 212],
+      [296, 238],
+      [262, 208],
+    ]);
+    shape("#2f4b7c", [
+      [90, 500],
+      [250, 330],
+      [400, 450],
+      [600, 300],
+      [810, 500],
+    ]);
+    shape("#2d6a4f", [
+      [90, 540],
+      [90, 480],
+      [330, 440],
+      [560, 480],
+      [810, 450],
+      [810, 540],
+    ]);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(async (src) => {
+    const { layers } = await window.app.document();
+    await window.app.edit("A badge", [
+      {
+        type: "add-object",
+        layer: layers[0].id,
+        index: 0,
+        object: {
+          id: "badge",
+          kind: "image",
+          name: "Badge",
+          transform: [1, 0, 0, 1, 40, 40],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 90,
+          height: 60,
+          src,
+        },
+      },
+    ]);
+  }, src);
+  await fit(page);
+  await page.locator('[data-panel="layers"]').click();
+  await page.locator('#layers .node[data-object="badge"]').click();
+  await page.locator('[data-panel="inspector"]').click();
+  await page.$eval('#panel-inspector [data-act="trace:colors"]', (button) =>
+    button.click(),
+  );
+  await page.locator("#vector-sheet .vector-swatches li").nth(3).waitFor();
+  await page.evaluate(() => document.activeElement.blur());
+  await still(stage, "trace-colours");
+}
+
 /** A photo in every raster method on birch, side by side. */
 async function compare(stage) {
   const { page } = stage;
@@ -1339,5 +1456,7 @@ await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
 await session(["slots"], slots);
 await session(["kerf-test"], kerfTest);
 await session(["unsure-edge"], unsureEdge, { size: CANVAS_SIZE });
+await session(["small-parts"], smallParts);
+await session(["trace-colours"], traceColours);
 // The connection to the app that was ended at once would keep Node waiting.
 process.exit(0);
