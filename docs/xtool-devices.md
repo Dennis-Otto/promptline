@@ -552,7 +552,7 @@ xTool Studio's multi-device mode prints a design on the O1 with three marks besi
 
 ### Kiss cuts and die cuts
 
-On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser:
+On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser, which nothing makes up for there, as a blade burns nothing away:
 
 - **Kiss cut** cuts through a sticker only and leaves its backing whole: xTool Studio's half cut (`halfCut`).
 - **Die cut** cuts through the sticker and its backing: xTool Studio's full cut (`fullCut`).

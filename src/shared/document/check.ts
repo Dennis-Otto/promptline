@@ -1428,7 +1428,9 @@ export function checkReport(
         if (plate === zonePlate) {
           onZone.push(...placed.filter((line) => line.closed));
         }
-        const finest = layer.kerf ?? machine?.finest ?? FINEST;
+        // The kerf is that of a laser: the blade of the C1 is as fine as it is.
+        const kerf = machine?.id === "c1" ? undefined : layer.kerf;
+        const finest = kerf ?? machine?.finest ?? FINEST;
         const lines = cutting.get(finest);
         if (lines) {
           lines.push(...placed);
