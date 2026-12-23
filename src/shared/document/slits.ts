@@ -60,9 +60,15 @@ export function leftOpen(
   const corners = new Set(
     outlines.flatMap(({ points }) => points.map(placeOf)),
   );
+  // A lone point, as a pen left it, is no slit either.
   const slit = ({ points }: Line) => {
-    const [[x0, y0], [x1, y1]] = points as [Point, Point];
-    return points.length === 2 && inside([(x0 + x1) / 2, (y0 + y1) / 2]);
+    const [start, end, ...more] = points;
+    return (
+      start !== undefined &&
+      end !== undefined &&
+      more.length === 0 &&
+      inside([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2])
+    );
   };
   return chainsOf(open).flatMap((chain) =>
     chain.every(slit) &&
