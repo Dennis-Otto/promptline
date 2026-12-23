@@ -532,6 +532,54 @@ describe("the chat's tools of the laser modules", () => {
     );
   });
 
+  it("give a layer on another module the values of the material for it, as the window does", () => {
+    const { space, call } = workspace(DEFAULT_MODULES);
+    const cut = () => space.history.document.layers[0];
+    call("update_layer", { id: "layer-1", process: "cut" });
+    call("set_material", { material: "plywood-3" });
+    assert.deepEqual(cut()?.laser, PLYWOOD.laser.cut);
+    // The diode's 100 % would set on fire what the CO2 cuts, and the CO2's leave a scratch.
+    const diode = PLYWOOD.modules?.["20@blue"]?.cut;
+    const made = call("update_layer", { id: "layer-1", module: "20@blue" });
+    assert.deepEqual(cut()?.laser, diode);
+    assert.deepEqual(made.laser, diode);
+    assert.match(String(made.laserFrom), /material, for cut on 20@blue/);
+    assert.deepEqual(
+      call("update_layer", { id: "layer-1", module: null, process: "cut" })
+        .laser,
+      PLYWOOD.laser.cut,
+    );
+    assert.deepEqual(cut()?.laser, PLYWOOD.laser.cut);
+    // Values given with the module hold, and the same module changes none.
+    const own = { power: 42, speed: 9, passes: 2 };
+    const given = call("update_layer", {
+      id: "layer-1",
+      module: "20@blue",
+      laser: own,
+    });
+    assert.equal("laserFrom" in given, false);
+    call("update_layer", { id: "layer-1", module: "20@blue" });
+    assert.deepEqual(cut()?.laser, own);
+    // Where the material has none for a module, those of before stay, and the agent hears it.
+    const kept = call("update_layer", { id: "layer-1", module: "5@uv" });
+    assert.deepEqual(cut()?.laser, own);
+    assert.match(
+      String(kept.laserKept),
+      /were for 20@blue: .* no material with values for cut on 5@uv/,
+    );
+    // Nor is there anything to say of a layer that has no values, or that no laser runs.
+    call("update_layer", { id: "layer-1", laser: null });
+    assert.deepEqual(
+      Object.keys(call("update_layer", { id: "layer-1", module: "30@red" })),
+      ["id", "changed"],
+    );
+    call("update_layer", { id: "layer-1", process: "none" });
+    assert.deepEqual(
+      call("update_layer", { id: "layer-1", module: "20@blue" }).changed,
+      ["module"],
+    );
+  });
+
   it("refuse a change where the settings aren't there", () => {
     const { call } = workspace(null);
     assert.deepEqual(call("set_laser_modules").modules, DEFAULT_MODULES);
