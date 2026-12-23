@@ -5,6 +5,7 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Path } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuTime } from "./cpu-time.ts";
 
 function workspace() {
   const space: Workspace = {
@@ -23,27 +24,29 @@ function workspace() {
 describe("a shape that add_shape draws", () => {
   it("is refused by its numbers before its outline is worked out", () => {
     const { space, call } = workspace();
-    const started = performance.now();
-    assert.throws(
-      () =>
-        call("add_shape", {
-          kind: "hinge",
-          x: 0,
-          y: 0,
-          width: 600,
-          height: 300,
-          slit: 1,
-          bridge: 0.1,
-          spacing: 0.005,
-        }),
-      /^DocumentError: The hinge is wrong: it has at most 20000 slits\.$/,
-    );
-    assert.throws(
-      () => call("add_shape", { kind: "star", x: 0, y: 0, points: 40_000_000 }),
-      /The star is wrong: it has 3 to 360 corners/,
-    );
+    const taken = cpuTime(() => {
+      assert.throws(
+        () =>
+          call("add_shape", {
+            kind: "hinge",
+            x: 0,
+            y: 0,
+            width: 600,
+            height: 300,
+            slit: 1,
+            bridge: 0.1,
+            spacing: 0.005,
+          }),
+        /^DocumentError: The hinge is wrong: it has at most 20000 slits\.$/,
+      );
+      assert.throws(
+        () =>
+          call("add_shape", { kind: "star", x: 0, y: 0, points: 40_000_000 }),
+        /The star is wrong: it has 3 to 360 corners/,
+      );
+    });
     // The outlines of both took more than ten seconds before they were refused.
-    assert.ok(performance.now() - started < 1_000);
+    assert.ok(taken < 1_000, `${taken} ms`);
     assert.equal(space.history.steps.length, 0);
   });
 

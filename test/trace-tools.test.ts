@@ -278,9 +278,34 @@ describe("set_material_zone with find on a scan of the board", () => {
   });
 
   it("searches in the main process without the printer, and says where it can't read the scan", async () => {
-    const { space } = workspace(scanned(), { cutter: cutter(grey(66, 84)) });
+    // A light sheet of 60 × 80 mm at 100, 150 of the board, two pixels to a mm.
+    const lit = grey(660, 840);
+    for (let y = 300; y < 460; y += 1) {
+      lit.data.fill(230, (y * 660 + 200) * 4, (y * 660 + 320) * 4);
+    }
+    const { space } = workspace(scanned(), { cutter: cutter(lit) });
     await run(space, "set_material_zone", { find: true });
-    assert.equal(space.history.document.bed?.pieces, undefined);
+    const [piece, ...more] = space.history.document.bed?.pieces ?? [];
+    assert.deepEqual(more, []);
+    const xs = piece?.[0]?.map(([x]) => x) ?? [];
+    const ys = piece?.[0]?.map(([, y]) => y) ?? [];
+    assert.deepEqual(
+      [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(
+        Math.round,
+      ),
+      [100, 160, 150, 230],
+    );
+    // An empty board has none.
+    const empty = workspace(scanned(), { cutter: cutter(grey(66, 84)) });
+    const found = await run(empty.space, "set_material_zone", { find: true });
+    assert.deepEqual(
+      [
+        (found as { found: boolean }).found,
+        (found as { pieces: unknown[] }).pieces,
+      ],
+      [false, []],
+    );
+    assert.equal(empty.space.history.steps.length, 1);
     const unread = workspace(scanned(), { cutter: cutter(null) });
     await assert.rejects(
       run(unread.space, "set_material_zone", { find: true }),

@@ -464,7 +464,6 @@ describe("the X1 of the user", () => {
 
   it("shows the paired laser's live video, and says when another client takes it over or holds it", async () => {
     const { laser, x1, clock } = service(PAIRED);
-    x1.answers.set(CAMERA_LIVE, { code: 0, data: {} });
     const live = new LiveVideo(laser, clock);
     laser.setLive(live);
     const units: LiveUnit[] = [];
@@ -475,11 +474,8 @@ describe("the X1 of the user", () => {
     await settle();
     assert.equal(live.status.state, "live");
     assert.deepEqual(units[0]?.unit, unitOf(SPS, PPS, IDR));
-    // A photo pauses it: the camera stops, and starts again after the photo.
-    x1.answers.set("/v1/platform/camera/snap", {
-      code: 0,
-      data: { filename: "far.jpg" },
-    });
+    // A photo pauses it: the camera stops, as it takes none while its video runs, and
+    // starts again after the photo.
     await laser.capture("far", 3);
     await settle();
     const actions = x1.requests

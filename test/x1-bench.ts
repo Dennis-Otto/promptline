@@ -365,21 +365,25 @@ export const asked = (x1: FakeX1) =>
     .filter((request) => request.url === MEASURE)
     .map((request) => request.data);
 
-/** Lets the long wait of a length pass once the laser waits it. */
+/**
+ * What the laser makes with its fill light on for all of its photos, once it waited `ms`
+ * for the camera to measure that light. The wait passes at once, as service() lets the
+ * one of a single photo in the dark pass, which is as long: a laser that didn't wait
+ * would go unseen, so this counts it.
+ */
 export async function passing<T>(
   clock: FakeClock,
   ms: number,
   running: Promise<T>,
 ): Promise<T> {
-  for (
-    let tries = 0;
-    tries < 500 && !clock.long.some((wait) => wait.ms === ms);
-    tries += 1
-  ) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  clock.fire(ms);
-  return running;
+  const before = clock.waits.length;
+  const made = await running;
+  assert.equal(
+    clock.waits.slice(before).filter((wait) => wait === ms).length,
+    1,
+    `The laser didn't wait ${ms} ms once for its light.`,
+  );
+  return made;
 }
 
 /** An area of 200 × 100 mm, which the close camera covers in two photos side by side. */
