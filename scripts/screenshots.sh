@@ -35,7 +35,7 @@
 #     check, slots (a crate whose slots are too wide), small-parts (tokens that fall
 #     through the honeycomb), kerf-test, compare, trace-colours, stickers, vinyl, blanks,
 #     unsure-edge (a board in a shadow on the bed of the X1), variants, live, phone (three
-#     pages of a paired phone), guide (two pages of an assembly guide) and guide-update
+#     pages of a paired phone), phone-live (its live video with the time left), guide (two pages of an assembly guide) and guide-update
 #     (its editor once the design has changed);
 #   - product, the picture that the chat renders of a lantern: product.jpg on light grey,
 #     and product.dark.png on a clear background, so that it stands on a dark page;

@@ -1273,6 +1273,90 @@ async function stillStep(phone, fake, expect) {
 }
 
 /**
+ * Under the live video, the page says how long the plate takes; a tap says that it runs,
+ * and it counts down, also once the page loads anew, until a tap stops the clock.
+ */
+async function jobStep(phone, fake, expect) {
+  fake.answers["/api/time"] = {
+    body: JSON.stringify({
+      plate: 1,
+      plates: 1,
+      name: "",
+      seconds: 700,
+      guessed: false,
+    }),
+  };
+  const says = (words) =>
+    phone.waitForFunction(
+      (words) =>
+        document.querySelector(".live-job").checkVisibility() &&
+        document.querySelector(".live-job b").textContent === words,
+      words,
+      { timeout: 10_000 },
+    );
+  await phone.click('[data-tab="live"]');
+  await says("Takes about 12 min");
+  await phone.click('.live-job [data-job="start"]');
+  await says("About 12 min left");
+  await phone.reload();
+  await phone.waitForSelector('.link[data-state="on"]');
+  await phone.click('[data-tab="live"]');
+  await says("About 12 min left");
+  // Its time over, it says so.
+  await phone.evaluate(() => {
+    const now = Date.now();
+    Date.now = () => now + 701_000;
+  });
+  await says("The estimated time is up: look after the laser.");
+  await phone.click('.live-job [data-job="end"]');
+  await says("Takes about 12 min");
+  const wide = await phone.evaluate(
+    () => document.documentElement.scrollWidth > innerWidth,
+  );
+  expect(!wide, "The time of the job makes the page wider than the phone.");
+}
+
+/** The steps of a finished answer lie behind one row, which a tap opens, and stays open as the chat goes on. */
+async function foldStep(phone, fake, expect) {
+  const seen = () =>
+    phone.evaluate(() => ({
+      question: document
+        .querySelector("#messages .message.user")
+        .checkVisibility(),
+      tools: [...document.querySelectorAll("#messages .tool")].filter((row) =>
+        row.checkVisibility(),
+      ).length,
+    }));
+  const row = phone.locator("#messages .step-fold summary");
+  const { chat } = fake.first;
+  const working = await seen();
+  fake.send({ chat: { ...chat, working: false } });
+  await row.waitFor();
+  const folded = await seen();
+  const box = await row.boundingBox();
+  await phone.tap(box.x + 20, box.y + box.height / 2);
+  await phone.waitForSelector("#messages .step-fold details[open]");
+  fake.send({
+    chat: {
+      ...chat,
+      working: false,
+      entries: [...chat.entries, { type: "text", text: "And that is all." }],
+    },
+  });
+  await phone.waitForFunction(() =>
+    document.querySelector("#messages")?.textContent.includes("that is all"),
+  );
+  const open = await seen();
+  expect(
+    working.tools === 12 &&
+      folded.tools === 0 &&
+      open.tools === 12 &&
+      box.height >= 44,
+    `The steps on the phone show ${JSON.stringify({ working, folded, open, box })}.`,
+  );
+}
+
+/**
  * Promptline comes back with a newer page while a message is written: the page loads it
  * once the field is left, and the message with its photo is still there.
  */
@@ -1453,6 +1537,23 @@ export async function phonePageSteps(
             ],
           },
         }),
+      },
+    ],
+    [jobStep, { extras: extras({ live: LIVE }) }],
+    [
+      foldStep,
+      {
+        chat: chatOf(
+          [
+            { type: "user", prompt: "Draw a box", chips: [] },
+            ...Array.from({ length: 12 }, (_, at) => [
+              { type: "tool", id: `t${at}`, name: "add_shape", input: {} },
+              { type: "tool-result", id: `t${at}`, ok: true },
+            ]).flat(),
+            { type: "text", text: "Here it is." },
+          ],
+          { working: true },
+        ),
       },
     ],
     [silentStep],

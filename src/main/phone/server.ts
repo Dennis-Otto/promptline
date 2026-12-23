@@ -41,6 +41,7 @@ import {
   type PhoneCanvas,
   type PhoneExtras,
   type PhoneFile,
+  type PhoneJobTime,
   type PhoneState,
   type PhoneWaiting,
   phoneCanvas,
@@ -270,6 +271,8 @@ export interface PhoneOptions {
   readonly before: () => Document | null;
   /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
   readonly look: () => Promise<Uint8Array | null>;
+  /** How long the laser runs the plate that the window shows; null where no laser does. */
+  readonly time?: (() => Promise<PhoneJobTime | null>) | undefined;
   /** The design as a 3D model, which the 3D view of the phone turns. */
   readonly model: () => SolidModel;
   /**
@@ -1360,6 +1363,10 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           })
           .end(picture);
         return;
+      }
+      case "GET /api/time": {
+        const time = await options.time?.();
+        return time ? answer(response, 200, time) : answer(response, 204);
       }
       case "POST /api/stop":
         options.stop();

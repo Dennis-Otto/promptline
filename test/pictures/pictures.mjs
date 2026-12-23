@@ -1274,9 +1274,8 @@ async function unsureEdge(stage) {
 const LIVE = path.join(mkdtempSync(path.join(tmpdir(), "live-")), "live.json");
 /** How many pictures of the video come in a second. */
 const LIVE_FPS = 20;
-/** The live video of the bed under the parts, as one lays them onto a rest of plywood. */
-async function live(stage) {
-  const { page } = stage;
+/** Writes the film of the bed that stands in for the live video of the X1. */
+async function film(page) {
   const bed = path.join(path.dirname(LIVE), "bed.png");
   writeFileSync(bed, await bedPicture(page));
   // The same picture over and over, each a unit of its own that needs no other.
@@ -1303,6 +1302,12 @@ async function live(stage) {
     video.subarray(at, starts[i + 1]).toString("base64"),
   );
   writeFileSync(LIVE, JSON.stringify({ fps: LIVE_FPS, far: { units, place } }));
+}
+
+/** The live video of the bed under the parts, as one lays them onto a rest of plywood. */
+async function live(stage) {
+  const { page } = stage;
+  await film(page);
   await pairedX1(stage);
   await draw(stage, "wheels");
   // The window learns of the pairing as the sheet of the devices opens.
@@ -1412,6 +1417,67 @@ async function phones(stage) {
   });
 }
 
+/** On the phone, the steps of an answer behind one row, and the time left of a job under the live video. */
+async function phoneLive(stage) {
+  const { page } = stage;
+  await film(page);
+  await pairedX1(stage);
+  await draw(stage, "wheels");
+  await page.locator(".device-button").click();
+  await page.locator('#laser-sheet [data-laser="close"]').click();
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "plywood-3");
+  const phone = await pairedPhone(stage);
+  const shots = [];
+  await phone.locator("#messages .step-fold").first().waitFor();
+  await phone.waitForTimeout(1500);
+  shots.push(await phone.screenshot(shot));
+  // The clock of the phone stands still, so that the picture is the same each time.
+  const noon = Date.UTC(2026, 0, 15, 12, 0);
+  await phone.evaluate((now) => {
+    window.nowIs = now;
+    Date.now = () => window.nowIs;
+  }, noon);
+  await phone.locator('[data-tab="live"]').click();
+  await phone.locator('.live-job [data-job="start"]').click();
+  await phone.locator(".live-job .job-bar").waitFor();
+  const seconds = await phone.evaluate(
+    () => JSON.parse(localStorage.getItem("promptline-job")).seconds,
+  );
+  await phone.evaluate(
+    (now) => {
+      window.nowIs = now;
+    },
+    noon + seconds * 400,
+  );
+  await phone.waitForFunction(
+    () => Number(document.querySelector(".live-job .job-bar").value) > 0.39,
+  );
+  await phone.locator(".live-badge:not([hidden])").waitFor();
+  await phone.evaluate((sent) => {
+    const fps = document.querySelector(".live-fps");
+    const say = () => {
+      const said = fps.textContent.replace(/\d+/, String(sent));
+      if (said !== fps.textContent) {
+        fps.textContent = said;
+      }
+    };
+    new MutationObserver(say).observe(fps, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    say();
+  }, LIVE_FPS);
+  await phone.waitForTimeout(1500);
+  shots.push(await phone.screenshot(shot));
+  await sideBySide(stage, "phone-live", { width: 1200, height: 800 }, shots, {
+    gap: 60,
+    width: 342,
+    radius: 26,
+  });
+}
+
 /** The code of the keepsake box. */
 const CODE = [2, 7, 1, 1];
 /** The number lock of a box set to its code, its bar dropped, and the lid opened. */
@@ -1515,6 +1581,9 @@ await session(["check"], check);
 await session(["compare"], compare);
 await session(["phone"], phones, {
   env: { PROMPTLINE_PHONE_HOST: "127.0.0.1" },
+});
+await session(["phone-live"], phoneLive, {
+  env: { PROMPTLINE_LIVE_STAND_IN: LIVE, PROMPTLINE_PHONE_HOST: "127.0.0.1" },
 });
 await session(["papercraft"], papercraft);
 await session(["flat-parts"], flatParts);

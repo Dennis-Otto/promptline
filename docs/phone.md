@@ -37,7 +37,7 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 Three tabs at the top switch what it shows:
 
-- **Chat** shows the messages with their pictures, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet. You write to the agent there, tap an answer that it offers, or stop it.
+- **Chat** shows the messages with their pictures, what the agent does with each tool, whether it is working, the steps of a finished answer behind one row that a tap opens, what each task cost, and all pictures and PDFs of the chat in one sheet. You write to the agent there, tap an answer that it offers, or stop it.
 - **Canvas** shows the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it, each with its number and its name.
 - **Live** shows the live video of a camera of the X1, where an X1 is paired ([Live video of the X1](#live-video-of-the-x1)).
 
@@ -136,6 +136,13 @@ Where an X1 is paired, the tab **Live** shows what a camera of the X1 films, as 
 - The video runs while a window or a phone watches it, and stops when the last one goes. A phone watches while its page is in front, or while the video plays in picture in picture; a page behind another app without picture in picture doesn't. The camera stays off while nobody watches.
 - A phone stops after 10 minutes without a touch, as the window does; in picture in picture it stops after 30 minutes, so that a phone in a drawer doesn't keep the camera of the X1 on all night. The page says which ended, and **Start Live Video** starts it again. The window's own 10 minutes don't stop a phone that watches.
 - Where Home Assistant or xTool Studio shows the video, or the X1 is off, the phone says so as the window does, with **Try again**.
+- **How long it still takes.** Under the video stands how long the laser runs the plate that the window shows, as Promptline estimates it. The laser tells nobody when it starts, so tap **It Runs Now** as you press its button: the phone then counts down, says when it is done at about, and buzzes once the time is up, where the phone lets a page do that. The clock runs on this phone alone, also over a reload.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/phone-live.dark.png">
+    <img src="images/screenshots/phone-live.png" alt="Two pages of Promptline on a phone: the chat with the steps of an answer behind one row, and the live video of the laser with the minutes left of the job below it." width="1200">
+  </picture>
+
 - The chat can open it: ask the agent to show the live video on the phone, and every paired phone switches to the tab **Live**, through `live_view` with `phone` ([the chat's tools](mcp.md)).
 
 Which way the phone plays it, and whether picture in picture works there:

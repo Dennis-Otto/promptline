@@ -5300,6 +5300,13 @@ export function startApp(
           });
           return picture instanceof Uint8Array ? picture : null;
         },
+        // Reckoned beside the app, as a large plate takes a moment.
+        time: () =>
+          work.run("plateTime", {
+            document: leanDocument(history.document),
+            at: opened.plate,
+            machines: settings.machines,
+          }),
         // The design as a 3D model, as the window's 3D view takes it.
         model: () => solidModel(history.document, materials.list()),
       },

@@ -34,6 +34,7 @@ import { formatDollars } from "../../shared/picture-models.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import type { SketchFrame } from "../../shared/sketch.ts";
 import { costRowHtml } from "../../shared/usage-text.ts";
+import { foldsOf, foldTitle, type RowKind } from "../chat-fold.ts";
 import { escapeHtml } from "../html.ts";
 import {
   fileLine,
@@ -270,6 +271,8 @@ export interface PhoneChatShown {
   readonly turns?: Readonly<Record<string, TurnState>>;
   /** Whether older entries wait on the server, which the row at the top loads. */
   readonly older?: boolean;
+  /** Whether the agent works on the last message, whose steps then stay in sight. */
+  readonly working?: boolean;
   /** The words that the agent writes now, as they stream, after the entries; none where it writes none. */
   readonly writing?: string;
   /** The messages on their way to Promptline that take a while. */
@@ -292,7 +295,7 @@ export function sendingRowHtml(message: PhoneSending, text: Text): string {
 
 /**
  * The chat as HTML: the messages, the tools that the agent called with how they ended,
- * what failed, the pictures, and under each answer that changed the drawing its steps,
+ * those of a finished answer folded, what failed, the pictures, and under each answer that changed the drawing its steps,
  * to take back; at its end the messages written meanwhile that the agent reads at its
  * next step; at its top, where older entries wait, the row that loads them.
  */
@@ -319,10 +322,11 @@ export function phoneChatRows(
   jobs: readonly PhoneJob[] = [],
   now = 0,
 ): string[] {
-  const rows: { html: string; at: number }[] = [];
+  const rows: { html: string; at: number; kind: RowKind; name: string }[] = [];
   const calls = new Map<string, number>();
   entries.forEach((entry, at) => {
-    const push = (html: string) => rows.push({ html, at });
+    const push = (html: string) =>
+      rows.push({ html, at, kind: "other", name: "" });
     switch (entry.type) {
       case "user":
         push(
@@ -338,10 +342,14 @@ export function phoneChatRows(
         break;
       case "tool":
         if (!calls.has(entry.id)) {
+          const name = toolLabel(entry.name, text, entry.input);
           calls.set(entry.id, rows.length);
-          push(
-            `<li class="tool"><span class="state"></span>${escapeHtml(toolLabel(entry.name, text, entry.input))}</li>`,
-          );
+          rows.push({
+            html: `<li class="tool"><span class="state"></span>${escapeHtml(name)}</li>`,
+            at,
+            kind: "other",
+            name,
+          });
         }
         break;
       case "tool-result": {
@@ -351,6 +359,7 @@ export function phoneChatRows(
             '<li class="tool">',
             `<li class="tool" data-ok="${entry.ok}">`,
           );
+          row.kind = entry.ok ? "step" : "other";
         }
         break;
       }
@@ -403,13 +412,33 @@ export function phoneChatRows(
     }
   });
   const { start, writing, sending = [] } = shown;
+  // The steps of an answer that still goes on stay in sight: those after the last message
+  // of the user that no answer has read as it came.
+  const asked = entries.findLastIndex(
+    (entry) => entry.type === "user" && !entry.steered,
+  );
+  const end = shown.working
+    ? rows.findIndex(({ at }) => at >= asked)
+    : rows.length;
+  const folded = foldsOf(
+    rows.map(({ kind }) => kind),
+    end,
+  );
+  const drawn = rows.flatMap(({ html, at }, row) => {
+    const fold = folded.find(({ from, to }) => row >= from && row <= to);
+    if (!fold) {
+      return [{ html, at }];
+    }
+    const run = rows.slice(fold.from, fold.to + 1);
+    return row === fold.from ? [{ html: foldedHtml(run, text), at }] : [];
+  });
   return [
     ...(shown.older
       ? [
           `<li class="older-row"><button type="button" class="older">${escapeHtml(text("phone.older"))}</button></li>`,
         ]
       : []),
-    ...rows.map(({ html, at }) =>
+    ...drawn.map(({ html, at }) =>
       start === undefined
         ? html
         : html.replace(/^<li\b/, `<li data-entry="${start + at}"`),
@@ -419,6 +448,15 @@ export function phoneChatRows(
     ...waiting.map((said, at) => steerHtml(`waiting-${at}`, said.prompt, text)),
     ...sending.map((message) => sendingRowHtml(message, text)),
   ];
+}
+
+/** The steps of a finished answer in one row, which a tap opens, as the window folds them (chat-fold.ts). */
+function foldedHtml(
+  run: readonly { readonly html: string; readonly name: string }[],
+  text: Text,
+): string {
+  const title = foldTitle(run.map(({ name }) => name));
+  return `<li class="step-fold"><details><summary title="${escapeHtml(title)}"><span class="fold-state" aria-hidden="true"></span>${escapeHtml(text("chat.steps", { count: run.length }))}</summary><ul class="fold-steps">${run.map(({ html }) => html).join("")}</ul></details></li>`;
 }
 
 /**
