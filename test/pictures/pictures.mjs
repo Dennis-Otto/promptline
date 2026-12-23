@@ -1349,7 +1349,7 @@ const LIVE = path.join(mkdtempSync(path.join(tmpdir(), "live-")), "live.json");
 /** How many pictures of the video come in a second. */
 const LIVE_FPS = 20;
 /** Writes the film of the bed that stands in for the live video of the X1. */
-async function film(page) {
+async function liveFilm(page) {
   const bed = path.join(path.dirname(LIVE), "bed.png");
   writeFileSync(bed, await bedPicture(page));
   // The same picture over and over, each a unit of its own that needs no other.
@@ -1381,7 +1381,7 @@ async function film(page) {
 /** The live video of the bed under the parts, as one lays them onto a rest of plywood. */
 async function live(stage) {
   const { page } = stage;
-  await film(page);
+  await liveFilm(page);
   await pairedX1(stage);
   await draw(stage, "wheels");
   // The window learns of the pairing as the sheet of the devices opens.
@@ -1494,7 +1494,7 @@ async function phones(stage) {
 /** On the phone, the steps of an answer behind one row, and the time left of a job under the live video. */
 async function phoneLive(stage) {
   const { page } = stage;
-  await film(page);
+  await liveFilm(page);
   await pairedX1(stage);
   await draw(stage, "wheels");
   await page.locator(".device-button").click();
