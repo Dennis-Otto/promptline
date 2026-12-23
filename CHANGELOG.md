@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.52.0](https://github.com/Dennis-Otto/promptline/compare/v1.51.0...v1.52.0) (2026-12-23)
+
+
+### Features
+
+* **check:** hold small parts that fall through the bed, and trace in 2 to 16 colours you see first ([#764](https://github.com/Dennis-Otto/promptline/issues/764)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **devices:** print the next round of a series, and see which edges the bed's photo guesses ([#763](https://github.com/Dennis-Otto/promptline/issues/763)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **fit:** the kerf of each laser module, slots brought to the board, and a gap for nesting ([#762](https://github.com/Dennis-Otto/promptline/issues/762)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **guide:** bring a guide to the design of now, and rename a parameter in every formula ([#770](https://github.com/Dennis-Otto/promptline/issues/770)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **import:** cut, score and engrave a drawing as its file says it ([#769](https://github.com/Dennis-Otto/promptline/issues/769)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **phone:** the time left of the job, folded steps, and no message lost with its file ([#771](https://github.com/Dennis-Otto/promptline/issues/771)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **start:** ask what lies in the laser, and show the piece in its material ([#772](https://github.com/Dennis-Otto/promptline/issues/772)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+* **window:** say what the laser does with each object, and calm the window down ([#765](https://github.com/Dennis-Otto/promptline/issues/765)) ([5588959](https://github.com/Dennis-Otto/promptline/commit/5588959995933ef4220b5e2d12106f161b62612c))
+
 ## [1.51.0](https://github.com/Dennis-Otto/promptline/compare/v1.50.0...v1.51.0) (2026-12-23)
 
 ### Features
