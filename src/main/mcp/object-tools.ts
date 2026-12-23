@@ -611,7 +611,12 @@ export const OBJECT_TOOLS: readonly Tool[] = [
         .describe(
           "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; an outline too short for its gaps, such as a small hole, stays whole; null takes them away",
         ),
-      process: process.nullable().optional(),
+      process: process
+        .nullable()
+        .optional()
+        .describe(
+          "What the machine does with it in place of what its layer does, null for that: cut, score, engrave-vector, engrave-raster, print-and-cut or none. The power, the speed and the kerf of a layer hold for its own work alone: a part to cut out takes those of the layer that cuts with move_objects",
+        ),
       ...shapeStyle,
     },
     readOnly: false,
