@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createServer, type Server } from "node:net";
 import { describe, it } from "node:test";
-import { listenAt, REFUSED_PORTS } from "../src/main/free-port.ts";
+import { listenAt } from "../src/main/free-port.ts";
+import { REFUSED_PORTS } from "../src/shared/ports.ts";
 
 /** A server whose system gives these ports one after the other, and what it was asked. */
 function given(ports: number[]) {

@@ -5,7 +5,11 @@
  * plain function, so that the tests run it without a page.
  */
 import { isO1, machineOf } from "../shared/document/machines.ts";
-import { moduleKind } from "../shared/document/materials.ts";
+import {
+  type OwnWork,
+  ownWorkKey,
+} from "../shared/document/material-library.ts";
+import { laserOn, moduleKind } from "../shared/document/materials.ts";
 import {
   type Document,
   type DrawObject,
@@ -20,8 +24,15 @@ import { processName } from "./work-row.ts";
 /** The most values of one process that a line shows; more would say nothing at a glance. */
 const MOST_VALUES = 2;
 
-/** The lines of the machine's work as HTML, or nothing where it has none. */
-export function jobHtml(document: Document, locale: Locale = "en"): string {
+/**
+ * The lines of the machine's work as HTML, or nothing where it has none; `own` has the
+ * values of the objects with a process of their own.
+ */
+export function jobHtml(
+  document: Document,
+  locale: Locale = "en",
+  own: OwnWork = {},
+): string {
   const text = textOf(locale);
   const machine = machineOf(document.artboard)?.id;
   const lasers = machine !== "c1" && !isO1(machine);
@@ -42,11 +53,13 @@ export function jobHtml(document: Document, locale: Locale = "en"): string {
         continue;
       }
       counts.set(process, (counts.get(process) ?? 0) + 1);
-      if (!lasers || process !== layer.process || !moduleKind(process)) {
+      if (!lasers || !moduleKind(process)) {
         continue;
       }
-      if (layer.laser) {
-        const { power, speed } = layer.laser;
+      const laser =
+        laserOn(layer, process) ?? own[ownWorkKey(layer.id, process)];
+      if (laser) {
+        const { power, speed } = laser;
         const said = text("job.values", {
           power: number(power),
           speed: number(speed),

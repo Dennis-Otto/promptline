@@ -193,6 +193,9 @@ export function drawingWindows({
         }
       });
     });
+    // Windows signs the user out, restarts or shuts down: what isn't saved goes into the
+    // copy now, which the next start offers, as the last one may be two minutes old.
+    window.on("query-session-end", () => current.keepCopy());
     window.webContents.once("did-finish-load", () => current.pageShows());
     // Each time the page loads, as it does again after it went away.
     window.webContents.on("dom-ready", () => scaleWindow(window));

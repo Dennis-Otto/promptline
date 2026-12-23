@@ -362,6 +362,26 @@ export function electronDialogs(
         defaultId: 0,
         cancelId: 1,
       })) === 0,
+    rest: async (title, detail, earlier) => {
+      const buttons = [
+        ...(earlier ? [text("file.openEarlier")] : []),
+        text("file.openRest"),
+        text("file.cancel"),
+      ];
+      const answer = await ask({
+        kind: "error",
+        message: title,
+        detail,
+        buttons,
+        defaultId: 0,
+        cancelId: buttons.length - 1,
+      });
+      return answer === buttons.length - 2
+        ? true
+        : earlier && answer === 0
+          ? "earlier"
+          : false;
+    },
     failed: async (title, detail) => {
       await ask({
         kind: "error",

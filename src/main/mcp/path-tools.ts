@@ -417,7 +417,7 @@ export const PATH_TOOLS: readonly Tool[] = [
     name: "make_layered_picture",
     title: "Make a layered picture",
     description:
-      "Makes a picture, named by its id or name, into a layered picture (Schichtbild): sheets of plywood to cut and stack, the lowest a full plate, each higher one cutting away more of what is dark, so that the dark parts lie deep and the light ones stand high. Each sheet is one outline to cut in a common frame, grouped with its number, engraved small in a corner of the frame; the sheets lie side by side below the picture, in rows across the artboard, and the picture stays. The layers come from even steps of brightness (levels) or from the picture's own tones (tones), as trace_picture finds colours. Needs the window. Returns the ids of the sheets' groups, from the bottom up.",
+      "Makes a picture, named by its id or name, into a layered picture (Schichtbild): sheets of plywood to cut and stack, the lowest a full plate, each higher one cutting away more of what is dark, so that the dark parts lie deep and the light ones stand high. Each sheet is one outline to cut in a common frame, grouped with its number, engraved small in a corner of the frame, which the next sheet covers, so that the top one has none; the sheets lie side by side below the picture, in rows across the artboard, and the picture stays. The layers come from even steps of brightness (levels) or from the picture's own tones (tones), as trace_picture finds colours. Needs the window. Returns the ids of the sheets' groups, from the bottom up.",
     input: {
       id: z.string(),
       layers: z
@@ -458,7 +458,7 @@ export const PATH_TOOLS: readonly Tool[] = [
         },
         `${picture.name} has one tone only, which makes no layers.`,
       );
-      // Each sheet is a group of its outline and its number.
+      // Each sheet is a group of its outline and, but for the top one, its number.
       const after = workspace.history.document;
       return {
         ids: [

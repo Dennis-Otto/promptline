@@ -410,6 +410,16 @@ export async function sketchSteps(page, app) {
       "A key behind the pad of the sketch chose a tool of the canvas.",
     );
     await sketchMarkSteps(page, paper);
+    // Escape beside the sketch asks before it is thrown away; Cancel keeps it.
+    await page.locator('#sketch-sheet [data-sketch="undo"]').focus();
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#alert[open]");
+    await page.click('#alert button[data-answer="1"]');
+    await page.waitForSelector("#alert:not([open])", { state: "attached" });
+    expect(
+      (await page.isVisible("#sketch-sheet")) && !(await disabled()),
+      "Escape and Cancel didn't keep the sketch.",
+    );
     await page.click('#sketch-sheet [data-sketch="send"]');
     await page.waitForSelector("#sketch-sheet:not([open])", {
       state: "attached",

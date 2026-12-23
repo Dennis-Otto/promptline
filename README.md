@@ -212,7 +212,7 @@ npm start
 
 ## What's new
 
-- **[1.50](https://github.com/Dennis-Otto/promptline/releases):** earlier versions of a project, a check that fixes findings with a click, blocks of a DXF, sums and units in every length, and sizes measured on the phone.
+- **[1.50](https://github.com/Dennis-Otto/promptline/releases/tag/v1.50.0):** earlier versions of a project, a check that fixes findings with a click, blocks of a DXF, sums and units in every length, and sizes measured on the phone.
 - **[1.49](https://github.com/Dennis-Otto/promptline/releases/tag/v1.49.0):** a kit of boards from a sentence, a 3D model that comes apart into flat parts, research on the web, round cups on the X1, and a guided test of your own devices.
 - **[1.48](https://github.com/Dennis-Otto/promptline/releases/tag/v1.48.0):** a page for each task on the website, a check for marks that the laser burns over a cut, and chapters in assembly guides.
 - **[1.47](https://github.com/Dennis-Otto/promptline/releases/tag/v1.47.0):** an assembly guide that checks each step, says what to hold, maps the plates and shows the finished piece on its cover.

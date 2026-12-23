@@ -211,6 +211,8 @@ export interface Current {
    * given.
    */
   pageShows: () => void;
+  /** Keeps the copy of the changes at once, rather than with the next of every two minutes. */
+  keepCopy: () => void;
   /** The project of the window, once the app is ready. */
   project: Project | undefined;
   /** The documents of the window, each in a tab, once the project is made. */

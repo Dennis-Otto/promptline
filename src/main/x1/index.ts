@@ -11,8 +11,9 @@ import { MessageChannelMain, nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Material } from "../../shared/document/materials.ts";
 import { recordStore, type Sealing } from "../device-record.ts";
+import { homeAddresses } from "../phone/addresses.ts";
 import type { Work } from "../work/jobs.ts";
-import type { Udp } from "./discovery.ts";
+import { searchSockets, type Udp } from "./discovery.ts";
 import { Laser, type LaserRecord, workVision } from "./laser.ts";
 import { type Clock, LaserError, X1Link } from "./link.ts";
 import { LiveVideo } from "./live.ts";
@@ -118,7 +119,7 @@ export function link(ip: string, pinned: string | null) {
 }
 
 /**
- * The socket that the devices are searched for with. While PROMPTLINE_NO_DEVICE_SEARCH
+ * The sockets that the devices are searched for with, out of each adapter. While PROMPTLINE_NO_DEVICE_SEARCH
  * is set, as in the end-to-end test, it sends nothing and finds none, so that no test
  * ever asks the network that it runs in.
  */
@@ -126,17 +127,8 @@ export function udp(): Udp {
   if (process.env.PROMPTLINE_NO_DEVICE_SEARCH) {
     return { send: () => {}, listen: () => {}, close: () => {} };
   }
-  const socket = createSocket({ type: "udp4", reuseAddr: true });
-  // Whoever searches closes it, once: a search that finds nothing says so.
-  socket.on("error", () => undefined);
-  socket.bind(0);
-  return {
-    send: (bytes, port, address) =>
-      socket.send(bytes, port, address, () => undefined),
-    listen: (message) =>
-      socket.on("message", (bytes, from) => message(bytes, from.address)),
-    close: () => socket.close(),
-  };
+  // Whoever searches closes them, once.
+  return searchSockets(createSocket, homeAddresses());
 }
 
 /** Pixels of Electron's bitmaps, blue first, swapped to red first and back. */

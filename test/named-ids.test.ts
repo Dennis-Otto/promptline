@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -9,7 +11,7 @@ import {
   type DrawObject,
   newId,
 } from "../src/shared/document/model.ts";
-import { goneIds } from "../src/shared/document/named-ids.ts";
+import { goneIds, namersOf } from "../src/shared/document/named-ids.ts";
 import { newIds } from "../src/shared/document/new-ids.ts";
 import {
   applyAll,
@@ -219,5 +221,30 @@ describe("two objects that keep to each other", () => {
       step("c", { name });
       assert.deepEqual(places(), put);
     }
+  });
+});
+
+describe("the objects that keep to another", () => {
+  it("are named as it goes, those that go with it left out", () => {
+    const document = drawing(
+      object("rect-1", 0),
+      object("hole", 0, { follows: { id: "rect-1", side: 0, at: 0.5 } }),
+      object("label", 0, { centres: { id: "rect-1" } }),
+      object("other", 200),
+    );
+    assert.deepEqual(namersOf(document, ["rect-1"]), ["hole", "label"]);
+    assert.deepEqual(namersOf(document, ["rect-1", "hole"]), ["label"]);
+    assert.deepEqual(namersOf(document, ["other"]), []);
+    const history = new History(document);
+    const remove = TOOLS.find((each) => each.name === "remove_objects");
+    const answer = (ids: string[]) =>
+      remove?.run({ history, changed: () => {} } as unknown as Workspace, {
+        ids,
+      });
+    assert.deepEqual(answer(["other"]), { removed: ["other"] });
+    assert.deepEqual(answer(["rect-1"]), {
+      removed: ["rect-1"],
+      letGo: ["hole", "label"],
+    });
   });
 });

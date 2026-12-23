@@ -611,7 +611,10 @@ const TURN: ClaudeTurn = {
 };
 
 /** A chat whose processes answer each message with the recording, and each request for a model as `taken` says. */
-function chatWith(taken: (model: string) => boolean | null = () => true) {
+function chatWith(
+  taken: (model: string) => boolean | null = () => true,
+  wait = 20,
+) {
   const started: { args: readonly string[]; command: string }[] = [];
   const processes: ReturnType<typeof liveProcess>[] = [];
   const chat = new ClaudeChat((args, command) => {
@@ -636,7 +639,7 @@ function chatWith(taken: (model: string) => boolean | null = () => true) {
     });
     processes.push(made);
     return made.child;
-  }, 20);
+  }, wait);
   return { chat, started, processes };
 }
 
@@ -716,6 +719,19 @@ describe("the chat with Claude Code in one process", () => {
     );
   });
 
+  it("says the last words of a process that ended, however many it said before", async () => {
+    const words = Array.from({ length: 70 }, (_, at) => `word ${at + 1}\n`);
+    const made = liveProcess(() => {
+      setImmediate(() => made.end(1));
+      return [];
+    }, words);
+    const chat = new ClaudeChat(() => made.child, 20);
+    const events = await collect(chat.turn("x", TURN));
+    const why = JSON.stringify(events);
+    assert.match(why, /word 70/);
+    assert.doesNotMatch(why, /word 1\\n|word 1"/);
+  });
+
   it("asks the process for another model, and starts a new one where it doesn't take it", async () => {
     const answers: (boolean | null)[] = [true, false, null];
     const { chat, started, processes } = chatWith(
@@ -746,6 +762,30 @@ describe("the chat with Claude Code in one process", () => {
     await go("");
     assert.equal(started.length, 4);
     assert.ok(!started[3]?.args.includes("--model"));
+  });
+
+  it("doesn't wait for the answer to another model once the user stops", async () => {
+    // Long enough that only the stop can end the wait.
+    const { chat, processes } = chatWith(() => null, 60_000);
+    await collect(chat.turn("x", { ...TURN, model: "opus" }));
+    const stop = new AbortController();
+    const stopped = collect(
+      chat.turn(
+        "y",
+        { ...TURN, session: "session-1", model: "sonnet" },
+        undefined,
+        stop.signal,
+      ),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    stop.abort();
+    assert.deepEqual((await stopped).at(-1), {
+      type: "done",
+      ok: false,
+      text: "",
+    });
+    assert.deepEqual(processes.at(-1)?.written ?? [], []);
+    chat.close();
   });
 
   it("hands a message to a new process where the one that waited ended just then", async () => {

@@ -147,14 +147,20 @@ export function templateOf(document: Document, ids: readonly Id[]): Document {
 
 /** The fields of a template: the placeholders of its texts, and its parameters that are plain numbers. */
 export function templateFields(document: Document): TemplateFields {
+  const parameters = Object.values(document.parameters ?? {})
+    .filter((parameter) => namesOf(parameter.expression).length === 0)
+    .map((parameter) => ({
+      name: parameter.name,
+      value: parameter.expression,
+    }));
+  // A text that names a parameter, such as {width} of a tag that is so wide, says its
+  // value: one field for both, as two of one name went against each other.
+  const named = new Set(parameters.map(({ name }) => name));
   return {
-    texts: placeholders(document, Object.keys(document.objects)),
-    parameters: Object.values(document.parameters ?? {})
-      .filter((parameter) => namesOf(parameter.expression).length === 0)
-      .map((parameter) => ({
-        name: parameter.name,
-        value: parameter.expression,
-      })),
+    texts: placeholders(document, Object.keys(document.objects)).filter(
+      (name) => !named.has(name),
+    ),
+    parameters,
   };
 }
 
@@ -240,6 +246,13 @@ export function insertTemplateEdit(
 ): { label: string; operations: Operation[]; ids: Id[] } | string {
   const source = template.document;
   const fresh = newIds(target);
+  // What the texts say of a parameter of the template that they name.
+  const said = Object.fromEntries(
+    templateFields(source).parameters.map(({ name, value }) => [
+      name,
+      (values[name]?.trim() || value).replace(/^=/, ""),
+    ]),
+  );
   // A parameter that the document has already gets a name of its own, with a number.
   const names = new Map<string, string>();
   const used = new Set([
@@ -352,7 +365,9 @@ export function insertTemplateEdit(
           .map(([key, formula]) => [key, renamedFormula(formula, names)]),
       );
       const words =
-        object.kind === "text" ? filled(object.text, values) : undefined;
+        object.kind === "text"
+          ? filled(object.text, { ...values, ...said })
+          : undefined;
       const text =
         object.kind === "text" && words !== object.text
           ? { text: words, d: outline(object, words as string) ?? object.d }

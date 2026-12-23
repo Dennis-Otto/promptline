@@ -344,7 +344,17 @@ export function guideParts(
     cut.set(object, [...(cut.get(object) ?? []), part]);
   }
   const left = document.assembly?.left ?? {};
-  const groups = Object.values(document.groups ?? {});
+  // A comb to try the fit, or a test of the material, is cut beside the piece, never part of it.
+  const comb = (object: DrawObject) =>
+    object.kind === "path" && object.generator?.type === "comb";
+  const tries = new Set(
+    Object.values(document.objects).flatMap((object) =>
+      object.group && comb(object) ? [object.group] : [],
+    ),
+  );
+  const groups = Object.values(document.groups ?? {}).filter(
+    (group) => !group.test && !tries.has(group.id),
+  );
   const named: readonly PartAsked[] =
     asked ??
     (groups.length > 0
@@ -353,8 +363,10 @@ export function guideParts(
           .filter((layer) => layer.visible && layer.process === "cut")
           .flatMap((layer) =>
             layer.objects
-              .filter((id) =>
-                (cut.get(id) ?? []).some((part) => !(part.id in left)),
+              .filter(
+                (id) =>
+                  !comb(document.objects[id] as DrawObject) &&
+                  (cut.get(id) ?? []).some((part) => !(part.id in left)),
               )
               .map((id) => ({
                 name: (document.objects[id] as DrawObject).name,

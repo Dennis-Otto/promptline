@@ -111,6 +111,7 @@ import {
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import { isO1, type Machine } from "../../shared/document/machines.ts";
+import type { OwnWork } from "../../shared/document/material-library.ts";
 import type {
   Material,
   ProcessModules,
@@ -163,6 +164,7 @@ import type {
   PassMask,
 } from "../../shared/document/print-passes.ts";
 import { quoteJob } from "../../shared/document/quote.ts";
+import { type Rescued, rescueProject } from "../../shared/document/rescue.ts";
 import {
   drawingStairs,
   smoothEdit,
@@ -372,6 +374,8 @@ export interface XsAsk {
   readonly now: number;
   readonly modules: ProcessModules;
   readonly inks?: PassInks | undefined;
+  /** What the laser does on objects with a process of their own; nothing where none has one. */
+  readonly own?: OwnWork | undefined;
 }
 
 /** A project of xTool Studio before it is zipped: its design, its files and what it left out. */
@@ -390,14 +394,16 @@ const XS_EXPORT = 2;
 
 /**
  * The digest of a design for xTool Studio: of the document, of the modules of the X1 that
- * run the layers which name none, and of the inks of its print where it prints passes, as
- * Promptline notes it beside each file it wrote.
+ * run the layers which name none, of the inks of its print where it prints passes, and of
+ * the values of objects with work of their own, as Promptline notes it beside each file
+ * it wrote.
  */
 export function designOf({
   document,
   modules,
   inks,
-}: Pick<XsAsk, "document" | "modules" | "inks">): string {
+  own = {},
+}: Pick<XsAsk, "document" | "modules" | "inks" | "own">): string {
   return digestOf(
     new TextEncoder().encode(
       JSON.stringify([
@@ -405,16 +411,25 @@ export function designOf({
         document,
         modules,
         inks ? [...inks.passes, ...inks.depths] : [],
+        // Only where an object has such work, so that the files of before stay known.
+        ...(Object.keys(own).length > 0 ? [own] : []),
       ]),
     ),
   );
 }
 
 /** The design and the files of a project of xTool Studio, each id new. */
-export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
+export function xsMade({
+  document,
+  name,
+  now,
+  modules,
+  inks,
+  own,
+}: XsAsk): XsMade {
   return {
-    design: designOf({ document, modules, inks }),
-    ...xsFiles(document, name, now, randomUUID, modules, inks),
+    design: designOf({ document, modules, inks, own }),
+    ...xsFiles(document, name, now, randomUUID, modules, inks, own),
   };
 }
 
@@ -586,6 +601,15 @@ export const JOBS = {
       ...(left ? { left } : {}),
     };
   },
+  /** What is left of a project that doesn't open; null where nothing of it can be read. */
+  rescue: ({
+    file,
+    layer,
+  }: {
+    readonly file: string;
+    /** The name of the layer for objects that no layer holds any more. */
+    readonly layer: string;
+  }): Rescued | null => rescueProject(readFileSync(file), layer),
   /**
    * What is asked first of the project opened last (workedAhead), which the main process
    * and the window take rather than work out themselves, the boxes of its objects on the

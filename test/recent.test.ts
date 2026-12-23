@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import {
   MAX_RECENT,
+  placeIsThere,
   readRecent,
   recentLabels,
   withoutRecent,
@@ -23,6 +24,28 @@ describe("the projects opened last", () => {
       ...many.slice(0, MAX_RECENT - 1),
     ]);
     assert.deepEqual(withoutRecent(["a", "b"], "a"), ["b"]);
+  });
+
+  it("keep a project whose disk or share isn't there now, not one that is gone from its disk", () => {
+    const only =
+      (...there: string[]) =>
+      (each: string) =>
+        there.includes(each);
+    const win = (file: string, ...there: string[]) =>
+      placeIsThere(file, "win32", only(...there));
+    assert.equal(win("E:\\Signs\\Box.promptline", "C:\\"), false);
+    assert.equal(win("C:\\Signs\\Box.promptline", "C:\\"), true);
+    assert.equal(win("\\\\nas\\work\\Box.promptline", "\\\\nas\\work\\"), true);
+    assert.equal(win("\\\\nas\\work\\Box.promptline"), false);
+    const mac = (file: string, ...there: string[]) =>
+      placeIsThere(file, "darwin", only(...there));
+    assert.equal(mac("/Volumes/Stick/Box.promptline"), false);
+    assert.equal(mac("/Volumes/Stick/Box.promptline", "/Volumes/Stick"), true);
+    assert.equal(mac("/Users/ada/Box.promptline"), true);
+    assert.equal(
+      placeIsThere("/media/ada/stick/Box.promptline", "linux", only()),
+      false,
+    );
   });
 
   it("are kept in a file, which a broken or odd one leaves empty", () => {

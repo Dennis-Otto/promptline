@@ -35,8 +35,9 @@ export async function settingsSteps(page) {
     await page.press("#setting-mcpPort", "Tab");
     await page.waitForFunction(
       () =>
-        document.querySelector('[data-setting="mcpPort"] .refusal')
-          ?.textContent === "Takes a port from 1024 to 65535.",
+        document
+          .querySelector('[data-setting="mcpPort"] .refusal')
+          ?.textContent.startsWith("Takes a port from 1024 to 65535"),
       null,
       { timeout: 5_000 },
     );

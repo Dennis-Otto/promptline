@@ -64,6 +64,28 @@ describe("where the programs of the agents are", () => {
     );
   });
 
+  it("takes the Claude Code that it finds where the file that the settings name is gone", () => {
+    const gone = "/Users/ada/old/claude";
+    const found = "/Users/ada/.local/bin/claude";
+    assert.equal(
+      claudeProgram(gone, system("darwin", [found], { PATH: "/usr/bin" })),
+      found,
+    );
+    assert.equal(
+      claudeProgram(
+        gone,
+        system("darwin", ["/usr/bin/claude"], { PATH: "/usr/bin" }),
+      ),
+      "claude",
+    );
+    // With none found, the settings keep what they say, which the error then names.
+    assert.equal(claudeProgram(gone, system("darwin", [], {})), gone);
+    assert.equal(
+      claudeProgram(gone, system("darwin", [gone, found], {})),
+      gone,
+    );
+  });
+
   it("keeps the command that the PATH has, that the user chose, or that is nowhere", () => {
     const both = ["/usr/bin/claude", "/Users/ada/.local/bin/claude"];
     assert.equal(

@@ -3,6 +3,7 @@
  */
 
 import type { MessageKey } from "../../../shared/i18n.ts";
+import { askPage } from "../../alerts/index.ts";
 import { canvasFile } from "../../canvas-file/index.ts";
 import { text } from "../../language.ts";
 import { openRegionPad, type RegionPad } from "../../region/index.ts";
@@ -107,6 +108,23 @@ regionForm.addEventListener("submit", (event) => {
     }
     closeRegion();
     showPanel("chat");
+  });
+});
+
+// Escape beside a painted part asks first, as in the sketch pad.
+regionSheet.addEventListener("cancel", (event) => {
+  if (!regionPad || regionPad.empty()) {
+    return;
+  }
+  event.preventDefault();
+  void askPage(
+    text("region.dropAsk"),
+    text("region.dropDetail"),
+    text("sketch.drop"),
+  ).then((drop) => {
+    if (drop) {
+      closeRegion();
+    }
   });
 });
 

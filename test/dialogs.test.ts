@@ -184,6 +184,27 @@ describe("the dialogs of the project", () => {
     }
   });
 
+  it("offer what is left of a damaged project, and the version kept of it before", async () => {
+    for (const [earlier, response, answer] of [
+      [false, 0, true],
+      [false, 1, false],
+      [true, 0, "earlier"],
+      [true, 1, true],
+      [true, 2, false],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(dialog, () => null);
+      assert.equal(await dialogs.rest("No", "Why", earlier), answer);
+      const asked = calls[0]?.[0] as Record<string, unknown>;
+      assert.deepEqual(asked.buttons, [
+        ...(earlier ? ["Open Earlier Version"] : []),
+        "Open What Is Left",
+        "Cancel",
+      ]);
+      assert.deepEqual([asked.defaultId, asked.cancelId], [0, earlier ? 2 : 1]);
+    }
+  });
+
   it("offer the version kept of a project that doesn't open", async () => {
     for (const [response, opens] of [
       [0, true],

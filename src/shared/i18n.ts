@@ -220,6 +220,13 @@ const EN = {
   "sketch.blank": "Blank",
   "sketch.place": "What shows behind the sketch",
   "sketch.picture": "Picture",
+  "sketch.dropAsk": "Throw this sketch away?",
+  "sketch.dropDetail":
+    "It isn't in the message yet, and nothing brings it back.",
+  "sketch.drop": "Throw Away",
+  "region.dropAsk": "Throw away what you painted?",
+  "region.dropDetail":
+    "The picture stays as it is, and nothing brings the painted part back.",
   "sketch.bed": "Photo of the bed",
   "sketch.pictures": "Pictures of the chat",
   "sketch.pictureNumber": "Picture {number}",
@@ -857,7 +864,7 @@ const EN = {
   "chat.filesTooLarge":
     "The files of a message have at most {size} MB together.",
   "chat.leftOutKind":
-    "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT or XS.",
+    "Only pictures, PDFs, text, 3D models and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT, STL or XS.",
   "chat.leftOutLarge": "A file has at most {size} MB.",
   "chat.leftOut": "Left out: {names}.",
   "chat.andMore": "{names} and {count} more",
@@ -1676,6 +1683,8 @@ const EN = {
   "kerfApply.changed": "{name} stays as it is: its parts were changed by hand.",
   "kerfApply.refused":
     "{name} stays as it is: its numbers don't take this kerf.",
+  "kerfApply.inlay":
+    "{name} keeps the kerf that it was made with: make the inlay again where its insert has to fit.",
   "kerfApply.undo": "Undo takes it back.",
   "kerfApply.done": "The design takes the kerf of {kerf} now.",
   "kerfApply.none": "Nothing to bring to the kerf",
@@ -2474,7 +2483,7 @@ const EN = {
     "Makes the picture into sheets of plywood to cut and stack, its dark parts deep and its light ones high.",
   "layered.title": "Layered Picture",
   "layered.hint":
-    "The picture as sheets of plywood to cut and stack: the lowest a full plate, each higher one cutting away more of what is dark. Each sheet has its number engraved in a corner of its frame.",
+    "The picture as sheets of plywood to cut and stack: the lowest a full plate, each higher one cutting away more of what is dark. Each sheet but the top one has its number engraved in a corner of its frame.",
   "layered.count": "Layers",
   "layered.mode": "Layers from",
   "layered.modeLevels": "Brightness levels",
@@ -2667,6 +2676,24 @@ const EN = {
   "file.notOpened": "{file} couldn't be opened.",
   "file.broken":
     "The file is damaged or incomplete, such as after a copy that broke off. Try another copy of it.",
+  "file.openRest": "Open What Is Left",
+  "file.rest": "{count} of {all} objects can still be read.",
+  "file.restAll":
+    "All of its {count} {count:object|objects} can still be read.",
+  "file.restGone": "Gone: {names}.",
+  "file.restParts": "Also gone: {parts}.",
+  "file.restHow": "They open as a new drawing, and the file stays as it is.",
+  "file.restTitle": "{name} (rescued)",
+  "file.rescuedLayer": "Rescued",
+  "file.lost.layers": "settings of layers",
+  "file.lost.relations": "ties between objects, such as their formulas",
+  "file.lost.groups": "groups",
+  "file.lost.parameters": "parameters",
+  "file.lost.fonts": "fonts",
+  "file.lost.bed": "the photo of the bed",
+  "file.lost.assembly": "how the parts go together in 3D",
+  "file.lost.artboard": "the size of the artboard",
+  "file.lost.chat": "the chat",
   "file.noProject": "It is no project of Promptline.",
   "file.newer":
     "A newer Promptline saved it. Update Promptline on this computer to open it.",
@@ -3739,7 +3766,13 @@ const EN = {
   "quote.notSaved":
     "The PDF couldn't be saved. If it is open in another program, close it there and save again. ({why})",
   "quote.close": "Close",
+  "quote.failed":
+    "The quote couldn't be reckoned. Change a field to try again; Report a Problem… says what went wrong.",
+  "quote.pdfFailed": "The PDF couldn't be made. Try again.",
   "quote.wait": "Reckoning…",
+  "order.fileTooLarge": "{file} is too large for a list.",
+  "order.fileTooLargeDetail":
+    "A list of names or orders has at most 1 MB, which is tens of thousands of rows. Save it from your spreadsheet as CSV, without pictures.",
   "order.timeDevices": "Time",
   "steps.title": "Steps",
   "steps.print": "{device} prints",
@@ -4178,7 +4211,8 @@ const EN = {
   "atomm.signIn": "Promptline – sign in at Atomm to download its projects",
   "pictures.off":
     "Pictures are off in the chat; choose a picture model under the chat.",
-  "takes.mcpPort": "Takes a port from 1024 to 65535.",
+  "takes.mcpPort":
+    "Takes a port from 1024 to 65535, but none of the few that no client opens, such as 6000.",
   "takes.checkForUpdates": "Takes on or off.",
   "settings.startMachine": "Machine of new documents",
   "settings.welcomed": "Setup of the first start done",
@@ -4411,6 +4445,7 @@ const EN = {
   "papercraft.sheet.mat": "C1 mat",
   "papercraft.sheet.a4": "A4",
   "papercraft.sheet.a3": "A3",
+  "papercraft.sheet.letter": "Letter",
   "papercraft.size": "Size",
   "papercraft.sizeHint": "As the model is",
   "papercraft.fit": "As large as the sheet",
@@ -5156,6 +5191,13 @@ const DE: Record<MessageKey, string> = {
   "sketch.blank": "Leer",
   "sketch.place": "Was hinter der Skizze liegt",
   "sketch.picture": "Bild",
+  "sketch.dropAsk": "Diese Skizze verwerfen?",
+  "sketch.dropDetail":
+    "Sie ist noch nicht in der Nachricht, und nichts bringt sie zurück.",
+  "sketch.drop": "Verwerfen",
+  "region.dropAsk": "Deine Markierung verwerfen?",
+  "region.dropDetail":
+    "Das Bild bleibt, wie es ist, und nichts bringt die Markierung zurück.",
   "sketch.bed": "Foto des Betts",
   "sketch.pictures": "Bilder des Chats",
   "sketch.pictureNumber": "Bild {number}",
@@ -5800,7 +5842,7 @@ const DE: Record<MessageKey, string> = {
   "chat.filesTooLarge":
     "Die Dateien einer Nachricht haben zusammen höchstens {size} MB.",
   "chat.leftOutKind":
-    "Nur Bilder, PDFs, Text und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, AI, SVG, DXF, TXT oder XS.",
+    "Nur Bilder, PDFs, Text, 3D-Modelle und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, AI, SVG, DXF, TXT, STL oder XS.",
   "chat.leftOutLarge": "Eine Datei hat höchstens {size} MB.",
   "chat.leftOut": "Nicht dabei: {names}.",
   "chat.andMore": "{names} und {count} weitere",
@@ -6630,6 +6672,8 @@ const DE: Record<MessageKey, string> = {
     "{name} bleibt, wie es ist: Seine Teile wurden von Hand geändert.",
   "kerfApply.refused":
     "{name} bleibt, wie es ist: Seine Maße nehmen diese Fuge nicht.",
+  "kerfApply.inlay":
+    "{name} behält die Fuge, mit der es entstand: Mache die Einlegearbeit neu, wenn das Teil passen muss.",
   "kerfApply.undo": "Rückgängig nimmt es zurück.",
   "kerfApply.done": "Der Entwurf hat jetzt die Fuge von {kerf}.",
   "kerfApply.none": "Nichts auf die Fuge zu bringen",
@@ -7442,7 +7486,7 @@ const DE: Record<MessageKey, string> = {
     "Macht aus dem Bild Sperrholzplatten zum Schneiden und Stapeln, dunkle Stellen tief, helle hoch.",
   "layered.title": "Schichtbild",
   "layered.hint":
-    "Das Bild als Sperrholzplatten zum Schneiden und Stapeln: die unterste eine volle Platte, jede höhere schneidet mehr vom Dunklen weg. Jede Platte trägt ihre Nummer graviert in einer Ecke ihres Rahmens.",
+    "Das Bild als Sperrholzplatten zum Schneiden und Stapeln: die unterste eine volle Platte, jede höhere schneidet mehr vom Dunklen weg. Jede Platte außer der obersten trägt ihre Nummer graviert in einer Ecke ihres Rahmens.",
   "layered.count": "Schichten",
   "layered.mode": "Schichten aus",
   "layered.modeLevels": "Helligkeitsstufen",
@@ -7635,6 +7679,24 @@ const DE: Record<MessageKey, string> = {
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.broken":
     "Die Datei ist beschädigt oder unvollständig, etwa nach einer abgebrochenen Kopie. Versuche es mit einer anderen Kopie.",
+  "file.openRest": "Öffnen, was übrig ist",
+  "file.rest": "{count} von {all} Objekten lassen sich noch lesen.",
+  "file.restAll": "Alle Objekte lassen sich noch lesen: {count}.",
+  "file.restGone": "Verloren: {names}.",
+  "file.restParts": "Außerdem verloren: {parts}.",
+  "file.restHow":
+    "Sie öffnen sich als neue Zeichnung, und die Datei bleibt, wie sie ist.",
+  "file.restTitle": "{name} (gerettet)",
+  "file.rescuedLayer": "Gerettet",
+  "file.lost.layers": "Einstellungen von Ebenen",
+  "file.lost.relations": "Bindungen zwischen Objekten, etwa ihre Formeln",
+  "file.lost.groups": "Gruppen",
+  "file.lost.parameters": "Parameter",
+  "file.lost.fonts": "Schriften",
+  "file.lost.bed": "das Foto vom Bett",
+  "file.lost.assembly": "wie die Teile in 3D zusammengehören",
+  "file.lost.artboard": "die Größe der Arbeitsfläche",
+  "file.lost.chat": "der Chat",
   "file.noProject": "Sie ist kein Promptline-Projekt.",
   "file.newer":
     "Ein neueres Promptline hat sie gespeichert. Aktualisiere Promptline auf diesem Computer, um sie zu öffnen.",
@@ -8727,7 +8789,13 @@ const DE: Record<MessageKey, string> = {
   "quote.notSaved":
     "Das PDF konnte nicht gesichert werden. Ist es in einem anderen Programm geöffnet, schließ es dort und sichere noch einmal. ({why})",
   "quote.close": "Schließen",
+  "quote.failed":
+    "Das Angebot ließ sich nicht rechnen. Ändere ein Feld für einen neuen Versuch; „Problem melden …“ sagt, was schiefging.",
+  "quote.pdfFailed": "Das PDF ließ sich nicht machen. Versuche es noch einmal.",
   "quote.wait": "Wird gerechnet …",
+  "order.fileTooLarge": "„{file}“ ist zu groß für eine Liste.",
+  "order.fileTooLargeDetail":
+    "Eine Liste von Namen oder Bestellungen hat höchstens 1 MB, das sind Zehntausende Zeilen. Speichere sie aus deiner Tabellenkalkulation als CSV, ohne Bilder.",
   "order.timeDevices": "Zeit",
   "steps.title": "Schritte",
   "steps.print": "{device} druckt",
@@ -9179,7 +9247,8 @@ const DE: Record<MessageKey, string> = {
     "Promptline – bei Atomm anmelden, um seine Projekte herunterzuladen",
   "pictures.off":
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
-  "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
+  "takes.mcpPort":
+    "Erlaubt ist ein Port von 1024 bis 65535, außer den wenigen, die kein Programm öffnet, etwa 6000.",
   "takes.checkForUpdates": "Erlaubt ist an oder aus.",
   "settings.startMachine": "Maschine neuer Dokumente",
   "settings.welcomed": "Einrichtung des ersten Starts erledigt",
@@ -9417,6 +9486,7 @@ const DE: Record<MessageKey, string> = {
   "papercraft.sheet.mat": "C1-Matte",
   "papercraft.sheet.a4": "A4",
   "papercraft.sheet.a3": "A3",
+  "papercraft.sheet.letter": "Letter",
   "papercraft.size": "Größe",
   "papercraft.sizeHint": "Wie das Modell ist",
   "papercraft.fit": "So groß wie der Bogen",

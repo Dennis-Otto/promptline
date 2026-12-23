@@ -168,4 +168,21 @@ describe("a living hinge cut into a part", () => {
       /^Diese Zahlen ergeben kein Scharnier/,
     );
   });
+
+  it("refuses a bend beside the part, whichever way it runs", () => {
+    for (const line of ["down", "across"] as const) {
+      assert.throws(
+        () =>
+          livingHingeEdit(withPart(), "part", {
+            thickness: 3,
+            radius: 20,
+            angle: 90,
+            at: 900,
+            line,
+          }),
+        DocumentError,
+        line,
+      );
+    }
+  });
 });

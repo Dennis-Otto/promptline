@@ -11,6 +11,7 @@ import {
   randomBytes,
   randomInt,
 } from "node:crypto";
+import type { Socket, SocketOptions } from "node:dgram";
 import type { Clock } from "./link.ts";
 
 /** The kind of the X1, as its answer names it. */
@@ -45,6 +46,54 @@ export interface Udp {
   send(bytes: Uint8Array, port: number, address: string): void;
   listen(message: (bytes: Uint8Array, from: string) => void): void;
   close(): void;
+}
+
+/**
+ * The sockets of a search as one: one of the system's own choice, and one for each address
+ * of this computer, whose requests to a group go out of the adapter of that address. With
+ * a VPN, WSL, Hyper-V or Docker beside the Wi-Fi, the system sends to a group out of one
+ * of them alone, often not the one in whose network the devices are.
+ */
+export function searchSockets(
+  create: (options: SocketOptions) => Socket,
+  addresses: readonly string[],
+): Udp {
+  const sockets = [null, ...addresses].map((address) => {
+    const socket = create({ type: "udp4", reuseAddr: true });
+    // An adapter that went away meanwhile: a search that finds nothing says so.
+    socket.on("error", () => undefined);
+    if (address === null) {
+      socket.bind(0);
+    } else {
+      // Before the first request, which waits until the socket is bound.
+      socket.once("listening", () => {
+        try {
+          socket.setMulticastInterface(address);
+        } catch {
+          // It sends as the system chooses then.
+        }
+      });
+      socket.bind(0, address);
+    }
+    return socket;
+  });
+  return {
+    send: (bytes, port, address) => {
+      for (const socket of sockets) {
+        socket.send(bytes, port, address, () => undefined);
+      }
+    },
+    listen: (message) => {
+      for (const socket of sockets) {
+        socket.on("message", (bytes, from) => message(bytes, from.address));
+      }
+    },
+    close: () => {
+      for (const socket of sockets) {
+        socket.close();
+      }
+    },
+  };
 }
 
 /** The request, encrypted behind its IV. */
@@ -144,4 +193,30 @@ export async function discover(
   await clock.wait(ms);
   udp.close();
   return [...found.values()];
+}
+
+/** How long a device that a search didn't find isn't searched for again, in ms, as while it is off. */
+export const SEARCH_PAUSE = 60_000;
+
+/**
+ * Where a paired device answers now that no longer answers at its address, as after the
+ * router gave it another: the one of its serial number at another address, or null. Who
+ * goes on there still asks it for the certificate that was pinned with the pairing.
+ */
+export function newAddresses(
+  udp: () => Udp,
+  clock: Pick<Clock, "now" | "wait">,
+): (device: Pick<FoundLaser, "ip" | "serial">) => Promise<string | null> {
+  let before = Number.NEGATIVE_INFINITY;
+  return async ({ ip, serial }) => {
+    if (!serial || clock.now() - before < SEARCH_PAUSE) {
+      return null;
+    }
+    const found = await discover(udp(), clock);
+    before = clock.now();
+    const there = found.find(
+      (each) => each.serial === serial && each.ip !== ip,
+    );
+    return there?.ip ?? null;
+  };
 }

@@ -11,6 +11,8 @@ import { strFromU8, unzipSync } from "fflate";
 const END = 0x06054b50;
 const LISTED = 0x02014b50;
 const ENTRY = 0x04034b50;
+/** The bytes that an entry starts with. */
+const ENTRY_START = Buffer.from("PK\x03\x04", "latin1");
 
 /** How long the end of a zip is without its comment, and the longest with one, in bytes. */
 const END_SIZE = 22;
@@ -92,6 +94,46 @@ export function unzipped(
     }
     files[name] = file;
     at = named + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return files;
+}
+
+/**
+ * The files that lie in a zip whose directory is gone or wrong, as that of a copy that
+ * broke off: found by the start of each entry, one after the other, by its name. Those
+ * that can't be read, as the last one that the copy cut through, stay out.
+ */
+export function foundEntries(
+  bytes: Uint8Array,
+  most: number = MOST_UNPACKED,
+): Record<string, Uint8Array> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const search = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const files: Record<string, Uint8Array> = {};
+  let room = most;
+  let at = search.indexOf(ENTRY_START);
+  while (at >= 0 && at + 30 <= bytes.length) {
+    const packing = view.getUint16(at + 8, true);
+    const size = view.getUint32(at + 18, true);
+    const named = at + 30 + view.getUint16(at + 26, true);
+    const from = named + view.getUint16(at + 28, true);
+    const data = bytes.subarray(from, from + size);
+    let after = at + ENTRY_START.length;
+    if (data.length === size && (packing === 0 || packing === 8)) {
+      try {
+        const file =
+          packing === 0
+            ? data
+            : inflateRawSync(data, { maxOutputLength: Math.max(1, room) });
+        room -= packing === 0 ? 0 : file.length;
+        const latin = (view.getUint16(at + 6, true) & 0x800) === 0;
+        files[strFromU8(bytes.subarray(at + 30, named), latin)] = file;
+        after = from + size;
+      } catch {
+        // The next one may lie anywhere behind the start of this one.
+      }
+    }
+    at = search.indexOf(ENTRY_START, after);
   }
   return files;
 }

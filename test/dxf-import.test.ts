@@ -211,6 +211,17 @@ describe("the import of DXF", () => {
     }
   });
 
+  it("takes a colour of its own numbers from the layer, and a line of a block that no block holds as whole", () => {
+    const { shapes } = importDxf(
+      dxf({
+        TABLES: ["0 TABLE 2 LAYER 0 LAYER 2 Cut 62 1 420 1193046 0 ENDTAB"],
+        ENTITIES: ["0 LINE 8 Cut 6 BYBLOCK 10 0 20 0 11 9 21 9"],
+      }),
+    );
+    assert.equal(shapes[0]?.style.stroke, "#123456");
+    assert.equal(shapes.length, 1);
+  });
+
   it("takes as many arcs and vertices as an import may have", () => {
     const arcs = importDxf(
       dxf({

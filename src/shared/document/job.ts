@@ -143,7 +143,12 @@ function timeOf(document: Document, own: readonly Machine[]): JobTime {
       const length = area
         ? (box.width + 2) * Math.ceil(box.height * lines - 1e-9)
         : (outlineLength(object) ?? 0);
-      const seconds = (length / laser.speed) * laser.passes;
+      // A picture by dots, as the diode and the fiber laser engrave it, takes as long as
+      // its dots burn, whatever the speed says.
+      const seconds =
+        (area && object.kind === "image" && laser.dot && laser.dpi
+          ? box.width * box.height * (laser.dpi / 25.4) ** 2 * laser.dot * 1e-6
+          : length / laser.speed) * laser.passes;
       byProcess.set(process, (byProcess.get(process) ?? 0) + seconds);
       const next = middle(box);
       travel += Math.hypot(next[0] - at[0], next[1] - at[1]);

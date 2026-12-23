@@ -923,3 +923,51 @@ describe("the kerf for the design in the chat", () => {
     });
   });
 });
+
+describe("the inlays of a design that takes another kerf", () => {
+  it("are named as those that keep theirs, their pockets alone and only where it is another", () => {
+    const start = createDocument();
+    const part = (id: string, inlay: object | null) => [
+      {
+        type: "add-group",
+        group: { id: `${id}-group`, name: id, ...(inlay ? { inlay } : {}) },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id,
+          kind: "path",
+          name: id,
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+          process: null,
+          group: `${id}-group`,
+          d: "M0 0H10V10H0Z",
+        },
+      },
+    ];
+    const document = applyAll(start, [
+      ...part("pocket", { part: "pocket", number: 1, kerf: 0.1 }),
+      ...part("insert", { part: "insert", number: 1, kerf: 0.1 }),
+      ...part("plain", null),
+      {
+        type: "add-group",
+        group: {
+          id: "empty",
+          name: "Empty",
+          inlay: { part: "pocket", number: 2, kerf: 0.1 },
+        },
+      },
+    ] as never).document;
+    const { left, changes } = kerfPlan(document, 0.2);
+    assert.deepEqual(changes, []);
+    assert.deepEqual(
+      left.map(({ kind, name, reason }) => [kind, name, reason]),
+      [["inlay", "pocket", "inlay"]],
+    );
+    assert.match(left[0]?.why ?? "", /makes up for 0\.1 mm/);
+    assert.deepEqual(kerfPlan(document, 0.1).left, []);
+  });
+});

@@ -375,9 +375,12 @@ describe("the page in German", () => {
     );
     assert.equal(
       refusalText("mcpPort", "de"),
-      "Erlaubt ist ein Port von 1024 bis 65535.",
+      "Erlaubt ist ein Port von 1024 bis 65535, außer den wenigen, die kein Programm öffnet, etwa 6000.",
     );
-    assert.equal(refusalText("mcpPort"), "Takes a port from 1024 to 65535.");
+    assert.equal(
+      refusalText("mcpPort"),
+      "Takes a port from 1024 to 65535, but none of the few that no client opens, such as 6000.",
+    );
   });
 });
 
@@ -429,6 +432,7 @@ describe("the main process in German", () => {
         over: async () => "cancel",
         failed: async () => {},
         earlier: async () => false,
+        rest: async () => false,
         exportTo: async () => null,
         warned: async () => {},
         importFrom: async () => null,

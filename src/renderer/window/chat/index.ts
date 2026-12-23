@@ -798,14 +798,25 @@ export function wireChat(): void {
     setTurnStates(turns);
     markTurns();
   });
-  messages.addEventListener("pointerdown", (event) => {
+  // Held by the pointer, or by Space or Enter on the button.
+  const holdsBefore = (event: PointerEvent | KeyboardEvent) => {
     const button = (event.target as Element).closest<HTMLElement>(".before");
     const row = button?.closest<HTMLElement>(".turn-row");
     if (!(button && row)) {
       return;
     }
+    if ("key" in event) {
+      if (event.key !== " " && event.key !== "Enter") {
+        return;
+      }
+      event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
+    } else {
+      button.setPointerCapture(event.pointerId);
+    }
     showingBefore = true;
-    button.setPointerCapture(event.pointerId);
     button.setAttribute("aria-pressed", "true");
     void window.app.turnBefore(row.dataset.turn ?? "").then((sent) => {
       const before = documents.carried(sent);
@@ -813,8 +824,15 @@ export function wireChat(): void {
         draw(before);
       }
     });
-  });
-  for (const name of ["pointerup", "pointercancel"] as const) {
+  };
+  messages.addEventListener("pointerdown", holdsBefore);
+  messages.addEventListener("keydown", holdsBefore);
+  for (const name of [
+    "pointerup",
+    "pointercancel",
+    "keyup",
+    "focusout",
+  ] as const) {
     messages.addEventListener(name, (event) => {
       if (!showingBefore) {
         return;

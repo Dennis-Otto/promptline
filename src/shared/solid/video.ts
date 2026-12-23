@@ -33,6 +33,22 @@ export const VIDEO_CODECS = {
   mp4: ["avc1.640033", "avc1.640028", "avc1.42001f"],
 } as const;
 
+/**
+ * Whether an encoder takes one of the codecs of an MP4, as the video is made with: asked
+ * of another part of the page, the window said that it records none though it did, or the
+ * other way round. `takes` asks the encoder; one that throws takes it not.
+ */
+export async function recordsMp4(
+  takes: (codec: string) => Promise<boolean | undefined>,
+): Promise<boolean> {
+  for (const codec of VIDEO_CODECS.mp4) {
+    if (await takes(codec).catch(() => false)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** How often a frame stands alone, in frames: one each 2 s, so that a player can seek. */
 export const KEY_EVERY = 60;
 

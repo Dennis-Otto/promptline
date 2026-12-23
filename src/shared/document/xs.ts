@@ -16,6 +16,7 @@ import { outlinesToMake } from "./dxf.ts";
 import { colorAt } from "./gradient.ts";
 import { pictureSize } from "./image.ts";
 import { ironedDocument } from "./iron-on.ts";
+import { type OwnWork, ownWorkKey } from "./material-library.ts";
 import {
   DEFAULT_MODULE,
   DEFAULT_MODULES,
@@ -841,8 +842,17 @@ export function documentXs(
   id: () => string,
   modules: ProcessModules = DEFAULT_MODULES,
   inks?: PassInks,
+  own?: OwnWork,
 ): { bytes: Uint8Array; skipped: string[] } {
-  const { files, skipped } = xsFiles(document, name, now, id, modules, inks);
+  const { files, skipped } = xsFiles(
+    document,
+    name,
+    now,
+    id,
+    modules,
+    inks,
+    own,
+  );
   // A zip holds no time before 1980: one before it, as of a test, is its first day.
   const dated = Math.max(now, new Date(1980, 0, 1).getTime());
   return { bytes: zipSync(files, { mtime: dated }), skipped };
@@ -851,7 +861,8 @@ export function documentXs(
 /**
  * The files of the project of xTool Studio of a document, by their paths in its zip and
  * in its order, before they are zipped, with the names of the objects that it left
- * out: what documentXs zips, which the main process packs side by side instead.
+ * out: what documentXs zips, which the main process packs side by side instead. The
+ * objects with a process of their own take the values that `own` has for them.
  */
 export function xsFiles(
   document: Document,
@@ -860,6 +871,7 @@ export function xsFiles(
   id: () => string,
   modules: ProcessModules = DEFAULT_MODULES,
   inks?: PassInks,
+  own: OwnWork = {},
 ): { files: Record<string, Uint8Array>; skipped: string[] } {
   const canvasId = id();
   // The machine that the artboard names, or whose working area it is; otherwise the
@@ -966,7 +978,8 @@ export function xsFiles(
       );
       if (made) {
         displays.push(made);
-        const laser = laserOn(layer, process);
+        const laser =
+          laserOn(layer, process) ?? own[ownWorkKey(layer.id, process)];
         if (laser) {
           lasers.set(made.id as string, laser);
         }

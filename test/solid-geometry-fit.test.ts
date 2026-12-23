@@ -729,3 +729,39 @@ describe("the slots along an edge", () => {
     assert.deepEqual(slotsOf([F, F, T, F], [T, F, F, T], all), [F, F, F, F]);
   });
 });
+
+describe("the parts that go along with a joint", () => {
+  const chosen = ["Box", "Lid", "Knob", "Cap"].map((name) => ({
+    name,
+    part: { id: name.toLowerCase() },
+  })) as unknown as Parameters<typeof buildJoints>[1];
+  const lid = {
+    kind: "hinge",
+    part: "lid",
+    base: "box",
+    from: [10, 20, 30],
+    to: [10, 60, 0],
+    min: 0,
+    max: 90,
+  } as unknown as Joint;
+
+  it("are those glued on its part, and on those in turn, in whatever order they come", () => {
+    // The cap on the knob comes before the knob on the lid.
+    const { built, left } = buildJoints({ Hinge: lid }, chosen, [
+      { name: "Glue 1", part: "Cap", base: "Knob" },
+      { name: "Glue 2", part: "Knob", base: "Lid" },
+    ]);
+    assert.deepEqual(left, []);
+    assert.deepEqual(built[0]?.glued.toSorted(), ["Cap", "Knob"]);
+  });
+
+  it("turn about the way from one end of the axis to the other, wherever it begins", () => {
+    const [built] = buildJoints({ Hinge: lid }, chosen).built;
+    assert.ok(built);
+    const { at } = jointStep(built).params as {
+      at: { point: readonly number[]; z: readonly number[] };
+    };
+    assert.deepEqual(at.point, [10, 20, 30]);
+    assert.deepEqual(at.z, [0, 0.8, -0.6]);
+  });
+});

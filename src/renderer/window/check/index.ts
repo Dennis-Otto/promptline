@@ -3,6 +3,7 @@
  */
 
 import type { Finding } from "../../../shared/document/check.ts";
+import { ownWork } from "../../../shared/document/material-library.ts";
 import type { Document } from "../../../shared/document/model.ts";
 import { checkListHtml, countOf, worstOf } from "../../check-list.ts";
 import { jobHtml } from "../../job-view.ts";
@@ -12,6 +13,8 @@ import {
   checkButton,
   checkList,
   checkState,
+  library,
+  modulesHere,
   setCheckState,
   setFindingSpot,
   settings,
@@ -72,7 +75,9 @@ export function drawCheckList(shown: Document) {
     text,
     locale,
     checkState,
-  ).concat(jobHtml(shown, locale));
+  ).concat(
+    jobHtml(shown, locale, ownWork(shown, modulesHere(), library.materials)),
+  );
   if (held >= 0) {
     (
       buttons()

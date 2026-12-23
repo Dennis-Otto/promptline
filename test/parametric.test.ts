@@ -762,6 +762,14 @@ describe("parameters and formulas for the chat", () => {
     return { space, call };
   }
 
+  it("rename no parameter of a drawing that has none", () => {
+    const { call } = workspace();
+    assert.throws(
+      () => call("set_parameter", { name: "t", rename: "thickness" }),
+      /The document has no parameter t\./,
+    );
+  });
+
   it("set parameters and formulas, and change every field with one parameter", () => {
     const { space, call } = workspace();
     assert.deepEqual(

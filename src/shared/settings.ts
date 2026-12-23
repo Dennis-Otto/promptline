@@ -23,6 +23,7 @@ import {
 } from "./document/materials.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
 import { isPictureStyle, type PictureStyle } from "./picture-styles.ts";
+import { REFUSED_PORTS } from "./ports.ts";
 
 /** The sizes of the words and the buttons of the window, in percent. */
 export const UI_SCALES = [90, 100, 110, 125, 150] as const;
@@ -306,6 +307,11 @@ function length(value: unknown, minimum: number): number | null {
 
 /** An amount of money or a percentage that a setting takes: from 0 to its most, rounded to a cent. */
 function amount(value: unknown, most: number): number | null {
+  // An emptied field is no price of 0, which would leave the ink or the material out of
+  // every quote without a word.
+  if (emptied(value)) {
+    return null;
+  }
   const number =
     typeof value === "string" ? Number(value.replace(",", ".")) : value;
   if (typeof number !== "number" || !Number.isFinite(number)) {
@@ -385,7 +391,8 @@ const CHECKS: {
     const port = typeof value === "string" ? Number(value) : value;
     return Number.isInteger(port) &&
       (port as number) >= 1024 &&
-      (port as number) <= 65535
+      (port as number) <= 65535 &&
+      !REFUSED_PORTS.has(port as number)
       ? (port as number)
       : null;
   },

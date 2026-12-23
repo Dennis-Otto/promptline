@@ -11,6 +11,7 @@ import {
   type SketchFrame,
   shownFrame,
 } from "../../../shared/sketch.ts";
+import { askPage } from "../../alerts/index.ts";
 import { rasterizeView } from "../../canvas/raster.ts";
 import { canvasFile } from "../../canvas-file/index.ts";
 import { gifDataBytes, parseGif } from "../../gif-player.ts";
@@ -365,6 +366,26 @@ sketchForm.addEventListener("submit", (event) => {
     );
     showPanel("chat");
     input.focus();
+  });
+});
+
+// Escape beside a sketch asks first, as nothing brings it back; an empty pad just closes.
+sketchSheet.addEventListener("cancel", (event) => {
+  const add = sketchForm.querySelector<HTMLButtonElement>(
+    '[data-sketch="send"]',
+  );
+  if (!sketchPad || add?.disabled !== false) {
+    return;
+  }
+  event.preventDefault();
+  void askPage(
+    text("sketch.dropAsk"),
+    text("sketch.dropDetail"),
+    text("sketch.drop"),
+  ).then((drop) => {
+    if (drop) {
+      closeSketch();
+    }
   });
 });
 

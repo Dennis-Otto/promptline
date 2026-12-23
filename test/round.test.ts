@@ -5,13 +5,18 @@ import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
+import { joinEdit } from "../src/shared/document/join.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
 } from "../src/shared/document/model.ts";
-import { apply, applyAll } from "../src/shared/document/operations.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../src/shared/document/operations.ts";
 import { type Draft, parsePath } from "../src/shared/document/path-data.ts";
 import { roundCorners, roundEdit } from "../src/shared/document/round.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -226,6 +231,99 @@ describe("rounding corners", () => {
     assert.throws(
       () => tool.run(space, { ids: ["frame"], radius: 1 } as never),
       /Nothing would change/,
+    );
+  });
+});
+
+describe("a path whose transform scales it", () => {
+  it("keeps its stroke as wide as it was drawn once its points are placed", () => {
+    const start = welcomeDocument();
+    const line = (id: string, d: string, transform: number[]) => ({
+      type: "add-object",
+      layer: start.layers[0]?.id,
+      index: 0,
+      object: {
+        id,
+        kind: "path",
+        name: id,
+        transform,
+        style: { fill: null, stroke: "#000000", strokeWidth: 1 },
+        process: null,
+        d,
+      },
+    });
+    const document = applyAll(start, [
+      line("corner", "M0 0 L10 0 L10 10", [3, 0, 0, 3, 0, 0]),
+      line("one", "M0 0 L10 0", [2, 0, 0, 2, 0, 100]),
+      line("two", "M10 0 L20 0", [2, 0, 0, 2, 0, 100]),
+      line("turned", "M0 0 L10 0 L10 10", [0, 1, -1, 0, 0, 0]),
+    ] as never).document;
+    const width = (made: { operations: readonly Operation[] } | null) => {
+      assert.ok(made);
+      const after = applyAll(document, made.operations).document;
+      return (id: string) => after.objects[id]?.style.strokeWidth;
+    };
+    assert.equal(width(roundEdit(document, ["corner"], 2))("corner"), 3);
+    // One that only turns keeps the number that it has.
+    assert.equal(width(roundEdit(document, ["turned"], 2))("turned"), 1);
+    const joined = joinEdit(document, ["one", "two"]);
+    assert.equal(width(joined?.edit ?? null)(joined?.id ?? ""), 2);
+  });
+
+  it("leaves the points of other paths that are pinned on it where they lie, on no other point of it", () => {
+    const start = createDocument();
+    const path = (id: string, d: string, constraints?: object[]) => ({
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id,
+        kind: "path",
+        name: id,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: DEFAULT_STYLE,
+        process: null,
+        d,
+        ...(constraints ? { constraints } : {}),
+      },
+    });
+    const pin = (id: string, from: number) => ({
+      kind: "pin",
+      from,
+      at: from === 0 ? [20, 20] : [40, 40],
+      on: { id, point: 2 },
+      offset: [0, 0],
+    });
+    const document = applyAll(start, [
+      path("frame", "M0 0 L20 0 L20 20 L0 20 Z"),
+      path("other", "M0 0 L5 0 L5 5"),
+      path("pinned", "M20 20 L40 40", [pin("frame", 0), pin("other", 1)]),
+    ] as never).document;
+    const made = roundEdit(document, ["frame"], 2);
+    assert.ok(made);
+    const { pinned } = applyAll(document, made.operations).document.objects;
+    assert.ok(pinned?.kind === "path");
+    assert.deepEqual(
+      pinned.constraints?.map(({ on }) => on?.id),
+      [undefined, "other"],
+    );
+    // Rounded as well, the pinned path has its points anew and keeps none of them.
+    const both = roundEdit(
+      applyAll(document, [
+        {
+          type: "update-object",
+          id: "pinned",
+          patch: { d: "M20 20 L40 20 L40 40" },
+        },
+      ]).document,
+      ["frame", "pinned"],
+      2,
+    );
+    assert.equal(
+      both?.operations.filter(
+        (each) => each.type === "update-object" && each.id === "pinned",
+      ).length,
+      1,
     );
   });
 });

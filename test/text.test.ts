@@ -12,6 +12,7 @@ import {
   newTextEdit,
   newTextSize,
   type Outline,
+  sizesEdit,
   textEdit,
 } from "../src/renderer/tools/text.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -140,6 +141,40 @@ describe("the text tool", () => {
       { type: "update-layer", id: "layer-1", patch: { locked: true } },
     ]).document;
     assert.equal(newTextEdit(locked, [0, 0], "A", outline), null);
+  });
+
+  it("gives several texts one size in one step, each with the outline of its own words", () => {
+    const start = welcomeDocument();
+    const title = start.objects.title as DrawObject & { kind: "text" };
+    const document = applyAll(start, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: { ...title, id: "second", text: "Lid", fontSize: 8 },
+      },
+    ]).document;
+    const ids = ["title", "second"];
+    const fields = (shown: typeof document) => {
+      const { fields } = inspect(shown, ids, () => null);
+      const size = fields.find(({ key }) => key === "fontSize");
+      return [size?.value, size?.placeholder];
+    };
+    assert.deepEqual(fields(document), ["", "Mixed"]);
+    const made = sizesEdit(document, ids, 12, outline, refused);
+    assert.ok(made && typeof made !== "string");
+    assert.equal(made.label, "Change the size of the texts");
+    const after = applyAll(document, made.operations).document;
+    assert.deepEqual(fields(after), ["12", undefined]);
+    const lid = after.objects.second;
+    assert.ok(lid?.kind === "text");
+    assert.equal(lid.d, outline("Lid", 12, {}, lid.fontFamily));
+    // None changes, and one that takes it not says why for all of them.
+    assert.equal(sizesEdit(after, ids, 12, outline, refused), null);
+    assert.equal(sizesEdit(after, ids, 0, outline, refused), "no size");
+    // Beside a shape, a text has no size of its own to share.
+    const mixed = inspect(document, ["title", "star"], () => null);
+    assert.ok(mixed.fields.every(({ key }) => key !== "fontSize"));
   });
 
   it("changes the words or the size of a text, and its outline with them", () => {

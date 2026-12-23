@@ -10,7 +10,8 @@
  * engraved area for the outlines round it. Plain functions, for the window and the
  * chat alike.
  */
-import { joinParts, worldParts } from "./join.ts";
+import { heldPins } from "./constraints.ts";
+import { joinParts, worldParts, worldStyle } from "./join.ts";
 import {
   type Document,
   type DrawObject,
@@ -756,6 +757,7 @@ export function normalizeEdit(
             patch: {
               d: toPathData(made),
               transform: IDENTITY,
+              ...worldStyle(path),
               generator: undefined,
               constraints: undefined,
             },
@@ -764,7 +766,7 @@ export function normalizeEdit(
   });
   return {
     label: `Clean up ${paths.filter((path) => !path.locked).length} path(s)`,
-    operations,
+    operations: heldPins(document, operations),
     done,
     removed,
   };

@@ -704,9 +704,9 @@ export async function projectPictureSteps(page) {
     tracedColors.startsWith("Trace ") && tracedColors.endsWith(" in colours"),
     `Tracing in colours made "${tracedColors}".`,
   );
-  // A layered picture: the sheet shows the sheets stacked, and makes two of them, each
-  // a cut outline with its number, side by side below the picture, as one step that
-  // undo takes back.
+  // A layered picture: the sheet shows the sheets stacked, and makes two of them, each a
+  // cut outline, the lower one with its number, which the top one would show, side by
+  // side below the picture, as one step that undo takes back.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -727,7 +727,7 @@ export async function projectPictureSteps(page) {
   await page.waitForFunction(
     (n) =>
       document.querySelector("#canvas").dataset.objects ===
-      String(Number(n) + 4),
+      String(Number(n) + 3),
     pictured,
     { timeout: 10_000 },
   );
@@ -987,6 +987,28 @@ export async function canvasMenuSteps(page, app) {
     { timeout: 5_000 },
   );
   await page.keyboard.press(`${mod}+d`);
+  await layersList(page, 2 * total);
+  await page.keyboard.press(`${mod}+z`);
+  await layersList(page, total);
+  // Held, the second copy comes before the drawing has the first: neither is lost, and
+  // each is a step of its own.
+  await page.keyboard.press(`${mod}+a`);
+  await page.evaluate((mac) => {
+    for (let time = 0; time < 2; time += 1) {
+      document.querySelector("#canvas").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "d",
+          code: "KeyD",
+          ctrlKey: !mac,
+          metaKey: mac,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  }, mod === "Meta");
+  await layersList(page, 3 * total);
+  await page.keyboard.press(`${mod}+z`);
   await layersList(page, 2 * total);
   await page.keyboard.press(`${mod}+z`);
   await layersList(page, total);

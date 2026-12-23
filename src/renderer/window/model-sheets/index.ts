@@ -3,6 +3,7 @@
  */
 
 import { modelReader } from "../../../shared/solid/model-delta.ts";
+import { recordsMp4 } from "../../../shared/solid/video.ts";
 import { tell } from "../../alerts/index.ts";
 import type { CrystalView, ViewName } from "../../crystal3d/index.ts";
 import { escapeHtml } from "../../html.ts";
@@ -107,11 +108,25 @@ export let productWaiting = false;
   productForm.hidden = !productForm.hidden;
 });
 
-productForm.addEventListener("submit", (event) => {
+/** Whether this window records an MP4, asked of the encoder that makes the videos. */
+const windowRecordsMp4 = () =>
+  typeof VideoEncoder === "undefined"
+    ? Promise.resolve(false)
+    : recordsMp4(async (codec) => {
+        const { supported } = await VideoEncoder.isConfigSupported({
+          codec,
+          width: 1080,
+          height: 1080,
+        });
+        return supported;
+      });
+
+productForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (productWaiting) {
     return;
   }
+  productWaiting = true;
   const asked = new FormData(productForm);
   const [motion, kind] = String(asked.get("motion")).split(":");
   const background = String(asked.get("background"));
@@ -122,7 +137,7 @@ productForm.addEventListener("submit", (event) => {
   // A video as Instagram takes it where the window records one, else as WebM.
   const format =
     kind === "video"
-      ? MediaRecorder.isTypeSupported("video/mp4;codecs=avc1")
+      ? (await windowRecordsMp4())
         ? "mp4"
         : "webm"
       : kind === "gif"
@@ -133,7 +148,6 @@ productForm.addEventListener("submit", (event) => {
   const title =
     (modelSheet.querySelector("#model-title") as HTMLElement).textContent ||
     text("model3d.productTitle");
-  productWaiting = true;
   productStatus.textContent = text("model3d.productMaking");
   void window.app
     .productPicture({

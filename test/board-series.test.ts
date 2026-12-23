@@ -167,6 +167,10 @@ describe("the next round of a series on blanks", () => {
     ]).document;
     const both = on(more);
     assert.equal((await placeOnBlanks(both.deps, {})).copies[0]?.length, 2);
+    // Nothing chosen on a plate with prints and something new: that goes on without them.
+    const beside = nextRound(more, [print, "dot"], true);
+    assert.deepEqual([beside.ids, beside.removed], [["dot"], 1]);
+    assert.deepEqual(nextRound(more, ["dot"], true).ids, ["dot"]);
     // Another design leaves the prints, as a second one on the same blanks.
     const other = on(more);
     const second = await placeOnBlanks(other.deps, { ids: ["dot"] });

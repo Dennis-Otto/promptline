@@ -572,6 +572,34 @@ describe("a value typed into the inspector", () => {
     );
   });
 
+  it("has the corners of several rectangles, and sets them in one step", () => {
+    const frame = welcome.objects.frame as Rect;
+    const two = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: { ...frame, id: "other", cornerRadius: frame.cornerRadius + 1 },
+      },
+    ]).document;
+    const ids = ["frame", "other"];
+    const corners = (shown: Document) =>
+      inspect(shown, ids, bounds).fields.find(
+        ({ key }) => key === "cornerRadius",
+      );
+    assert.equal(corners(two)?.placeholder, "Mixed");
+    const edit = fieldEdit(two, ids, "cornerRadius", "3", bounds);
+    assert.ok(edit && typeof edit !== "string");
+    assert.equal(edit.operations.length, 2);
+    const same = applyAll(two, edit.operations).document;
+    assert.equal(corners(same)?.value, "3");
+    assert.equal(fieldEdit(same, ids, "cornerRadius", "3", bounds), null);
+    assert.match(
+      String(fieldEdit(same, ids, "cornerRadius", "-1", bounds)),
+      /corner|0/,
+    );
+  });
+
   it("leaves the pictures of a selection out of its colours", () => {
     const photo = (id: string): Picture => ({
       id,
