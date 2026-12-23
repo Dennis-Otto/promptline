@@ -177,7 +177,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `set_parameter` | Sets a named parameter, a number or a formula; every field that names it follows |
+| `set_parameter` | Sets a named parameter, a number or a formula, or renames it in every formula; every field that names it follows |
 | `constrain_side` | Keeps a point pinned or at a distance, curves tangent, or a side at a direction, a length or an angle |
 | `unconstrain_side` | Takes constraints off a side of a path |
 | `follow_side` | Keeps an object on a side of a path, or lets it go |

@@ -2235,6 +2235,9 @@ const EN = {
   "parameters.hint":
     "Fields of numbers take formulas of them, such as =width/2 - kerf: typing = or a name lists them. A change of a parameter changes every field that names it.",
   "parameters.name": "Name",
+  "parameters.rename": "Name of {name}",
+  "parameters.renameHint":
+    "Another name here changes every formula that has it.",
   "parameters.expression": "Value or formula",
   "inspector.keepRatio": "Keep the proportions",
   "refused.gone": "The object is gone.",
@@ -2313,6 +2316,9 @@ const EN = {
     "{name} takes two values or more, parted with a semicolon: {name}(10; 5).",
   "formula.notFinite": "The formula has no finite value.",
   "formula.loop": "The parameters refer to each other in a loop: {chain}.",
+  "formula.nameTaken": "There is a parameter {name} already.",
+  "formula.nameIsNumber":
+    "{name} is a number of its own in formulas. Take another name.",
   "formula.name":
     "A name of a parameter is letters, digits and underscores, a letter first: {name}",
   "formula.shapeRefuses": "The shape takes no {key} of {value}.",
@@ -7165,6 +7171,9 @@ const DE: Record<MessageKey, string> = {
   "parameters.hint":
     "Zahlenfelder nehmen Formeln daraus, etwa =Breite/2 - Kerf: Wer = oder einen Namen tippt, bekommt sie zur Auswahl. Ändert sich ein Parameter, ändert sich jedes Feld, das ihn nennt.",
   "parameters.name": "Name",
+  "parameters.rename": "Name von {name}",
+  "parameters.renameHint":
+    "Ein anderer Name hier ändert jede Formel, die ihn enthält.",
   "parameters.expression": "Wert",
   "inspector.keepRatio": "Seitenverhältnis beibehalten",
   "refused.gone": "Das Objekt ist nicht mehr da.",
@@ -7244,6 +7253,9 @@ const DE: Record<MessageKey, string> = {
     "{name} nimmt zwei Werte oder mehr, getrennt mit einem Semikolon: {name}(10; 5).",
   "formula.notFinite": "Die Formel ergibt keine endliche Zahl.",
   "formula.loop": "Die Parameter verweisen im Kreis aufeinander: {chain}.",
+  "formula.nameTaken": "Es gibt schon einen Parameter {name}.",
+  "formula.nameIsNumber":
+    "{name} ist in Formeln selbst eine Zahl. Nimm einen anderen Namen.",
   "formula.name":
     "Ein Name eines Parameters besteht aus Buchstaben, Ziffern und Unterstrichen und beginnt mit einem Buchstaben: {name}",
   "formula.shapeRefuses": "Die Form nimmt {value} für {key} nicht an.",

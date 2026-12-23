@@ -2898,6 +2898,16 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
+#panel-inspector .parameters li input.name {
+  padding: 0 4px;
+  font-family: inherit;
+}
+
+/* The name reads as one until the pointer or the keyboard is on it. */
+#panel-inspector .parameters li input.name:not(:hover, :focus) {
+  background: transparent;
+}
+
 #panel-inspector .parameters input[aria-invalid="true"] {
   outline: 1px solid var(--danger);
 }

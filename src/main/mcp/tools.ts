@@ -464,6 +464,7 @@ import {
   type FormulaKey,
   formulaEdit,
   parameterEdit,
+  renameParameterEdit,
   valuesOf,
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
@@ -17737,7 +17738,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_parameter",
     title: "Set a parameter",
     description:
-      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain, and a value that a field or a shape can\'t take, such as a width of 0, with the object that it names.',
+      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. With rename, it gets another name, in every formula that has it as well, in place of a new parameter and the old one taken away. A loop among the parameters is refused with its chain, and a value that a field or a shape can\'t take, such as a width of 0, with the object that it names.',
     input: {
       name: z
         .string()
@@ -17745,26 +17746,60 @@ export const TOOLS: readonly Tool[] = [
       expression: z
         .string()
         .nullable()
-        .describe("A number or a formula, or null"),
+        .optional()
+        .describe(
+          "A number or a formula, or null; with rename, only to change it",
+        ),
       description: z.string().optional(),
+      rename: z
+        .string()
+        .optional()
+        .describe("Its new name, which every formula that has it takes over"),
     },
     readOnly: false,
-    run: (workspace, { name, expression, description }) => {
-      const edit = parameterEdit(
-        workspace.history.document,
-        name,
-        expression,
-        description,
-      );
-      if (typeof edit === "string") {
-        throw new DocumentError(edit);
+    run: (workspace, { name, expression, description, rename }) => {
+      if (expression === undefined && rename === undefined) {
+        throw new DocumentError("Give the expression, or rename.");
       }
-      if (edit) {
-        step(workspace, edit.label, edit.operations);
+      let { document } = workspace.history;
+      const operations: Operation[] = [];
+      let label = "";
+      const take = (edit: ReturnType<typeof parameterEdit>) => {
+        if (typeof edit === "string") {
+          throw new DocumentError(edit);
+        }
+        if (edit) {
+          operations.push(...edit.operations);
+          document = applyAll(document, edit.operations).document;
+          label ||= edit.label;
+        }
+        return edit ? edit.operations.length - 1 : 0;
+      };
+      if (
+        rename !== undefined &&
+        !Object.hasOwn(document.parameters ?? {}, name)
+      ) {
+        throw new DocumentError(`The document has no parameter ${name}.`);
+      }
+      let changed = 0;
+      if (rename !== undefined) {
+        // The new name and the old one are one parameter, which doesn't count as a change.
+        changed += Math.max(
+          0,
+          take(renameParameterEdit(document, name, rename)) - 1,
+        );
+      }
+      if (expression !== undefined) {
+        changed += take(
+          parameterEdit(document, rename ?? name, expression, description),
+        );
+      }
+      if (operations.length > 0) {
+        step(workspace, label, operations);
       }
       return {
         parameters: parameterList(workspace.history.document),
-        changed: edit ? edit.operations.length - 1 : 0,
+        changed,
       };
     },
   }),

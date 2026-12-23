@@ -12,6 +12,7 @@ import {
   type FormulaError,
   namesOf,
   readsOf,
+  renamedFormula,
 } from "./formula.ts";
 import {
   type Document,
@@ -205,14 +206,6 @@ export function templateView(template: Template): TemplateView {
   };
 }
 
-/** A formula with the names of parameters in it renamed, each as a whole word that calls nothing. */
-function renamed(formula: string, names: ReadonlyMap<string, string>): string {
-  return formula.replace(
-    /(?<![\wÄÖÜäöüß])[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*(?![\wÄÖÜäöüß]|\s*\()/g,
-    (name) => names.get(name) ?? name,
-  );
-}
-
 /**
  * Whether two layers make what lies on them alike: by the same process and the same
  * tool, cut as deep and mirrored alike. The power, the speed and the kerf may differ, as
@@ -266,7 +259,7 @@ export function insertTemplateEdit(
   const waiting: { parameter: Parameter; needs: readonly string[] }[] = [];
   for (const parameter of Object.values(source.parameters ?? {})) {
     const given = values[parameter.name]?.trim().replace(/^=/, "");
-    const expression = renamed(given || parameter.expression, names);
+    const expression = renamedFormula(given || parameter.expression, names);
     let needs: string[];
     try {
       if (given) {
@@ -356,7 +349,7 @@ export function insertTemplateEdit(
       const formulas = Object.fromEntries(
         Object.entries(object.formulas ?? {})
           .filter(([key]) => !(moved && (key === "x" || key === "y")))
-          .map(([key, formula]) => [key, renamed(formula, names)]),
+          .map(([key, formula]) => [key, renamedFormula(formula, names)]),
       );
       const words =
         object.kind === "text" ? filled(object.text, values) : undefined;
