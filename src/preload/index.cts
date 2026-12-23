@@ -259,6 +259,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("recipe-delete", id),
     // The user's library of materials: listed, a material saved, added, deleted,
     // Promptline's brought back, an example photo kept, and each change heard of.
+    startMaterial: (id: string): Promise<boolean> =>
+        ipcRenderer.invoke("start-material", id),
     materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
     // The design of the tab that shows, built in 3D in SolidCraft's window.
     solidcraft: (): Promise<unknown> => ipcRenderer.invoke("solidcraft-build"),

@@ -4147,6 +4147,45 @@ describe("the chat of the app", () => {
       height: 320,
       machine: "x1",
     });
+    // What lies in the laser is a part of it, which leaves nothing to save, and stays with
+    // another language; a drawing on a machine without a laser takes none.
+    const material = (id: unknown) =>
+      fake.handlers.get("start-material")?.(...([{}, id] as never[]));
+    assert.equal(material("nothing-such"), false);
+    assert.equal(material(undefined), false);
+    assert.equal(material("plywood-3"), true);
+    assert.equal(document().material?.id, "plywood-3");
+    assert.ok(document().layers.every((layer) => layer.laser));
+    assert.doesNotMatch(
+      String(fake.handlers.get("project")?.(...([{}] as never[]))),
+      /Edited/,
+    );
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "de" }] as never[]),
+    );
+    assert.equal(document().layers[0]?.name, "Schnitt");
+    assert.equal(document().material?.id, "plywood-3");
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "en", startMachine: "c1" }] as never[]),
+    );
+    assert.equal(document().material, undefined);
+    assert.equal(material("plywood-3"), false);
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { startMachine: "x1" }] as never[]),
+    );
+    // Once something was changed, the material is a step like any other.
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Name it",
+          operations: [
+            { type: "update-layer", id: "engrave", patch: { name: "Letters" } },
+          ],
+        },
+      ] as never[]),
+    );
+    assert.equal(material("plywood-3"), false);
     // The words and the buttons as large as the settings say, under the title bar of the
     // system, whose menu opens where its button is then.
     const [window] = fake.windows;

@@ -23,6 +23,7 @@ import {
   thickOf,
   type Vector,
 } from "../document/assembly.ts";
+import { documentMaterial } from "../document/look.ts";
 import {
   type Document,
   type Id,
@@ -48,7 +49,7 @@ import {
   type SolidPart,
   solidParts,
 } from "./parts.ts";
-import { burnOf } from "./product.ts";
+import { burnOf, productDocument, productLook } from "./product.ts";
 
 /** The thickness that the model shows where neither the assembly nor the material says one, in mm. */
 export const SHOWN_THICKNESS = 3;
@@ -116,6 +117,13 @@ export interface ModelJoint extends Joint {
   readonly name: string;
 }
 
+/** The colours of the sheet and of its cut edge, and whether one sees through it. */
+export interface ModelLook {
+  readonly sheet: string;
+  readonly edge: string;
+  readonly clear: boolean;
+}
+
 /** The design as a 3D model. */
 export interface SolidModel {
   readonly parts: readonly ModelPart[];
@@ -127,6 +135,8 @@ export interface SolidModel {
   readonly thicknessKnown: boolean;
   /** Whether place_parts placed the parts; else they lie flat, as on their plates. */
   readonly assembled: boolean;
+  /** How its material looks, where the user chose one; else as plywood. */
+  readonly look?: ModelLook;
   /** The box of the model in the world, in mm. */
   readonly min: Vector;
   readonly max: Vector;
@@ -313,6 +323,12 @@ function madePart(
   return made;
 }
 
+/** How the model looks made of the material of the design. */
+function modelLook(document: Document): ModelLook {
+  const { wood: sheet, edge, clear } = productLook(document);
+  return { sheet, edge, clear };
+}
+
 /** The model of a design, by the library of materials that says the thickness of its material. */
 export function solidModel(
   document: Document,
@@ -323,10 +339,13 @@ export function solidModel(
   const thickness = said ?? SHOWN_THICKNESS;
   const chosen = buildParts(solidParts(document), document.assembly, thickness);
   const ids = new Set(chosen.map((each) => each.part.id));
+  // Made of its material, its engravings are in the colours of the burn.
+  const own = documentMaterial(document) !== null;
+  const shown = own ? productDocument(document) : document;
   const made = chosen.map((each) => {
     const on = each.placement.on;
     return madePart(
-      document,
+      shown,
       each,
       thickness,
       on !== undefined && on !== each.part.id && ids.has(on) ? on : null,
@@ -353,6 +372,7 @@ export function solidModel(
     thickness,
     thicknessKnown: said !== null,
     assembled: Object.keys(document.assembly?.parts ?? {}).length > 0,
+    ...(own ? { look: modelLook(document) } : {}),
     min: min as unknown as Vector,
     max: max as unknown as Vector,
   };

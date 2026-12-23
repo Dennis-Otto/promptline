@@ -4064,6 +4064,8 @@ const EN = {
   "start.title": "What do you want to make?",
   "start.chat": "Describe it in the chat, and it draws it on the artboard",
   "start.withChat": "With the chat",
+  "start.material": "What lies in the laser?",
+  "start.materialNone": "Choose later",
   "start.atOnce": "At once, without the chat",
   "start.recipes": "Your recipes",
   "start.recent": "Opened last",
@@ -4213,6 +4215,9 @@ const EN = {
   "setup.step.make.hint":
     "It opens in xTool Studio with the settings of each layer.",
   "setup.machine": "Your machine",
+  "setup.material": "Material in it",
+  "setup.material.hint":
+    "Gives every layer of this drawing its power and speed. Each new drawing asks again, as another sheet may lie there.",
   "setup.machine.x1": "laser",
   "setup.machine.c1": "cutter",
   "setup.machine.o1": "printer, large board",
@@ -9054,6 +9059,8 @@ const DE: Record<MessageKey, string> = {
   "start.chat":
     "Beschreib es im Chat, und er zeichnet es auf die Arbeitsfläche",
   "start.withChat": "Mit dem Chat",
+  "start.material": "Was liegt im Laser?",
+  "start.materialNone": "Später wählen",
   "start.atOnce": "Sofort, ohne Chat",
   "start.recipes": "Deine Rezepte",
   "start.recent": "Zuletzt geöffnet",
@@ -9210,6 +9217,9 @@ const DE: Record<MessageKey, string> = {
   "setup.step.make.hint":
     "In xTool Studio öffnet es sich mit den Einstellungen jeder Ebene.",
   "setup.machine": "Deine Maschine",
+  "setup.material": "Material darin",
+  "setup.material.hint":
+    "Gibt jeder Ebene dieser Zeichnung Leistung und Geschwindigkeit. Jede neue Zeichnung fragt wieder, weil dann ein anderes darin liegen kann.",
   "setup.machine.x1": "Laser",
   "setup.machine.c1": "Schneideplotter",
   "setup.machine.o1": "Drucker, große Platte",

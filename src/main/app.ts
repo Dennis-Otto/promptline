@@ -76,6 +76,7 @@ import {
   startOfMaterial,
   withMaterialValues,
 } from "../shared/document/material-library.ts";
+import { chooseMaterialEdit } from "../shared/document/materials.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -87,6 +88,7 @@ import {
   type StyleReference,
 } from "../shared/document/model.ts";
 import { MAX_NEST_SPACE } from "../shared/document/nest.ts";
+import { applyAll } from "../shared/document/operations.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
 import {
@@ -101,7 +103,7 @@ import {
   sheetMarksAfter,
 } from "../shared/document/shared-sheet.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
-import { startDocument } from "../shared/document/start.ts";
+import { startDocument, startsWithLaser } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
 import {
   type ReadText,
@@ -1470,6 +1472,25 @@ export function startApp(
     /** A new document as the settings make it: in their language, on the working area of their machine. */
     const startOf = (chosen: Settings): Document =>
       startDocument(localeOf(chosen), startMachineOf(chosen));
+    /** A new document with a material of the library in the laser; as it is for none, or where no laser works. */
+    const withStartMaterial = (
+      document: Document,
+      id: string | undefined,
+      chosen: Settings = settings,
+    ): Document => {
+      const material = materials.list().find((each) => each.id === id);
+      return material && startsWithLaser(document)
+        ? applyAll(
+            document,
+            chooseMaterialEdit(
+              document,
+              material,
+              localeOf(chosen),
+              modulesOn(document.artboard, modulesOf(chosen)),
+            ).operations,
+          ).document
+        : document;
+    };
     // The welcome document, untouched, in the language of the window.
     if (
       history.revision === 0 &&
@@ -1497,12 +1518,13 @@ export function startApp(
     /** The settings with the changes that pass their checks, kept and sent to each window. */
     function changeSettings(changes: unknown) {
       const checked = checkSettings(settings, changes);
-      const before = startOf(settings);
+      const { material } = history.document;
+      const before = withStartMaterial(startOf(settings), material?.id);
       settings = checked.settings;
       uiScale = settings.uiScale;
       nativeTheme.themeSource = settings.theme;
       // The welcome document, still untouched, takes a new language or machine too.
-      const after = startOf(settings);
+      const after = withStartMaterial(startOf(settings), material?.id);
       if (JSON.stringify(before) !== JSON.stringify(after)) {
         project?.translate(before, after);
         changed(history.document);
@@ -5801,6 +5823,17 @@ export function startApp(
       }
     };
     ipcMain.handle("materials", () => materials.view());
+    // The material of a drawing that nobody changed yet: a part of the empty drawing, so
+    // that it asks about no changes as it closes. False for any other drawing.
+    ipcMain.handle("start-material", (_event, id: unknown) => {
+      const { document } = history;
+      const chosen = withStartMaterial(document, id as string);
+      const taken = chosen !== document && opened.translate(document, chosen);
+      if (taken) {
+        changed(history.document);
+      }
+      return taken;
+    });
     ipcMain.handle("material-save", (_event, raw: unknown) =>
       changingMaterials(() => materials.save(raw)),
     );

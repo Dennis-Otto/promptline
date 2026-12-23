@@ -305,6 +305,12 @@ describe("the start page", () => {
     const plain = startPageHtml([], [], "en");
     assert.ok(!plain.includes('class="start-list"'));
     assert.match(plain, /Start empty/);
+    // What lies in the laser is asked where one works.
+    assert.match(plain, /<label class="start-material" hidden><span>What lies/);
+    assert.match(
+      startPageHtml([], [], "de", '<select name="start-material"></select>'),
+      /<label class="start-material"><span>Was liegt im Laser\?<\/span><select name="start-material">/,
+    );
   });
 });
 

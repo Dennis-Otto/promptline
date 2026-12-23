@@ -26,7 +26,7 @@ import {
   plateArtboard,
   platesOf,
 } from "../document/model.ts";
-import { documentLook, UNCUT } from "../document/own-look.ts";
+import { documentLook, seeThrough, UNCUT } from "../document/own-look.ts";
 import { plateObjects } from "../document/plate-objects.ts";
 import { radiusOf, unionOf } from "./aim.ts";
 import { layerOfObjects } from "./marks.ts";
@@ -546,6 +546,8 @@ export interface ProductLook {
   /** The walls of the parts, as the laser burns them where it cuts; the material itself where none cuts it, as slate. */
   readonly edge: string;
   readonly finish: ProductFinish;
+  /** Whether one sees through the sheet, as through clear acrylic; what is engraved on it is frosted. */
+  readonly clear: boolean;
   /** The pictures on the faces that the laser engraves, which show burnt in, by their ids; the others are printed in their colours. */
   readonly burnt: readonly Id[];
 }
@@ -638,10 +640,21 @@ export function productLook(document: Document): ProductLook {
         ? material.cut
         : mixColour(material.cut, material.engrave, 0.45),
     finish,
+    clear: seeThrough(document),
     burnt: [...marksOf(document).burnt.keys()].filter(
       (id) => document.objects[id]?.kind === "image" && layers.get(id)?.visible,
     ),
   };
+}
+
+/** How much of a clear sheet one sees, as its opacity from above, and its edge, which gathers the light. */
+export const CLEAR_SHEET = 0.24;
+export const CLEAR_EDGE = 0.6;
+
+/** A colour as #rrggbb as CSS writes it with an opacity, as the ground of the marks on a clear sheet. */
+export function withOpacity(color: string, opacity: number): string {
+  const value = Number.parseInt(color.slice(1), 16);
+  return `rgba(${value >> 16}, ${(value >> 8) & 255}, ${value & 255}, ${opacity})`;
 }
 
 /** The colour of the burn of a picture that a laser engraves into the material; undefined for one that is printed. */
@@ -687,7 +700,8 @@ const burntDocuments = new WeakMap<Document, Document>();
  * The design with what the laser burns into the material in the colours of the burn,
  * as the view as lasered shows it, so that the faces of the model show its engravings
  * and scores burnt in; what is printed keeps its colours, and the pictures stay as
- * they are, which the window burns in by the look. A picture to score, of which no
+ * they are, which the window burns in by the look. A design burnt already stays as it is.
+ * A picture to score, of which no
  * machine makes anything, is none of its marks.
  */
 export function productDocument(document: Document): Document {
@@ -715,6 +729,8 @@ export function productDocument(document: Document): Document {
       ? { ...document, objects: { ...document.objects, ...changed } }
       : document;
   burntDocuments.set(document, made);
+  // Burnt once, it stays as it is: a grey burnt again would come out lighter.
+  burntDocuments.set(made, made);
   return made;
 }
 

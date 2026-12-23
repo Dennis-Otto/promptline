@@ -1240,6 +1240,10 @@ body[data-paired="false"] .tabs {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+/* Behind what one sees through, darker, so that its edges and frosted marks stand out. */
+.model3d-stage[data-clear] {
+  background: #6f7780;
+}
 .model3d-canvas {
   display: block;
   width: 100%;

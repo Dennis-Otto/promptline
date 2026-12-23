@@ -2923,6 +2923,7 @@ describe("mount", () => {
     plate: async () => 0,
     onPlateShown: () => {},
     onImported: () => {},
+    startMaterial: async () => true,
     crystalScene: async () => null,
     exportCrystal: async () => null,
     onCrystalShown: () => {},

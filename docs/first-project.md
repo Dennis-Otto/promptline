@@ -46,7 +46,7 @@ Under its answer, *Before* shows the drawing as it was while you hold it, and *U
 
 ## 4. Choose the material
 
-Open the panel *Layers* in the sidebar, or click *choose a material* in the inspector of anything selected, and choose your material at its top, such as poplar plywood of 4 mm. It sets the power, the speed and the passes of each layer.
+Did you say on the start page what lies in the laser? Then it is chosen already, and you go on with step 5. Otherwise open the panel *Layers* in the sidebar, or click *choose a material* in the inspector of anything selected, and choose your material at its top, such as poplar plywood of 4 mm. It sets the power, the speed and the passes of each layer.
 
 Is yours not in the list? *Edit Materials…* at its end adds it. *Material Test…* in the + menu finds its values on a rest ([Material tests](xtool-devices.md#material-tests)).
 
