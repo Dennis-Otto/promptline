@@ -1671,6 +1671,7 @@ const EN = {
     "Makes plate {at} the one shown, which xTool Studio opens. A double click names it.",
   "plates.namePlaceholder": "Plate {at}: a name, such as Oak",
   "plates.summary": "{count} {count:part|parts} · {time}",
+  "plates.parts": "{count} {count:part|parts}",
   "plates.empty": "empty",
   "plates.show":
     "Shows plate {at}, which xTool Studio opens: {what}. A double click names it.",
@@ -6744,6 +6745,7 @@ const DE: Record<MessageKey, string> = {
     "Macht Platte {at} zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie.",
   "plates.namePlaceholder": "Platte {at}: ein Name, etwa Eiche",
   "plates.summary": "{count} {count:Teil|Teile} · {time}",
+  "plates.parts": "{count} {count:Teil|Teile}",
   "plates.empty": "leer",
   "plates.show":
     "Zeigt Platte {at}, die xTool Studio öffnet: {what}. Ein Doppelklick benennt sie.",

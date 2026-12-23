@@ -79,6 +79,7 @@ import {
   ROTARY,
   X1_ROTARY,
 } from "../shared/document/cup.ts";
+import { bySteps } from "../shared/document/device-cost.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import {
   HALFTONE_CELL,
@@ -1441,7 +1442,10 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  const seconds = whole ? jobTime(document, own).seconds : 0;
+  // Not where the O1 prints or the C1 cuts any of it: the price below has the time of each
+  // device, and that of a laser was another number for the same job.
+  const seconds =
+    whole && !bySteps(document) ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
       ? [

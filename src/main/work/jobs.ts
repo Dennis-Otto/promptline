@@ -95,7 +95,7 @@ import {
   MIN_GAP,
   sourceKeys,
 } from "../../shared/document/check.ts";
-import type { InkPrices } from "../../shared/document/device-cost.ts";
+import { bySteps, type InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { importDxf } from "../../shared/document/dxf-import.ts";
 import {
@@ -110,7 +110,7 @@ import {
 } from "../../shared/document/fits.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
-import { isO1, type Machine } from "../../shared/document/machines.ts";
+import { type Machine, runsLaser } from "../../shared/document/machines.ts";
 import type { OwnWork } from "../../shared/document/material-library.ts";
 import type {
   Material,
@@ -157,7 +157,11 @@ import {
   plateDocument,
   workedAhead,
 } from "../../shared/document/plates.ts";
-import { priceOf, type Rates } from "../../shared/document/price.ts";
+import {
+  devicePrices,
+  priceOf,
+  type Rates,
+} from "../../shared/document/price.ts";
 import type {
   Finish,
   PassInk,
@@ -169,6 +173,7 @@ import {
   drawingStairs,
   smoothEdit,
 } from "../../shared/document/smooth-path.ts";
+import { deviceName } from "../../shared/document/steps.ts";
 import {
   type SvgFile,
   type SvgFilesOptions,
@@ -192,6 +197,7 @@ import {
 } from "../../shared/papercraft/model.ts";
 import type { PhoneJobTime } from "../../shared/phone.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
+import { DEFAULT_SETTINGS } from "../../shared/settings.ts";
 import {
   type AssembleRequest,
   assembleParts,
@@ -264,21 +270,40 @@ export interface CheckReport {
   readonly findings: ListedFinding[];
   readonly accepted: ListedFinding[] | number;
   readonly lengths: { process: string; mm: number }[];
-  readonly time: {
-    seconds: number;
-    processes: { process: string; seconds: number }[];
-    travelMm: number;
-  };
+  readonly time: WorkTime;
 }
 
+/** How long a drawing takes, in whole seconds: a laser by its processes and the way of its head, several devices each. */
+export type WorkTime =
+  | {
+      readonly seconds: number;
+      readonly processes: { process: string; seconds: number }[];
+      readonly travelMm: number;
+    }
+  | {
+      readonly seconds: number;
+      readonly devices: { device: string; seconds: number }[];
+    };
+
 /**
- * How long the laser runs a document, in whole seconds, as the tools say it, with the
- * lines per mm of its machine, one of xTool's or of the user's own.
+ * How long a document takes, in whole seconds, as the tools say it: the laser with the
+ * lines per mm of its machine, one of xTool's or of the user's own; where the O1 prints or
+ * the C1 cuts any of it, each device, as the price reckons them.
  */
 export function timeOf(
   document: Document,
   machines: readonly Machine[],
-): CheckReport["time"] {
+): WorkTime {
+  if (bySteps(document)) {
+    const devices = devicePrices(document, DEFAULT_SETTINGS);
+    return {
+      seconds: Math.round(devices.reduce((sum, each) => sum + each.seconds, 0)),
+      devices: devices.map(({ device, seconds }) => ({
+        device: deviceName(device) || device,
+        seconds: Math.round(seconds),
+      })),
+    };
+  }
   const time = jobTime(document, machines);
   return {
     seconds: Math.round(time.seconds),
@@ -302,7 +327,7 @@ export function plateTime(
 ): PhoneJobTime | null {
   const plate = plateDocument(document, at);
   const { machine } = plate.artboard;
-  if (machine === "c1" || isO1(machine)) {
+  if (!runsLaser(machine)) {
     return null;
   }
   return {
