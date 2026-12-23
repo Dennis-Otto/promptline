@@ -108,6 +108,11 @@ describe("the chat with two agents", () => {
       missedTurns(withSession(log, "codex", null), "codex"),
       /^The chat so far[\s\S]*User: Draw a circle\nAssistant: A circle of 40 mm\.\nUser: Make it red\nAssistant: It is red now\./,
     );
+    // So it does where a project names what isn't one.
+    assert.match(
+      missedTurns(chatLogFrom({ ...log, session: "c 1" }), "claude"),
+      /^The chat so far[\s\S]*User: Draw a circle\n[\s\S]*User: Make it red\n/,
+    );
     // A session without a message of its own, as of a file of before: all of the chat.
     assert.match(
       missedTurns(withSession(log, "codex", "x-2"), "claude"),
@@ -226,6 +231,12 @@ describe("Codex as the agent of the chat", () => {
     assert.deepEqual(resumed.slice(0, 3), ["exec", "resume", "--json"]);
     assert.deepEqual(resumed.slice(-2), ["thread-1", "-"]);
     assert.ok(!resumed.includes("--model"));
+    // What isn't the id of a session begins one of its own.
+    const other = { url: "http://127.0.0.1:1/mcp", model: "", images: [] };
+    assert.deepEqual(
+      codexChatArgs({ ...other, session: "thread 1" }),
+      codexChatArgs({ ...other, session: null }),
+    );
     assert.ok(!resumed.some((arg) => arg.startsWith("model_reasoning_effort")));
     // The pace of the chat sets how long Codex reasons.
     const quick = codexChatArgs({
@@ -478,7 +489,58 @@ describe("Codex as the agent of the chat", () => {
       ended.push(event);
     }
     assert.equal(ended.length, 1);
-    assert.match((ended[0] as { message: string }).message, /not signed in/);
+    assert.equal(
+      (ended[0] as { message: string }).message,
+      "Codex ended with 1: not signed in.",
+    );
+  });
+
+  it("says once why it failed, and goes on over a network that breaks off", async () => {
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const turn = { url: "http://x/mcp", session: null, model: "", images: [] };
+    const events = async (output: string, code: number) => {
+      const all = [];
+      for await (const event of askCodex(
+        () => fakeProcess(output, code).child,
+        "Draw",
+        turn,
+        textOf("en"),
+      )) {
+        all.push(event);
+      }
+      return all;
+    };
+    const why = "stream disconnected before completion";
+    // As codex-cli 0.179.0 says it: each try, the error, and the end of the turn with it.
+    assert.deepEqual(
+      await events(
+        line({ type: "error", message: `Reconnecting... 2/5 (${why})` }) +
+          line({
+            type: "error",
+            message: "Reconnecting... waiting for network (Connection failed)",
+          }) +
+          line({ type: "error", message: why }) +
+          line({ type: "turn.failed", error: { message: why } }),
+        1,
+      ),
+      [
+        { type: "status", status: "retry", attempt: 2, most: 5 },
+        { type: "status", status: "retry" },
+        { type: "done", ok: false, text: why },
+      ],
+    );
+    // An end that doesn't say why has the words of the error.
+    assert.deepEqual(
+      await events(
+        line({ type: "error", message: why }) + line({ type: "turn.failed" }),
+        1,
+      ),
+      [{ type: "done", ok: false, text: why }],
+    );
+    // One without an end says the error, not the code of the process.
+    assert.deepEqual(await events(line({ type: "error", message: why }), 1), [
+      { type: "error", message: why },
+    ]);
   });
 
   it("gives the calls of each run ids of their own, as Codex numbers each run from the start", async () => {

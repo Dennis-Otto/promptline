@@ -6,14 +6,14 @@
 
 **Describe a part in the chat. Claude Code or Codex draws it in millimetres, checks it for your xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio.**
 
-Free and open source · Windows, macOS and Linux · the chat runs on your own Claude or ChatGPT plan; drawing by hand works without one
+Free and open source · Windows, macOS and Linux · the chat runs on your own plan of Claude or ChatGPT; drawing by hand works without one
 
 [![Latest release](https://img.shields.io/github/v/release/Dennis-Otto/promptline?label=release)](https://github.com/Dennis-Otto/promptline/releases/latest)
 [![Documentation](https://img.shields.io/badge/docs-website-526cfe?logo=materialformkdocs&logoColor=white)](https://dennis-otto.github.io/promptline/)
 [![CI](https://github.com/Dennis-Otto/promptline/actions/workflows/ci.yml/badge.svg)](https://github.com/Dennis-Otto/promptline/actions/workflows/ci.yml)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 
-[**Download**](https://github.com/Dennis-Otto/promptline/releases/latest) · [**Your first project**](docs/first-project.md) · [Documentation](https://dennis-otto.github.io/promptline/) · [Changelog](CHANGELOG.md) · [💛 Sponsor](https://github.com/sponsors/Dennis-Otto)
+[**Download**](https://github.com/Dennis-Otto/promptline/releases/latest) · [**What you need**](#what-you-need-and-what-it-costs) · [**Your first project**](docs/first-project.md) · [Documentation](https://dennis-otto.github.io/promptline/) · [Changelog](CHANGELOG.md) · [💛 Sponsor](https://github.com/sponsors/Dennis-Otto)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/clock.dark.gif">
@@ -69,6 +69,21 @@ Free and open source · Windows, macOS and Linux · the chat runs on your own Cl
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/phone.dark.png">
   <img src="docs/images/screenshots/phone.png" alt="Three pages of Promptline on a phone: the chat, the lid of the chest as lasered, and the chest in 3D." width="400">
 </picture>
+
+## What you need, and what it costs
+
+Promptline costs nothing and asks for no account.
+
+- **A machine:** an xTool X1, O1 or C1. You can design, check and look at a piece in 3D before you own one.
+- **A computer:** Windows 10 or newer, 64-bit, macOS 13 or newer, or Linux on an x86-64 processor.
+- **xTool Studio,** which runs the job. xTool offers it [for Windows and macOS, not for Linux](https://support.xtool.com/article/2403). On Linux, *Save xTool Files…* writes the project, which you open in xTool Studio on another computer.
+- **For the chat, one of these two:**
+  - **Claude Code,** with a paid plan of Claude, from Pro on. [The free plan doesn't include it](https://code.claude.com/docs/en/setup#authenticate).
+  - **Codex,** signed in with your ChatGPT. OpenAI says [which plan includes how much](https://learn.chatgpt.com/docs/pricing).
+
+The chat uses the limits of that plan, and says after each task how much of them it took. Without either, you draw by hand: boxes with finger joints, gears, QR codes and the other parts of the **+** menu, nesting, the check, the 3D view and the handover to xTool Studio all work.
+
+Only what you ask for costs more, such as new pictures with a key of your own. Promptline [shows their price and keeps to a budget](docs/pictures.md#what-pictures-cost).
 
 ## What it does
 
@@ -161,9 +176,17 @@ More pictures stand in the guides: [the number lock](docs/3d.md#hinges-latches-a
 
 ## Installation
 
-Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest): the `.exe` for Windows, the `.dmg` for macOS on Apple silicon or on Intel, or the `.AppImage` for Linux. The installed app updates itself from every new release; [docs/releases.md](docs/releases.md) says what each file is for and how to open an unsigned installer.
+Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest):
 
-The chat needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex), installed and signed in with your own plan. Promptline starts them with its own tools only; the [concept](docs/concept.md) explains how. SolidCraft, a free CAD app, is optional: with it beside Promptline, the chat builds the plates as a CAD model too.
+- **Windows:** the file that ends in `.exe`
+- **macOS:** `mac-arm64.dmg` for Apple silicon (M1 and later), `mac-x64.dmg` for Intel
+- **Linux:** the file that ends in `.AppImage`
+
+The installers have no signature of Microsoft or Apple yet, so your system warns of them once. [Open an unsigned installer](docs/releases.md#open-an-unsigned-installer) says what to click. The installed app updates itself from every new release, on macOS with a download by hand until it is signed.
+
+The chat needs [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://github.com/openai/codex). Where Claude Code is missing, the first start offers to install it and to sign in, in a terminal that you see. Promptline starts them with its own tools only; the [concept](docs/concept.md) explains how.
+
+[SolidCraft](https://github.com/tangency-labs/solidcraft), a free CAD app, is optional: with it beside Promptline, the chat [builds the plates as a CAD model](docs/3d.md#build-the-design-in-solidcraft) too.
 
 To run it from the code, in a window of Electron, with Node 24 or newer:
 
@@ -189,11 +212,12 @@ npm start
 
 ## What's new
 
+- **[1.50](https://github.com/Dennis-Otto/promptline/releases):** earlier versions of a project, a check that fixes findings with a click, blocks of a DXF, sums and units in every length, and sizes measured on the phone.
+- **[1.49](https://github.com/Dennis-Otto/promptline/releases/tag/v1.49.0):** a kit of boards from a sentence, a 3D model that comes apart into flat parts, research on the web, round cups on the X1, and a guided test of your own devices.
+- **[1.48](https://github.com/Dennis-Otto/promptline/releases/tag/v1.48.0):** a page for each task on the website, a check for marks that the laser burns over a cut, and chapters in assembly guides.
 - **[1.47](https://github.com/Dennis-Otto/promptline/releases/tag/v1.47.0):** an assembly guide that checks each step, says what to hold, maps the plates and shows the finished piece on its cover.
 - **[1.46](https://github.com/Dennis-Otto/promptline/releases/tag/v1.46.0):** pictures through OpenRouter, signed in with a click, and the text of a picture read on your computer and written in its place.
 - **[1.45](https://github.com/Dennis-Otto/promptline/releases/tag/v1.45.0):** pictures by Nano Banana of Google, what each picture costs, and a budget of the month.
-- **[1.44](https://github.com/Dennis-Otto/promptline/releases/tag/v1.44.0):** clear requests about a picture that run at once without the agent, one object cut out by a right click, photos drawn as lines, and papercraft of a photo.
-- **[1.42](https://github.com/Dennis-Otto/promptline/releases/tag/v1.42.0) and [1.43](https://github.com/Dennis-Otto/promptline/releases/tag/v1.43.0):** engraving inside K9 crystal with the X1, 3D models made of a photo, and subjects cut out of any photo on your computer.
 
 [The roadmap](docs/roadmap.md) tells what each version brought and what comes next, and [CHANGELOG.md](CHANGELOG.md) lists every change.
 
@@ -204,7 +228,7 @@ The [website](https://dennis-otto.github.io/promptline/) has every guide:
 - **Start:** [what Promptline does](docs/features.md), [your first project](docs/first-project.md) and [when something goes wrong](docs/troubleshooting.md)
 - **Draw:** [working by hand](docs/editor.md) with every shortcut, [parametric design](docs/parametric.md), [pictures](docs/pictures.md) and [in 3D before you cut](docs/3d.md)
 - **Chat:** [the check and the chat](docs/check-and-chat.md), [on your phone](docs/phone.md) and [agents over MCP](docs/mcp.md)
-- **Make:** [xTool devices](docs/xtool-devices.md), with plates, tests, crystal, print and cut
+- **Make:** [xTool devices](docs/xtool-devices.md), with [plates](docs/xtool-devices.md#several-plates), [material tests](docs/xtool-devices.md#material-tests), [crystal](docs/xtool-devices.md#inside-a-crystal), [cups](docs/xtool-devices.md#round-a-cup-on-the-x1) and [the C1](docs/xtool-devices.md#cutting-on-the-c1)
 - **Behind it:** [concept](docs/concept.md), [performance](docs/performance.md), [security design](docs/security.md), [releases and installers](docs/releases.md), [roadmap](docs/roadmap.md) and [decisions](docs/decisions/README.md)
 
 ## Development

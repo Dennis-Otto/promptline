@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Block } from "../src/shared/crystal/columns.ts";
+import { heartOutline } from "../src/shared/crystal/points.ts";
 import {
   CRYSTAL_VIEWS,
   cameraOf,
@@ -18,6 +19,8 @@ const block: Block = {
   layer: 0.5,
 };
 
+type Corner = readonly [number, number, number];
+
 /** A point of the block, in mm from its left, top and front, in the world round its middle. */
 const world = (x: number, y: number, z: number) =>
   [x - 10, 10 - y, 10 - z] as const;
@@ -33,6 +36,14 @@ function cluster(x: number, y: number, z: number): Float32Array {
   }
   return points;
 }
+
+/** The corners of the block, those of its front first, each clockwise from its top left. */
+const CORNERS = [0, 20].flatMap((z) => [
+  [0, 0, z] as const,
+  [20, 0, z] as const,
+  [20, 20, z] as const,
+  [0, 20, z] as const,
+]);
 
 /** How light a pixel of a picture is, from 0 to 255, by its green. */
 function lightAt(picture: Pixels, x: number, y: number): number {
@@ -71,6 +82,25 @@ describe("the views of a crystal", () => {
     const wide = cameraOf(block, CRYSTAL_VIEWS.front, 200, 100).eye[2];
     const narrow = cameraOf(block, CRYSTAL_VIEWS.front, 50, 100).eye[2];
     assert.ok(narrow > wide);
+  });
+
+  it("hold all of the block, in a wide picture as in a narrow one", () => {
+    for (const view of Object.values(CRYSTAL_VIEWS)) {
+      for (const [width, height] of [
+        [200, 100],
+        [100, 100],
+        [50, 100],
+      ] as const) {
+        const { project } = cameraOf(block, view, width, height);
+        for (const [x, y, z] of CORNERS) {
+          const [column, row] = project(world(x, y, z));
+          assert.ok(
+            column > 0 && column < width && row > 0 && row < height,
+            `${JSON.stringify(view)} at ${width} × ${height}: ${column}, ${row}`,
+          );
+        }
+      }
+    }
   });
 
   it("look from above at most from just short of straight down", () => {
@@ -136,6 +166,32 @@ describe("the picture of a crystal", () => {
     assert.ok(lightAt(none, x, y) < 80);
   });
 
+  it("stands before a dark ground, lighter towards its middle, all of its light a touch blue", () => {
+    for (const view of [CRYSTAL_VIEWS.front, CRYSTAL_VIEWS.angle]) {
+      const picture = crystalPicture(
+        block,
+        new Float32Array(0),
+        0,
+        view,
+        90,
+        70,
+      );
+      for (let at = 0; at < picture.rgba.length; at += 4) {
+        const [red, green, blue] = picture.rgba.subarray(
+          at,
+          at + 3,
+        ) as unknown as [number, number, number];
+        assert.ok(
+          red > 10 && red < green && green < blue,
+          `${at / 4}: ${red}, ${green}, ${blue}`,
+        );
+      }
+      // Beside the block, near the middle of the height and in the corner.
+      assert.ok(lightAt(picture, 4, 32) > lightAt(picture, 0, 69));
+      assert.ok(lightAt(picture, 45, 1) > lightAt(picture, 89, 0));
+    }
+  });
+
   it("draws the edges of the glass as lines of light, a heart as a heart", () => {
     const empty = new Float32Array(0);
     const { project } = cameraOf(block, CRYSTAL_VIEWS.front, 100, 100);
@@ -164,6 +220,62 @@ describe("the picture of a crystal", () => {
     assert.ok(lightAt(heart, tipX, tipY) > 120);
     // The middle of the picture, inside the glass, stays dark.
     assert.ok(lightAt(cuboid, 50, 50) < 80);
+  });
+
+  it("draws every edge of the glass at an angle, those along its depth where a heart is widest", () => {
+    const edges = (shape: Block, ends: (readonly [Corner, Corner])[]) => {
+      const size = 160;
+      const picture = crystalPicture(
+        shape,
+        new Float32Array(0),
+        0,
+        CRYSTAL_VIEWS.angle,
+        size,
+        size,
+      );
+      const { project } = cameraOf(shape, CRYSTAL_VIEWS.angle, size, size);
+      for (const [from, to] of ends) {
+        const middle = from.map(
+          (value, axis) => (value + (to[axis] as number)) / 2,
+        ) as unknown as Corner;
+        const [x, y] = project(world(...middle));
+        // The line is a pixel wide, so the lightest of those round its place.
+        const lightest = Math.max(
+          ...[-1, 0, 1].flatMap((dx) =>
+            [-1, 0, 1].map((dy) => lightAt(picture, x + dx, y + dy)),
+          ),
+        );
+        assert.ok(lightest > 110, `${from} to ${to}: ${lightest}`);
+      }
+    };
+    edges(
+      block,
+      [0, 1, 2, 3].flatMap((at) => {
+        const next = (at + 1) % 4;
+        const corner = (index: number) => CORNERS[index] as Corner;
+        return [
+          [corner(at), corner(next)],
+          [corner(at + 4), corner(next + 4)],
+          [corner(at), corner(at + 4)],
+        ] as const;
+      }),
+    );
+    // The two lobes of the heart where each is widest, and its tip.
+    const outline = heartOutline(20, 20);
+    const across = outline.map(([x]) => x);
+    const widest = [Math.max(...across), Math.min(...across)].map(
+      (x) => outline[across.indexOf(x)] as [number, number],
+    );
+    edges(
+      { ...block, shape: "heart" },
+      [...widest, [10, 20] as const].map(
+        ([x, y]) =>
+          [
+            [x, y, 0],
+            [x, y, 20],
+          ] as const,
+      ),
+    );
   });
 
   it("veils the sides that face the eye at an angle, from the side and from above", () => {

@@ -1,12 +1,37 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Matrix } from "../src/shared/document/model.ts";
 import { parsePath } from "../src/shared/document/path-data.ts";
 import {
   darkMask,
+  darkThreshold,
+  leastTurning,
+  PLAIN_THRESHOLD,
   smoothLoop,
-  traceDrawing,
 } from "../src/shared/document/trace.ts";
 import { upscaled } from "../src/shared/document/upscale.ts";
+import { vectorized } from "../src/shared/document/vectorize.ts";
+
+/** The dark shapes of a picture as a drawing. */
+function traceDrawing(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  widthMm: number,
+  heightMm: number,
+  transform: Matrix = [1, 0, 0, 1, 0, 0],
+  threshold = 128,
+  pixel = 1,
+  speck = 0,
+): string | null {
+  return vectorized(rgba, width, height, widthMm, heightMm, transform, {
+    mode: "outline",
+    smoothness: "fine",
+    threshold,
+    pixel,
+    speck,
+  });
+}
 
 /** A picture of width × height pixels, dark where the test says so, else white. */
 function picture(
@@ -54,6 +79,14 @@ describe("tracing a picture into a drawing", () => {
     }
   });
 
+  it("draws a dot of a few pixels as a true circle, and a square one with its corners", () => {
+    const dot = picture(10, 10, (x, y) => Math.hypot(x - 4.5, y - 4.5) < 3.2);
+    const round = traceDrawing(dot, 10, 10, 10, 10) as string;
+    assert.equal(round.split("C").length - 1, 4);
+    const box = picture(10, 10, (x, y) => x >= 2 && x < 5 && y >= 3 && y < 7);
+    assert.equal(traceDrawing(box, 10, 10, 10, 10), "M2 3 L5 3 L5 7 L2 7 Z");
+  });
+
   it("takes the pixels darker than a threshold", () => {
     const rgba = picture(2, 1, (x) => x === 0, 100);
     assert.deepEqual([...darkMask(rgba, 2, 1, 128)], [1, 0]);
@@ -67,13 +100,12 @@ describe("tracing a picture into a drawing", () => {
     assert.ok(d);
     const loops = d.split("Z").filter((part) => part.trim() !== "");
     assert.equal(loops.length, 2);
-    // The outer loop goes right first, the hole down first: the other way round.
-    assert.match(d, /^M0 0 L10 0 L10 10 L0 10 Z/);
-    assert.match(d, /L2\.5 2\.5 L2\.5 7\.5 L7\.5 7\.5 L7\.5 2\.5 Z$/);
+    // The outer loop goes down on the right, the hole up there: the other way round.
+    assert.match(d, /^M10 0 L10 10 L0 10 L0 0 L10 0 Z/);
     // Where the picture lies on the artboard.
     assert.match(
       traceDrawing(ring, 8, 8, 10, 10, [1, 0, 0, 1, 5, 7]) as string,
-      /^M5 7 /,
+      /^M15 7 L15 17 /,
     );
   });
 
@@ -94,6 +126,93 @@ describe("tracing a picture into a drawing", () => {
     const light = picture(4, 4, () => true, 200);
     assert.equal(traceDrawing(light, 4, 4, 4, 4), null);
     assert.ok(traceDrawing(light, 4, 4, 4, 4, undefined, 220));
+  });
+
+  it("drops the shapes and the holes smaller than an area, on the artboard", () => {
+    // A square of 6 pixels with a hole of 2, and one of 3 pixels, half a mm a pixel.
+    const drawn = picture(
+      16,
+      10,
+      (x, y) =>
+        (x >= 1 &&
+          x < 7 &&
+          y >= 1 &&
+          y < 7 &&
+          !(x > 2 && x < 5 && y > 2 && y < 5)) ||
+        (x >= 10 && x < 13 && y >= 1 && y < 4),
+    );
+    const shapes = (speck: number, scale = 1) =>
+      traceDrawing(
+        drawn,
+        16,
+        10,
+        8,
+        5,
+        [scale, 0, 0, scale, 0, 0],
+        128,
+        1,
+        speck,
+      )?.split("M").length;
+    assert.equal(shapes(0), 4);
+    // The hole of 1 mm² goes, then the square of 2.25.
+    assert.equal(shapes(1.5), 3);
+    assert.equal(shapes(2.5), 2);
+    // Drawn twice as large, they are four times that.
+    assert.equal(shapes(2.5, 2), 4);
+    // A picture flattened to nothing has no specks to tell.
+    assert.equal(
+      leastTurning(
+        { width: 2, height: 2, widthMm: 1, heightMm: 1 },
+        [0, 0, 0, 0, 0, 0],
+        5,
+      ),
+      8,
+    );
+  });
+
+  it("takes as dark what lies halfway between the ink and the paper of the picture", () => {
+    const line = (x: number, y: number) => y === 20 && x > 4 && x < 36;
+    /** A picture of ink on paper that grows darker to the right, grained. */
+    const sheet = (ink: number, paper: number, shade: number) => {
+      const rgba = new Uint8Array(40 * 40 * 4);
+      let seed = 7;
+      for (let at = 0; at < 1600; at += 1) {
+        const [x, y] = [at % 40, Math.floor(at / 40)];
+        seed = (seed * 16_807) % 2_147_483_647;
+        const grain = (seed / 2_147_483_647 - 0.5) * 10;
+        const grey = (line(x, y) ? ink : paper) - (shade * x) / 40 + grain;
+        rgba.set([grey, grey, grey, 255], at * 4);
+      }
+      return rgba;
+    };
+    // Black on white, a faint pencil, and a pencil on a sheet in the light of a room.
+    for (const [ink, paper, shade] of [
+      [10, 245, 0],
+      [175, 240, 0],
+      [120, 225, 40],
+    ] as const) {
+      const rgba = sheet(ink, paper, shade);
+      const mask = darkMask(rgba, 40, 40, darkThreshold(rgba, 40, 40));
+      assert.deepEqual(
+        [...mask],
+        Array.from({ length: 1600 }, (_, at) =>
+          Number(line(at % 40, Math.floor(at / 40))),
+        ),
+        `${ink} on ${paper}`,
+      );
+    }
+    // Empty paper has no ink, whatever its grain.
+    const empty = sheet(240, 240, 20);
+    assert.equal(darkThreshold(empty, 40, 40), PLAIN_THRESHOLD);
+    // Without a threshold, the drawing takes that of the picture.
+    const faint = sheet(175, 240, 0);
+    const options = { mode: "outline" } as const;
+    const place: Matrix = [1, 0, 0, 1, 0, 0];
+    assert.ok(vectorized(faint, 40, 40, 40, 40, place, options));
+    assert.equal(
+      vectorized(faint, 40, 40, 40, 40, place, { ...options, threshold: 128 }),
+      null,
+    );
   });
 
   it("goes on smoothly through gentle turns, and keeps the corners", () => {

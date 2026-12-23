@@ -6,8 +6,11 @@
  */
 import { type AgentProcess, decoded } from "./claude.ts";
 
-/** Not there, there but not signed in, or ready for the chat. */
-export type AgentState = "missing" | "signed-out" | "ready";
+/**
+ * Not there, there but not signed in, too old for the chat to count on it, or ready for
+ * the chat.
+ */
+export type AgentState = "missing" | "signed-out" | "outdated" | "ready";
 
 export interface Readiness {
   readonly claude: AgentState;
@@ -81,9 +84,8 @@ export function claudeSignedIn(out: string): boolean | null {
 
 /**
  * Whether Claude Code and Codex are ready: Claude Code by the command of the settings,
- * Codex by its program, null where it isn't installed. A Claude Code too old for
- * `auth status` that still names its version counts as ready, as the chat tells
- * otherwise.
+ * Codex by its program, null where it isn't installed. A Claude Code that names its
+ * version but doesn't know `auth status` is an old one: the chat may still work.
  */
 export async function readiness(
   run: RunAgent,
@@ -123,6 +125,6 @@ export async function agentReadiness(
   }
   const version = await finished(run(["--version"], claudeCommand), most);
   return version?.code === 0 && /\d+\.\d+/.test(version.out)
-    ? "ready"
+    ? "outdated"
     : "missing";
 }

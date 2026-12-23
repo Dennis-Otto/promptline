@@ -229,11 +229,13 @@ describe("the files of a video", () => {
       { data: new Uint8Array([1]), timestamp: 0, key: true },
       { data: new Uint8Array([2]), timestamp: 30_000_000, key: false },
       { data: new Uint8Array([3]), timestamp: 40_000_000, key: false },
+      // Near the start of the second cluster, though far from that of the first.
+      { data: new Uint8Array([4]), timestamp: 50_000_000, key: false },
     ];
     const bytes = webmOf(frames, "vp8", {
       width: 64,
       height: 64,
-      duration: 40_033_333,
+      duration: 50_033_333,
     });
     const segment = elements(bytes, 0, bytes.length)[1] as Element;
     const entry = child(child(segment, 0x1654ae6b), 0xae);
@@ -271,6 +273,27 @@ describe("the files of a video", () => {
     const tkhd = found.get("moov/trak/tkhd") as Box;
     assert.equal(view.getUint32(tkhd.end - 8), 1080 * 0x10000);
     assert.equal(view.getUint32(tkhd.end - 4), 1920 * 0x10000);
+    // The film plays at its pace, its one track, shown and in the film, as it was taken:
+    // neither turned nor scaled.
+    const unturned = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000];
+    assert.equal(view.getUint32(mvhd.start + 20), 0x10000);
+    assert.deepEqual(wordsOf(bytes, mvhd, 36).slice(0, 9), unturned);
+    assert.equal(view.getUint32(mvhd.end - 4), 2);
+    assert.deepEqual(wordsOf(bytes, tkhd, 0), [
+      3,
+      0,
+      0,
+      1,
+      0,
+      3100,
+      0,
+      0,
+      0,
+      0,
+      ...unturned,
+      1080 * 65536,
+      1920 * 65536,
+    ]);
     const mdhd = found.get("moov/trak/mdia/mdhd") as Box;
     assert.equal(view.getUint32(mdhd.start + 12), 90_000);
     assert.equal(view.getUint32(mdhd.start + 16), 279_000);
@@ -309,6 +332,24 @@ describe("the files of a video", () => {
       4,
     );
     assert.deepEqual(stts, [2, 89, 3000, 1, 12_000]);
+    // Every frame in the one chunk, each as the one sample entry says.
+    assert.deepEqual(
+      wordsOf(bytes, found.get("moov/trak/mdia/minf/stbl/stsc") as Box, 4),
+      [1, 1, 90, 1],
+    );
+    // Each of these boxes as long as its standard, ISO/IEC 14496-12, says.
+    assert.deepEqual(
+      [
+        "moov/mvhd",
+        "moov/trak/tkhd",
+        "moov/trak/mdia/mdhd",
+        "moov/trak/mdia/minf/vmhd",
+      ].map((name) => {
+        const { start, end } = found.get(name) as Box;
+        return end - start;
+      }),
+      [100, 84, 24, 12],
+    );
     const stss = wordsOf(
       bytes,
       found.get("moov/trak/mdia/minf/stbl/stss") as Box,

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { crystalControls, mmOf } from "../src/renderer/crystal3d/facts.ts";
+import {
+  crystalControls,
+  markView,
+  mmOf,
+  rewriteControls,
+} from "../src/renderer/crystal3d/facts.ts";
 import type { CrystalScene } from "../src/renderer/crystal3d/index.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -58,9 +63,15 @@ describe("what the sheet of the crystal says", () => {
     assert.equal(html.match(/class="crystal3d-view/g)?.length, 5);
     assert.match(
       html,
-      /class="crystal3d-view chosen" data-crystal-view="side">Side</,
+      /class="crystal3d-view chosen" aria-pressed="true" data-crystal-view="side">Side</,
     );
     assert.equal(html.match(/crystal3d-view chosen/g)?.length, 1);
+    assert.equal(html.match(/aria-pressed="false"/g)?.length, 4);
+    // Turned by hand, it shows none of them.
+    assert.doesNotMatch(
+      crystalControls(RING, en, { names: ALL, chosen: null }),
+      /chosen|aria-pressed="true"/,
+    );
     assert.match(html, /data-crystal-export>Export for xTool Studio…</);
     assert.match(
       words(html),
@@ -117,5 +128,74 @@ describe("what the sheet of the crystal says", () => {
     );
     assert.match(html, /data-crystal-view="angle">&lt;b&gt;</);
     assert.doesNotMatch(html, /chosen/);
+  });
+});
+
+describe("the buttons under the crystal", () => {
+  /** The controls with a button for each view and the export, as the page has them. */
+  function controls() {
+    const button = (dataset: Record<string, string>) => ({
+      dataset,
+      classes: new Set<string>(),
+      attributes: {} as Record<string, string>,
+      focused: 0,
+      classList: {
+        toggle(name: string, on: boolean) {
+          made.classes[on ? "add" : "delete"](name);
+        },
+      },
+      setAttribute(name: string, value: string) {
+        this.attributes[name] = value;
+      },
+      focus() {
+        this.focused += 1;
+      },
+    });
+    let made = button({});
+    const buttons = [
+      { crystalView: "front" },
+      { crystalView: "side" },
+      { crystalExport: "" },
+    ].map((dataset) => {
+      const each = button(dataset);
+      each.classList.toggle = (name, on) => {
+        each.classes[on ? "add" : "delete"](name);
+      };
+      return each;
+    });
+    made = buttons[0] as typeof made;
+    return {
+      buttons,
+      innerHTML: "",
+      querySelectorAll: (selector: string) =>
+        selector === "button" ? buttons : buttons.slice(0, 2),
+    };
+  }
+
+  it("mark the view chosen without being written anew, or none", () => {
+    const page = controls();
+    markView(page, "side");
+    const [front, side] = page.buttons;
+    assert.equal(front?.attributes["aria-pressed"], "false");
+    assert.equal(side?.attributes["aria-pressed"], "true");
+    assert.deepEqual([...(side?.classes ?? [])], ["chosen"]);
+    markView(page, null);
+    assert.equal(side?.attributes["aria-pressed"], "false");
+    assert.equal(side?.classes.size, 0);
+    assert.equal(page.innerHTML, "");
+  });
+
+  it("keep the keyboard as a change of the drawing writes them anew", () => {
+    const page = controls();
+    rewriteControls(page, "<b>1</b>", null);
+    assert.equal(page.innerHTML, "<b>1</b>");
+    rewriteControls(page, "<b>2</b>", { dataset: { crystalExport: "" } });
+    rewriteControls(page, "<b>3</b>", { dataset: { crystalView: "side" } });
+    // One that is no longer there leaves the keyboard to the page.
+    rewriteControls(page, "<b>4</b>", { dataset: { crystalView: "gone" } });
+    assert.deepEqual(
+      page.buttons.map((each) => each.focused),
+      [0, 1, 1],
+    );
   });
 });

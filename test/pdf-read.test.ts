@@ -20,10 +20,13 @@ import {
   clippedPdf,
   colouredPdf,
   curvePdf,
+  groupPdf,
   layersPdf,
   lockedPdf,
+  maskPdf,
   pagesPdf,
   picturePdf,
+  planPdf,
   sizedPdf,
   textPdf,
   twoPagesPdf,
@@ -270,6 +273,49 @@ describe("a PDF read with pdf.js", () => {
     const shapes = pageObjects(page as never).shapes;
     assert.equal((shapes[0] as { d: string }).d, "M10 20 L30 20");
     assert.deepEqual(shapes[2]?.transform, [1, 0, 0, 1, 50, 80]);
+  });
+
+  it("moves a transparency group once, and keeps the outline along its box closed", async () => {
+    const [page] = (await readPdf(groupPdf())).pages;
+    const [square, line] = pageObjects(page as never).shapes;
+    // Moved twice, all of it lay out of the group's own box, and none came in.
+    assert.equal(page?.drawing.hidden, 0);
+    assert.equal(square?.kind, "rect");
+    assert.deepEqual(square?.transform, [1, 0, 0, 1, 50, 80]);
+    assert.equal((line as { d: string }).d, "M50 75 L70 75");
+  });
+
+  it("leaves out what a soft mask is made of, and says that its transparency is gone", async () => {
+    const [page] = (await readPdf(maskPdf())).pages;
+    assert.deepEqual(
+      pageObjects(page as never).shapes.map(({ style, transform }) => [
+        style.fill ?? style.stroke,
+        ...transform.slice(4),
+      ]),
+      [
+        ["#000000", 10, 10],
+        ["#ff0000", 70, 70],
+      ],
+    );
+    assert.deepEqual(page?.drawing.leftOut, ["mask"]);
+  });
+
+  it("reads a plan turned, cropped and in units of its own, its folds apart from its cuts", async () => {
+    const [page] = (await readPdf(planPdf())).pages;
+    near(page?.width, 40);
+    near(page?.height, 80);
+    const { shapes, dashed } = pageObjects(page as never);
+    const [outline, fold] = shapes;
+    // The bottom left corner of the file is the top left one of the page as it shows.
+    assert.deepEqual(outline?.transform, [1, 0, 0, 1, 0, 0]);
+    near((outline as { width: number }).width, 10);
+    near((outline as { height: number }).height, 20);
+    assert.match(
+      (fold as { d: string }).d,
+      /^M0 10(?:\.0001)? L10(?:\.0001)? 10/,
+    );
+    assert.deepEqual(dashed, [false, true]);
+    assert.deepEqual(page?.drawing.leftOut, ["dash"]);
   });
 
   it("leaves out what a hidden layer of the PDF holds", async () => {

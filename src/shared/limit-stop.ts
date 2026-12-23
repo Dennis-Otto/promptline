@@ -173,7 +173,11 @@ function resetIn(words: string, now: number): number | null {
   // A time of the day alone: today, or tomorrow where it passed.
   const day = new Date(now);
   day.setHours(hours, minutes, 0, 0);
-  return day.getTime() > now ? day.getTime() : day.getTime() + 86_400_000;
+  if (day.getTime() <= now) {
+    // The same time of the next day, which is 23 or 25 hours on where the clocks change.
+    day.setDate(day.getDate() + 1);
+  }
+  return day.getTime();
 }
 
 /**

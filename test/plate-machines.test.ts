@@ -257,6 +257,33 @@ describe("making a plate on another machine", () => {
     assert.equal(like.label, "Make plate 2 on the artboard's machine");
   });
 
+  it("gives a plate engraved on both sides the artboard's machine again, but not where that is the O1", () => {
+    const back: Operation = {
+      type: "set-plates",
+      plates: 3,
+      machines: ["", "c1", "c1"],
+      backs: [{ plate: 2, flip: "sideways", align: "jig" }],
+    };
+    const made = drawing([], 3, [back]);
+    const again = plateMachineEdit(made, 1, "") as {
+      operations: readonly Operation[];
+    };
+    assert.equal(
+      applyAll(made, again.operations).document.plateMachines,
+      undefined,
+    );
+    const printed = applyAll(made, [
+      {
+        type: "set-artboard",
+        artboard: { width: 330, height: 420, machine: "o1" },
+      },
+    ]).document;
+    assert.throws(
+      () => plateMachineEdit(printed, 1, ""),
+      /engraved on both sides, which the O1 doesn't do/,
+    );
+  });
+
   it("refuses the first plate, a plate that isn't, another machine, and a back", () => {
     const made = drawing([], 3, [
       {

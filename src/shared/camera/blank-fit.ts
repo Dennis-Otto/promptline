@@ -1017,6 +1017,91 @@ function rebalanced(
   return list.map((run) => refitted(points, run, tolerance));
 }
 
+/** How far an arc bows at most, in mm, for it to be a straight side. */
+const FLAT = 0.1;
+
+/**
+ * The runs with each arc so flat that it bows no more than FLAT made a line, and
+ * lines beside each other that this makes one joined: a straight side that took a few
+ * points of a rounded corner fits a circle of some metres a little better than a line,
+ * and a corner is rounded only between two lines, so that it came out sharp.
+ */
+function flatAsLines(
+  points: readonly Point[],
+  runs: readonly Run[],
+  tolerance: number,
+): readonly Run[] {
+  let flat = false;
+  const lines = runs.map((run): Run => {
+    const taken = runPoints(points, run.first, run.last);
+    const [from, to] = [taken[0] as Point, taken.at(-1) as Point];
+    const across = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (
+      run.kind !== "arc" ||
+      // More than half a turn, whose ends say nothing of how far it bows.
+      lengthOf(taken) > 1.5 * across ||
+      across * across > 8 * (run.circle as CircleFit).radius * FLAT
+    ) {
+      return run;
+    }
+    flat = true;
+    const inner = trimmed(taken);
+    return {
+      first: run.first,
+      last: run.last,
+      kind: "line",
+      line: withoutStrays(inner, fitLine(inner), fitLine, lineOff, tolerance),
+    };
+  });
+  // The corner's points go to the side that they lie on first, which else keep the
+  // halves of a side apart.
+  return flat
+    ? rebalanced(
+        points,
+        merged(points, rebalanced(points, lines, tolerance), tolerance),
+        tolerance,
+      )
+    : runs;
+}
+
+/** A free run no longer than this, in mm, between two lines or arcs may be no more than the corner where they meet. */
+const CORNER = 3;
+/** How near its rim a shape of fewer parts lies, in mm, to be taken though one of more lies nearer. */
+const CLOSE = 0.15;
+
+/**
+ * The runs without the short free ones between two lines or arcs, whose points go to
+ * these: a split that falls just beside a corner leaves a bit of it over, which a curve
+ * would take, cutting the corner.
+ */
+function cornered(
+  points: readonly Point[],
+  runs: readonly Run[],
+  tolerance: number,
+): readonly Run[] {
+  const list = [...runs];
+  for (let index = 0; index < list.length && list.length > 2; index += 1) {
+    const run = list[index] as Run;
+    const before = (index - 1 + list.length) % list.length;
+    const after = (index + 1) % list.length;
+    const [one, two] = [list[before] as Run, list[after] as Run];
+    const taken = runPoints(points, run.first, run.last);
+    if (
+      run.kind === "free" &&
+      one.kind !== "free" &&
+      two.kind !== "free" &&
+      lengthOf(taken) <= CORNER
+    ) {
+      const middle = (run.first + (taken.length >> 1)) % points.length;
+      list[before] = { ...one, last: middle };
+      list[after] = { ...two, first: (middle + 1) % points.length };
+      list.splice(index, 1);
+      index -= 1;
+    }
+  }
+  return list.length < runs.length ? rebalanced(points, list, tolerance) : runs;
+}
+
 /** The unit way of a line run as its points go. */
 function travel(points: readonly Point[], run: Run): Point {
   const way = (run.line as LineFit).way;
@@ -1261,7 +1346,13 @@ export function fitLoop(points: readonly Point[]): FittedLoop {
     );
   }
   runs = rebalanced(points, runs, tolerance);
-  const shaped = fittedRuns(points, runs, tolerance);
+  const straight = flatAsLines(points, runs, tolerance);
+  const plain = cornered(points, straight, tolerance);
+  const full = fittedRuns(points, straight, tolerance);
+  // The fewer parts, unless they leave the rim farther.
+  const simple =
+    plain === straight ? full : fittedRuns(points, plain, tolerance);
+  const shaped = simple.max <= Math.max(CLOSE, full.max) ? simple : full;
   // Where the lines and arcs leave some of the rim, a smooth curve may follow it better.
   if (shaped.max <= ASTRAY) {
     return shaped;

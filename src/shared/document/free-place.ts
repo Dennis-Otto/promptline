@@ -389,7 +389,13 @@ export class FreeGrid {
     const outer = { width: width + 2 * margin, height: height + 2 * margin };
     const wide = Math.ceil(outer.width / this.cell - 1e-9);
     const tall = Math.ceil(outer.height / this.cell - 1e-9);
-    if (wide > this.columns || tall > this.rows) {
+    // The last cells may reach beyond the area, which nothing placed does.
+    if (
+      wide > this.columns ||
+      tall > this.rows ||
+      outer.width > this.box.width + 1e-9 ||
+      outer.height > this.box.height + 1e-9
+    ) {
       return null;
     }
     const stride = this.columns + 1;
@@ -446,8 +452,14 @@ export class FreeGrid {
       height: tall * this.cell,
     };
     return {
-      x: block.x + margin + (block.width - outer.width) * across,
-      y: block.y + margin + (block.height - outer.height) * down,
+      x: Math.min(
+        block.x + margin + (block.width - outer.width) * across,
+        this.box.x + this.box.width - margin - width,
+      ),
+      y: Math.min(
+        block.y + margin + (block.height - outer.height) * down,
+        this.box.y + this.box.height - margin - height,
+      ),
       width,
       height,
     };

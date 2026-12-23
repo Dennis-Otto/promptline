@@ -93,6 +93,33 @@ describe("parametric shapes", () => {
     ]);
   });
 
+  it("draw a gear once round, tooth by tooth, of any number of teeth", () => {
+    for (const teeth of [6, 20, 41, 42, 60, 105, 106, 150, 200]) {
+      const [outline] = generatorPath({
+        type: "gear",
+        teeth,
+        module: 1,
+        bore: 0,
+      }).split("Z");
+      const points = [
+        ...(outline as string).matchAll(/(-?[\d.]+) (-?[\d.]+)/g),
+      ].map(([, x, y]) => [Number(x), Number(y)] as const);
+      // Never back against the way round, which would cut into the tooth before.
+      const back = points.filter(([x, y], at) => {
+        const [nx, ny] = points[(at + 1) % points.length] as readonly [
+          number,
+          number,
+        ];
+        return x * ny - y * nx < -1e-3 * teeth;
+      });
+      assert.equal(back.length, 0, `${teeth} teeth`);
+      // Half of the pitch circle is teeth: each tooth as wide there as the gap beside it.
+      const radii = points.map(([x, y]) => Math.hypot(x, y));
+      assert.ok(Math.abs(Math.max(...radii) - (teeth / 2 + 1)) < 1e-3);
+      assert.ok(Math.abs(Math.min(...radii) - (teeth / 2 - 1.25)) < 1e-3);
+    }
+  });
+
   it("refuse a shape without corners or radii", () => {
     assert.equal(
       generatorProblem({ type: "polygon", sides: 3, radius: 1 }),

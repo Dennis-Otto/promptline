@@ -62,6 +62,7 @@ import {
   sameShape,
 } from "../../shared/solid/packed.ts";
 import type { StillDetail, StillPlan } from "../../shared/solid/stills.ts";
+import { burntPicture } from "../burnt-picture.ts";
 import { canvasFile } from "../canvas-file/index.ts";
 import {
   controlsHtml,
@@ -212,11 +213,14 @@ interface DrawnPart {
   replaces: DrawnPart | null;
 }
 
+/** A picture as a canvas draws it: decoded, as the page loaded it, or burnt in. */
+type Drawable = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+
 /** A picture loaded and decoded, as an image of the page; null where it doesn't load. */
 async function loaded(
   source: string,
-  decode: (image: HTMLImageElement) => Promise<ImageBitmap | HTMLImageElement>,
-): Promise<ImageBitmap | HTMLImageElement | null> {
+  decode: (image: HTMLImageElement) => Promise<Drawable>,
+): Promise<Drawable | null> {
   const image = new Image();
   image.decoding = "async";
   image.src = source;
@@ -255,7 +259,7 @@ function drawnFace(
 type FacePicture = (
   layer: PictureLayer,
   pixels: readonly [number, number],
-) => Promise<ImageBitmap | HTMLImageElement | null>;
+) => Promise<Drawable | null>;
 
 /** A mark of a face, drawn onto its canvas. */
 type FaceMark = (context: CanvasRenderingContext2D) => void;
@@ -316,20 +320,29 @@ async function markedFace(
   );
 }
 
-/** A picture on a face from where the page has it, decoded at the size that the face shows it. */
+/**
+ * A picture on a face from where the page has it, decoded at the size that the face shows
+ * it, and burnt in where the laser engraves it.
+ */
 function facePicture(
   source: (layer: PictureLayer) => string | null,
 ): FacePicture {
   return (layer, pixels) => {
     const url = source(layer);
     return url
-      ? loaded(url, (image) =>
-          createImageBitmap(image, {
+      ? loaded(url, async (image) => {
+          const bitmap = await createImageBitmap(image, {
             resizeWidth: Math.min(pixels[0], image.naturalWidth),
             resizeHeight: Math.min(pixels[1], image.naturalHeight),
             resizeQuality: "high",
-          }),
-        )
+          });
+          if (layer.burn === undefined) {
+            return bitmap;
+          }
+          const burnt = burntPicture(bitmap, layer.burn);
+          bitmap.close();
+          return burnt;
+        })
       : Promise.resolve(null);
   };
 }
@@ -987,10 +1000,7 @@ export function mountModel(
   // The pictures of faces by their keys, and the pictures on them decoded at the size
   // that a face shows them, by their keys and that size: a change elsewhere keeps both.
   const pictures = new Map<string, Promise<Texture | null>>();
-  const decoded = new Map<
-    string,
-    Promise<ImageBitmap | HTMLImageElement | null>
-  >();
+  const decoded = new Map<string, Promise<Drawable | null>>();
   let model = first;
   let drawn = new Map<string, DrawnPart>();
   let moved = 0;
@@ -1093,7 +1103,7 @@ export function mountModel(
   /** A picture on a face, decoded at the size that the face shows it, once for each size. */
   const decode = facePicture(options.pictureSource);
   const pictureOf: FacePicture = (layer, pixels) => {
-    const key = `${layer.key}@${pixels[0]}x${pixels[1]}`;
+    const key = `${layer.key}@${pixels[0]}x${pixels[1]}${layer.burn ?? ""}`;
     let made = decoded.get(key);
     if (!made) {
       made = decode(layer, pixels);

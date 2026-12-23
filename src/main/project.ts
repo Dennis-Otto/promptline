@@ -763,7 +763,10 @@ export class Project {
           read.pages,
           name.replace(PDF_FILE, ""),
           this.plate,
-          { pictures: this.#text("file.pdfPictures") },
+          {
+            pictures: this.#text("file.pdfPictures"),
+            dashed: this.#text("file.pdfDashed"),
+          },
         ),
       fail,
       own,

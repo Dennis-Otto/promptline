@@ -22,14 +22,16 @@ export const MAX_PICTURES = 4;
 
 /**
  * Where the program of Codex is: the one that PROMPTLINE_CODEX names, the one that
- * the app of Codex brings on Windows, from the Microsoft Store, or on macOS; null
- * where none is.
+ * the app of Codex brings on Windows, from the Microsoft Store, or on macOS, or the
+ * command-line tool that npm, Homebrew or its own installer put there, as `installed`
+ * finds it; null where none is.
  */
 export async function codexProgram(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
   exists: (file: string) => boolean,
   packageDir: () => Promise<string | null>,
+  installed: () => string | null = () => null,
 ): Promise<string | null> {
   const named = env.PROMPTLINE_CODEX;
   if (named && exists(named)) {
@@ -44,7 +46,7 @@ export async function codexProgram(
       : platform === "darwin"
         ? "/Applications/Codex.app/Contents/Resources/codex"
         : null;
-  return found && exists(found) ? found : null;
+  return found && exists(found) ? found : installed();
 }
 
 /** What a program writes, which the main process doesn't wait for. */

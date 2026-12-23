@@ -21,6 +21,7 @@ import {
   seriesRows,
 } from "../src/shared/document/series.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** The welcome drawing on a large artboard, its title saying {Name} and {Ort}, the star on the frame. */
 function plate(): Document {
@@ -127,6 +128,26 @@ describe("a series of a design", () => {
       Object.values(series.objects).find((each) => each.name === "Frame 2")?.id,
     );
     assert.equal(made.left, 0);
+  });
+
+  it("keeps a series of one line in one piece, as its group is all there is then", () => {
+    const document = plate();
+    const made = seriesEdit(
+      document,
+      ["frame", "star", "title"],
+      [{ Name: "Anna", Ort: "Köln" }],
+      outline,
+    );
+    const series = applyAll(document, made.operations).document;
+    const moved = ["frame", "title"].map((id) => {
+      const of = (each: Document) =>
+        (each.objects[id] as DrawObject).transform.slice(4);
+      const from = of(document);
+      return of(series).map((value, at) =>
+        Math.round((value - (from[at] as number)) * 1000),
+      );
+    });
+    assert.deepEqual(moved[1], moved[0]);
   });
 
   it("keeps the ids of copies of one kind apart, and names a line without values by its number", () => {
@@ -273,7 +294,7 @@ describe("a series of a design", () => {
     const rows = Array.from({ length: MAX_SERIES }, (_, at) => ({
       Name: `Name ${at}`,
     }));
-    const started = performance.now();
+    const spent = cpuClock();
     const made = seriesCopies(many, ids, rows, () => null);
     assert.equal(
       Object.keys(made.working.objects).length,
@@ -281,7 +302,7 @@ describe("a series of a design", () => {
     );
     // Each object copied with a copy of all the others took half a minute; now it takes
     // some hundredths of a second.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
   });
 
   it("says what didn't fit, and needs a design and lines", () => {

@@ -56,8 +56,20 @@ describe("the pointers that Promptline draws", () => {
     );
     assert.match(cross.svg, /stroke='#ffffff' stroke-width='3'/);
     assert.match(cross.svg, /stroke='#1d1d1f' stroke-width='1'/);
-    // The lines stop short of the middle, so the point under it shows.
-    assert.ok(!/M12\.5 2v21/.test(cross.svg));
+    // Four lines along the axes, each short of the middle, so that the point under it shows.
+    const [, drawn] = cross.svg.match(/<path d='([^']+)'/) ?? [];
+    const lines = [
+      ...(drawn ?? "").matchAll(/M([\d.]+) ([\d.]+)([hv])([\d.]+)/g),
+    ].map(([, x, y, way, length]) => {
+      const [across, along] =
+        way === "h" ? [Number(y), Number(x)] : [Number(x), Number(y)];
+      assert.equal(across, 12.5);
+      return [along, along + Number(length)];
+    });
+    assert.equal(lines.length, 4);
+    for (const [from = 0, to = 0] of lines) {
+      assert.ok(to <= 12.5 - 2.5 || from >= 12.5 + 2.5, `${from} to ${to}`);
+    }
     const beam = parts(textCursor());
     assert.equal(beam.fallback, "text");
     assert.deepEqual([beam.x, beam.y], [7, 12]);

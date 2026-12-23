@@ -18,6 +18,7 @@ import {
   edgesOf,
   length,
   minus,
+  PaperError,
   type Solid,
   unit,
   type Vec3,
@@ -308,8 +309,9 @@ export function unfold(solid: Solid, options: UnfoldOptions = {}): Unfolded {
       (points) => !fits(points, room.width, room.height),
     );
     if (wide >= 0) {
-      throw new RangeError(
+      throw new PaperError(
         `A face of the model doesn't fit onto the sheet at this size: face ${wide + 1}.`,
+        { key: "papercraft.why.sheet" },
       );
     }
   }

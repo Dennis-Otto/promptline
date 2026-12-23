@@ -16,6 +16,7 @@ import {
   type DrawObject,
   type Id,
   type Layer,
+  plateArtboard,
   plateLeft,
   plateTop,
 } from "../document/model.ts";
@@ -225,11 +226,12 @@ export function takeOver(
   });
   const madeIds: { name: string; id: Id }[] = [];
   let plate: number | null = null;
-  // The layer that cuts the parts already there, else the first that cuts.
+  // The layer that cuts the parts already there, by where they lay before one of them took
+  // its new outline, else the first that cuts.
   const first = parts[0]?.sources[0]?.object;
   const cutting =
-    steps.layers().find((layer) => first && layer.objects.includes(first)) ??
-    steps.layers().find((layer) => layer.process === "cut");
+    document.layers.find((layer) => first && layer.objects.includes(first)) ??
+    document.layers.find((layer) => layer.process === "cut");
   const plates = fitting.length > 0 ? addPlateEdit(steps.document()) : null;
   if (fitting.length > 0 && (!plates || !cutting)) {
     for (const part of fitting) {
@@ -245,9 +247,18 @@ export function takeOver(
       []) {
       steps.run(operation);
     }
-    let left = plateLeft(laid, plate) + NEW_PART_ROOM;
-    const top = plateTop(laid, plate) + NEW_PART_ROOM;
+    // In rows, so that no part lies on the plate beside it, which the laser cuts as well.
+    const start = plateLeft(laid, plate) + NEW_PART_ROOM;
+    const end = plateLeft(laid, plate) + plateArtboard(laid, plate).width;
+    let [left, top] = [start, plateTop(laid, plate) + NEW_PART_ROOM];
+    let row = 0;
     for (const part of fitting) {
+      const { width, height } = part.size.box;
+      if (left > start && left + width > end) {
+        [left, top] = [start, top + row + NEW_PART_ROOM];
+        row = 0;
+      }
+      row = Math.max(row, height);
       const id = steps.newId("path");
       steps.run({
         type: "add-object",
@@ -264,7 +275,7 @@ export function takeOver(
         },
       });
       madeIds.push({ name: part.name, id });
-      left += part.size.box.width + NEW_PART_ROOM;
+      left += width + NEW_PART_ROOM;
     }
   }
   if (renewed.size > 0 && document.assembly) {

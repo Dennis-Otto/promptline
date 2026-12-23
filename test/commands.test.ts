@@ -135,7 +135,9 @@ describe("finding a command", () => {
       3,
     );
     assert.equal(commandScore(commandOf("slot"), "screws"), null);
-    assert.equal(folded("Größe Ä"), "große a");
+    assert.equal(folded("Größe Ä"), "grosse a");
+    // As a keyboard without ß types it.
+    assert.equal(score("act:contour:out", "aussen"), 1);
   });
 
   it("cuts out an object only from the menu of a right click, whose point says which", () => {

@@ -607,7 +607,7 @@ describe("a series of names", () => {
       texts: { name: "Name", date: "Datum", blank: "Extra" },
       rows: [
         { Name: "Anna", Datum: "", Extra: "x" },
-        { Name: "Łukasz", Datum: "24.12.", Extra: "ő" },
+        { Name: "Łukasz", Datum: "24.12.", Extra: "ő→" },
         { Name: "Maximiliane-Sophie", Datum: "Datum", Extra: " " },
       ],
     });
@@ -616,7 +616,8 @@ describe("a series of names", () => {
       plan.map((line) => [line.name, line.missing, line.fits]),
       [
         ["Anna", [], true],
-        ["Łukasz", ["Ł", "ő"], true],
+        // Inter has no Ł, and the font of single strokes makes an ő, but no arrow.
+        ["Łukasz", ["Ł", "→"], true],
         ["Maximiliane-Sophie", [], true],
       ],
     );
@@ -644,7 +645,7 @@ describe("a series of names", () => {
           percent: Math.round((plan[2]?.scale ?? 0) * 100),
         },
       ],
-      missing: [{ name: "Łukasz", characters: "Łő" }],
+      missing: [{ name: "Łukasz", characters: "Ł→" }],
       unfitted: [],
     });
     assert.deepEqual(

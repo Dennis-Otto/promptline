@@ -12,6 +12,7 @@ import type { Rgba } from "./lens.ts";
 import {
   type Area,
   holesOf,
+  lightOver,
   MATERIAL_SCALE,
   type Mask,
   materialOf,
@@ -96,8 +97,57 @@ export interface FreeSheet {
   readonly paper: readonly (readonly [number, number, number])[];
   /** For each pixel, the index of its sheet in paper; -1 off every sheet. */
   readonly owner: Int32Array;
+  /**
+   * On a photo of the bed, how many times lighter each pixel of a sheet would be in the
+   * light of the middle of its sheet, as the fill light of the X1 falls off across the
+   * bed; none on a scan, which is as light everywhere.
+   */
+  readonly even?: Float32Array;
   /** The scan with the bare mat clear. */
   readonly seen: Rgba;
+}
+
+/** The mean of the red, green and blue of a colour, at its place in a list of them. */
+const greyAt = (colours: ArrayLike<number>, at = 0): number =>
+  ((colours[at] as number) +
+    (colours[at + 1] as number) +
+    (colours[at + 2] as number)) /
+  3;
+
+/**
+ * The colours of the pixels of some sheets, each an outline with all inside it and its
+ * own pixels alone, evened out in place: as light as they were in the light of the middle
+ * of their sheet, so that its far side in less light isn't told from it as print is; and
+ * how many times lighter that made each pixel.
+ */
+function evened(
+  colours: Float32Array,
+  sheets: readonly {
+    readonly outline: readonly number[];
+    readonly own: readonly number[];
+  }[],
+  width: number,
+): Float32Array {
+  const count = colours.length / 3;
+  const grey = Float32Array.from({ length: count }, (_, at) =>
+    greyAt(colours, at * 3),
+  );
+  const even = new Float32Array(count).fill(1);
+  for (const { outline, own } of sheets) {
+    const middle = Float32Array.from(own, (at) => grey[at] as number).sort()[
+      own.length >> 1
+    ] as number;
+    const light = lightOver(own, middle, grey, width);
+    for (const at of outline) {
+      const times = middle / light(at);
+      even[at] = times;
+      for (const channel of [0, 1, 2]) {
+        colours[at * 3 + channel] =
+          (colours[at * 3 + channel] as number) * times;
+      }
+    }
+  }
+  return even;
 }
 
 /**
@@ -172,11 +222,15 @@ export function freeSheet(
   const free = new Uint8Array(width * height);
   const paper: (readonly [number, number, number])[] = [];
   const owner = new Int32Array(width * height).fill(-1);
-  for (const outline of piecesOf({ cells: sheet, width, height })) {
+  const sheets = piecesOf({ cells: sheet, width, height }).map((outline) => ({
+    outline,
+    own: outline.filter((at) => found.mask.cells[at]),
+  }));
+  const even = bed ? evened(colours, sheets, width) : undefined;
+  for (const { outline, own } of sheets) {
     for (const at of outline) {
       owner[at] = paper.length;
     }
-    const own = outline.filter((at) => found.mask.cells[at]);
     const [red, green, blue] = [0, 1, 2].map((channel) =>
       middleOf(colours, own, channel),
     ) as [number, number, number];
@@ -195,17 +249,12 @@ export function freeSheet(
     // On the bed, a gap in a sheet that shows something lighter than it, as the walls
     // of the honeycomb through a hole or a holder on it, is none of the sheet, which
     // is all else, print, knots and burns alike; the bed beside it is clear, as on a scan.
-    const grey = (colour: ArrayLike<number>, at = 0) =>
-      ((colour[at] as number) +
-        (colour[at + 1] as number) +
-        (colour[at + 2] as number)) /
-      3;
     for (const gap of piecesOf({ cells: holes, width, height })) {
-      const own = grey(
+      const own = greyAt(
         paper[owner[gap[0] as number] as number] as readonly number[],
       );
       const lighter = gap.filter(
-        (at) => grey(colours, at * 3) > own + BED_LIGHTER,
+        (at) => greyAt(colours, at * 3) > own + BED_LIGHTER,
       ).length;
       if (lighter > BED_SHARE * gap.length) {
         for (const at of gap) {
@@ -233,6 +282,7 @@ export function freeSheet(
     colours,
     paper,
     owner,
+    ...(even ? { even } : {}),
     seen,
   };
 }

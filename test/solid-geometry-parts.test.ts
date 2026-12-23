@@ -32,6 +32,7 @@ import {
   type SolidPart,
   solidParts,
 } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 import {
   BASE_D,
   circle,
@@ -399,26 +400,31 @@ describe("the parts of a design", () => {
         artboard: { width: 1000, height: 1000 },
       };
     };
-    // The quickest of two runs, each of a drawing of its own, as the parts are kept
-    // for a drawing and the outlines for an object and by its content.
+    // The quickest of two runs, each of drawings of its own, as the parts are kept
+    // for a drawing and the outlines for an object and by its content. Four drawings of
+    // a quarter against one of all, so that both take many steps of the clock.
     let found = 0;
     let runs = 0;
-    const timeOf = (count: number) =>
+    const timeOf = (drawings: number, count: number) =>
       Math.min(
         ...[0, 1].map(() => {
-          runs += 1;
-          const drawing = gridOf(count, runs);
-          const started = performance.now();
-          found = solidParts(drawing).length;
-          return performance.now() - started;
+          const each = Array.from({ length: drawings }, () => {
+            runs += 1;
+            return gridOf(count, runs);
+          });
+          const spent = cpuClock();
+          for (const drawing of each) {
+            found = solidParts(drawing).length;
+          }
+          return spent();
         }),
       );
-    const quarter = timeOf(400);
-    const all = timeOf(1600);
+    const quarters = timeOf(4, 400);
+    const all = timeOf(1, 1600);
     assert.equal(found, 1600);
     assert.ok(
-      all < quarter * 8 + 50,
-      `The parts took ${Math.round(all)} ms for 1600 parts and ${Math.round(quarter)} ms for 400.`,
+      all < quarters * 2 + 200,
+      `The parts took ${Math.round(all)} ms for 1600 parts and ${Math.round(quarters)} ms for four times 400.`,
     );
     assert.ok(all < 10_000, `The parts took ${Math.round(all)} ms.`);
   });
@@ -440,6 +446,11 @@ describe("the SVG of a part", () => {
     assert.equal(
       partSvg(byId.wall as SolidPart),
       '<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="43mm" viewBox="0 0 50 43"><g transform="translate(-60 0)"><g fill="#000000" fill-rule="evenodd" stroke="none"><path d="M 60 0 L 110 0 L 110 40 L 90 40 L 90 43 L 80 43 L 80 40 L 60 40 Z"/></g></g></svg>',
+    );
+    // One that lies away from the top of its plate too.
+    assert.equal(
+      partSvg(byId.tri as SolidPart),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><g transform="translate(-100 -120)"><g fill="#000000" fill-rule="evenodd" stroke="none"><path d="M 100 120 L 120 120 L 110 140 Z"/></g></g></svg>',
     );
   });
 
@@ -465,6 +476,10 @@ describe("the SVG of a part", () => {
             // change its area by more than SolidCraft's check allows of a little.
             path("ring", flat(150, 50, 20)),
             rect("hole", 136, 36, 28, 28),
+            // A washer: what its fewer lines take off outside, those of its hole give
+            // back inside, so that little of its area changes.
+            path("washer", flat(250, 50, 20)),
+            path("bore", flat(250, 50, 15)),
           ],
         ],
       ]),
@@ -473,6 +488,9 @@ describe("the SVG of a part", () => {
     const ring = parts.find((each) => each.id === "ring") as SolidPart;
     assert.ok(lines(partSvg(disc)) < 150, String(lines(partSvg(disc))));
     assert.equal(lines(partSvg(ring)), 719);
+    const washer = parts.find((each) => each.id === "washer") as SolidPart;
+    assert.equal(washer.holes, 1);
+    assert.ok(lines(partSvg(washer)) < 300, String(lines(partSvg(washer))));
     // The part itself, its area and its outline, stays as the laser cuts it.
     assert.equal(disc.outline.length, 720);
   });
@@ -519,6 +537,7 @@ describe("the thickness of the material", () => {
       ["Sperrholz 600 x 400 mm, 3 mm", 3],
       ["Birke 300x200 mm 4 mm", 4],
       ["Poplar 600 × 400 × 3 mm", 3],
+      ["Linde 600 mm x 400 mm x 4 mm", 4],
       ["MDF 2,5 mm x 300 mm x 300 mm", 2.5],
       ["Pappel 3mm (300 mm * 200 mm)", 3],
       ["Birch 300x200, 5 mm", 5],
@@ -655,6 +674,34 @@ describe("the pieces of loops", () => {
       pieceLoops(many.slice(0, 1)),
       eachAgainstEach(many.slice(0, 1)),
     );
+  });
+
+  it("ask of each loop only those near it, four times the loops four times the points", () => {
+    /** The points read to find the pieces of parts in a grid, each with a hole. */
+    const readFor = (parts: number) => {
+      let read = 0;
+      const side = Math.ceil(Math.sqrt(parts));
+      const watched = Array.from({ length: parts }, (_, at) => {
+        const [x, y] = [(at % side) * 10, Math.floor(at / side) * 10];
+        return [square(x, y, 8), square(x + 2, y + 2, 2)];
+      })
+        .flat()
+        .map(
+          (loop) =>
+            new Proxy(loop, {
+              get(target, key) {
+                read += /^\d+$/.test(String(key)) ? 1 : 0;
+                return Reflect.get(target, key);
+              },
+            }),
+        );
+      assert.equal(pieceLoops(watched).length, parts);
+      return read;
+    };
+    const few = readFor(400);
+    const many = readFor(1600);
+    assert.ok(few >= 400 * 8, `${few}`);
+    assert.ok(many <= few * 5, `${many} for 1600 parts, ${few} for 400`);
   });
 
   it("put a loop without points or whose first point lies at no place inside none", () => {
@@ -836,6 +883,31 @@ describe("the faces of a part", () => {
       [360, 63],
       [360, 60],
     ]);
+    // A part from the middle of its plate, turned over on another, lies there by its
+    // corner on that one alone.
+    const wall = backArea(MARKED, WALL, BACK);
+    assert.deepEqual(wall.box, { x: 340, y: 60, width: 50, height: 43 });
+    assert.deepEqual(wall.outline, [
+      [390, 60],
+      [340, 60],
+      [340, 100],
+      [360, 100],
+      [360, 103],
+      [370, 103],
+      [370, 100],
+      [390, 100],
+    ]);
+    const shelf = backArea(MARKED, MARKED_BY_ID.shelf as SolidPart, {
+      plate: 0,
+      at: [5, 7],
+      flip: "upside-down",
+    });
+    assert.deepEqual(shelf.outline, [
+      [5, 47],
+      [65, 47],
+      [65, 7],
+      [5, 7],
+    ]);
     // On a plate of the second row, the back lies as far down as that row.
     const below = backArea({ ...MARKED, plates: 4 }, BASE, {
       ...BACK,
@@ -882,6 +954,26 @@ describe("the faces of a part", () => {
     );
   });
 
+  it("take a mark across their edge by its middle, on whichever side that lies", () => {
+    const document = design([
+      [layer("cut", "cut"), [path("base", BASE_D)]],
+      [
+        layer("engrave", "engrave-vector"),
+        [
+          rect("mostly-on", 39, 20, 20, 2),
+          rect("mostly-beside", 41, 25, 20, 2),
+          rect("mostly-above", 5, 39, 2, 20),
+          rect("mostly-below", 10, 41, 2, 20),
+        ],
+      ],
+    ]);
+    const base = partsById(document).base as SolidPart;
+    assert.deepEqual(faceObjects(document, frontArea(base)), [
+      "mostly-on",
+      "mostly-above",
+    ]);
+  });
+
   it("take as many marks as testing each against the outline, by the box round it", () => {
     // Marks on every side of the base, on its edges and corners, and in its slot.
     const spots = Array.from({ length: 13 * 13 }, (_, at) =>
@@ -923,6 +1015,15 @@ describe("the marks of a face", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="50mm" viewBox="0 0 50 50"><defs><linearGradient id="gradient-1-1" gradientUnits="userSpaceOnUse" x1="0" y1="5" x2="10" y2="5"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs><g transform="translate(0 0)"><path id="name" data-name="name" fill="none" stroke="#000000" stroke-width="0.1" d="M10 10 H20 V20 H10 Z"/><rect id="logo" data-name="logo" transform="translate(25 10)" fill="url(#gradient-1-1)" stroke="none" width="10" height="10"/></g></svg>',
     );
     assert.equal(last?.kind === "svg" && last.svg.includes("<defs>"), false);
+    // The face of a part away from the corner of its plate, on the second one.
+    const [shelf] = faceMarks(
+      MARKED,
+      frontArea(MARKED_BY_ID.shelf as SolidPart),
+    );
+    assert.equal(
+      shelf?.kind === "svg" && shelf.svg.includes("translate(-340 -10)"),
+      true,
+    );
     assert.equal(
       last?.kind === "svg" && /<ellipse id="spot"/.test(last.svg),
       true,
@@ -1080,6 +1181,13 @@ describe("the file of a picture on a face", () => {
     );
     assert.equal(turned?.turn, -45);
     assert.equal(turned?.width, 20);
+    // Mirrored, then turned by 30° clockwise as the plate shows it.
+    const [cos, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const both = pictureOn(withPicture(PNG, [-cos, -sin, -sin, cos, 36, 26]));
+    assert.deepEqual(
+      both && [both.turn, both.mirrored, both.width, both.height],
+      [-30, true, 20, 10],
+    );
   });
 });
 

@@ -99,7 +99,7 @@ describe("the place of a test that is given none", () => {
     // One that says a place, or an edge of it, lies there, whatever lies there.
     const full = drawn([[0, 0, 615, 320]]);
     assert.deepEqual(
-      [{ x: 30, y: 40 }, { x: 700 }].map((place) => {
+      [{ x: 30, y: 40 }, { x: 700 }, { y: 60 }].map((place) => {
         const { box } = laid(
           full,
           testGridEdit(full, { ...GRID, ...place }, words),
@@ -109,6 +109,7 @@ describe("the place of a test that is given none", () => {
       [
         [30, 40],
         [700, 10],
+        [10, 60],
       ],
     );
   });

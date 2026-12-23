@@ -10,6 +10,7 @@ import { freeName, nameTaken } from "../../shared/document/copies.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
 import { type Document, type Id, newId } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
+import { running } from "../../shared/document/running.ts";
 import { stacked } from "./boolean.ts";
 import type { Edit } from "./shapes.ts";
 
@@ -112,14 +113,16 @@ export function selectOnCanvas(
   if (hit === null) {
     return [...selection];
   }
-  return selection.includes(hit)
-    ? selection.filter((id) => !picked.includes(id))
-    : [...selection, ...picked.filter((id) => !selection.includes(id))];
+  // By sets, as a group of an imported drawing has thousands of members.
+  const [chosen, unit] = [new Set(selection), new Set(picked)];
+  return chosen.has(hit)
+    ? selection.filter((id) => !unit.has(id))
+    : [...selection, ...picked.filter((id) => !chosen.has(id))];
 }
 
 /**
- * The step that renames an object or a group; the message of the text where the
- * name is taken or empty; null where it stays.
+ * The step that renames an object or a group; the message of the text where the name
+ * is taken; null where it stays, as an empty one leaves it.
  */
 export function renameEdit(
   document: Document,
@@ -232,55 +235,77 @@ export function ungroupEdit(
 }
 
 /**
- * The step that drops an object in the tree: above another object, in its layer and
- * its group, or on a layer, on top of it and out of any group. Groups left without
- * an object go. Null where nothing changes.
+ * The step that drops objects in the tree, in the order in which they lie: above another
+ * object, in its layer and its group, or on a layer, on top of it and out of any group;
+ * a group dropped whole with others stays one where the place has no group of its own.
+ * Groups left without an object go. Null where nothing changes.
  */
 export function dropEdit(
   document: Document,
-  id: Id,
+  dropped: readonly Id[],
   target: { readonly object: Id } | { readonly layer: Id },
 ): Edit | null {
-  const object = document.objects[id];
-  if (!object || ("object" in target && target.object === id)) {
+  const ids = stacked(document, dropped);
+  const onto = "object" in target ? target.object : null;
+  if (ids.length === 0 || (onto !== null && ids.includes(onto))) {
     return null;
   }
+  const holds = (layer: { readonly objects: readonly Id[] }, id: Id) =>
+    layer.objects.includes(id);
   const layerId =
     "layer" in target
       ? target.layer
-      : (document.layers.find((each) => each.objects.includes(target.object))
-          ?.id as Id);
-  const layer = document.layers.find((each) => each.id === layerId);
-  if (!layer) {
+      : document.layers.find((each) => holds(each, target.object))?.id;
+  const place = document.layers.find((each) => each.id === layerId);
+  if (!place) {
     return null;
   }
-  const without = layer.objects.filter((each) => each !== id);
-  const index =
-    "object" in target ? without.indexOf(target.object) + 1 : without.length;
-  const group =
-    "object" in target
-      ? (document.objects[target.object]?.group ?? null)
-      : null;
-  const operations: Operation[] = [];
-  const at = document.layers
-    .find((each) => each.objects.includes(id))
-    ?.objects.indexOf(id);
-  if (layer.objects.includes(id) ? at !== index : true) {
-    operations.push({ type: "move-object", id, layer: layer.id, index });
+  const group = onto === null ? null : (document.objects[onto]?.group ?? null);
+  const chosen = new Set(ids);
+  const stays = (own: Id) =>
+    ids.length > 1 &&
+    membersOf(document, own).every((member) => chosen.has(member));
+  const steps = running(document);
+  // The object that the next one goes right above; the bottom of the layer without one.
+  let below: Id | null =
+    onto ?? place.objects.filter((each) => !chosen.has(each)).at(-1) ?? null;
+  for (const id of ids) {
+    const own = document.objects[id]?.group ?? null;
+    const layer = steps
+      .layers()
+      .find((each) => each.id === layerId) as Document["layers"][number];
+    // Its place once it is taken out, which moves what lies above it down by one; without
+    // a list of its own for each of thousands of objects.
+    const from = layer.objects.indexOf(id);
+    const under = below === null ? -1 : layer.objects.indexOf(below);
+    const index = under + (from !== -1 && from < under ? 0 : 1);
+    if (from !== index) {
+      steps.run({ type: "move-object", id, layer: layer.id, index });
+    }
+    const next = group ?? (own !== null && stays(own) ? own : null);
+    if (own !== next) {
+      steps.run({ type: "update-object", id, patch: { group: next } });
+    }
+    below = id;
   }
-  if ((object.group ?? null) !== group) {
-    operations.push({ type: "update-object", id, patch: { group } });
-  }
+  const { operations } = steps;
   if (operations.length === 0) {
     return null;
   }
+  const old = new Set(ids.flatMap((id) => document.objects[id]?.group ?? []));
   const after = applyAll(document, operations).document;
-  if (object.group) {
-    for (const gone of emptied(document, after, new Set([object.group]))) {
-      operations.push({ type: "remove-group", id: gone });
-    }
-  }
-  return { label: `Move ${object.name}`, operations };
+  return {
+    label:
+      ids.length === 1
+        ? `Move ${document.objects[ids[0] as Id]?.name}`
+        : `Move ${ids.length} objects`,
+    operations: [
+      ...operations,
+      ...emptied(document, after, old).map(
+        (gone): Operation => ({ type: "remove-group", id: gone }),
+      ),
+    ],
+  };
 }
 
 /**

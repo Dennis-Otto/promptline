@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import {
@@ -131,6 +131,26 @@ describe("the store of the library", () => {
     assert.equal(again.find("slate").thickness, 5);
     assert.equal(again.find("plywood-6").id, "plywood-6");
     assert.equal(again.find("own-kork").id, "own-kork");
+  });
+
+  it("changes nothing where its file can't be written, so that trying again makes one material", () => {
+    const where = path.join(folder, "gone");
+    const store = new MaterialStore(path.join(where, "materials.json"));
+    const heard: LibraryView[] = [];
+    store.onChange((view) => heard.push(view));
+    // The folder isn't there, as a drive that is gone.
+    assert.throws(
+      () => store.add("Kork", { thickness: 3, laser: {} }),
+      /ENOENT/,
+    );
+    assert.deepEqual(store.list(), MATERIALS);
+    assert.equal(heard.length, 0);
+    mkdirSync(where);
+    assert.equal(
+      store.add("Kork", { thickness: 3, laser: {} }).name.en,
+      "Kork",
+    );
+    assert.equal(heard.length, 1);
   });
 
   it("keeps the ids of Promptline's deleted materials theirs", () => {

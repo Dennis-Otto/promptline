@@ -109,10 +109,11 @@ function refusal(
   if (status === 402) {
     return `The Gemini API made no picture: the credit of the key's project at Google is used up (${said}). It takes new credit in Google AI Studio.`;
   }
+  // A wrong key is an INVALID_ARGUMENT, and so is a picture that the model can't read.
   if (
     status === 401 ||
     status === 403 ||
-    error?.status === "INVALID_ARGUMENT"
+    (error?.status === "INVALID_ARGUMENT" && /\bapi[ _]key\b/i.test(said))
   ) {
     return `The Gemini API made no picture: it doesn't take the key, or its project has no billing (${said}). The user checks the key in the settings, under Pictures.`;
   }

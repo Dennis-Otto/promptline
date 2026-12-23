@@ -10,10 +10,10 @@ New here? [Your first project](first-project.md) goes through it once, from an e
 
 ## The window
 
-- **The title bar** holds the menu, undo and redo, *Open in xTool Studio* (the paper plane), the device that the drawing is set up for, and the phone at the left. The tabs of your projects are in the middle. At the right are the search of the commands, the zoom, the settings and the button that hides the sidebar.
+- **The title bar** holds the menu, undo and redo, *Open in xTool Studio*, the device that the drawing is set up for, and the phone at the left. In a small window, *Open in xTool Studio* is a paper plane without its words. The tabs of your projects are in the middle. At the right are the search of the commands, the zoom, the settings and the button that hides the sidebar.
 - **The tools** float at the left: select, pen, rectangle, ellipse, text, measure, hand, and the **+**.
-- **The sidebar** at the right has five panels: *Chat*, *Layers*, *Inspector*, *History* and *Features*. Drag its edge to make it wider.
-- **The status bar** at the bottom shows where the pointer is in mm, the zoom, the grid, the views, [the check for the machine](check-and-chat.md) and the plates of the drawing.
+- **The sidebar** at the right has five panels, each with its name under its icon: *Chat*, *Layers*, *Inspector*, *History* and *Features*. Drag its edge to make it wider.
+- **The status bar** at the bottom shows where the pointer is in mm, the zoom, the grid, the views, [the check for the machine](check-and-chat.md), which says *Ready* or how much there is to check, and the plates of the drawing.
 - **The artboard** in the middle is the working area of your machine, in millimetres. The rulers count from its top left corner.
 
 ## Find any command
@@ -29,12 +29,12 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 
 ## Select, move and size
 
-- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches. A group is selected as a whole. With the canvas in focus, Tab goes from object to object.
-- **Move** with a drag. Lines show what an object lines up with, and the distance shows beside it. Type a number while you drag, and Enter moves it exactly that far.
+- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches: a shape by its line, or by its area where it is filled, so that a drag inside a frame takes what lies in it and leaves the frame. A group is selected as a whole. With the canvas in focus, Tab goes from object to object, and F6 past all of them to the next part of the window: the sidebar, the status bar, the title bar, the tools and back, Shift+F6 the other way round.
+- **Move** with a drag. Lines show what an object lines up with, the edges and the middle of its plate among them, and the distance shows beside it, to the next object or the edge of the plate. Type a number while you drag, and Enter moves it exactly that far.
 - **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
 - **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. A number can be a sum, such as `90/2 + 5`, and a length one of cm or inches, such as `9 cm` or `3/8 in`. The place, the size, the corners and the stroke of an object, and the numbers of a [parametric shape](parametric.md#parametric-shapes-and-parts), also take a [formula](parametric.md) that starts with `=` and follows its parameters. A value that a field can't take stays there in red, and the line below it says why. Of several objects, the inspector changes the fill, the stroke and its width at once, and says *Mixed* where they differ.
 - **Nudge** with the arrow keys, 1 mm a press and 10 mm with Shift, unless you change it in the settings.
-- **Alike.** *Select Same Colors* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
+- **Alike.** *Select Same Colours* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
 
 ## Draw
 
@@ -69,7 +69,7 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 The inspector shows the few buttons that a selection needs most. *More…* holds the rest by task: *Make*, *Arrange*, *Shape*, *Picture* and *Laser*. It stays open or closed as you left it.
 
 - **Align and distribute** two or more objects, or one on the artboard.
-- **Nest on the artboard** packs the selection by the real shapes of its parts, onto as many [plates](xtool-devices.md#several-plates) as they need. *Turn parts* lets them turn by the degree; without it they only turn half round, which keeps the grain of the wood.
+- **Nest on the artboard** packs the selection by the real shapes of its parts, onto as many [plates](xtool-devices.md#several-plates) as they need. *Turn parts* lets them turn by the degree; without it they only turn half round, which keeps the grain of the wood. What lies on a part goes with it, grouped or not: its holes, the text on it, the print inside the outline of a sticker.
 - **Repeat** as a grid or in a circle, and place as many more copies as fit the free material.
 - **Order.** *Bring to Front*, *Bring Forward*, *Send Backward* and *Send to Back* move an object within its layer.
 - **Follow.** *Follow a side* keeps an object on a side of a path, *Centre on an object* on the middle of another ([Parametric design](parametric.md#objects-that-follow-a-side)).
@@ -86,7 +86,7 @@ The inspector shows the few buttons that a selection needs most. *More…* holds
 
 ## Layers and materials
 
-A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, engrave in raster, *Print & cut*, or nothing (*—*), such as for helpers. The panel *Layers* shows them from the top.
+A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, engrave in raster, *Print & cut*, or nothing (*—*), such as for helpers. The panel *Layers* shows them from the top, each as a card with a bar in the colour of its process.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/look.dark.png">
@@ -208,6 +208,8 @@ A keyboard without a key for `[` and `]`, such as a German one, has Ctrl+Page Up
 | Pan | Middle button | Middle button |
 | Pan | Space + drag | Space + drag |
 | Find a command | Ctrl+K | ⌘K |
+| Go to the next part of the window | F6 | F6 |
+| Go to the previous part of the window | Shift+F6 | ⇧F6 |
 | Keyboard Shortcuts | F1 | F1 |
 
 ### Tabs and more

@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { barTitles } from "./e2e-bar.mjs";
 
 /**
  * Models of 3D of pictures in a crystal, as a user makes them: a photo of a subject on
@@ -59,6 +60,7 @@ export async function image3dSteps(
   );
   const client = await mcpClient(page, "e2e-image3d");
   const before = await page.evaluate(() => window.app.document());
+  let bar = null;
   try {
     if (!client) {
       return;
@@ -271,21 +273,7 @@ export async function image3dSteps(
     );
     // The page shows ISNet at work in its bar itself, so the titles of the bar are
     // read as they change.
-    await page.evaluate(() => {
-      globalThis.cutTitles = [];
-      globalThis.cutWatch = new MutationObserver(() => {
-        const title =
-          document.querySelector("#depth-look .title")?.textContent ?? "";
-        if (title !== globalThis.cutTitles.at(-1)) {
-          globalThis.cutTitles.push(title);
-        }
-      });
-      globalThis.cutWatch.observe(document.body, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-      });
-    });
+    bar = await barTitles(page);
     const cutting = Date.now();
     const cleared = await call("remove_background", {
       id: "Dog",
@@ -311,10 +299,7 @@ export async function image3dSteps(
         };
       }, id);
     const dog = await alphaOf("dog-photo");
-    const cutTitles = await page.evaluate(() => {
-      globalThis.cutWatch.disconnect();
-      return globalThis.cutTitles;
-    });
+    const cutTitles = await bar.since();
     const DONE = ["Subject cut out by ISNet", "Motiv von ISNet freigestellt"];
     expect(
       cleared.id === "dog-photo" &&
@@ -355,9 +340,7 @@ export async function image3dSteps(
     const byLines = Date.now() - drawing;
     const heron = await alphaOf("heron-photo");
     const linedShown = await page.evaluate(() => window.app.document());
-    const lineTitle = await page.evaluate(
-      () => document.querySelector("#depth-look .title")?.textContent ?? "",
-    );
+    const lineTitle = (await bar.since()).at(-1);
     expect(
       lined.id === "heron-photo" &&
         heron.corner[3] === 255 &&
@@ -393,11 +376,7 @@ export async function image3dSteps(
     const segmented = await call("cut_out_object", { id: "Cup", x: 25, y: 25 });
     const bySam = Date.now() - segmenting;
     const cup = await alphaOf("cup-photo");
-    const barTitle = () =>
-      page.evaluate(
-        () => document.querySelector("#depth-look .title")?.textContent ?? "",
-      );
-    const samTitle = await barTitle();
+    const samTitle = (await bar.since()).at(-1);
     expect(
       segmented.id === "cup-photo" &&
         cup.corner[3] < 20 &&
@@ -414,10 +393,11 @@ export async function image3dSteps(
     const keptSrc = (await page.evaluate(() => window.app.document())).objects[
       "cup-photo"
     ].src;
-    const keptTitle = await barTitle();
+    // No model worked on it, so the bar said nothing more.
+    const keptTitles = await bar.since();
     expect(
-      kept.id === "cup-photo" && keptSrc === cutSrc && keptTitle === samTitle,
-      `remove_background after SAM answered ${JSON.stringify(kept)}, the picture ${keptSrc === cutSrc ? "kept" : "changed"}, the bar ${keptTitle}.`,
+      kept.id === "cup-photo" && keptSrc === cutSrc && keptTitles.length === 0,
+      `remove_background after SAM answered ${JSON.stringify(kept)}, the picture ${keptSrc === cutSrc ? "kept" : "changed"}, the bar ${keptTitles.join(" | ")}.`,
     );
     console.log(
       `SAM cut one object out of a photo in ${bySam} ms, downloaded first, and remove_background kept what it cut out.`,
@@ -426,6 +406,7 @@ export async function image3dSteps(
       `A photo became a model of 3D by the button in ${byButton} ms, ISNet and TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms; ISNet cut a subject out in ${byCut} ms; a photo drawn as lines in ${byLines} ms, its model downloaded first.`,
     );
   } finally {
+    await bar?.stop();
     await page.evaluate(async (artboard) => {
       const shown = await window.app.document();
       return window.app.edit("Back from the models", [

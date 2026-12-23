@@ -13,8 +13,10 @@ import {
   MAX_SLIDES,
   MAX_THUMB,
   saidInChat,
+  sessionId,
   thumbOf,
   withJobPictures,
+  withSession,
 } from "../src/shared/chat-log.ts";
 import {
   packProject,
@@ -203,6 +205,48 @@ describe("the chat of a project", () => {
       session: null,
       entries: [{ type: "text", text: "a" }],
     });
+  });
+
+  it("goes on only with a session that has the form of an id", () => {
+    // As Claude Code and Codex give them.
+    const [claude, codex] = [
+      "3f0c9a51-6b1e-4c58-9d2f-0a7be1c4d236",
+      "019b4c1e-7a2d-7f30-8c55-9e6d1f2a3b4c",
+    ];
+    const chat = { session: claude, codexSession: codex, entries: [] };
+    assert.deepEqual(chatLogFrom(chat), chat);
+    assert.deepEqual(
+      chatLogFrom({ ...chat, session: "a_1", codexSession: 3 }),
+      {
+        session: "a_1",
+        entries: [],
+      },
+    );
+    assert.equal(sessionId("a".repeat(128)), "a".repeat(128));
+    for (const other of [
+      "",
+      "a".repeat(129),
+      "a b",
+      "a.b",
+      "a/b",
+      "ä",
+      "-a",
+      "_a",
+      "a\n",
+      null,
+      undefined,
+      7,
+    ]) {
+      assert.equal(sessionId(other), null);
+      assert.deepEqual(
+        chatLogFrom({ session: other, codexSession: other, entries: [] }),
+        EMPTY_CHAT,
+      );
+      if (typeof other === "string") {
+        assert.equal(withSession(chat, "claude", other).session, null);
+        assert.equal(withSession(chat, "codex", other).codexSession, null);
+      }
+    }
   });
 
   it("goes into the project file beside the document, and comes back with it", () => {

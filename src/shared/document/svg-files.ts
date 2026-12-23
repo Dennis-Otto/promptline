@@ -21,10 +21,13 @@ import {
   type Layer,
   noSuchLayer,
   type Process,
+  plateArtboard,
+  plateAt,
   plateCornerOf,
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { nestParts } from "./nest-parts.ts";
 import { newIds } from "./new-ids.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
@@ -187,10 +190,10 @@ function layerFor(
     }
     return { id: named.id, process: named.process, added: null };
   }
-  // The drawings are cut, as files of outlines for the laser mostly are.
+  // The drawings are cut, as files of outlines for the laser mostly are, where one sees them.
   const cutting = [...document.layers]
     .reverse()
-    .find((each) => each.process === "cut" && !each.locked);
+    .find((each) => each.process === "cut" && each.visible && !each.locked);
   if (cutting) {
     return { id: cutting.id, process: "cut", added: null };
   }
@@ -217,7 +220,7 @@ function layerFor(
  * The step that places the drawings of the files, each scaled so that the longer side
  * of what it draws is `size` mm, or what `by` names, or at the size that its file gives
  * for a size of null, as a group named after its file: in rows from x, y across the
- * artboard, a gap between them.
+ * plate that these lie on, a gap between them.
  */
 export function svgFilesEdit(
   document: Document,
@@ -254,6 +257,9 @@ export function svgFilesEdit(
   const members: Id[] = [];
   const skipped = new Set<string>();
   let [x, y] = [left, options.y ?? NEST_MARGIN];
+  const plate = plateAt(document, x, y);
+  const right =
+    plateCornerOf(document, plate)[0] + plateArtboard(document, plate).width;
   let row = 0;
   for (const file of files) {
     const natural = drawingOf(file);
@@ -266,8 +272,8 @@ export function svgFilesEdit(
         : size / measureOf(file, natural.shapes, options.by ?? "longer");
     const { shapes } = importSvg(file.markup, scale);
     const box = shapesBox(shapes) as Box;
-    // A new row where the drawing would reach beyond the artboard.
-    if (x > left && x + box.width > document.artboard.width) {
+    // A new row where the drawing would reach beyond the plate.
+    if (x > left && x + box.width > right) {
       x = left;
       y += row + gap;
       row = 0;
@@ -366,10 +372,11 @@ function nestedAt(
             top,
           ),
         ];
-  // Every drawing has a size, so that there is always a nesting.
+  // Every drawing has a size, so that there is always a nesting. Each moves as one, the
+  // drawing of a single file too, whose group is all there is.
   const nest = shapeNestEdit(
     after,
-    placed.members,
+    nestParts(after, placed.members, new Set(placed.groups)),
     boxOf,
     gap,
     options.turn ?? false,

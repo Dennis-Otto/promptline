@@ -31,10 +31,6 @@ import {
   upscaleFactor,
 } from "../shared/document/sharp-upscale.ts";
 import { srcPixels } from "../shared/document/sharpness.ts";
-import type {
-  Smoothness,
-  VectorizeMode,
-} from "../shared/document/vectorize.ts";
 import type { Pixels } from "../shared/png.ts";
 import { answer as ditherAnswer } from "./canvas/ditherer.ts";
 import {
@@ -51,23 +47,17 @@ import {
   keptPicture,
   ownPixels,
   pictureColors,
-  pictureDrawing,
   pictureLayers,
   pictureOutline,
   pictureVectorized,
   pixelsUrl,
   subjectPicture,
+  type Vectorized,
+  type VectorizeOptions,
 } from "./canvas/engrave.ts";
 import type { Kit } from "./canvas/kit.ts";
 import type { DepthPixels } from "./depth.ts";
 import type { Encoded } from "./resize-runner.ts";
-
-/** How a picture is vectorized. */
-export interface VectorizeOptions {
-  readonly mode: VectorizeMode;
-  readonly threshold: number;
-  readonly smoothness: Smoothness;
-}
 
 /** A piece of work on a picture, and what it needs. */
 export type PictureJob =
@@ -139,16 +129,12 @@ export type PictureJob =
       readonly reach: number;
     }
   | {
-      /** Its dark shapes as path data. */
-      readonly kind: "trace";
-      readonly picture: Picture;
-      readonly threshold: number;
-    }
-  | {
       /** Its colours, each as path data. */
       readonly kind: "colors";
       readonly picture: Picture;
       readonly count: number;
+      /** The area in mm² below which a shape is a speck and goes; 0 unless given. */
+      readonly speck?: number | undefined;
     }
   | {
       /** The outline of what it shows, with its holes where asked. */
@@ -224,10 +210,9 @@ export interface PictureResults {
   readonly drawn: Remade | null;
   readonly clip: Remade | null;
   readonly bleed: ObjectPatch | null;
-  readonly trace: string | null;
   readonly colors: { color: string; d: string }[];
   readonly outline: string | null;
-  readonly vectorize: string | null;
+  readonly vectorize: Vectorized | null;
   readonly layers: string[] | null;
   readonly "depth-input":
     | { readonly map: DepthPixels }
@@ -452,10 +437,8 @@ async function workDone(
       );
       return src ? bledPatch(picture, own, pixels, src) : null;
     }
-    case "trace":
-      return pictureDrawing(kit, picture, job.threshold);
     case "colors":
-      return pictureColors(kit, picture, job.count);
+      return pictureColors(kit, picture, job.count, job.speck);
     case "outline":
       return pictureOutline(kit, picture, job.holes);
     case "vectorize":

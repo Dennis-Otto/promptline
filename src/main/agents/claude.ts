@@ -14,6 +14,7 @@ import {
   type TokenCount,
   WEEK,
 } from "../../shared/agent-usage.ts";
+import { sessionId } from "../../shared/chat-log.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
 import { limitHitIn } from "../../shared/limit-stop.ts";
 import {
@@ -51,6 +52,17 @@ export type ChatEvent =
     }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
   | { readonly type: "error"; readonly message: string }
+  /**
+   * What the agent waits for, which the chat shows until it goes on: its service, which
+   * didn't answer, tried again for the nth time of so many where it says so, or the
+   * summary that it makes of a chat that got too long for it.
+   */
+  | {
+      readonly type: "status";
+      readonly status: "retry" | "compacting";
+      readonly attempt?: number;
+      readonly most?: number;
+    }
   /** After a turn: how many steps the agent made, which the chat keeps or takes back. */
   | { readonly type: "changes"; readonly count: number }
   /**
@@ -280,12 +292,19 @@ export function parseClaudeLine(
   ) {
     return [{ type: "session", id: event.session_id }];
   }
+  if (event.type === "system") {
+    return statusEvents(event);
+  }
   if (event.type === "result") {
     const tokens = claudeTokens(event.usage);
     const done: ChatEvent = {
       type: "done",
       ok: event.is_error !== true && event.subtype === "success",
-      text: String(event.result ?? ""),
+      // One that didn't get to an answer, as of a session that is gone, says why in a list.
+      text: String(
+        event.result ??
+          (Array.isArray(event.errors) ? event.errors.join(" ") : ""),
+      ),
     };
     // A turn that a limit of the plan ended says so before it ends.
     const hit = done.ok ? null : limitHitIn(done.text, now);
@@ -328,8 +347,10 @@ export function parseClaudeLine(
     return [];
   }
   const events: ChatEvent[] = [];
+  // A message of Claude Code itself that a request failed, whose words its result says too.
+  const failed = event.type === "assistant" && typeof event.error === "string";
   for (const block of message.content as Record<string, unknown>[]) {
-    if (block.type === "text" && typeof block.text === "string") {
+    if (block.type === "text" && typeof block.text === "string" && !failed) {
       events.push({ type: "text", text: block.text });
     } else if (block.type === "thinking") {
       events.push({
@@ -356,15 +377,31 @@ export function parseClaudeLine(
       });
     }
   }
-  // The message of Claude Code itself that a limit of the plan stopped it.
-  const said = events.flatMap((each) =>
-    each.type === "text" ? each.text : [],
-  );
+  // The one that a limit of the plan stopped it.
   const hit =
-    event.type === "assistant" && event.error === "rate_limit"
-      ? limitHitIn(said.join("\n"), now)
+    failed && event.error === "rate_limit"
+      ? limitHitIn(contentText(message.content), now)
       : null;
   return hit ? [...events, { type: "limit-hit", resets: hit.resets }] : events;
+}
+
+/** What Claude Code says of itself while it works: that it tries a request again, or sums up a long chat. */
+function statusEvents(event: Record<string, unknown>): ChatEvent[] {
+  if (event.subtype === "status" && event.status === "compacting") {
+    return [{ type: "status", status: "compacting" }];
+  }
+  if (event.subtype !== "api_retry") {
+    return [];
+  }
+  const attempt = numberOf(event.attempt);
+  const most = numberOf(event.max_retries);
+  return [
+    {
+      type: "status",
+      status: "retry",
+      ...(attempt !== null && most !== null ? { attempt, most } : {}),
+    },
+  ];
 }
 
 /**
@@ -452,6 +489,7 @@ export function claudeArgs(
   folder = "",
 ): string[] {
   const search = web ? ["WebSearch"] : [];
+  const resumed = sessionId(session);
   return [
     "-p",
     ...(lasting ? ["--input-format", "stream-json"] : []),
@@ -474,7 +512,7 @@ export function claudeArgs(
     [`mcp__${SERVER}`, ...search].join(),
     ...(model ? ["--model", model] : []),
     ...(effort ? ["--effort", effort] : []),
-    ...(session ? ["--resume", session] : []),
+    ...(resumed ? ["--resume", resumed] : []),
   ];
 }
 
@@ -564,6 +602,7 @@ export async function* agentTurn(
   parse: (line: string) => ChatEvent[],
   text: Text = textOf("en"),
   signal?: AbortSignal,
+  agent = "Claude Code",
 ): AsyncGenerator<ChatEvent> {
   const stop = () => child.kill();
   signal?.addEventListener("abort", stop, { once: true });
@@ -589,7 +628,7 @@ export async function* agentTurn(
   const code = await exit;
   signal?.removeEventListener("abort", stop);
   if (!done) {
-    yield ended(code, errors, text, signal);
+    yield ended(code, errors, text, signal, agent);
   }
 }
 
@@ -602,6 +641,7 @@ function ended(
   errors: readonly string[],
   text: Text,
   signal?: AbortSignal,
+  agent = "Claude Code",
 ): ChatEvent {
   if (signal?.aborted) {
     return { type: "done", ok: false, text: "" };
@@ -610,13 +650,14 @@ function ended(
     type: "error",
     message:
       typeof code === "string"
-        ? text("chat.notStarted", { reason: code })
+        ? text("chat.notStarted", { agent, reason: code })
         : errors.length
           ? text("chat.endedWith", {
+              agent,
               code,
               detail: errors.slice(-3).join(" "),
             })
-          : text("chat.ended", { code }),
+          : text("chat.ended", { agent, code }),
   };
 }
 
@@ -710,6 +751,9 @@ async function nextLine(
   }
   return line;
 }
+
+/** How many of the last lines that a process wrote on stderr are kept. */
+const KEPT_ERRORS = 50;
 
 /** How long the chat waits for the limits after a turn, at most, in ms. */
 const LIMITS_WAIT = 3000;
@@ -1130,6 +1174,10 @@ export class ClaudeChat {
     void (async () => {
       for await (const line of lines(child.stderr)) {
         errors.push(line);
+        // The process stays for the whole chat, and only its last words are read.
+        if (errors.length > KEPT_ERRORS) {
+          errors.shift();
+        }
       }
     })();
     this.#live = live;

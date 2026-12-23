@@ -94,6 +94,8 @@ export const SHORTCUTS: readonly {
       { press: "SpaceDrag", what: "shortcuts.pan" },
       { press: "CmdOrCtrl+K", what: "palette.searchLabel" },
       { press: "CmdOrCtrl+F", what: "menu.chatFind" },
+      { press: "F6", what: "shortcuts.nextPart" },
+      { press: "Shift+F6", what: "shortcuts.previousPart" },
       { press: "F1", what: "shortcuts.title" },
     ],
   },

@@ -605,11 +605,14 @@ async function bench(args, size) {
           folder,
           process.platform === "win32" ? "stream-claude.cmd" : "stream-claude",
         );
+        // The app got its environment as it started, so the command says how much to
+        // answer.
+        const tokens = `BENCH_TOKENS=${args.tokens}`;
         writeFileSync(
           command,
           process.platform === "win32"
-            ? `@node "${script}" %*\r\n`
-            : `#!/bin/sh\nexec node "${script}" "$@"\n`,
+            ? `@set ${tokens}\r\n@node "${script}" %*\r\n`
+            : `#!/bin/sh\nexec env ${tokens} node "${script}" "$@"\n`,
           { mode: 0o755 },
         );
         await page.evaluate(
@@ -620,7 +623,6 @@ async function bench(args, size) {
             }),
           command,
         );
-        process.env.BENCH_TOKENS = String(args.tokens);
         const prompt = '.composer textarea[name="prompt"]';
         await page.click('[data-panel="chat"]');
         await page.fill(prompt, "Tell me all about the lid");

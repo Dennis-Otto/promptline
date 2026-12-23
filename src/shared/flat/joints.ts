@@ -779,12 +779,12 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
               }),
             ) as [boolean, boolean];
           const [[lowA, highA], [lowB, highB]] = [closed(sideA), closed(sideB)];
-          if (lowA && highA && !(lowB && highB)) {
-            // One that ends on both sides goes through the other, which gets the whole slot.
-            remove(sideA, from, to);
-            met.passes.add(pair);
-          } else if (lowB && highB) {
+          // One that ends on both sides goes through the other, which gets the whole slot.
+          if (lowB && highB) {
             remove(sideB, from, to);
+            met.passes.add(pair);
+          } else if (lowA && highA) {
+            remove(sideA, from, to);
             met.passes.add(pair);
           } else {
             const middle = (from + to) / 2;

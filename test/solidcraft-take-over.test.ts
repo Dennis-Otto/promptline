@@ -14,6 +14,8 @@ import {
   type Document,
   type DrawObject,
   MAX_PLATES,
+  plateLeft,
+  plateTop,
 } from "../src/shared/document/model.ts";
 import type { PartRead } from "../src/shared/solid/back.ts";
 import { backPoint } from "../src/shared/solid/marks.ts";
@@ -286,7 +288,7 @@ describe("the changes from SolidCraft taken into the plates", () => {
     assert.equal("on" in (held.assembly?.parts["path-1"] ?? {}), false);
   });
 
-  it("leaves alone a part as it was, one without an outline, one it doesn't know, and one whose path holds another part", () => {
+  it("leaves alone a part as it was, one without an outline, one that is gone or that it doesn't know, and one whose path holds another part", () => {
     const box = boxDocument();
     const pair: Document = {
       ...box,
@@ -314,6 +316,7 @@ describe("the changes from SolidCraft taken into the plates", () => {
         { id: "bottom", name: "Bottom", change: "same", deviation: 0 },
         { id: "front", name: "Front", change: "changed", deviation: 3 },
         { ...SHORTER, id: "door", name: "Door" },
+        { id: "lid", name: "Lid", change: "gone" },
         { ...SHORTER, id: "pair:0", name: "Pair 1" },
       ],
       [],
@@ -372,6 +375,70 @@ describe("the changes from SolidCraft taken into the plates", () => {
       stroke: "#000000",
       strokeWidth: 0.1,
     });
+    // As large as it is, and only what is as thick as the material within a tenth of a mm.
+    for (const id of ["path-1", "path-2"]) {
+      assert.deepEqual(document.objects[id]?.transform, [1, 0, 0, 1, 0, 0]);
+    }
+    assert.equal(THICKNESS_TOLERANCE, 0.1);
+  });
+
+  it("lays the new parts on the layer of the others, also where the first of those changed, never on a hidden one that cuts", () => {
+    const box = boxDocument();
+    const document: Document = {
+      ...box,
+      layers: [
+        {
+          id: "old",
+          name: "Old",
+          visible: false,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+        ...box.layers,
+      ],
+    };
+    const bottom: PartRead = { ...SHORTER, id: "bottom", name: "Bottom" };
+    for (const reads of [[], [bottom]]) {
+      const taken = takeOver(document, reads, [made("Shelf", 40)], 3, "SC");
+      const { layers } = after(document, taken.operations);
+      const id = taken.added[0]?.id as string;
+      assert.equal(
+        layers.find((layer) => layer.objects.includes(id))?.name,
+        "Cut",
+      );
+    }
+  });
+
+  it("lays new parts that don't fit side by side in rows, none on the plate beside theirs", () => {
+    const box = boxDocument();
+    const { width } = box.artboard;
+    const long = Math.floor(width / 2) - NEW_PART_ROOM;
+    const parts = [
+      { ...made("One", long), size: sized(long, 30), loops: square(long, 30) },
+      made("Two", long - NEW_PART_ROOM),
+      made("Three", long),
+      // One wider than the plate takes a row of its own all the same.
+      made("Four", width + 50),
+      made("Five", 20),
+    ];
+    const taken = takeOver(box, [], parts, 3, "SolidCraft");
+    const document = after(box, taken.operations);
+    const left = plateLeft(document, taken.plate as number);
+    const top = plateTop(document, taken.plate as number);
+    const places = taken.added.map(({ id }) => {
+      const { d } = document.objects[id] as { d: string } & DrawObject;
+      const [, x, y] = /^M (\S+) (\S+)/.exec(d) as RegExpExecArray;
+      return [Number(x) - left, Number(y) - top];
+    });
+    const room = NEW_PART_ROOM;
+    assert.deepEqual(places, [
+      [room, room],
+      [room + long + room, room],
+      [room, 2 * room + 30],
+      [room, 3 * room + 40],
+      [room, 4 * room + 50],
+    ]);
   });
 
   it("keeps a plate's name as it is where it would take the name it has", () => {

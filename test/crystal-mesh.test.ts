@@ -5,6 +5,7 @@ import {
   type Mesh,
   MODEL_FORMATS,
   MOST_PLACES,
+  MOST_UNPACKED,
   MOST_VERTICES,
   ModelError,
   meshBox,
@@ -277,6 +278,23 @@ describe("writing a model and reading it back", () => {
     });
   }
 
+  it("keeps a triangle whichever of its corners is the first vertex", () => {
+    for (const triangles of [
+      [0, 1, 2],
+      [2, 0, 1],
+      [1, 2, 0],
+    ]) {
+      const mesh = readModel(
+        writeModel(
+          { ...TRIANGLE, triangles: Uint32Array.from(triangles) },
+          "obj",
+        ),
+        "obj",
+      );
+      assert.deepEqual([...mesh.triangles], triangles);
+    }
+  });
+
   it("keeps the vertices shared in all but an STL, which has three of its own to each triangle", () => {
     for (const format of ["obj", "ply", "3mf", "amf", "glb"] as const) {
       const mesh = readModel(writeModel(CUBE, format), format);
@@ -287,6 +305,45 @@ describe("writing a model and reading it back", () => {
       readModel(writeModel(CUBE, "stl"), "stl").positions.length,
       12 * 9,
     );
+  });
+
+  it("reads an STL with more after its triangles, and a side with a dent without a triangle outside it", () => {
+    const stl = writeModel(CUBE, "stl");
+    const longer = new Uint8Array(stl.length + 3);
+    longer.set(stl);
+    assert.deepEqual(readModel(longer, "stl"), readModel(stl, "stl"));
+    // The side of an L as one face of an OBJ and of a PLY: its area is that of the L.
+    const bend = [
+      [40, 0],
+      [40, 10],
+      [10, 10],
+      [10, 40],
+      [0, 40],
+      [0, 0],
+    ];
+    const ply = `ply\nformat ascii 1.0\nelement vertex 6\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n${bend.map(([x, y]) => `${x} ${y} 0`).join("\n")}\n6 0 1 2 3 4 5\n`;
+    const obj = `${bend.map(([x, y]) => `v ${x} ${y} 0`).join("\n")}\nf 1 2 3 4 5 6\n`;
+    for (const mesh of [
+      readModel(strToU8(ply), "ply"),
+      readModel(strToU8(obj), "obj"),
+    ]) {
+      let area = 0;
+      for (let at = 0; at < mesh.triangles.length; at += 3) {
+        const [a, b, c] = [0, 1, 2].map((corner) => {
+          const from = (mesh.triangles[at + corner] as number) * 3;
+          return [mesh.positions[from], mesh.positions[from + 1]];
+        }) as [number, number][] as [
+          [number, number],
+          [number, number],
+          [number, number],
+        ];
+        const twice =
+          (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        assert.ok(twice > 0, "each triangle turns as the side does");
+        area += twice / 2;
+      }
+      assert.equal(area, 700);
+    }
   });
 
   it("writes the lengths of the formats in text to a thousandth of a mm", () => {
@@ -340,6 +397,15 @@ describe("writing a model and reading it back", () => {
     // The first two triangles lie on the bottom of the cube, the last two on its right.
     assert.deepEqual(normal(view, 0), [0, 0, -1]);
     assert.deepEqual(normal(view, 11), [1, 0, 0]);
+    // One that leans every way: along (1, 2, 3) by the right hand.
+    const leaning: Mesh = {
+      positions: Float32Array.from([6, 0, 0, 0, 3, 0, 0, 0, 2]),
+      triangles: Uint32Array.from([0, 1, 2]),
+    };
+    assert.deepEqual(
+      normal(new DataView(writeModel(leaning, "stl").buffer), 0),
+      [1, 2, 3].map((value) => Math.fround(value / Math.sqrt(14))),
+    );
     const point: Mesh = {
       positions: Float32Array.from([1, 1, 1, 1, 1, 1, 1, 1, 1]),
       triangles: Uint32Array.from([0, 1, 2]),
@@ -470,6 +536,13 @@ describe("reading an STL", () => {
     assert.deepEqual([...mesh.triangles], [0, 1, 2]);
   });
 
+  it("reads one in binary with more after its last triangle, as some programs append it", () => {
+    const stl = writeModel(CUBE, "stl");
+    const longer = new Uint8Array(stl.length + 5);
+    longer.set(stl);
+    assert.deepEqual(cornersOf(readModel(longer, "stl")), cornersOf(CUBE));
+  });
+
   it("reads one in binary that lies inside a larger buffer", () => {
     const stl = writeModel(CUBE, "stl");
     const larger = new Uint8Array(stl.length + 7);
@@ -511,7 +584,7 @@ describe("reading an OBJ", () => {
           "f 1/1/1 2/2/1 3/3/1 4/4/1",
           "f -4 -3 -1",
           "f 1//1 2//1",
-          "v 5 5 5",
+          "v -5 5 0",
           "f 1 2 3 4 5",
           "s off",
         ],
@@ -927,6 +1000,26 @@ ${meshObject(
     assert.deepEqual(positionsOf(inches).slice(3, 6), [25.4, 0, 0]);
   });
 
+  it("moves a point by every number of a transform, that of a part before that of its item", () => {
+    const mesh = readModel(
+      threeMf({
+        "3D/3dmodel.model": `<model><resources>${meshObject("1", [[1, 10, 100]], [])}<object id="2"><components><component objectid="1" transform="0 1 0 0 0 1 1 0 0 1 2 3"/></components></object></resources><build><item objectid="2" transform="1 2 3 4 5 6 7 8 9 20 30 40"/></build></model>`,
+      }),
+      "3mf",
+    );
+    // The part's: x to y, y to z, z to x, moved by (1, 2, 3): (101, 3, 13). The item's
+    // then takes a row for each of these.
+    const [x, y, z] = [100 + 1, 1 + 2, 10 + 3];
+    assert.deepEqual(
+      [...mesh.positions],
+      [
+        x + 4 * y + 7 * z + 20,
+        2 * x + 5 * y + 8 * z + 30,
+        3 * x + 6 * y + 9 * z + 40,
+      ],
+    );
+  });
+
   it("takes a transform of other than twelve numbers as none", () => {
     for (const transform of ["1 0 0", "a b c d e f g h i j k l", ""]) {
       const mesh = readModel(
@@ -979,6 +1072,54 @@ ${meshObject(
           "3mf",
         ),
       `The 3MF places its parts more than ${MOST_PLACES.toLocaleString("en")} times.`,
+    );
+  });
+
+  it("tells the objects of its files apart where each counts them from 1, as the programs that slice write them", () => {
+    const corner = (x: number, id = "1") =>
+      `<model unit='millimeter'><resources>${meshObject(
+        id,
+        [
+          [x, 0, 0],
+          [x + 1, 0, 0],
+          [x, 1, 0],
+        ],
+        [[0, 1, 2]],
+      )}</resources></model>`;
+    const mesh = readModel(
+      threeMf({
+        "3D/Objects/object_1.model": corner(10),
+        "3D/Objects/object_2.model": corner(20),
+        "3D/3dmodel.model": `<model unit="centimeter"><resources>
+<object id="1" type="model"><components><component p:path="/3D/Objects/object_2.model" objectid="1"/></components></object>
+<object id='2' type='model'><components><component p:path='/3D/objects/object_1.model' objectid='1'/></components></object>
+</resources><build><item objectid="1"/><item objectid="2"/><item p:path="/3D/Objects/object_1.model" objectid="1"/></build></model>`,
+      }),
+      "3mf",
+    );
+    // In the cm of the file that builds the piece.
+    assert.deepEqual(
+      cornersOf(mesh).map(([x]) => x),
+      [200, 100, 100],
+    );
+  });
+
+  it("refuses a small zip that unpacks to more than MOST_UNPACKED", () => {
+    // Bytes that hardly shrink, so that their size in the zip has room for what it claims.
+    const noise = Uint8Array.from({ length: 600_000 }, (_, at) =>
+      Math.floor(Math.abs(Math.sin(at + 1)) * 2 ** 28),
+    );
+    const bytes = zipSync({ "3D/3dmodel.model": noise });
+    // The size that the list of the zip gives its file, which unpacking would make.
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    let listed = -1;
+    for (let at = 0; at + 4 <= bytes.length; at += 1) {
+      listed = view.getUint32(at, true) === 0x02014b50 ? at : listed;
+    }
+    view.setUint32(listed + 24, MOST_UNPACKED + 1, true);
+    refuses(
+      () => readModel(bytes, "3mf"),
+      "The 3MF unpacks to more than 500 MB.",
     );
   });
 
@@ -1249,6 +1390,78 @@ describe("reading a GLB", () => {
     );
   });
 
+  it("reads points that a program made small, as shares of whole numbers with a sign or without", () => {
+    const small = (
+      componentType: number,
+      kind: "u8" | "u16",
+      values: readonly number[],
+      normalized: boolean,
+    ) =>
+      positionsOf(
+        readModel(
+          glb(
+            {
+              nodes: [{ mesh: 0 }],
+              meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+              accessors: [
+                {
+                  bufferView: 0,
+                  componentType,
+                  normalized,
+                  count: 3,
+                  type: "VEC3",
+                },
+              ],
+              // A stride of less than a point is none.
+              bufferViews: [{ byteStride: 0.5 }],
+            },
+            binOf(values.map((value) => [kind, value] as const)),
+          ),
+          "glb",
+        ),
+      );
+    const zeros = [0, 0, 0, 0, 0, 0];
+    // -32768 and -32767 both stand for -1, 32767 for 1.
+    assert.deepEqual(
+      small(5122, "u16", [32_768, 32_769, 32_767, ...zeros], true),
+      [-1000, -1000, 1000, ...zeros],
+    );
+    assert.deepEqual(small(5123, "u16", [65_535, 0, 0, ...zeros], true), [
+      1000,
+      0,
+      0,
+      ...zeros,
+    ]);
+    assert.deepEqual(small(5120, "u8", [129, 127, 0, ...zeros], true), [
+      -1000,
+      1000,
+      0,
+      ...zeros,
+    ]);
+    // Without being shares, as whole metres.
+    assert.deepEqual(small(5122, "u16", [65_535, 2, 0, ...zeros], false), [
+      -1000,
+      2000,
+      0,
+      ...zeros,
+    ]);
+  });
+
+  it("says that a GLB is compressed, or its JSON broken", () => {
+    refuses(
+      () =>
+        readModel(
+          glb({ extensionsRequired: ["KHR_draco_mesh_compression"] }),
+          "glb",
+        ),
+      "The GLB is compressed (KHR_draco_mesh_compression), which Promptline doesn't read: export it without compression.",
+    );
+    refuses(
+      () => readModel(glbOf([[JSON_CHUNK, strToU8('{"nodes": ')]]), "glb"),
+      "The JSON of the GLB is broken.",
+    );
+  });
+
   it("refuses a file that is no binary glTF, or has no JSON", () => {
     refuses(
       () => readModel(new Uint8Array(10), "glb"),
@@ -1381,6 +1594,22 @@ describe("the objects that a file names", () => {
       { name: "Front & back", from: 0 },
       { name: "Frame", from: 1 },
     ]);
+    // Characters written by their numbers, as Promptline and others write them.
+    for (const [written, name] of [
+      ["Rad &#38; Tr&#xE4;ger", "Rad & Träger"],
+      ["&#x1F3E0; &#9999999;", "🏠 &#9999999;"],
+    ] as const) {
+      const one = `<model><resources>${TRIANGLE_3MF("1", written)}</resources></model>`;
+      assert.equal(
+        readModel(zipSync({ "a.model": strToU8(one) }), "3mf").objects?.[0]
+          ?.name,
+        name,
+      );
+    }
+    assert.deepEqual(
+      readModel(writeModel(TRIANGLE, "3mf", 'A & "B"'), "3mf").objects,
+      [{ name: 'A & "B"', from: 0 }],
+    );
   });
 
   it("keep them in an OBJ, without the triangles that name a vertex it lacks, and none where it names none", () => {

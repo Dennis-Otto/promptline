@@ -163,6 +163,11 @@ export function joinParts(
       const last = (back.at(-1) as Anchor).at;
       const start = front.at(-1) ?? (back[0] as Anchor);
       const first = start.at;
+      // A chain that has come round is closed, though another part begins there too, as the
+      // stem of a leaf does: taking it in would leave the leaf open.
+      if (front.length + back.length > 2 && near(last, first, tolerance)) {
+        break;
+      }
       // The first of the parts left that meets an end of the chain.
       const [behind, ahead] = [ends.first(last, free), ends.first(first, free)];
       const next =

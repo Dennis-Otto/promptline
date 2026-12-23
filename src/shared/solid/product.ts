@@ -644,6 +644,13 @@ export function productLook(document: Document): ProductLook {
   };
 }
 
+/** The colour of the burn of a picture that a laser engraves into the material; undefined for one that is printed. */
+export function burnOf(document: Document, id: Id): string | undefined {
+  return marksOf(document).burnt.has(id)
+    ? documentLook(document).engrave
+    : undefined;
+}
+
 /** How bright each channel of a colour is to the eye, as shares of white. */
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 

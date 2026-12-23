@@ -9,6 +9,7 @@
 import type { Style } from "./model.ts";
 import { EMS_FONTS } from "./single-line-ems.ts";
 import { HERSHEY_FONTS } from "./single-line-hershey.ts";
+import { composed } from "./single-line-letters.ts";
 import { movedPath, type OutlineFont, type OutlineGlyph } from "./text.ts";
 
 /** Each character of a font: its advance and its strokes, y up, 1000 units to the em. */
@@ -38,9 +39,16 @@ const STAND_INS: Readonly<
   "„": { by: ",", times: 2, step: 0.55 },
   "…": { by: ".", times: 3, step: 0.8 },
   ẞ: { by: "ß", times: 1, step: 1 },
+  // The hyphens, the minus and the narrow spaces that a text pasted from the web brings.
+  "\u2010": { by: "-", times: 1, step: 1 },
+  "\u2011": { by: "-", times: 1, step: 1 },
+  "−": { by: "-", times: 1, step: 1 },
+  "•": { by: "·", times: 1, step: 1 },
+  "\u2009": { by: " ", times: 1, step: 1 },
+  "\u202F": { by: " ", times: 1, step: 1 },
 };
 
-/** The advance and the strokes of a character in a face, by others where it has none of its own; undefined where it lacks those too. */
+/** The advance and the strokes of a character in a face, by others or made of them where it has none of its own; undefined where it lacks those too. */
 function drawnBy(
   face: SingleLineFace,
   character: string,
@@ -49,7 +57,7 @@ function drawnBy(
   const other = STAND_INS[character];
   const part = other && face[other.by];
   if (own || !part) {
-    return own;
+    return own ?? composed(face, character);
   }
   const [advance, d] = part;
   const on = advance * other.step;

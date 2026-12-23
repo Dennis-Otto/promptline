@@ -330,6 +330,29 @@ describe("a box with finger joints", () => {
     );
   });
 
+  it("makes no box with a kerf as wide as its slots, though a drawing may hold one", () => {
+    // 1.5 mm typed for 0.15 mm, on card of 0.5 mm with fingers of 1.5 mm.
+    const card = { width: 60, depth: 40, height: 20, thickness: 0.5 };
+    assert.match(
+      boxRefusal({ ...card, kerf: 1.5 }) ?? "",
+      /^The kerf of 1\.5 mm is as wide as the slots of 1\.\d+ mm between the fingers/,
+    );
+    assert.equal(boxProblem({ ...card, kerf: 1.5 }), null);
+    assert.equal(boxRefusal({ ...card, kerf: 0.15 }), null);
+    assert.equal(boxRefusal(card), null);
+    // Thick material keeps wide slots.
+    assert.equal(
+      boxRefusal({
+        width: 300,
+        depth: 300,
+        height: 200,
+        thickness: 20,
+        kerf: 0.4,
+      }),
+      null,
+    );
+  });
+
   it("makes no box with fingers narrower than its material, though a drawing may hold one", () => {
     const narrow = {
       width: 60,
@@ -456,6 +479,13 @@ describe("the sheet of a box", () => {
       /<button type="submit" class="default">Erstellen<\/button>/,
     );
     assert.match(boxSheetHtml(), /name="kerf" value="0.1"/);
+    // The thickness and the kerf of the drawing's material, so that the fingers fit it.
+    const poplar = boxSheetHtml("de", { thickness: 6, kerf: 0.17 });
+    assert.match(poplar, /name="thickness" value="6"/);
+    assert.match(poplar, /name="kerf" value="0,17"/);
+    const slate = boxSheetHtml("en", { thickness: 4.5, kerf: undefined });
+    assert.match(slate, /name="thickness" value="4.5"/);
+    assert.match(slate, /name="kerf" value="0.1"/);
   });
 
   it("reads the size from the fields, with commas, and says which field is wrong", () => {

@@ -27,16 +27,15 @@ describe("Tab on the canvas", () => {
     assert.deepEqual(tabbedSelection(shown, [], false), units[0]);
     assert.deepEqual(tabbedSelection(shown, [], true), units.at(-1));
     // On, and back, and out past either end.
-    if (units.length > 1) {
-      assert.deepEqual(
-        tabbedSelection(shown, units[0] as string[], false),
-        units[1],
-      );
-      assert.deepEqual(
-        tabbedSelection(shown, units[1] as string[], true),
-        units[0],
-      );
-    }
+    assert.ok(units.length > 1, "two units or more");
+    assert.deepEqual(
+      tabbedSelection(shown, units[0] as string[], false),
+      units[1],
+    );
+    assert.deepEqual(
+      tabbedSelection(shown, units[1] as string[], true),
+      units[0],
+    );
     assert.equal(tabbedSelection(shown, units.at(-1) as string[], false), null);
     assert.equal(tabbedSelection(shown, units[0] as string[], true), null);
     // Hidden and locked layers hold nothing that Tab takes.

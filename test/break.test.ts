@@ -15,6 +15,7 @@ import {
 import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** An O with its hole, a dot inside the hole, and a bar beside it. */
 const PARTS =
@@ -155,7 +156,7 @@ describe("break apart", () => {
       return `M${x} ${y} h3 v3 h-3 Z`;
     }).join(" ");
     const document = withPath(d);
-    const start = performance.now();
+    const spent = cpuClock();
     const made = breakApartEdit(document, ["p"]);
     assert.ok(made);
     applyAll(document, made.edit.operations);
@@ -165,7 +166,7 @@ describe("break apart", () => {
       assert.equal(breakable(document, ["p"]), true);
     }
     // Some 200 ms here; it took 10 s for the pieces, and a second for each click.
-    assert.ok(performance.now() - start < 4000, "It took too long.");
+    assert.ok(spent() < 4000, "It took too long.");
   });
 
   it("puts the pieces in the place of the path, as one step, and selects them", () => {
@@ -210,6 +211,6 @@ describe("break apart", () => {
         "de",
       ).map((item) => ("label" in item ? item.label : "—"));
     assert.ok(labels(true).includes(textOf("de")("menu.breakApart")));
-    assert.equal(labels(false).includes("Aufbrechen"), false);
+    assert.equal(labels(false).includes("Zerlegen"), false);
   });
 });

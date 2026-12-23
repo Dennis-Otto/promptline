@@ -130,11 +130,16 @@ describe("the frame of a face that the plates don't have", () => {
       [0, 1, 0],
       [0, -1, 0],
       [1, 0, 0],
-      [0, -1, 0],
+      [-1, 0, 0],
+      [0, 0, -1],
       [0, 0.6, 0.8],
       [0.6, 0, -0.8],
       [0.96, 0.28, 0],
       [-0.96, 0, 0.28],
+      // Turned out of all three planes of the world.
+      [2 / 3, 1 / 3, 2 / 3],
+      [-1 / 3, -2 / 3, 2 / 3],
+      [-0.96, 0.168, -0.224],
     ] as Vector[]) {
       const { x, down } = newFrame({ area: 1, normal, point: [0, 0, 0] });
       const up = [-down[0], -down[1], -down[2]] as const;
@@ -211,6 +216,13 @@ describe("where a body starts in a frame", () => {
     assert.deepEqual(plain(startIn(frame, body)), [0, 0]);
     const moved = frameOf({ ...BASE_PLACED, at: [-10, 60, 3] });
     assert.deepEqual(startIn(moved, body), [10, 10]);
+    // Longer than wide, away from the corner of the world: 7 mm to the right, and down
+    // from the frame's y of 50 to its farther edge at 40.
+    const long = {
+      name: "Long",
+      bbox: { min: [7, 15, 0] as Vector, max: [90, 40, 3] as Vector },
+    };
+    assert.deepEqual(startIn(frame, long), [7, 10]);
   });
 
   it("follows a frame that stands", () => {

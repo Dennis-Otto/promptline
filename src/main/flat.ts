@@ -357,7 +357,6 @@ export async function makeFlat(
           parts: sheet.map((at) => drawn.parts[at] as readonly Id[]),
           gap: NEST_GAP,
           margin: NEST_MARGIN,
-          apart: false,
           from,
         },
         (told) => {

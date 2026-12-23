@@ -55,7 +55,7 @@ const EDGE = 20;
 const DARK = 12;
 /** A light material, whose much darker marks are burns. */
 const LIGHT = 90;
-/** How much darker than its material a burn is. */
+/** How much darker than its material a burn is, in the light that falls on it there. */
 const BURN = 0.6;
 
 /** A mask of pixels at MATERIAL_SCALE: 1 where it holds. */
@@ -1545,6 +1545,107 @@ function darkGrown(
   return pixels;
 }
 
+/** The longer side in mm from which the light of a photo falls off across a piece enough to matter. */
+const LIGHT_SPAN = 100;
+/** How many pixels of a piece tell how the light falls off across it. */
+const LIGHT_SAMPLES = 4000;
+/** How often the light is fitted, each time to what lies near it, reaching farther out. */
+const LIGHT_ROUNDS = 8;
+/** The least and the most light of a place on a piece, as shares of the light of its middle grey. */
+const LIGHT_RANGE = [0.15, 2.5] as const;
+
+/** The light on a piece: the grey that its own material has at a pixel of the whole mask. */
+export type Light = (at: number) => number;
+
+/**
+ * How light a piece of a middle grey is at each place, as the fill light of the X1 falls
+ * off across its bed: a smooth surface of the second degree through the logarithm of its
+ * greys. What lies off it by more than a burn does, such as a burn, a hole or black print,
+ * doesn't bend it: it is fitted first near the middle grey, then to all that it comes near.
+ * On a piece of less than LIGHT_SPAN mm, or where nothing fits, the middle grey alone.
+ */
+export function lightOver(
+  pixels: readonly number[],
+  median: number,
+  grey: Float32Array,
+  width: number,
+): Light {
+  const [left, top, right, bottom] = boxOfPixels(pixels, width);
+  const span = Math.max(right - left, bottom - top);
+  if (span < LIGHT_SPAN * MATERIAL_SCALE) {
+    return () => median;
+  }
+  const [cx, cy] = [(left + right) / 2, (top + bottom) / 2];
+  const termsAt = (at: number): number[] => {
+    const x = (2 * ((at % width) - cx)) / span;
+    const y = (2 * (Math.floor(at / width) - cy)) / span;
+    return [1, x, y, x * x, x * y, y * y];
+  };
+  const every = Math.max(1, Math.floor(pixels.length / LIGHT_SAMPLES));
+  const samples = Array.from(
+    { length: Math.floor(pixels.length / every) },
+    (_, index) => {
+      const at = pixels[index * every] as number;
+      return {
+        terms: termsAt(at),
+        value: Math.log(Math.max(1, grey[at] as number) / median),
+      };
+    },
+  );
+  const near = Math.abs(Math.log(BURN));
+  let fit = [0, 0, 0, 0, 0, 0];
+  const lightAt = (terms: readonly number[]) =>
+    terms.reduce((sum, term, i) => sum + term * (fit[i] as number), 0);
+  for (let round = 0; round < LIGHT_ROUNDS; round += 1) {
+    fit = leastSquares(
+      samples.filter(
+        ({ terms, value }) => Math.abs(value - lightAt(terms)) < near,
+      ),
+      fit.length,
+    );
+  }
+  const [least, most] = LIGHT_RANGE;
+  return (at) =>
+    median * Math.min(most, Math.max(least, Math.exp(lightAt(termsAt(at)))));
+}
+
+/**
+ * The factors of the terms whose sum lies nearest some values, by the normal equations and
+ * Gauss's elimination; each held lightly at 0, so that they have an answer for any values.
+ */
+function leastSquares(
+  samples: readonly {
+    readonly terms: readonly number[];
+    readonly value: number;
+  }[],
+  size: number,
+): number[] {
+  // Each row the products of its term with each term, then with the value.
+  const rows = Array.from({ length: size }, (_, i) =>
+    Array.from({ length: size + 1 }, (_, j): number => (i === j ? 1e-6 : 0)),
+  );
+  for (const { terms, value } of samples) {
+    rows.forEach((row, i) => {
+      const term = terms[i] as number;
+      for (let j = 0; j < size; j += 1) {
+        row[j] = (row[j] as number) + term * (terms[j] as number);
+      }
+      row[size] = (row[size] as number) + term * value;
+    });
+  }
+  // The equations are symmetric and positive, so no row need change its place.
+  for (const [i, row] of rows.entries()) {
+    const head = row[i] as number;
+    for (const other of rows) {
+      const factor = other === row ? 0 : (other[i] as number) / head;
+      for (let j = i; j <= size; j += 1) {
+        other[j] = (other[j] as number) - factor * (row[j] as number);
+      }
+    }
+  }
+  return rows.map((row, i) => (row[size] as number) / (row[i] as number));
+}
+
 /**
  * A piece of material found, out to its edges, which the window of the measure took
  * from it: a light one as far as the grey near it is its own, then without its burns,
@@ -1579,15 +1680,19 @@ function grownPiece(
       height,
     );
   }
-  const alike = 0.2 * median + 12;
+  const light = lightOver(piece, median, grey, width);
   const pixels: number[] = [];
   near.cells.forEach((on, at) => {
+    if (!on) {
+      return;
+    }
     const whole = inWhole(part, width, at);
     const value = grey[whole] as number;
+    const own = light(whole);
     if (
       (part.cells[at] ||
-        (on && allowed[whole] && Math.abs(value - median) < alike)) &&
-      value >= BURN * median
+        (allowed[whole] && Math.abs(value - own) < 0.2 * own + 12)) &&
+      value >= BURN * own
     ) {
       pixels.push(whole);
     }
@@ -1712,9 +1817,8 @@ export function materialOf(
   const ground = groundOf(grey, spread, allowed);
   const found: Patch[] = [];
   for (const piece of joined(coarse, even.pieces, grey.length)) {
-    const area = piece.length / (MATERIAL_SCALE * MATERIAL_SCALE);
-    const median = area < MIN_PIECE ? 0 : middleOf(grey, piece);
-    // Smaller than a coin, or too dark to tell, it is none.
+    const median = middleOf(grey, piece);
+    // Too dark to tell, it is none.
     if (median < DARK) {
       continue;
     }
@@ -1727,6 +1831,10 @@ export function materialOf(
       width,
       height,
     );
+    // Smaller than a coin out to its edges, it is none either.
+    if (pixels.length < MIN_PIECE * MATERIAL_SCALE * MATERIAL_SCALE) {
+      continue;
+    }
     found.push({
       pixels,
       median,

@@ -6,7 +6,10 @@ import {
   finished,
   readiness,
 } from "../src/main/agents/readiness.ts";
-import { setupSheetHtml } from "../src/renderer/setup-sheet.ts";
+import {
+  type AgentSetups,
+  setupSheetHtml,
+} from "../src/renderer/setup-sheet.ts";
 import { MACHINES } from "../src/shared/document/machines.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import {
@@ -122,7 +125,7 @@ describe("whether the agents of the chat are ready", () => {
     answers["claude auth status"] = ["error: unknown command 'auth'", 1];
     answers["claude --version"] = ["1.0.3 (Claude Code)", 0];
     assert.deepEqual(await readiness(run, "claude", null), {
-      claude: "ready",
+      claude: "outdated",
       codex: "missing",
     });
     // Not there: the command fails, or it doesn't start at all.
@@ -206,6 +209,15 @@ describe("the setup of the first start", () => {
       null,
       "de",
     );
+    // First how one works here, each step with the icon of its button in the window.
+    assert.deepEqual(
+      [
+        ...asking.matchAll(
+          /<li class="setup-step"><svg class="lucide setup-step-icon"[\s\S]*?<\/svg><strong>([^<]+)<\/strong><span class="setup-step-text">[^<]+<\/span><\/li>/g,
+        ),
+      ].map(([, step]) => step),
+      ["Beschreiben", "Prüfen", "Herstellen"],
+    );
     assert.match(asking, /<option value="de" selected>Deutsch<\/option>/);
     assert.match(
       asking,
@@ -232,7 +244,7 @@ describe("the setup of the first start", () => {
     assert.match(ready, /<option value="x1" selected>xTool X1 · laser/);
     assert.match(
       ready,
-      /data-agent="claude" data-state="signed-out">[\s\S]*?sign in once in a terminal with: claude/,
+      /data-agent="claude" data-state="signed-out">[\s\S]*?not signed in with your plan yet<\/span><button type="button" class="setup-step-button" data-setup="agent" data-step="sign-in">Sign In…</,
     );
     assert.match(
       ready,
@@ -240,5 +252,41 @@ describe("the setup of the first start", () => {
     );
     assert.match(ready, /data-setup="recheck">Check again/);
     assert.match(ready, /data-setup="devices">Pair a device…/);
+  });
+
+  it("offers what each agent needs, and says how that stands once the user began it", () => {
+    const row = (
+      claude: "missing" | "outdated" | "ready",
+      setups: AgentSetups = {},
+    ) =>
+      /<li class="setup-agent" data-agent="claude".*?<\/li>/.exec(
+        setupSheetHtml(
+          { language: "en", startMachine: "x1" },
+          { claude, codex: "missing" },
+          "en",
+          setups,
+        ),
+      )?.[0] ?? "";
+    assert.match(row("missing"), /needs a paid plan of Claude/);
+    assert.match(row("missing"), /data-step="install">Install…</);
+    assert.match(row("outdated"), /data-step="update">Update…</);
+    assert.doesNotMatch(row("ready"), /<button/);
+    assert.match(
+      row("missing", { claude: "waiting" }),
+      /Go on in the terminal that opened[^<]*<\/span><button/,
+    );
+    assert.match(
+      row("missing", { claude: "refused" }),
+      /No terminal opened\. Follow code\.claude\.com/,
+    );
+    // Done meanwhile, whatever was begun.
+    assert.match(row("ready", { claude: "waiting" }), />Ready</);
+    assert.match(
+      setupSheetHtml(
+        { language: "en", startMachine: "x1" },
+        { claude: "ready", codex: "missing" },
+      ),
+      /data-agent="codex"[\s\S]*?data-step="install">How to Install</,
+    );
   });
 });

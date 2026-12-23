@@ -25,7 +25,12 @@ import {
   usedAt,
   WEEK,
 } from "../shared/agent-usage.ts";
-import { guideFileName, guidePictureNames } from "../shared/assembly-guide.ts";
+import {
+  changedParts,
+  guideChanges,
+  guideFileName,
+  guidePictureNames,
+} from "../shared/assembly-guide.ts";
 import {
   type Attachment,
   attachmentsOf,
@@ -34,7 +39,9 @@ import {
   withReferences,
   withShownAttachments,
 } from "../shared/attachments.ts";
+import { dataUrlBytes } from "../shared/base64.ts";
 import {
+  CHAT_AGENTS,
   type ChatAgent,
   type ChatLog,
   chatFiles,
@@ -52,7 +59,6 @@ import {
   withSession,
 } from "../shared/chat-log.ts";
 import { ChatFeed } from "../shared/chat-patch.ts";
-import { urlBytes } from "../shared/crystal/model3d.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
@@ -66,6 +72,7 @@ import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { needsWindow } from "../shared/document/image.ts";
 import { machineOf } from "../shared/document/machines.ts";
+import { withMaterialValues } from "../shared/document/material-library.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -78,7 +85,12 @@ import {
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
-import { looseParts, nestParts, platesOf } from "../shared/document/plates.ts";
+import {
+  looseParts,
+  nestParts,
+  platesOf,
+  withWhatLiesOn,
+} from "../shared/document/plates.ts";
 import { keepAtPpiEdit } from "../shared/document/ppi.ts";
 import {
   drawingSheet,
@@ -93,6 +105,7 @@ import {
   TEXT_LONGEST,
   TEXT_QUIET,
 } from "../shared/document/text-read.ts";
+import { modulesOn } from "../shared/document/x1-rotary.ts";
 import {
   type Locale,
   resolveLocale,
@@ -144,6 +157,7 @@ import {
   overBudget,
   PICTURE_CATALOG,
 } from "../shared/picture-models.ts";
+import { pictureWhy } from "../shared/picture-why.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -177,6 +191,7 @@ import {
   STRONG_MODEL,
 } from "./agents/auto-model.ts";
 import {
+  type ChatEvent,
   CLAUDE_ENVIRONMENT,
   ClaudeChat,
   type ClaudeTurn,
@@ -200,6 +215,13 @@ import {
 import { CodexRollouts } from "./agents/codex-usage.ts";
 import { agentReadiness, readiness } from "./agents/readiness.ts";
 import { RunningProcesses } from "./agents/running.ts";
+import {
+  CODEX_PAGE,
+  SETUP_STEPS,
+  type SetupStep,
+  sessionLost,
+  setupNeed,
+} from "./agents/setup.ts";
 import {
   isPicture,
   type MessageBlock,
@@ -1025,6 +1047,19 @@ export interface AgentHost {
   configFile(content: string, name?: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
   attachments(files: readonly Attachment[]): string[];
+  /** The file of a program of an agent where the PATH or its installers have it; null for none. */
+  programFile?(name: string): string | null;
+  /**
+   * Opens the terminal of the system with the step of the setup of an agent, whose
+   * program or command it takes; false where there is no terminal that it knows. The
+   * fakes of the tests that set nothing up leave it out.
+   */
+  setUp?(
+    step: SetupStep,
+    agent: ChatAgent,
+    program: string,
+    text: Text,
+  ): Promise<boolean>;
   /**
    * Whether the chat reads what the agents cost and the limits of the user's plan: it
    * asks Claude Code for them at each turn and reads the files of the sessions of Codex
@@ -1762,6 +1797,7 @@ export function startApp(
               environment,
               existsSync,
               windowsCodexPackage,
+              () => agents?.programFile?.("codex") ?? null,
             ),
           existsSync,
         ),
@@ -2069,7 +2105,11 @@ export function startApp(
               : await chatPictures(pictureHost, request, options.run);
       // Some of the pictures came: the slideshow shows those, and this says why no more.
       if ("files" in made && made.missing) {
-        noteInChat(text("chat.picturesMissing", made.missing), drawing);
+        const { count, why } = made.missing;
+        noteInChat(
+          text("chat.picturesMissing", { count, why: pictureWhy(why, text) }),
+          drawing,
+        );
       }
       if (made.cost !== undefined) {
         pictureSpend.add(made.cost);
@@ -2456,7 +2496,7 @@ export function startApp(
         ),
       // The picture goes no larger than TRELLIS sees it.
       shrink: (picture) => {
-        const small = shrink(urlBytes(picture), FAL_PIXELS);
+        const small = shrink(dataUrlBytes(picture), FAL_PIXELS);
         return small
           ? `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`
           : picture;
@@ -3461,6 +3501,7 @@ export function startApp(
       }
       return {
         source: read.source,
+        changed: changedParts(guideChanges(history.document, read.source)),
         pictures: Object.fromEntries(
           guidePictureNames(read.source).flatMap((name) => {
             const bytes = read.picture(name);
@@ -3508,7 +3549,7 @@ export function startApp(
         ),
       };
     });
-    // The models of Codex that the chat offers, read from its catalog once.
+    // The models of Codex that the chat offers, read from its catalog once it has any.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
     ipcMain.handle("agent-readiness", async () =>
@@ -3520,13 +3561,38 @@ export function startApp(
           )
         : { claude: "missing", codex: "missing" },
     );
+    // A step of the setup of an agent, in a terminal where the user sees it; false where
+    // none opens. Codex, which isn't there, has a page that says how it is installed.
+    ipcMain.handle("agent-setup", async (_event, agent, step) => {
+      if (
+        !CHAT_AGENTS.includes(agent) ||
+        !SETUP_STEPS.includes(step) ||
+        !agents?.setUp
+      ) {
+        return false;
+      }
+      if (agent === "codex" && step === "install") {
+        await electron.shell.openExternal(CODEX_PAGE);
+        return true;
+      }
+      const program =
+        agent === "codex"
+          ? await pictureHost.program()
+          : settings.claudeCommand;
+      return program !== null && agents.setUp(step, agent, program, text);
+    });
     ipcMain.handle("chat-models", async () => {
       const program = await pictureHost.program();
       if (!(program && agents)) {
         return { codex: null };
       }
       models ??= codexModels(agents.spawn(["debug", "models"], program));
-      return { codex: await models };
+      const known = await models;
+      // None where Codex isn't signed in yet: asked again the next time.
+      if (known.length === 0) {
+        models = null;
+      }
+      return { codex: known };
     });
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
@@ -3996,6 +4062,8 @@ export function startApp(
         let closing: AgentLimits | null = null;
         // That a limit of the plan stopped the agent, and when it starts anew, if it said.
         let hit: { readonly resets: number | null } | null = null;
+        // The chat before the message, which an agent that lost its session reads anew.
+        const chatBefore = chatLog;
         chatLog = logged(chatLog, {
           type: "user",
           agent,
@@ -4032,7 +4100,11 @@ export function startApp(
         }
         const codex = agent === "codex" ? await pictureHost.program() : null;
         if (agent === "codex" && !codex) {
-          emit({ type: "error", message: text("chat.noCodexApp") });
+          emit({
+            type: "error",
+            message: text("chat.noCodexApp"),
+            setup: true,
+          });
           return;
         }
         if (codex) {
@@ -4189,8 +4261,7 @@ export function startApp(
         // The sketches drawn in the chat, with where each lies on the artboard or
         // which picture of the chat it marks up.
         const sketches = sketchesOf(files, own);
-        let message =
-          missed +
+        const asks =
           goOn +
           withLinks(
             withSketches(
@@ -4213,6 +4284,11 @@ export function startApp(
           lowNote +
           triedNote +
           language;
+        let message = missed + asks;
+        // Whether the agent began anew, as it no longer had the session of the chat.
+        let anew = false;
+        // What the setup has to do before the agent can answer, if anything.
+        let need: Awaited<ReturnType<typeof setupNeed>> = null;
         // The turn, once more with what the user wrote after its end, and once more
         // where Promptline's check finds new problems in it, which the agent fixes or
         // explains, as the settings allow.
@@ -4223,6 +4299,11 @@ export function startApp(
           const tried = { stop: new AbortController(), retry: false };
           attempt = tried;
           const steps = history.steps.length;
+          // How it failed, said once it is known whether the setup helps, and whether it
+          // did anything before, as one that isn't signed in never does.
+          let failure: Extract<ChatEvent, { type: "done" | "error" }> | null =
+            null;
+          let worked = false;
           for await (const chat of watchdog(
             ask(message, AbortSignal.any([stopping.signal, tried.stop.signal])),
             // How long it may say nothing before the chat offers to try again;
@@ -4230,9 +4311,12 @@ export function startApp(
             Number(environment.PROMPTLINE_STALL_MS) || STALL_AFTER,
           )) {
             // That it says nothing goes to the window alone, as what a try that the
-            // user ended says as it ends.
+            // user ended says as it ends; not once the user stopped it or tries again,
+            // while its program still ends: that row would stay in the chat for good.
             if (chat.type === "stalled") {
-              tell(chat);
+              if (!(stopping.signal.aborted || tried.stop.signal.aborted)) {
+                tell(chat);
+              }
               continue;
             }
             // What a turn cost counts for the task, that of a try ended too.
@@ -4275,6 +4359,14 @@ export function startApp(
             if (tried.retry) {
               continue;
             }
+            // What it waits for goes to the window alone, and not once the user stopped
+            // it, as nothing of the turn would take it away again.
+            if (chat.type === "status") {
+              if (!stopping.signal.aborted) {
+                tell({ ...chat, agent });
+              }
+              continue;
+            }
             if (chat.type === "steered") {
               steered(chat.id);
               continue;
@@ -4284,9 +4376,62 @@ export function startApp(
             }
             done ||= chat.type === "done";
             went ||= chat.type === "done" && chat.ok;
+            if (chat.type === "error" || (chat.type === "done" && !chat.ok)) {
+              failure = chat;
+              continue;
+            }
+            worked ||= chat.type === "text" || chat.type === "tool";
             emit(chat);
           }
           attempt = null;
+          const failed = failure as Extract<
+            ChatEvent,
+            { type: "done" | "error" }
+          > | null;
+          if (failed) {
+            const said = failed.type === "done" ? failed.text : failed.message;
+            const open =
+              !(stopping.signal.aborted || worked) &&
+              (hit as { readonly resets: number | null } | null) === null;
+            // The agent no longer has the session, as after a month or on another
+            // computer: it reads the chat so far with the message, in a new one.
+            if (open && !anew && resumed && sessionLost(said)) {
+              anew = true;
+              chatLog = withSession(chatLog, agent, null);
+              emit({
+                type: "note",
+                text: text("chat.sessionAnew", {
+                  agent: agent === "codex" ? "Codex" : "Claude Code",
+                }),
+              });
+              message =
+                missedTurns(withSession(chatBefore, agent, null), agent) + asks;
+              continue;
+            }
+            need = open
+              ? await setupNeed(said, async () =>
+                  agentReadiness(
+                    agent,
+                    (args, program) => agents.spawn(args, program),
+                    settings.claudeCommand,
+                    codex,
+                    OTHER_WAIT,
+                  ),
+                )
+              : null;
+            emit(
+              need
+                ? {
+                    type: "error",
+                    message: text(`chat.need.${agent}.${need}`),
+                    // The setup brings Claude Code up to date, Codex only its own command.
+                    ...(agent === "codex" && need === "outdated"
+                      ? {}
+                      : { setup: true }),
+                  }
+                : failed,
+            );
+          }
           if (stopping.signal.aborted) {
             break;
           }
@@ -4414,6 +4559,7 @@ export function startApp(
           !done &&
           !stopping.signal.aborted &&
           hit === null &&
+          need === null &&
           resumed &&
           sessionOf(chatLog, agent) === resumed
         ) {
@@ -4587,12 +4733,19 @@ export function startApp(
     ipcMain.handle("nest", async (_event, request: unknown) => {
       const { ids, turn, sheet } = (request ?? {}) as Record<string, unknown>;
       const document = history.document;
+      // A locked object stays where it is, as for the chat, and keeps its room.
       const found = (Array.isArray(ids) ? ids : []).filter(
-        (id): id is Id => typeof id === "string" && id in document.objects,
+        (id): id is Id =>
+          typeof id === "string" &&
+          id in document.objects &&
+          !document.objects[id]?.locked,
       );
       // Within the sheet that the O1 and the cutter of the drawing both take.
       const shared = sheet === true ? drawingSheet(document) : undefined;
-      const { parts, kept } = looseParts(document, nestParts(document, found));
+      const { parts, kept } = looseParts(
+        document,
+        withWhatLiesOn(document, nestParts(document, found)),
+      );
       if (parts.length === 0) {
         return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
       }
@@ -4651,6 +4804,7 @@ export function startApp(
       nesting,
       show: showLook,
       parts: papercraft,
+      locale: () => locale,
     });
     // The window's models of 3D in flat parts: a file chosen or dropped onto the window,
     // taken apart, nested and put together in 3D, one step of the user.
@@ -5135,6 +5289,7 @@ export function startApp(
         ? windowConfirms({
             ipc: ipcMain,
             accent: () => accentColor(systemPreferences),
+            locale: () => locale,
             open: (owner) =>
               new BrowserWindow({
                 ...confirmBounds(owner.getBounds()),
@@ -5185,6 +5340,14 @@ export function startApp(
       work,
     );
     project.modules = () => modulesOf(settings);
+    // A layer that a step adds for the laser takes the power of the drawing's material.
+    history.completed = (document, operations) =>
+      withMaterialValues(
+        document,
+        operations,
+        modulesOn(document.artboard, modulesOf(settings)),
+        materials.list(),
+      );
     // A project just opened goes to the window as the thread read it, and what the
     // thread worked out ahead of it follows, which the window then needn't work out.
     project.opened = (document, json) => feed.opened(document, json);

@@ -296,6 +296,9 @@ describe("the box of the model in the window", () => {
     assert.equal(PIXEL_CHANGE, 48);
     const faint = painted(empty, 5, [2, 2], [216, 216, 216, 0]);
     assert.equal(changedBox(faint, empty, 5, 4), null);
+    // Each colour counts for itself: 30 up, none and 18 down are 48 as well.
+    const other = painted(empty, 5, [2, 2], [230, 200, 182, 255]);
+    assert.equal(changedBox(other, empty, 5, 4), null);
     const seen = painted(empty, 5, [2, 2], [217, 216, 216, 200]);
     assert.deepEqual(changedBox(seen, empty, 5, 4), {
       x: 2,

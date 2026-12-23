@@ -6,10 +6,10 @@
 
 | Asset | For |
 | --- | --- |
-| `promptline-X.Y.Z-win-x64.exe` | Windows: the installer, which asks where to install the app for its user |
-| `promptline-X.Y.Z-mac-arm64.dmg`, `promptline-X.Y.Z-mac-x64.dmg` | macOS on Apple silicon and on Intel: the disk image to drag the app from |
+| `promptline-X.Y.Z-win-x64.exe` | Windows 10 or newer, 64-bit: the installer, which asks where to install the app for its user |
+| `promptline-X.Y.Z-mac-arm64.dmg`, `promptline-X.Y.Z-mac-x64.dmg` | macOS 13 or newer, on Apple silicon and on Intel: the disk image to drag the app from |
 | `promptline-X.Y.Z-mac-arm64.zip`, `promptline-X.Y.Z-mac-x64.zip` | macOS: the app from which an installed one updates |
-| `promptline-X.Y.Z-linux-x86_64.AppImage` | Linux: the app in one file, to make executable and start |
+| `promptline-X.Y.Z-linux-x86_64.AppImage` | Linux on an x86-64 processor: the app in one file, to make executable and start |
 | `latest.yml`, `latest-mac.yml`, `latest-linux.yml` and the `.blockmap` files | the installed app: which version is the latest, its files and their checksums, and the blocks that an update downloads |
 
 The SBOMs, the licenses of the third-party components and the signed provenance of SLSA Build Level 3 come with every asset, as [SECURITY.md](https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#verify-a-release) shows: `gh attestation verify` checks each installer before you start it.
@@ -46,7 +46,7 @@ The installers carry no signature of Microsoft or Apple yet, so the system asks 
 
 - **Windows** warns of an unsigned installer from an unknown publisher with *Windows protected your PC*: *More info*, then *Run anyway*.
 - **macOS** opens no unsigned app by a double click. Try it once, then allow it under *System Settings → Privacy & Security* with *Open Anyway*; up to macOS 14, a right click on the app and *Open* does it too. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/Promptline.app"` removes the mark.
-- **Linux:** `chmod +x promptline-*.AppImage`, then start it.
+- **Linux:** `chmod +x promptline-*.AppImage`, then start it. An AppImage needs FUSE 2, which Ubuntu lacks from 22.04 on: `sudo apt install libfuse2t64`, on Ubuntu 22.04 `sudo apt install libfuse2`.
 
 ## Try the installers once
 

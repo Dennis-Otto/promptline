@@ -16,7 +16,9 @@ import {
   laserSheetHtml,
   laserSheetState,
 } from "../src/renderer/laser-sheet.ts";
+import { freeSheet } from "../src/shared/camera/free.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
+import { MATERIAL_SCALE } from "../src/shared/camera/material.ts";
 import {
   isBurn,
   PHOTO_CUT_NAMES,
@@ -33,6 +35,7 @@ import {
   bedPhoto,
   CLAMP,
   disc,
+  fallingOff,
   POPLAR,
   rectangle,
   SLATE,
@@ -184,6 +187,28 @@ describe("the cut around the print on a photo of the X1", () => {
       [68.5, 58.5, 91.5, 81.5],
       [118.5, 58.5, 151.5, 71.5],
     ]);
+  });
+
+  it("cuts around the print where the light falls off across the sheet, not around the shade", () => {
+    // Half and a third of the light is left at the right end: the wood there lies farther
+    // from that at the left than print does from its paper.
+    const sheet = bedPhoto(320, 120, [
+      { shape: rectangle(10, 10, 300, 100), colour: POPLAR },
+      { shape: rectangle(40, 40, 20, 20), colour: [25, 22, 20] },
+      { shape: rectangle(250, 40, 30, 20), colour: [200, 40, 40] },
+    ]);
+    const look = { bed: { x: 0, y: 0, width: 320, height: 120 } };
+    for (const least of [1, 0.5, 0.35]) {
+      const photo = fallingOff(sheet, least);
+      near(boxes(printLoops(photo, 4, 1.5, look)), [
+        [38.5, 38.5, 61.5, 61.5],
+        [248.5, 38.5, 281.5, 61.5],
+      ]);
+      // All of the sheet but the print is free.
+      const free = freeSheet(photo, 4, look).mask.cells;
+      const area = free.reduce((sum, on) => sum + on, 0) / MATERIAL_SCALE ** 2;
+      assert.ok(area > 28_000 && area < 29_000, `${least}: ${area}`);
+    }
   });
 
   it("lies where the photo lies on the bed, by either camera", () => {

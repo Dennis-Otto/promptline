@@ -702,6 +702,69 @@ describe("the step of label_parts", () => {
     );
   });
 
+  it("refuses a layer that would cut the letters through the parts, or leave them out", () => {
+    const document = scene(INSIDE);
+    const on = (patch: Partial<Layer>) =>
+      letterEdit(
+        {
+          ...document,
+          layers: document.layers.map((each) =>
+            each.id === "engrave" ? { ...each, ...patch } : each,
+          ),
+        },
+        T,
+        { layer: "Engrave" },
+      );
+    assert.throws(
+      () => letterEdit(document, T, { layer: "Cut" }),
+      /The layer Cut cuts: the laser would cut the letters through the parts\./,
+    );
+    assert.throws(
+      () => on({ process: "none" }),
+      /Nothing on the layer Engrave is made/,
+    );
+    assert.throws(() => on({ visible: false }), /Engrave is hidden.*: show it/);
+    assert.throws(() => on({ locked: true }), /Engrave is locked: unlock it/);
+    // Letters go from any layer.
+    assert.throws(
+      () => letterEdit(document, T, { layer: "Cut", remove: true }),
+      /No part has a letter/,
+    );
+  });
+
+  it("leaves the letter of a part in the hole of another to that part, such as a door in its wall", () => {
+    // The door lies in the opening that the laser cut it out of.
+    const { bottom, ...others } = INSIDE;
+    const door = rect("door", 32, 17, 26, 26, "Door");
+    const placement = bottom?.placement as Placement;
+    const document = scene(
+      {
+        bottom: bottom as Part,
+        ...others,
+        door: { object: door, placement: { ...placement, at: [32, 17, 40] } },
+      },
+      {
+        holes: [rect("opening", 30, 15, 30, 30, "Opening")],
+        marks: [
+          capitals("own", "A", 10, 10, "Part letter A"),
+          capitals("doors", "F", 40, 25, "Part letter F"),
+        ],
+      },
+    );
+    const chosen = buildParts(solidParts(document), document.assembly, T);
+    const engraved = engravedLetters(document, chosen);
+    assert.deepEqual(engraved.get("bottom")?.letters, ["A"]);
+    assert.deepEqual(engraved.get("door")?.letters, ["F"]);
+    // So the bottom lettered again takes its own letter away alone.
+    const again = letterEdit(document, T, { parts: ["bottom"] });
+    assert.deepEqual(
+      again.operations.flatMap((operation) =>
+        operation.type === "remove-object" ? [operation.id] : [],
+      ),
+      ["own"],
+    );
+  });
+
   it("knows a letter by its layer of letters, not every text of capitals", () => {
     const document = scene(INSIDE);
     const lettered = {

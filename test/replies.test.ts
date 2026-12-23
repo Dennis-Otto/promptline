@@ -62,6 +62,11 @@ describe("the answers that the agent offers", () => {
       ["Yes", "Nein, danke", "Make it 10 cm", "Another"],
     );
     assert.equal(repliesFrom(["a", "b", "c", "d", "e"]).length, MAX_REPLIES);
+    // Quotation marks round words within the answer stay, and an apostrophe does.
+    assert.deepEqual(
+      repliesFrom(["„Eiche“ oder „Buche“", '"Oak" or "Birch"', '"Let\'s go"']),
+      ["„Eiche“ oder „Buche“", '"Oak" or "Birch"', "Let's go"],
+    );
   });
 
   it("don't show while the agent writes them, nor a tag that begins", () => {

@@ -249,6 +249,76 @@ describe("the stream of Claude Code", () => {
   });
 });
 
+describe("what Claude Code says of itself", () => {
+  const line = (event: object) => parseClaudeLine(JSON.stringify(event));
+
+  it("is that its service doesn't answer and that it sums up a long chat, while it works", () => {
+    assert.deepEqual(
+      line({
+        type: "system",
+        subtype: "api_retry",
+        attempt: 2,
+        max_retries: 10,
+        retry_delay_ms: 1224,
+        error_status: 529,
+        error: "overloaded",
+      }),
+      [{ type: "status", status: "retry", attempt: 2, most: 10 }],
+    );
+    assert.deepEqual(line({ type: "system", subtype: "api_retry" }), [
+      { type: "status", status: "retry" },
+    ]);
+    assert.deepEqual(
+      line({ type: "system", subtype: "status", status: "compacting" }),
+      [{ type: "status", status: "compacting" }],
+    );
+    for (const rest of [
+      { subtype: "status", status: "requesting" },
+      { subtype: "compact_boundary" },
+      { subtype: "init" },
+    ]) {
+      assert.deepEqual(line({ type: "system", ...rest }), []);
+    }
+  });
+
+  it("shows an error of a request once, as the end of the turn", () => {
+    const said = "Credit balance is too low";
+    assert.deepEqual(
+      line({
+        type: "assistant",
+        error: "billing_error",
+        message: { content: [{ type: "text", text: said }] },
+      }),
+      [],
+    );
+    assert.deepEqual(
+      line({
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        result: said,
+      }),
+      [{ type: "done", ok: false, text: said }],
+    );
+    // A turn that never began says why in a list.
+    assert.deepEqual(
+      line({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["No conversation found with session ID: s", "Again"],
+      }),
+      [
+        {
+          type: "done",
+          ok: false,
+          text: "No conversation found with session ID: s Again",
+        },
+      ],
+    );
+  });
+});
+
 describe("the end of the process of an agent", () => {
   /** A process that counts how often its own kill ran. */
   function fake(pid?: number) {
@@ -355,6 +425,11 @@ describe("the arguments of Claude Code", () => {
       ENABLE_TOOL_SEARCH: "true",
       CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
     });
+    // What isn't the id of a session is none to go on with.
+    assert.deepEqual(
+      claudeArgs("config.json", "s 1"),
+      claudeArgs("config.json", null),
+    );
     assert.deepEqual(claudeArgs("config.json", "s-1").slice(-2), [
       "--resume",
       "s-1",
@@ -407,7 +482,7 @@ describe("a turn of an agent's process", () => {
     );
     assert.match(
       (event as { message: string }).message,
-      /didn't start \(spawn claude ENOENT\)\. Install it/,
+      /^Claude Code didn't start: spawn claude ENOENT\.$/,
     );
   });
 
@@ -847,7 +922,7 @@ describe("the chat with Claude Code in one process", () => {
     const [event] = await collect(missing.turn("x", TURN));
     assert.match(
       (event as { message: string }).message,
-      /didn't start \(spawn claude ENOENT\)\. Install it/,
+      /^Claude Code didn't start: spawn claude ENOENT\.$/,
     );
   });
 
@@ -1010,9 +1085,11 @@ describe("the chat with Claude Code in one process", () => {
     const stuck = liveProcess(() => recorded);
     const waiting = new ClaudeChat(() => ({ ...stuck.child, kill: () => {} }));
     await collect(waiting.turn("x", TURN));
-    const before = Date.now();
-    await waiting.end(20);
-    assert.ok(Date.now() - before < 1000);
+    // Of two timers of one process, the shorter one rings first however busy it is.
+    const late = new Promise((resolve) => {
+      setTimeout(resolve, 1000, "late").unref();
+    });
+    assert.equal(await Promise.race([waiting.end(20), late]), undefined);
     assert.equal(waiting.running, false);
   });
 

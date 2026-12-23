@@ -51,7 +51,6 @@ import type { Text } from "../../shared/i18n.ts";
 import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
 import type { FaceLayer, ModelPart } from "../../shared/solid/model.ts";
 import {
-  burnIn,
   formatKind,
   GRAIN_MM,
   GRAIN_PIXELS,
@@ -69,6 +68,7 @@ import {
   VIDEO_CODECS,
   webmOf,
 } from "../../shared/solid/video.ts";
+import { burntPicture } from "../burnt-picture.ts";
 import { canvasFile } from "../canvas-file/index.ts";
 import {
   facePixels,
@@ -374,24 +374,6 @@ async function videoMaker(
     };
   }
   return null;
-}
-
-/** A picture as the laser burns it into a material: in the colour of the burn, as opaque as it is dark. */
-function burntPicture(
-  image: ImageBitmap | HTMLImageElement,
-  burn: string,
-): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const context = canvas.getContext("2d", {
-    willReadFrequently: true,
-  }) as CanvasRenderingContext2D;
-  context.drawImage(image, 0, 0);
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-  burnIn(pixels.data, burn);
-  context.putImageData(pixels, 0, 0);
-  return canvas;
 }
 
 /** The tile of the grain of wood as a canvas, to multiply the wood with. */

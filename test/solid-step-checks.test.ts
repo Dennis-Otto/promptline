@@ -92,6 +92,23 @@ describe("the checks of the steps of a guide", () => {
       ]),
       { unput: [], again: [] },
     );
+    // Two parts that views showed before, by the first of these; a view that shows its
+    // parts in place, without lifting them, takes none for new.
+    const views = [
+      { focus: [1], shown: 1 },
+      { focus: [2, 3], shown: 3 },
+      { focus: [3, 1], shown: 4 },
+    ];
+    assert.deepEqual(orderGaps(ORDER, views).again, [
+      { step: 2, ids: ["ring", "axle"], before: 0 },
+    ]);
+    assert.deepEqual(
+      orderGaps(ORDER, [
+        ...views.slice(0, 2),
+        { focus: [3, 1], shown: 4, lifted: false },
+      ]).again,
+      [],
+    );
   });
 
   it("find the new parts that nothing holds yet, each with the part that holds it later", () => {

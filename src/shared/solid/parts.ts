@@ -203,7 +203,10 @@ function readLoops(object: DrawObject): CutLoop[] {
   if (object.kind === "rect" || object.kind === "ellipse") {
     const points = outlinesOf(object).loops[0] as readonly Point[];
     const elements = once(() => {
-      const element = elementOf(object, "cut") as string;
+      // Its line whole, as that of a path is: with its holding tabs it would be a row of
+      // open lines, which encloses nothing.
+      const { tabs: _tabs, ...whole } = object;
+      const element = elementOf(whole, "cut") as string;
       return { element, model: element, grown: 0 };
     });
     return [{ object, index: null, points, elements }];

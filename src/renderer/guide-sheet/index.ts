@@ -15,6 +15,7 @@ import {
   editRefusalText,
   movedStep,
   ordered,
+  outdatedText,
   type Picking,
   picked,
   pickerHtml,
@@ -49,6 +50,9 @@ const guideCover = guideEditor.querySelector(
 const guidePicker = guideEditor.querySelector(".guide-picker") as HTMLElement;
 const guideRefused = guideEditor.querySelector(
   ".guide-edit-refused",
+) as HTMLElement;
+const guideOutdated = guideEditor.querySelector(
+  ".guide-edit-outdated",
 ) as HTMLElement;
 const guideSave = guideEditor.querySelector(
   ".guide-edit-save",
@@ -94,6 +98,9 @@ export async function editGuide(file: string, button: HTMLButtonElement) {
     guideTitle.value = guideEdited.title;
     guidePicker.hidden = true;
     guideSaid(null);
+    const outdated = outdatedText(read.changed, text);
+    guideOutdated.hidden = outdated === null;
+    guideOutdated.textContent = outdated;
     showGuideEditor();
     guideEditor.showModal();
   } finally {

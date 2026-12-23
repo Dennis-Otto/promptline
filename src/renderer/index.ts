@@ -80,7 +80,11 @@ import {
   keysOf as findingKeys,
   restoreEdit,
 } from "../shared/document/acknowledge.ts";
-import { type Alignment, alignEdit } from "../shared/document/align.ts";
+import {
+  type Alignment,
+  alignEdit,
+  plateUnder,
+} from "../shared/document/align.ts";
 import {
   markGroups,
   marksEdit,
@@ -388,18 +392,15 @@ import {
   textOutline,
   textWidth,
 } from "../shared/document/text.ts";
-import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
+import { tracedEdit } from "../shared/document/trace.ts";
+import { colorTracedEdit } from "../shared/document/trace-colors.ts";
 import {
   pickVariantEdit,
   type VariantName,
   variantsOf,
   variantsWidth,
 } from "../shared/document/variants.ts";
-import {
-  type Smoothness,
-  type VectorizeMode,
-  vectorizedEdit,
-} from "../shared/document/vectorize.ts";
+import { vectorizedEdit } from "../shared/document/vectorize.ts";
 import { modulesOn } from "../shared/document/x1-rotary.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
@@ -453,6 +454,7 @@ import { accentProperties } from "./accent.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { askPage, tell } from "./alerts/index.ts";
+import { Announcer } from "./announcer.ts";
 import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
@@ -492,6 +494,7 @@ import {
   DRAW_TRACE_PER_MM,
   pngOf,
   rasterEdit,
+  type VectorizeOptions,
 } from "./canvas/engrave.ts";
 import { kitGeometry } from "./canvas/geometry.ts";
 import {
@@ -584,6 +587,7 @@ import {
   searchWords,
   withoutPictureData,
 } from "./chat-find.ts";
+import { foldRowHtml, foldsOf, type RowKind } from "./chat-fold.ts";
 import {
   chatEffortOptions,
   chatModelChanges,
@@ -626,7 +630,7 @@ import {
 import type { TilePlace, TileView } from "./compare-sheet.ts";
 import type { CrystalView, ViewName } from "./crystal3d/index.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
-import { depthLookText } from "./depth-bar.ts";
+import { depthLookText, depthSaid } from "./depth-bar.ts";
 import {
   dropIndex,
   type TabList,
@@ -910,8 +914,10 @@ import {
   phoneSheetHtml,
   pictureType,
 } from "./phone-sheet.ts";
+import { pricedActions, pricedItems, pricedLabel } from "./picture-cost.ts";
 import {
   type PictureHere,
+  type PictureJob,
   type PictureWorker,
   pictureWork,
   pictureWorkDone,
@@ -948,7 +954,12 @@ import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
 import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
-import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
+import {
+  type AgentReadiness,
+  type AgentSetupStep,
+  type AgentSetups,
+  setupSheetHtml,
+} from "./setup-sheet.ts";
 import { keysOf, menuHere, shortcutsHtml, typesBrackets } from "./shortcuts.ts";
 import {
   distanceText,
@@ -1108,11 +1119,15 @@ import {
 import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
+  oneAtATime,
   readVectorizeSheet,
   vectorizeAsk,
   vectorizeSheetHtml,
+  vectorPreviewSvg,
+  vectorSizeText,
 } from "./vectorize-sheet.ts";
 import { type PicturePage, webpAs } from "./webp.ts";
+import { entryOf, nextPart, TABBABLE, WINDOW_PARTS } from "./window-parts.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1675,6 +1690,11 @@ let currentTab: number | undefined;
 // Whose the next key is (keys.ts): the canvas's, or that of a control that the keyboard
 // brought the focus to, by Tab or by the arrows of its bar.
 const heldFocus = new HeldFocus();
+/** What a screen reader says of the chat and of the bars over the canvas, line by line. */
+const announcer = new Announcer<HTMLElement>(
+  document.querySelector("#chat-status") as HTMLElement,
+  () => document.createElement("div"),
+);
 addEventListener(
   "keydown",
   (event) => {
@@ -1689,6 +1709,63 @@ addEventListener(
 addEventListener("focusin", (event) =>
   heldFocus.focused(event.target as Element),
 );
+/** The control that had the focus last in each part of the window, by the part. */
+const lastIn = new Map<string, HTMLElement>();
+addEventListener("focusin", (event) => {
+  const control = event.target as HTMLElement;
+  const home = WINDOW_PARTS.find(({ part }) => control.closest(part));
+  if (home) {
+    lastIn.set(home.part, control);
+  }
+});
+/** What takes the focus in a part of the window that shows; the part itself for the canvas. */
+function controlsOf({ part, start }: (typeof WINDOW_PARTS)[number]) {
+  const home = document.querySelector<HTMLElement>(part);
+  const controls = !home
+    ? []
+    : start === null
+      ? [home]
+      : [...home.querySelectorAll<HTMLElement>(TABBABLE)];
+  return controls.filter((control) =>
+    control.checkVisibility({ visibilityProperty: true }),
+  );
+}
+// F6 goes to the next part of the window, Shift+F6 to the one before: past the objects of
+// the canvas and the controls of the others, which Tab goes through one by one.
+addEventListener("keydown", (event) => {
+  if (
+    event.key !== "F6" ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    document.querySelector("dialog[open]")
+  ) {
+    return;
+  }
+  event.preventDefault();
+  const controls = WINDOW_PARTS.map(controlsOf);
+  const to = nextPart(
+    controls.map((each) => each.length > 0),
+    WINDOW_PARTS.findIndex(({ part }) => document.activeElement?.closest(part)),
+    event.shiftKey,
+  );
+  const { part, start } = WINDOW_PARTS[
+    to ?? 0
+  ] as (typeof WINDOW_PARTS)[number];
+  const control =
+    to === null
+      ? undefined
+      : entryOf(
+          controls[to] as HTMLElement[],
+          lastIn.get(part),
+          (each) => start !== null && each.matches(start),
+        );
+  if (control) {
+    // Its ring shows, and its keys are its own, as after Tab.
+    heldFocus.hold(control);
+    control.focus();
+  }
+});
 addEventListener(
   "pointerdown",
   (event) => {
@@ -1825,7 +1902,6 @@ function showPickHint(
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "pick-hint";
-    bar.setAttribute("role", "status");
     const words = document.createElement("span");
     const go = document.createElement("button");
     go.type = "button";
@@ -1844,6 +1920,7 @@ function showPickHint(
     canvas.parentElement?.append(bar);
   }
   bar.hidden = hint === null;
+  announcer.bar(bar.id, hint);
   pickAction = action?.run ?? null;
   const [words, go, cancel] = bar.children as unknown as HTMLElement[];
   (words as HTMLElement).textContent = hint ?? "";
@@ -2581,7 +2658,7 @@ function shownBoxes(
 }
 /**
  * A point of a new shape where it lines up with the edges and the middles of the
- * others and of the artboard, within six pixels, while snapping is on; the guides
+ * others and of the plate under it, within six pixels, while snapping is on; the guides
  * show with what.
  */
 function guided(
@@ -2592,10 +2669,11 @@ function guided(
   if (!(snapping && view && current)) {
     return point;
   }
+  const at = { x: point[0], y: point[1], width: 0, height: 0 };
   const lined = smartSnap(
-    { x: point[0], y: point[1], width: 0, height: 0 },
+    at,
     others,
-    current.artboard,
+    plateUnder(current, at),
     (6 * window.devicePixelRatio) / view.scale,
   );
   guides = lined.guides;
@@ -3329,21 +3407,25 @@ function showInspector(shown: Document, selected: readonly string[]) {
   // chat hides the inspector, as the price does.
   const resting = selected.length === 0 && inspector.hidden;
   const inspection = withTestView(
-    inspect(
-      shown,
-      selected,
-      measure,
-      locale,
-      contourDistance,
-      repeatFields,
-      spacingGap,
-      roundRadius,
-      widthOf,
-      settings.machines,
-      capOf,
-      plateShown,
-      !resting,
-      (family) => fonts.get(family) ?? null,
+    pricedActions(
+      inspect(
+        shown,
+        selected,
+        measure,
+        locale,
+        contourDistance,
+        repeatFields,
+        spacingGap,
+        roundRadius,
+        widthOf,
+        settings.machines,
+        capOf,
+        plateShown,
+        !resting,
+        (family) => fonts.get(family) ?? null,
+      ),
+      settings.pictureModel,
+      text,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );
@@ -3728,6 +3810,11 @@ for (const button of document.querySelectorAll<HTMLElement>(
 function localizePage() {
   document.documentElement.lang = locale;
   localize(document, text);
+  for (const option of document.querySelectorAll<HTMLOptionElement>(
+    "#grid-spacing option:not([data-i18n])",
+  )) {
+    option.textContent = `${formatNumber(locale, option.value)} mm`;
+  }
   showDeviceButton();
   const mac = appearance.platform === "darwin";
   document
@@ -4139,7 +4226,6 @@ function showNestLook(look: NestLook | null, chat = true) {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "nest-look";
-    bar.setAttribute("role", "status");
     bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="try"></span><button type="button" class="nest-stop" data-tip="${escapeHtml(text("nest.look.stop"))}" aria-label="${escapeHtml(text("nest.look.stop"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
     (bar.querySelector(".nest-stop") as HTMLElement).addEventListener(
       "click",
@@ -4149,6 +4235,8 @@ function showNestLook(look: NestLook | null, chat = true) {
   }
   const words = look ? nestLookText(look, locale, text) : null;
   bar.hidden = words === null;
+  // What it does, once: the tries that it counts are for the eye.
+  announcer.bar(bar.id, words?.title ?? null);
   // Only a nesting, a series or a detail photo can be ended; a search for a size ends
   // with its tool.
   const stop = bar.querySelector(".nest-stop") as HTMLElement;
@@ -4214,7 +4302,6 @@ function showDepthLook(look: DepthLook | null) {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "depth-look";
-    bar.setAttribute("role", "status");
     bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="depth-detail"></span><progress max="1"></progress><button type="button" class="depth-remake"></button><button type="button" class="depth-close" data-tip="${escapeHtml(text("depth.look.close"))}" aria-label="${escapeHtml(text("depth.look.close"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
     (bar.querySelector(".depth-remake") as HTMLElement).addEventListener(
       "click",
@@ -4234,6 +4321,7 @@ function showDepthLook(look: DepthLook | null) {
   }
   const words = look ? depthLookText(look, locale, Date.now(), text) : null;
   bar.hidden = words === null;
+  announcer.bar(bar.id, words && depthSaid(words));
   bar.toggleAttribute("data-busy", words?.busy === true);
   (bar.querySelector(".ring") as HTMLElement).hidden = !words?.busy;
   (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
@@ -4244,7 +4332,9 @@ function showDepthLook(look: DepthLook | null) {
   meter.value = words?.share ?? 0;
   const remake = bar.querySelector(".depth-remake") as HTMLElement;
   remake.hidden = words?.remake === undefined;
-  remake.textContent = words?.remake ?? "";
+  remake.textContent = words?.remake
+    ? pricedLabel(words.remake, settings.pictureModel, text)
+    : "";
   (bar.querySelector(".depth-close") as HTMLElement).hidden =
     !words || words.busy;
   if (look?.kind === "drawing" || look?.kind === "model3d-online") {
@@ -6305,11 +6395,14 @@ canvas.addEventListener("pointermove", (event) => {
     // within six pixels, before the grid.
     guides = [];
     const start = gesture.start;
-    if (snapping && start) {
+    const plate =
+      start &&
+      plateUnder(current, { ...start, x: start.x + dx, y: start.y + dy });
+    if (snapping && start && plate) {
       const lined = smartSnap(
         { ...start, x: start.x + dx, y: start.y + dy },
         gesture.others,
-        current.artboard,
+        plate,
         (6 * window.devicePixelRatio) / view.scale,
       );
       dx += lined.dx;
@@ -6319,6 +6412,7 @@ canvas.addEventListener("pointermove", (event) => {
       const even = evenSnap(
         { ...start, x: start.x + dx, y: start.y + dy },
         gesture.others,
+        plate,
         (6 * window.devicePixelRatio) / view.scale,
       );
       dx += lined.dx === 0 ? even.dx : 0;
@@ -6333,11 +6427,11 @@ canvas.addEventListener("pointermove", (event) => {
     }
     // How far it lies from those beside it, as lines with their lengths.
     distances =
-      snapping && start
+      snapping && start && plate
         ? spacings(
             { ...start, x: start.x + dx, y: start.y + dy },
             gesture.others,
-            current.artboard,
+            plate,
           )
         : [];
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
@@ -6897,16 +6991,106 @@ function drawOlder(to?: number) {
     return;
   }
   const from = to ?? chatRows.blockStart(drawnFrom);
-  const anchor = messages.firstElementChild;
+  // A row that no fold takes, as the first of those drawn may join a run above it.
+  const anchor =
+    messages.querySelector(`:scope > ${UNFOLDABLE}`) ??
+    messages.lastElementChild;
   const top = anchor?.getBoundingClientRect().top ?? 0;
   messages.insertAdjacentHTML(
     "afterbegin",
     chatRows.html(from, drawnFrom, text),
   );
   drawnFrom = from;
+  foldRows();
   if (anchor) {
     messages.scrollTop += anchor.getBoundingClientRect().top - top;
   }
+}
+/** A row of the chat that the fold of the steps leaves as it is. */
+const UNFOLDABLE = ":not(.tool, .thought, .step-fold)";
+/** What a row of the chat is to the fold of the steps (chat-fold.ts). */
+function rowKind(row: Element): RowKind {
+  if (row.classList.contains("step-fold")) {
+    return "fold";
+  }
+  if (row.classList.contains("thought")) {
+    return row.hasAttribute("data-live") ? "other" : "thought";
+  }
+  return row.matches('.tool[data-call][data-ok="true"]') ? "step" : "other";
+}
+/** Shows the steps of a run or folds them, by the row that stands before them. */
+function openFold(fold: Element, open: boolean) {
+  fold.querySelector("button")?.setAttribute("aria-expanded", String(open));
+  for (
+    let row = fold.nextElementSibling;
+    row && ["step", "thought"].includes(rowKind(row));
+    row = row.nextElementSibling
+  ) {
+    row.classList.toggle("folded", !open);
+  }
+}
+/**
+ * Folds the runs of steps of the answers that ended, each behind one row; a run that the
+ * user opened stays open, and so does one that holds the focus. The rows stay in the
+ * page, as the search and the results of the tools look for them there.
+ */
+function foldRows() {
+  const rows = [...messages.children];
+  const kept = new Set<Element>();
+  // What the agent does now stays in sight until its answer ended.
+  const end = document.body.classList.contains("thinking")
+    ? rows.findLastIndex((row) => row.matches(".message.user"))
+    : rows.length;
+  for (const { from, to, steps } of foldsOf(rows.map(rowKind), end)) {
+    const run = rows.slice(from, to + 1);
+    const before = run.filter((row) => rowKind(row) === "fold");
+    const inside = run.filter((row) => rowKind(row) !== "fold");
+    const open =
+      before.some((row) => row.querySelector('[aria-expanded="true"]')) ||
+      inside.some((row) => row.contains(document.activeElement));
+    let fold = before.find(
+      (row) =>
+        row === run[0] && (row as HTMLElement).dataset.steps === String(steps),
+    );
+    if (!fold) {
+      const names = inside.flatMap((row) =>
+        row.matches(".tool") ? [row.textContent?.trim() ?? ""] : [],
+      );
+      run[0]?.insertAdjacentHTML(
+        "beforebegin",
+        foldRowHtml(steps, names, text),
+      );
+      fold = run[0]?.previousElementSibling as Element;
+    }
+    kept.add(fold);
+    for (const row of before) {
+      if (row !== fold) {
+        row.remove();
+      }
+    }
+    openFold(fold, open);
+  }
+  for (const row of rows) {
+    if (row.matches(".step-fold") && !kept.has(row)) {
+      openFold(row, true);
+      row.remove();
+    }
+  }
+}
+/** Folds the steps of the answers that ended, while what the user reads stays where it is. */
+function foldSteps() {
+  const frame = messages.getBoundingClientRect().top;
+  const anchor = pinned
+    ? undefined
+    : [...messages.querySelectorAll(`:scope > ${UNFOLDABLE}`)].find(
+        (row) => row.getBoundingClientRect().bottom > frame,
+      );
+  const top = anchor?.getBoundingClientRect().top ?? 0;
+  foldRows();
+  if (anchor) {
+    messages.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+  keepPinned();
 }
 /** What follows rows drawn: the views whole, the steps of each answer, and the search. */
 function drawn() {
@@ -7220,6 +7404,7 @@ function showFound(scroll = true) {
   if (now?.range) {
     CSS.highlights.set("chat-find-now", new Highlight(now.range));
     if (scroll) {
+      showFolded(now.range.startContainer);
       const box = now.range.getBoundingClientRect();
       const frame = messages.getBoundingClientRect();
       messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
@@ -7233,6 +7418,23 @@ function showFound(scroll = true) {
     : found.length === 0 && !chatIndexed()
       ? "…"
       : foundText(foundAt, found.length, text);
+}
+/** Opens the run of steps that a place of the chat is folded in. */
+function showFolded(place: Node) {
+  let row = place.parentElement;
+  while (row && row.parentElement !== messages) {
+    row = row.parentElement;
+  }
+  if (!row?.classList.contains("folded")) {
+    return;
+  }
+  let fold: Element | null = row;
+  while (fold && !fold.classList.contains("step-fold")) {
+    fold = fold.previousElementSibling;
+  }
+  if (fold) {
+    openFold(fold, true);
+  }
 }
 /** Goes to the place before, -1, or after, 1, round at the ends. */
 function stepFound(step: number) {
@@ -8913,15 +9115,10 @@ function endLive() {
     }
   }
 }
-/** What a screen reader says of the chat, as the list itself says nothing (chat-said.ts). */
-const chatStatus = document.querySelector("#chat-status") as HTMLElement;
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   showPendingChat();
-  const said = chatSaid(entry, text);
-  if (said) {
-    chatStatus.textContent = said;
-  }
+  announcer.say(chatSaid(entry, text));
   // Whatever the agent does next ends the word that it says nothing.
   for (const row of messages.querySelectorAll(".stall-row")) {
     row.remove();
@@ -9048,6 +9245,7 @@ function showPendingChat() {
   undrawn = null;
   drawnFrom = chatRows.blockStart(chatRows.count);
   messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
+  foldRows();
   // A task that a limit stopped, which the chat ends with, goes on as its row says.
   awaitLimit(
     chatRows.limit >= 0 ? (log.entries[chatRows.limit] as LimitStop) : null,
@@ -9152,6 +9350,10 @@ window.app.onChatEvent((event) => {
   if (event.type === "done" || endsBadly(event)) {
     turnFailed = endsBadly(event);
   }
+  // The last events of an answer may come a moment after its end.
+  if (!document.body.classList.contains("thinking")) {
+    foldSteps();
+  }
   // A task that a limit stopped: no Try again, which the limit would stop again.
   if (event.type === "limit") {
     for (const row of messages.querySelectorAll(".retry-row")) {
@@ -9254,6 +9456,16 @@ messages.addEventListener("click", (event) => {
     });
     return;
   }
+  // The steps of an answer, folded or shown, where they are.
+  const fold = target.closest(".step-fold button");
+  if (fold) {
+    openFold(
+      fold.closest(".step-fold") as Element,
+      fold.getAttribute("aria-expanded") !== "true",
+    );
+    pinned = false;
+    return;
+  }
   // The steps of an answer of the agent taken back as one, or brought back.
   const turn = target.closest<HTMLElement>(".turn-row")?.dataset.turn;
   if (turn && target.closest(".undo-answer")) {
@@ -9277,6 +9489,11 @@ messages.addEventListener("click", (event) => {
   const other = target.closest<HTMLElement>(".limit-switch")?.dataset.agent;
   if (other === "claude" || other === "codex") {
     void continueWith(other);
+    return;
+  }
+  // The agent isn't there, isn't signed in or is too old.
+  if (target.closest(".chat-setup")) {
+    openSetup();
     return;
   }
   // A turn that hangs goes again, or stops.
@@ -9384,6 +9601,7 @@ async function send(
   offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
   showWorking(true);
+  announcer.say(workingText(settings, locale));
   let unreadIds: readonly string[] | undefined;
   try {
     unreadIds = await window.app.chat(
@@ -9395,6 +9613,7 @@ async function send(
   } finally {
     document.body.classList.remove("thinking");
     showWorking(false);
+    foldSteps();
     // What the agent didn't read, as the turn was stopped, goes back into the field:
     // those that the end of the turn names, as what the agent read just before may
     // reach the window only after it.
@@ -11315,7 +11534,11 @@ canvas.addEventListener("contextmenu", (event) => {
   menuPoint = pointIn(event, view);
   void window.app.contextMenu(
     menuHere(
-      contextMenu(canvasMenuState(current, menuPoint), locale),
+      pricedItems(
+        contextMenu(canvasMenuState(current, menuPoint), locale),
+        settings.pictureModel,
+        text,
+      ),
       bracketKeys(),
     ),
   );
@@ -12140,24 +12363,22 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       const picture = current.objects[id];
       if (picture?.kind === "image") {
-        openVectorSheet(id, picture.raster?.threshold ?? 128);
+        openVectorSheet(id, picture.raster?.threshold ?? null);
       }
     } else if (what === "trace") {
-      // The dark shapes of a picture as a drawing above it, at its threshold or 128.
+      // The dark shapes of a picture as a drawing above it, by its threshold or its own.
       const id = stillThere(current, selection)[0] as string;
       void pictureStep(
         id,
         async (shown, picture) => {
-          const d = await pictureJobs({
-            kind: "trace",
-            picture,
-            threshold: picture.raster?.threshold ?? 128,
-          });
-          return d
+          const made = await pictureJobs(
+            traceJob(picture, picture.raster?.threshold ?? null),
+          );
+          return made?.d
             ? tracedEdit(
                 shown,
                 id,
-                d,
+                made.d,
                 text("inspector.tracedOf", { name: picture.name }),
               )
             : null;
@@ -12524,6 +12745,8 @@ function applySettings(next: Settings) {
     startShown = false;
     if (current) {
       showLayers(current);
+      // The words of its button.
+      showCheck(current);
     }
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
@@ -12903,6 +13126,8 @@ window.app.onSettingsChanged(applySettings);
 // the agents of the chat are ready, and the way to pair a device. Each choice takes
 // effect at once; once started, it stays away, and the settings open it again.
 let setupAgents: AgentReadiness = null;
+/** What the user began to set up in a terminal, whose end the sheet looks for by itself. */
+let setups: AgentSetups = {};
 /** The sheet again with the settings and the agents as they are now, where it is open. */
 function showSetup() {
   const sheet = document.querySelector<HTMLDialogElement>("#setup-sheet");
@@ -12913,9 +13138,18 @@ function showSetup() {
   const focused = (document.activeElement as HTMLElement | null)?.getAttribute(
     "name",
   );
-  form.innerHTML = setupSheetHtml(settings, setupAgents, locale);
+  const step =
+    document.activeElement?.closest<HTMLElement>("[data-agent]")?.dataset.agent;
+  form.innerHTML = setupSheetHtml(settings, setupAgents, locale, setups);
+  // The field or the button that had the focus has it again; the one that starts where
+  // an agent got ready meanwhile, whose button went.
   if (focused) {
     form.querySelector<HTMLElement>(`[name="${focused}"]`)?.focus();
+  } else if (step) {
+    (
+      form.querySelector<HTMLElement>(`[data-agent="${step}"] button`) ??
+      form.querySelector<HTMLElement>('[data-setup="done"]')
+    )?.focus();
   }
 }
 const setupSheet = document.querySelector("#setup-sheet") as HTMLDialogElement;
@@ -12929,7 +13163,47 @@ function checkAgents() {
     showSetup();
   });
 }
+/** How often the sheet looks whether the terminal is done, and for how long, in ms. */
+const SETUP_LOOK = 4000;
+const SETUP_WAIT = 15 * 60_000;
+let setupLook: ReturnType<typeof setTimeout> | undefined;
+/** Looks again and again whether the agent is ready that the user sets up in the terminal. */
+function lookForSetup(agent: "claude" | "codex", until: number) {
+  clearTimeout(setupLook);
+  setupLook = setTimeout(async () => {
+    const before = setupAgents?.[agent];
+    const ready = await window.app.agentReadiness();
+    if (!setupSheet.open || setups[agent] !== "waiting") {
+      return;
+    }
+    // Installed, but not signed in yet: the terminal goes on with it.
+    if (ready[agent] === "ready" || Date.now() > until) {
+      setups = {};
+    }
+    if (ready[agent] !== before || !setups[agent]) {
+      setupAgents = ready;
+      showSetup();
+    }
+    if (setups[agent]) {
+      lookForSetup(agent, until);
+    }
+  }, SETUP_LOOK);
+}
+/** Installs an agent, updates it or signs in to it, in a terminal, and waits for it. */
+async function setUpAgent(agent: "claude" | "codex", step: AgentSetupStep) {
+  const opened = await window.app.agentSetup(agent, step);
+  // The page of Codex says how it is installed: the user comes back and checks again.
+  if (opened && agent === "codex" && step === "install") {
+    return;
+  }
+  setups = { [agent]: opened ? "waiting" : "refused" };
+  showSetup();
+  if (opened) {
+    lookForSetup(agent, Date.now() + SETUP_WAIT);
+  }
+}
 function openSetup() {
+  setups = {};
   if (!setupSheet.open) {
     setupSheet.showModal();
   }
@@ -12950,8 +13224,17 @@ setupForm.addEventListener("change", (event) => {
 setupForm.addEventListener("click", (event) => {
   const action = (event.target as Element).closest<HTMLElement>("[data-setup]")
     ?.dataset.setup;
+  const row = (event.target as Element).closest<HTMLElement>("[data-agent]");
+  const step = (event.target as Element).closest<HTMLElement>("[data-step]")
+    ?.dataset.step;
   if (action === "recheck") {
+    setups = {};
     checkAgents();
+  } else if (action === "agent") {
+    void setUpAgent(
+      row?.dataset.agent as "claude" | "codex",
+      step as AgentSetupStep,
+    );
   } else if (action === "devices") {
     finishSetup();
     void openLaserSheet();
@@ -14440,7 +14723,14 @@ presetForm.addEventListener("submit", (event) => {
   try {
     kept = asked.renamed
       ? renamedPreset(material, process, asked.renamed, field.value)
-      : withPreset(material, process, field.value, laser, layer.kerf).material;
+      : withPreset(
+          material,
+          process,
+          field.value,
+          laser,
+          layer.kerf,
+          moduleOf(layer, modulesHere()),
+        ).material;
   } catch (error) {
     refusal.textContent = refusalWords(error, locale);
     refusal.hidden = false;
@@ -15438,6 +15728,13 @@ function showFindings(shown: Document, found: Finding[], accepted = 0) {
   (checkButton.querySelector(".count") as HTMLElement).textContent = count
     ? String(count)
     : "";
+  // In words as well, and to a screen reader, which would hear only what it is for.
+  const word = text(count ? "check.look" : "check.ready");
+  (checkButton.querySelector(".word") as HTMLElement).textContent = word;
+  checkButton.setAttribute(
+    "aria-label",
+    `${text("check.title")}: ${count ? `${count} ` : ""}${word}`,
+  );
   if (!checkList.hidden) {
     drawCheckList(shown);
   }
@@ -15839,7 +16136,9 @@ layerList.addEventListener("drop", (event) => {
   draggedNode = null;
   if (id && target && current) {
     event.preventDefault();
-    void commit(dropEdit(current, id, target));
+    // One of the selection takes the others along, as a drag on the canvas does.
+    const ids = selection.includes(id) ? stillThere(current, selection) : [id];
+    void commit(dropEdit(current, ids, target));
   }
 });
 layerList.addEventListener("dragend", () => {
@@ -16312,6 +16611,19 @@ function selectedPointHtml(shown: Document): string {
   });
 }
 
+/** The work that traces the dark shapes of a picture as they are, for a drawing above it. */
+function traceJob(
+  picture: Picture,
+  threshold: number | null,
+  speck?: number,
+): Extract<PictureJob, { kind: "vectorize" }> {
+  return {
+    kind: "vectorize",
+    picture,
+    options: { mode: "outline", threshold, smoothness: "fine", speck },
+  };
+}
+
 /**
  * The step that makes a picture into a drawing for the laser, on a layer that lasers
  * it as it is, named in the language of the window, traced off the page; null where
@@ -16320,15 +16632,10 @@ function selectedPointHtml(shown: Document): string {
 async function vectorizeStep(
   asked: Document,
   id: string,
-  options: {
-    readonly mode: VectorizeMode;
-    readonly threshold: number;
-    readonly smoothness: Smoothness;
-    readonly keepPicture: boolean;
-  },
+  options: VectorizeOptions & { readonly keepPicture: boolean },
 ) {
   const picture = asked.objects[id];
-  const d =
+  const made =
     picture?.kind === "image"
       ? await pictureJobs({
           kind: "vectorize",
@@ -16337,11 +16644,12 @@ async function vectorizeStep(
             mode: options.mode,
             threshold: options.threshold,
             smoothness: options.smoothness,
+            speck: options.speck,
           },
         })
       : null;
-  return d && picture
-    ? vectorizedEdit(asked, id, d, {
+  return made?.d && picture
+    ? vectorizedEdit(asked, id, made.d, {
         mode: options.mode,
         keepPicture: options.keepPicture,
         name: text("vectorize.of", { name: picture.name }),
@@ -16659,6 +16967,7 @@ async function answerOf(
               kind: "colors",
               picture,
               count: request.colors,
+              speck: request.speck,
             }),
             text("inspector.tracedOf", { name: picture.name }),
           )
@@ -16687,20 +16996,16 @@ async function answerOf(
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
-    const d =
+    const made =
       picture?.kind === "image"
-        ? await pictureJobs({
-            kind: "trace",
-            picture,
-            threshold: request.threshold,
-          })
+        ? await pictureJobs(traceJob(picture, request.threshold, request.speck))
         : null;
     edit =
-      d && picture
+      made?.d && picture
         ? tracedEdit(
             asked,
             id,
-            d,
+            made.d,
             text("inspector.tracedOf", { name: picture.name }),
           )
         : null;
@@ -17480,24 +17785,11 @@ const vectorSheet = document.querySelector(
 ) as HTMLDialogElement;
 const vectorForm = document.querySelector("#vector-form") as HTMLFormElement;
 let vectorPicture = "";
-function openVectorSheet(id: string, threshold: number) {
-  vectorPicture = id;
-  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
-  vectorSheet.showModal();
-}
-vectorForm.addEventListener("click", (event) => {
-  if ((event.target as HTMLElement).closest('[value="cancel"]')) {
-    vectorSheet.close();
-  }
-});
-vectorForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const picture = current?.objects[vectorPicture];
-  if (!current || picture?.kind !== "image") {
-    vectorSheet.close();
-    return;
-  }
-  const values: Record<string, string | boolean> = {};
+/** What the sheet asks for, from its fields and its button of the threshold. */
+function vectorChoice() {
+  const values: Record<string, string | boolean> = {
+    automatic: saysItself(),
+  };
   for (const field of vectorForm.querySelectorAll<
     HTMLInputElement | HTMLSelectElement
   >("input, select")) {
@@ -17506,13 +17798,123 @@ vectorForm.addEventListener("submit", (event) => {
         ? field.checked
         : field.value;
   }
-  const choice = readVectorizeSheet(values, locale);
+  return readVectorizeSheet(values, locale);
+}
+const vectorAutomatic = () =>
+  vectorForm.querySelector('[value="automatic"]') as HTMLElement;
+/** Whether the picture says itself what is dark. */
+const saysItself = () =>
+  vectorAutomatic().getAttribute("aria-pressed") === "true";
+/** Shows a threshold on the slider and beside it. */
+function showVectorThreshold(value: number) {
+  const slider = vectorForm.elements.namedItem("threshold") as HTMLInputElement;
+  slider.value = String(value);
+  (slider.nextElementSibling as HTMLOutputElement).value = slider.value;
+}
+/**
+ * The drawing over the picture as the sheet asks for it, traced off the page at the
+ * pixels of the step itself, so that it is what the button makes, and its size.
+ */
+const showVectorPreview = oneAtATime(async () => {
+  const picture = current?.objects[vectorPicture];
+  const choice = vectorChoice();
+  if (!vectorSheet.open || picture?.kind !== "image") {
+    return;
+  }
+  const refusal = vectorForm.querySelector(".refusal") as HTMLElement;
+  const size = vectorForm.querySelector(".vector-size") as HTMLElement;
+  const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
+  const wrong = typeof choice === "string";
+  refusal.hidden = !wrong;
+  refusal.textContent = wrong ? choice : "";
+  if (wrong) {
+    return;
+  }
+  const prepared = choice.prepare !== "none";
+  preview.hidden = prepared;
+  size.textContent = text(
+    prepared ? "vectorize.noPreview" : "vectorize.previewing",
+  );
+  const made = prepared
+    ? null
+    : await pictureJobs({
+        kind: "vectorize",
+        picture: { ...picture, transform: [1, 0, 0, 1, 0, 0] },
+        options: choice,
+      });
+  // The sheet may show another picture by now, or none.
+  if (!made || !preview.isConnected || !vectorSheet.open) {
+    return;
+  }
+  // The slider stays where the user put it meanwhile.
+  if (choice.threshold === null && saysItself()) {
+    showVectorThreshold(made.threshold);
+  }
+  (preview.lastElementChild as Element).outerHTML = vectorPreviewSvg(
+    made.d ?? "",
+    choice.mode,
+    picture.width,
+    picture.height,
+  );
+  size.textContent = made.d
+    ? vectorSizeText(made.d, locale)
+    : text("vectorize.nothing");
+});
+function openVectorSheet(id: string, threshold: number | null) {
+  const picture = current?.objects[id];
+  if (picture?.kind !== "image") {
+    return;
+  }
+  vectorPicture = id;
+  vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale);
+  const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
+  preview.style.aspectRatio = `${picture.width} / ${picture.height}`;
+  preview.style.setProperty("--shape", `${picture.width / picture.height}`);
+  (preview.firstElementChild as HTMLImageElement).src =
+    picture.original ?? picture.src;
+  vectorSheet.showModal();
+  void showVectorPreview();
+}
+vectorForm.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement;
+  if (field.name === "threshold") {
+    showVectorThreshold(Number(field.value));
+    vectorAutomatic().setAttribute("aria-pressed", "false");
+  }
+  if (field.name !== "keepPicture" && field.name !== "svg") {
+    void showVectorPreview();
+  }
+});
+vectorForm.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest("button")?.value;
+  if (button === "cancel") {
+    vectorSheet.close();
+  } else if (button === "automatic") {
+    vectorAutomatic().setAttribute("aria-pressed", "true");
+    void showVectorPreview();
+  }
+});
+/** Takes no second click on the button while the first is at work, which would lay two drawings on each other. */
+function vectorBusy(busy: boolean) {
+  const button = vectorForm.querySelector('[type="submit"]');
+  button?.toggleAttribute("disabled", busy);
+  vectorForm.setAttribute("aria-busy", String(busy));
+}
+vectorForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const picture = current?.objects[vectorPicture];
+  if (!current || picture?.kind !== "image") {
+    vectorSheet.close();
+    return;
+  }
+  const choice = vectorChoice();
   const refusal = vectorForm.querySelector(".refusal") as HTMLElement;
   if (typeof choice === "string") {
     refusal.textContent = choice;
     refusal.hidden = false;
     return;
   }
+  vectorBusy(true);
   if (choice.prepare !== "none") {
     // ISNet makes the silhouette here, the model of line drawings the line drawing, and
     // the drawing follows in the same step; the chat's picture model makes them only
@@ -17556,7 +17958,7 @@ vectorForm.addEventListener("submit", (event) => {
         showPanel("chat");
         void send(vectorizeAsk(picture.name, choice, locale), []);
       },
-    );
+    ).finally(() => vectorBusy(false));
     return;
   }
   const id = vectorPicture;
@@ -17571,9 +17973,11 @@ vectorForm.addEventListener("submit", (event) => {
       refusal.textContent = text("vectorize.nothing");
       refusal.hidden = false;
     },
-  ).then((made) =>
-    made && choice.svg ? window.app.exportSelection([made.id]) : undefined,
-  );
+  )
+    .finally(() => vectorBusy(false))
+    .then((made) =>
+      made && choice.svg ? window.app.exportSelection([made.id]) : undefined,
+    );
 });
 
 // The sheet Compare: a picture engraved in each raster method side by side, as the
@@ -19945,7 +20349,13 @@ function ironTemplateMade():
   try {
     return typeof template === "string"
       ? template
-      : ironTemplateEdit(current, template, ironTemplateNamesOf(locale));
+      : ironTemplateEdit(
+          current,
+          template,
+          ironTemplateNamesOf(locale),
+          library.materials,
+          modulesHere(),
+        );
   } catch (error) {
     return refusalWords(error, locale);
   }
@@ -20092,12 +20502,12 @@ function showBuilt(words: string) {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "solid-built";
-    bar.setAttribute("role", "status");
     canvas.parentElement?.append(bar);
   }
   const shown = bar;
   shown.textContent = words;
   shown.hidden = false;
+  announcer.say(words);
   clearTimeout(builtShown);
   builtShown = setTimeout(() => {
     shown.hidden = true;
@@ -21289,9 +21699,15 @@ const boxForm = document.querySelector("#box-form") as HTMLFormElement;
 /** Where the panels start, on the artboard: where the pointer was, or its corner. */
 let boxAt: [number, number] = [10, 10];
 async function openBoxSheet() {
-  await sheetsLoaded();
+  await Promise.all([sheetsLoaded(), generatorsLoaded()]);
+  if (!current) {
+    return;
+  }
   boxAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
-  boxForm.innerHTML = boxSheetHtml(locale);
+  boxForm.innerHTML = boxSheetHtml(locale, {
+    thickness: sheetThickness(current),
+    kerf: sheetKerf(current),
+  });
   boxSheet.showModal();
   boxForm.querySelector<HTMLInputElement>('input[name="width"]')?.focus();
   showBoxPreview();
@@ -21468,6 +21884,13 @@ function sheetThickness(document: Document): number {
     3
   );
 }
+/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet draws on, else its material's. */
+function sheetKerf(document: Document): number | undefined {
+  return (
+    topOpenLayer(document)?.kerf ??
+    chosenMaterial(document, library.materials)?.material?.kerf
+  );
+}
 /** The ids of the members of a group as a document has them. */
 function membersOfGroup(document: Document, group: string): string[] {
   return Object.values(document.objects)
@@ -21526,7 +21949,7 @@ function showMechanismForm(
   }
   mechanismForm.innerHTML = generators.mechanismSheetHtml(locale, kind, {
     thickness: sheetThickness(current),
-    kerf: topOpenLayer(current)?.kerf,
+    kerf: sheetKerf(current),
     mechanism: kit,
     typed,
   });
@@ -21618,6 +22041,8 @@ async function openLivingSheet() {
   livingPart = part;
   livingForm.innerHTML = generators.livingSheetHtml(locale, {
     thickness: sheetThickness(current),
+    kerf: sheetKerf(current),
+    length: generators.boxOfIds(current, [part])?.width,
   });
   livingSheet.showModal();
   livingForm.querySelector<HTMLInputElement>('input[name="radius"]')?.focus();

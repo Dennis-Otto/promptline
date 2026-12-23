@@ -198,6 +198,24 @@ describe("the pictures on the faces of a part", () => {
       [picture?.centre, picture?.right, picture?.up, picture?.mirrored],
       [[100, 30, 20], [0, 0, -1], [0, 1, 0], false],
     );
+    // On the lid, which lies: its right runs down the plate, to the front of the box.
+    const lying = boxDocument({
+      objects: {
+        ...BOX.objects,
+        photo: { ...photo, transform: [0, 1, -1, 0, 175, 30] },
+      },
+    });
+    const onLid = partDecals(lying, chosen("Lid"), T).find(
+      (decal) => decal.source.kind === "picture",
+    );
+    assert.deepEqual(
+      [onLid?.centre, onLid?.right, onLid?.up],
+      [
+        [50, 30, 40],
+        [0, -1, 0],
+        [1, 0, 0],
+      ],
+    );
     const build: PartBuild = {
       ...chosen("Right"),
       outline: "part-6.svg",

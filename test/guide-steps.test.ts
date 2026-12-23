@@ -3,7 +3,7 @@
 // editor of the window, and the guide on the phone.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ChatPictures } from "../src/main/chat-pictures.ts";
@@ -193,7 +193,6 @@ describe("a guide kept beside its PDF", () => {
       { ...SOURCE, title: "x".repeat(GUIDE_LIMITS.title + 1) },
       { ...SOURCE, language: "fr" },
       { ...SOURCE, subtitle: 3 },
-      { ...SOURCE, intro: "" },
       { ...SOURCE, time: "x".repeat(41) },
       { ...SOURCE, finish: null },
       { ...SOURCE, difficulty: "tough" },
@@ -204,7 +203,7 @@ describe("a guide kept beside its PDF", () => {
       { ...SOURCE, tools: [""] },
       { ...SOURCE, tools: Array(GUIDE_LIMITS.tools + 1).fill("Leim") },
       { ...SOURCE, parts: [{ ...part, letter: "ABC" }] },
-      { ...SOURCE, parts: [{ ...part, name: "" }] },
+      { ...SOURCE, parts: [{ ...part, name: 3 }] },
       { ...SOURCE, parts: [{ ...part, count: 0 }] },
       { ...SOURCE, parts: [{ ...part, count: 1.5 }] },
       { ...SOURCE, parts: [{ ...part, picture: null }] },
@@ -218,7 +217,6 @@ describe("a guide kept beside its PDF", () => {
       { ...SOURCE, steps: [{ ...step, parts: "A" }] },
       { ...SOURCE, steps: [{ ...step, pictures: ["/chat/a.png"] }] },
       { ...SOURCE, steps: [{ ...step, pictures: Array(5).fill(ONE) }] },
-      { ...SOURCE, steps: [{ ...step, tip: "" }] },
       { ...SOURCE, steps: [{ ...step, warning: 3 }] },
     ]) {
       assert.equal(guideSourceFrom(wrong), null, JSON.stringify(wrong));
@@ -334,7 +332,6 @@ describe("a guide kept beside its PDF", () => {
       { ...full, chapters: [null] },
       { ...full, chapters: [{ title: "", picture: TWO }] },
       { ...full, chapters: [{ title: "Frame", picture: "a.png" }] },
-      { ...full, steps: [{ ...step, chapter: "" }] },
       { ...full, steps: [{ ...step, chapter: "x".repeat(61) }] },
       { ...full, plates: {} },
       { ...full, plates: [null] },
@@ -349,7 +346,6 @@ describe("a guide kept beside its PDF", () => {
       { ...full, steps: [{ ...step, counts: { B: 0 } }] },
       { ...full, steps: [{ ...step, counts: { B: 1.5 } }] },
       { ...full, steps: [{ ...step, counts: { B: GUIDE_LIMITS.count + 1 } }] },
-      { ...full, steps: [{ ...step, hold: "" }] },
       {
         ...full,
         steps: [{ ...step, hold: "x".repeat(GUIDE_LIMITS.hold + 1) }],
@@ -458,7 +454,6 @@ describe("a guide kept beside its PDF", () => {
     // Without what it is made of, or with a wrong one, it is no guide to read.
     allowed.delete(path.join(own, GUIDE_SOURCE));
     assert.equal(readKeptGuide(made.file, read), null);
-    const wrong = path.join(folder, "wrong");
     writeFileSync(path.join(folder, GUIDE_SOURCE), '{"title":3}');
     assert.equal(
       readKeptGuide(
@@ -467,7 +462,6 @@ describe("a guide kept beside its PDF", () => {
       ),
       null,
     );
-    assert.equal(existsSync(wrong), false);
     // A guide without its source keeps the PDF alone.
     const plain = await keptGuide(electron, "<p>Box</p>", "Box.pdf", folder);
     assert.deepEqual(plain.files, []);
@@ -693,6 +687,21 @@ describe("a guide edited in the window, as the main process takes it", () => {
       "/p/broken.png",
       "/p/owl.png",
     ]);
+    // An animation that the user sent has no still, so a guide can't take it.
+    const chips = [
+      { name: "Cat.gif", key: "sent", thumb: "data:image/png;base64,CC==" },
+    ];
+    assert.deepEqual(
+      chatGuidePictures(
+        { entries: [{ type: "user", prompt: "This one", chips }] } as never,
+        () => "/sent/Cat.gif",
+        (file) =>
+          guidePictureFile(file, () => {
+            throw new Error("ENOENT");
+          }) && "small",
+      ),
+      [],
+    );
   });
 
   const draft: GuideDraft = {
@@ -810,6 +819,25 @@ describe("a guide edited in the window, as the main process takes it", () => {
     assert.deepEqual(kept.kept.source.chapters, chaptered.chapters);
     assert.ok(kept.kept.pictures.has(TWO));
     assert.equal(kept.kept.source.steps[1]?.chapter, "Frame");
+    // A step moved behind the one that holds its part no longer says to hold it.
+    const waits = (order: readonly number[]) => {
+      const hold =
+        "Teil A hält erst, wenn Teil B sitzt: halte es bis dahin fest.";
+      const held: GuideSource = {
+        ...counted,
+        steps: counted.steps.map((each, at) => (at ? each : { ...each, hold })),
+      };
+      const edited = editorOf("/chat/guide/Box.pdf", held);
+      const made = savedGuide(
+        { ...from, source: held },
+        draftOf(ordered(edited, order)),
+        chat,
+      );
+      assert.ok("kept" in made);
+      return made.kept.source.steps.map((each) => each.hold !== undefined);
+    };
+    assert.deepEqual(waits([0, 1]), [true, false]);
+    assert.deepEqual(waits([1, 0]), [false, false]);
     assert.equal(withNewStep(open).steps.at(-1)?.chapter, "Frame");
     assert.equal(
       stepsHtml(open, () => "", en).match(/guide-edit-chapter">Frame</g)
@@ -1122,6 +1150,26 @@ describe("the editor of a guide in the window", () => {
       [0, 2, 1],
     );
     assert.equal(movedStep(editor, 5, 0), editor);
+    // By the keys and by a drag alike, a step comes into the chapter that it lies in then.
+    const chaptered = {
+      ...editor,
+      steps: ["Frame", "Frame", "Frame", "Lid", "Lid"].map((chapter, id) => ({
+        ...(editor.steps[0] as (typeof editor.steps)[number]),
+        id,
+        chapter,
+      })),
+    };
+    const said = (now: typeof editor) =>
+      now.steps.map((step) => `${step.id}${step.chapter}`).join(" ");
+    const inLid = "0Frame 2Frame 3Lid 1Lid 4Lid";
+    assert.equal(said(movedStep(chaptered, 1, 3)), inLid);
+    assert.equal(said(ordered(chaptered, [0, 2, 3, 1, 4])), inLid);
+    assert.equal(said(ordered(chaptered, [0, 1, 2, 3, 4])), said(chaptered));
+    // Several steps in another order at once, which no drag makes, keep their chapters.
+    assert.equal(
+      said(ordered(chaptered, [4, 3, 2, 1, 0])),
+      "4Lid 3Lid 2Frame 1Frame 0Frame",
+    );
     assert.deepEqual(
       ordered(editor, [2, 0]).steps.map((step) => step.id),
       [2, 0, 1],

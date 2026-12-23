@@ -109,7 +109,7 @@ export function c1RowHtml(
         return `<label class="c1-check" title="${escapeHtml(text("hint.bleed"))}"><input type="checkbox" class="c1-switch" data-act="c1-${key}" name="c1-${key}"${on ? " checked" : ""} aria-label="${of(label)}">${escapeHtml(label)}</label>`;
       }
       const value = own[key];
-      return `<label title="${escapeHtml(label)}"><input data-act="c1-${key}" name="c1-${key}" value="${value === undefined ? "" : numberText(text, value as number)}" placeholder="${numberText(text, c1Default(tool, key) as number)}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${of(label)}"><span class="unit">${UNITS[key]}</span></label>`;
+      return `<label title="${escapeHtml(label)}"><span class="value-name">${escapeHtml(label)}</span><input data-act="c1-${key}" name="c1-${key}" value="${value === undefined ? "" : numberText(text, value as number)}" placeholder="${numberText(text, c1Default(tool, key) as number)}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${of(label)}"><span class="unit">${UNITS[key]}</span></label>`;
     })
     .join("");
   // The material ironed onto fabric that the layer is cut or printed in.

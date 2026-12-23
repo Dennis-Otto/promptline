@@ -30,7 +30,8 @@ describe("the parts of finding a blank", () => {
       material: number,
       support = 0,
       border = false,
-    ): Region => ({ cells, material, support, border });
+      borderMaterial = 0,
+    ): Region => ({ cells, material, support, border, borderMaterial });
     const regions = [
       region(1000, 0, 0, true), // 0: the board round all
       region(200, 0.9), // 1: a blank of material
@@ -41,11 +42,13 @@ describe("the parts of finding a blank", () => {
       region(100, 0.9), // 6: material that meets nothing
       region(50, 0), // 7: the board's look that meets nothing
       region(1200, 0), // 8: a large stretch of the board away from the edges
+      region(900, 0.6, 0, true, 0.1), // 9: coasters and the board round them, parted by no edge
+      region(300, 0.9, 0, true, 0.8), // 10: a sheet over the edge of the board
     ];
     const meets = new Set(["0 1", "1 2", "0 3", "0 4", "0 5"]);
     assert.deepEqual(
       [...insideRegions(regions, meets, 20)],
-      [0, 1, 0, 1, 0, 0, 1, 0, 0],
+      [0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1],
     );
   });
 

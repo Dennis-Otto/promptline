@@ -463,7 +463,7 @@ describe("the count in the inspector", () => {
 
 describe("the copies laid in one go for a thread", () => {
   it("lie as countFits lays them, and it says every so often where those so far lie", () => {
-    // Circles of 20 mm on an artboard of 80 mm: seven more one by one, eight in rows.
+    // Circles of 20 mm on an artboard of 80 mm: eight more, one by one as in rows.
     const ring: DrawObject = {
       id: "ring",
       name: "Ring",
@@ -507,7 +507,7 @@ describe("the copies laid in one go for a thread", () => {
       (matrices) => once.push(matrices.length),
       () => 0,
     );
-    assert.deepEqual(once, [7]);
+    assert.deepEqual(once, [8]);
     // By the clock of the thread, and without anyone who hears it, the same.
     assert.deepEqual(layFits(document, ["ring"], boxOf, {}), laid);
     assert.equal(layFits(document, ["gone"], boxOf, {}), null);

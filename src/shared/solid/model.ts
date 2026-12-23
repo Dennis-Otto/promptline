@@ -48,6 +48,7 @@ import {
   type SolidPart,
   solidParts,
 } from "./parts.ts";
+import { burnOf } from "./product.ts";
 
 /** The thickness that the model shows where neither the assembly nor the material says one, in mm. */
 export const SHOWN_THICKNESS = 3;
@@ -67,6 +68,8 @@ export type FaceLayer =
       readonly width: number;
       readonly height: number;
       readonly transform: Matrix;
+      /** The colour that the laser burns it into the material with; none for a printed one. */
+      readonly burn?: string;
     };
 
 /** A part of the model: its outline and where it lies, and the marks on its faces. */
@@ -182,14 +185,19 @@ function linesOf(part: SolidPart): LocalLines {
 /** The keys of pictures by their data, which an edit elsewhere leaves as they are. */
 const pictureKeys = new WeakMap<Picture, string>();
 
-/** A picture on a face by its key, where it lies from the top left corner of the face's box. */
-function pictureLayer(image: Picture, [x, y]: Point): FaceLayer {
+/** A picture on a face by its key, where it lies from the top left corner of the face's box, burnt in where the laser engraves it. */
+function pictureLayer(
+  document: Document,
+  image: Picture,
+  [x, y]: Point,
+): FaceLayer {
   let key = pictureKeys.get(image);
   if (key === undefined) {
     key = canvasPictureKey(image.src);
     pictureKeys.set(image, key);
   }
   const [a, b, c, d, e, f] = image.transform;
+  const burn = burnOf(document, image.id);
   return {
     kind: "picture",
     id: image.id,
@@ -197,6 +205,7 @@ function pictureLayer(image: Picture, [x, y]: Point): FaceLayer {
     width: image.width,
     height: image.height,
     transform: [a, b, c, d, e - x, f - y],
+    ...(burn === undefined ? {} : { burn }),
   };
 }
 
@@ -205,7 +214,9 @@ export function faceLayers(
   document: Document,
   face: FaceArea,
 ): FaceLayer[] | null {
-  const layers = faceRuns(document, face, pictureLayer).map(
+  const layers = faceRuns(document, face, (image, corner) =>
+    pictureLayer(document, image, corner),
+  ).map(
     (run): FaceLayer =>
       run.kind === "svg" ? { kind: "svg", svg: run.svg } : run.picture,
   );

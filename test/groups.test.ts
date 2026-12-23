@@ -31,6 +31,7 @@ import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const welcome = welcomeDocument();
 const after = (edit: Edit | string | null, document: Document = welcome) => {
@@ -71,6 +72,18 @@ describe("groups in the document", () => {
       group: { id: "group-1", name: "Set" },
     });
     assert.equal(newId(added.document, "group"), "group-2");
+  });
+
+  it("go into a document of an older Promptline, which knows none", () => {
+    const { groups: _groups, ...older } = welcome;
+    const { document, inverse } = apply(older, {
+      type: "add-group",
+      group: { id: "group-1", name: "Set" },
+    });
+    assert.deepEqual(document.groups, {
+      "group-1": { id: "group-1", name: "Set" },
+    });
+    assert.deepEqual(inverse, { type: "remove-group", id: "group-1" });
   });
 
   it("refuse a group without a name, twice, gone, or still holding objects", () => {
@@ -218,6 +231,10 @@ describe("selecting and naming", () => {
       selectOnCanvas(grouped, ["frame", "star", "circle"], "circle", true),
       ["frame"],
     );
+    assert.deepEqual(
+      selectOnCanvas(grouped, ["frame", "star"], "circle", true),
+      ["frame", "star", "circle"],
+    );
     assert.deepEqual(selectOnCanvas(grouped, ["frame"], null, true), ["frame"]);
     assert.deepEqual(selectOnCanvas(grouped, ["frame"], null, false), []);
   });
@@ -256,7 +273,7 @@ describe("selecting and naming", () => {
   it("drops an object above another, into its group, or onto a layer out of it", () => {
     // The frame above the circle: onto its layer and into its group.
     const into = after(
-      dropEdit(grouped, "frame", { object: "circle" }),
+      dropEdit(grouped, ["frame"], { object: "circle" }),
       grouped,
     );
     assert.deepEqual(into.layers[1]?.objects, [
@@ -267,25 +284,71 @@ describe("selecting and naming", () => {
     ]);
     assert.equal(into.objects.frame?.group, "group-1");
     // The star onto the bottom layer: on top of it, and out of its group.
-    const out = after(dropEdit(grouped, "star", { layer: "layer-1" }), grouped);
+    const out = after(
+      dropEdit(grouped, ["star"], { layer: "layer-1" }),
+      grouped,
+    );
     assert.deepEqual(out.layers[0]?.objects, ["frame", "star"]);
     assert.equal(out.objects.star?.group, null);
     // The last of a group out: the group goes.
     const alone = after(ungroupEdit(grouped, ["star"]), grouped);
     const single = after(groupEdit(alone, ["star", "circle"], "Again"), alone);
-    const first = after(dropEdit(single, "star", { layer: "layer-1" }), single);
-    const empty = after(dropEdit(first, "circle", { layer: "layer-1" }), first);
+    const first = after(
+      dropEdit(single, ["star"], { layer: "layer-1" }),
+      single,
+    );
+    const empty = after(
+      dropEdit(first, ["circle"], { layer: "layer-1" }),
+      first,
+    );
     assert.deepEqual(empty.groups, {});
     // Onto itself, where it is, or nowhere: nothing.
-    assert.equal(dropEdit(grouped, "star", { object: "star" }), null);
-    assert.equal(dropEdit(welcome, "circle", { object: "star" }), null);
-    assert.equal(dropEdit(welcome, "nope", { layer: "layer-1" }), null);
-    assert.equal(dropEdit(welcome, "star", { layer: "nope" }), null);
+    assert.equal(dropEdit(grouped, ["star"], { object: "star" }), null);
+    assert.equal(dropEdit(welcome, ["circle"], { object: "star" }), null);
+    assert.equal(dropEdit(welcome, ["nope"], { layer: "layer-1" }), null);
+    assert.equal(dropEdit(welcome, ["star"], { layer: "nope" }), null);
+    assert.equal(dropEdit(welcome, ["star"], { object: "nope" }), null);
     // Within its layer, only its place changes.
-    const moved = dropEdit(welcome, "star", { object: "circle" });
+    const moved = dropEdit(welcome, ["star"], { object: "circle" });
     assert.deepEqual(moved?.operations, [
       { type: "move-object", id: "star", layer: "engrave", index: 1 },
     ]);
+  });
+
+  it("drops several objects together, in the order in which they lie", () => {
+    // The title and the frame above the star: the frame first, as it lies below.
+    const both = dropEdit(welcome, ["title", "frame"], { object: "star" });
+    assert.equal(both?.label, "Move 2 objects");
+    assert.deepEqual(after(both, welcome).layers[1]?.objects, [
+      "star",
+      "frame",
+      "title",
+      "circle",
+    ]);
+    // Above one of them there is no place for the others.
+    assert.equal(
+      dropEdit(welcome, ["title", "frame"], { object: "title" }),
+      null,
+    );
+    // A whole group among them stays one on another layer; one of its members alone, or
+    // some of them, leave it.
+    const onto = { layer: "layer-1" };
+    const whole = after(dropEdit(grouped, ["star", "circle"], onto), grouped);
+    assert.deepEqual(whole.layers[0]?.objects, ["frame", "star", "circle"]);
+    assert.equal(whole.objects.star?.group, "group-1");
+    const part = after(dropEdit(grouped, ["star", "title"], onto), grouped);
+    assert.equal(part.objects.star?.group ?? null, null);
+    assert.equal(part.objects.circle?.group, "group-1");
+    // Where they lie already, nothing changes.
+    assert.equal(dropEdit(whole, ["star", "circle"], onto), null);
+    // Onto a layer without another object, they lie from its bottom on.
+    const bare = applyAll(welcome, [
+      { type: "remove-object", id: "frame" },
+    ]).document;
+    assert.deepEqual(
+      after(dropEdit(bare, ["star", "circle"], onto), bare).layers[0]?.objects,
+      ["star", "circle"],
+    );
   });
 });
 
@@ -422,7 +485,7 @@ describe("the groups of a large drawing", () => {
   it("are made, named and gone through in one pass over the objects", () => {
     const many = drawingOf(8_000);
     const ids = Object.keys(many.objects);
-    const started = performance.now();
+    const spent = cpuClock();
     const edit = groupEdit(many, ids, "All");
     assert.equal(edit?.operations.length, ids.length + 1);
     // Each object of its own is a unit that Tab goes to.
@@ -430,7 +493,24 @@ describe("the groups of a large drawing", () => {
     const whole = drawingOf(8_000, true);
     assert.deepEqual(namedUnits(whole, Object.keys(whole.objects)), ["all"]);
     // Before, each took a pass, or a drawing of its own, per object: half a minute.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
+  });
+
+  it("drop thousands of objects at once, from below and from above their new place", () => {
+    const many = drawingOf(8_000);
+    const [bottom, top] = many.layers.map((layer) => layer.objects);
+    const onto = (bottom as readonly string[])[2_000] as string;
+    const chosen = [
+      ...(bottom as readonly string[]).slice(0, 1_000),
+      ...(top as readonly string[]),
+    ];
+    const made = after(dropEdit(many, chosen, { object: onto }), many);
+    assert.deepEqual(made.layers[0]?.objects, [
+      ...(bottom as readonly string[]).slice(1_000, 2_001),
+      ...chosen,
+      ...(bottom as readonly string[]).slice(2_001),
+    ]);
+    assert.deepEqual(made.layers[1]?.objects, []);
   });
 
   it("gather on their layer below the top one, in their order", () => {

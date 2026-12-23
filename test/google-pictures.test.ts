@@ -282,6 +282,18 @@ describe("pictures from the Gemini API of Google", () => {
     assert.deepEqual(await ask(() => new Response("broken", { status: 500 })), {
       why: "The Gemini API made no picture: status 500",
     });
+    // An argument that isn't the key, such as a picture that the model can't read.
+    assert.deepEqual(
+      await ask(
+        failing(400, {
+          message: "Unable to process input image.",
+          status: "INVALID_ARGUMENT",
+        }),
+      ),
+      {
+        why: "The Gemini API made no picture: Unable to process input image.",
+      },
+    );
     assert.deepEqual(
       await ask(failing(503, { message: "The model is overloaded." })),
       { why: "The Gemini API made no picture: The model is overloaded." },

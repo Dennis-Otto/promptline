@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import fc from "fast-check";
-import { type Guide, smartSnap } from "../src/renderer/tools/guides.ts";
+import {
+  evenSnap,
+  type Guide,
+  smartSnap,
+  spacings,
+} from "../src/renderer/tools/guides.ts";
 import { moveEdit } from "../src/renderer/tools/select.ts";
 import type { Box } from "../src/renderer/tools/shapes.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
-const artboard = { width: 300, height: 200 };
+const artboard = { x: 0, y: 0, width: 300, height: 200 };
 
 /** The left, middle and right of a box across an axis, as the guides take them. */
 function marks(box: Box, axis: "x" | "y"): number[] {
@@ -21,13 +27,10 @@ function marks(box: Box, axis: "x" | "y"): number[] {
 function lookedThrough(
   moved: Box,
   others: readonly Box[],
-  artboard: { readonly width: number; readonly height: number },
+  plate: Box,
   tolerance: number,
 ): { dx: number; dy: number; guides: Guide[] } {
-  const targets: Box[] = [
-    ...others,
-    { x: 0, y: 0, width: artboard.width, height: artboard.height },
-  ];
+  const targets: Box[] = [...others, plate];
   const guides: Guide[] = [];
   const shift = { x: 0, y: 0 };
   for (const axis of ["x", "y"] as const) {
@@ -172,6 +175,47 @@ describe("smart guides", () => {
     assert.deepEqual(lined.guides, [{ axis: "x", at: 140, from: 20, to: 70 }]);
   });
 
+  it("line up with the plate that the box lies on, and measure to its edges, not to the plate before it", () => {
+    // The second plate of a drawing, 20 mm beside the first, with a part on each.
+    const second = { x: 320, y: 0, width: 300, height: 200 };
+    const first = { x: 100, y: 50, width: 150, height: 40 };
+    const beside = { x: 500, y: 50, width: 40, height: 40 };
+    const moved = { x: 321, y: 60, width: 20, height: 20 };
+    const lined = smartSnap(moved, [first, beside], second, 2);
+    assert.equal(lined.dx, -1);
+    // Its middle on that of the plate.
+    assert.equal(smartSnap({ ...moved, x: 461 }, [first], second, 2).dx, -1);
+    const across = (box: Box, others: readonly Box[], plate = second) =>
+      spacings(box, others, plate)
+        .filter((each) => each.axis === "y")
+        .map(({ from, to }) => [from, to]);
+    const inside = { ...moved, x: 400 };
+    assert.deepEqual(across(inside, [first, beside]), [
+      [320, 400],
+      [420, 500],
+    ]);
+    // On the first plate, not to the part on the second.
+    assert.deepEqual(across({ ...moved, x: 260 }, [first, beside], artboard), [
+      [250, 260],
+      [280, 300],
+    ]);
+    // One that reaches over the edge is measured to what lies there.
+    assert.deepEqual(across({ ...moved, x: 310 }, [first], second), [
+      [250, 310],
+      [330, 620],
+    ]);
+    // As far from both on the same plate alone.
+    const near = { x: 340, y: 50, width: 40, height: 40 };
+    assert.deepEqual(
+      evenSnap({ ...moved, x: 429 }, [near, beside], second, 2),
+      { dx: 1, dy: 0 },
+    );
+    assert.deepEqual(
+      evenSnap({ ...moved, x: 364 }, [first, beside], second, 20),
+      { dx: 0, dy: 0 },
+    );
+  });
+
   it("move exactly where the guides say, not to the tenth", () => {
     const document = welcomeDocument();
     const before = (document.objects.frame as DrawObject).transform;
@@ -199,7 +243,7 @@ describe("smart guides", () => {
         fc.array(box, { maxLength: 30 }),
         fc.integer({ min: 0, max: 6 }).map((at) => at / 2),
         (moved, others, tolerance) => {
-          const board = { width: 25, height: 20 };
+          const board = { x: 5, y: 0, width: 25, height: 20 };
           const guides = (found: { guides: Guide[] }) =>
             found.guides.map((guide) => ({ ...guide }));
           const now = smartSnap(moved, others, board, tolerance);
@@ -207,11 +251,22 @@ describe("smart guides", () => {
           assert.equal(now.dx, before.dx);
           assert.equal(now.dy, before.dy);
           assert.deepEqual(guides(now), guides(before));
-          // The marks of the same others serve the next frame, and another artboard's anew.
+          // The marks of the same others serve the next frame, and another plate's anew.
           assert.deepEqual(
             smartSnap(moved, others, { ...board }, tolerance),
             before,
           );
+          for (const other of [
+            { ...board, x: 0 },
+            { ...board, y: 1 },
+            { ...board, width: 20 },
+            { ...board, height: 10 },
+          ]) {
+            assert.deepEqual(
+              smartSnap(moved, others, other, tolerance),
+              lookedThrough(moved, others, other, tolerance),
+            );
+          }
         },
       ),
       { numRuns: 400 },
@@ -225,9 +280,9 @@ describe("smart guides", () => {
       width: 3 + (at % 7),
       height: 4 + (at % 5),
     }));
-    const board = { width: 2000, height: 1500 };
+    const board = { x: 0, y: 0, width: 2000, height: 1500 };
     smartSnap({ x: 0, y: 0, width: 1, height: 1 }, others, board, 0.5);
-    const started = performance.now();
+    const spent = cpuClock();
     for (let frame = 0; frame < 100; frame += 1) {
       smartSnap(
         { x: 100 + frame, y: 200, width: 30, height: 20 },
@@ -236,7 +291,7 @@ describe("smart guides", () => {
         0.5,
       );
     }
-    const took = performance.now() - started;
+    const took = spent();
     // Looking through each mark of each took tens of ms a frame.
     assert.ok(took < 500, `100 frames took ${took} ms`);
   });

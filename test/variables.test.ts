@@ -45,10 +45,13 @@ describe("the parameters beside a field", () => {
       /<button type="button" role="menuitem" tabindex="-1" data-insert="Gap"><span class="name">Gap<\/span><span class="value">12<\/span><\/button>/,
     );
     assert.match(variablesMenuHtml([], "de"), /Noch keine Parameter/);
-    // The one that Enter takes is marked.
-    assert.match(
-      variablesMenuHtml(variablesOf(withParameters), "en", 0),
-      /data-insert="[^"]+" aria-selected="true"/,
+    // The one that Enter takes is marked, and no other.
+    const marked = variablesMenuHtml(variablesOf(withParameters), "en", 1);
+    assert.deepEqual(
+      [...marked.matchAll(/data-insert="([^"]+)" aria-selected="true"/g)].map(
+        ([, name]) => name,
+      ),
+      ["Width"],
     );
   });
 

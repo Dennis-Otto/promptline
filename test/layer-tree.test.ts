@@ -25,6 +25,7 @@ import {
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const text = textOf("en");
 const none = { selection: [], collapsed: new Set<string>() };
@@ -304,9 +305,9 @@ describe("groups and the order of a large selection", () => {
   it("orders a selection of thousands from the bottom up in one pass", () => {
     const drawing = large(20_000);
     const ids = Object.keys(drawing.objects).reverse();
-    const started = performance.now();
+    const spent = cpuClock();
     const order = stacked(drawing, ids);
-    const took = performance.now() - started;
+    const took = spent();
     assert.deepEqual(order, drawing.layers[0]?.objects);
     // A pass, not a search of the selection per object: 20,000 squared took 3 s.
     assert.ok(took < 1000, `stacked took ${took} ms`);

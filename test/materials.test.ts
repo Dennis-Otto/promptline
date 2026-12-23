@@ -4,16 +4,25 @@ import { strFromU8, unzipSync } from "fflate";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
 import { History } from "../src/shared/document/history.ts";
+import { kerfTestEdit } from "../src/shared/document/kerf-test.ts";
+import { modulesEdit } from "../src/shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
+  DEFAULT_MODULES,
   laserProblem,
   MATERIALS,
   type Material,
   materialEdit,
   materialOf,
 } from "../src/shared/document/materials.ts";
-import { checkLayer, MAX_KERF } from "../src/shared/document/model.ts";
-import { applyAll } from "../src/shared/document/operations.ts";
+import {
+  checkLayer,
+  createDocument,
+  type Document,
+  MAX_KERF,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import { testGridEdit } from "../src/shared/document/test-grid.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 
@@ -117,6 +126,106 @@ describe("the materials of the laser", () => {
       /Schiefer has no values/,
     );
     assert.equal(materialOf("gold"), null);
+  });
+
+  it("leave the cells of a material test, the comb of a kerf test and an inlay as they are", () => {
+    const words = (text: string, size: number) =>
+      `M0 0 h${text.length * size * 0.6} v${size} h-${text.length * size * 0.6} Z`;
+    let document = createDocument({ width: 615, height: 320, machine: "x1" });
+    const add = (operations: readonly Operation[]) => {
+      document = applyAll(document, operations).document;
+    };
+    const values = [10, 20].flatMap((power) =>
+      [100, 200].map((speed) => ({ power, speed, passes: 1 })),
+    );
+    add(
+      testGridEdit(
+        document,
+        { process: "score", powers: [10, 20], speeds: [100, 200] },
+        words,
+      ).operations,
+    );
+    add(kerfTestEdit(document, { kerfs: [0.1, 0.2] }, words).operations);
+    const steel = { power: 90, speed: 3, passes: 2 };
+    const own = {
+      visible: true,
+      locked: false,
+      process: "cut",
+      objects: [],
+    } as const;
+    add([
+      {
+        type: "add-group",
+        group: {
+          id: "star",
+          name: "Insert 1",
+          inlay: { part: "insert", number: 1, kerf: 0.3 },
+        },
+      },
+      {
+        type: "add-layer",
+        layer: { ...own, id: "insert", name: "Insert", laser: steel },
+        index: 0,
+      },
+      {
+        type: "add-layer",
+        layer: { ...own, id: "plain", name: "Plain" },
+        index: 0,
+      },
+      {
+        type: "add-object",
+        layer: "insert",
+        index: 0,
+        object: {
+          id: "insert-1",
+          kind: "rect",
+          name: "Insert 1",
+          width: 5,
+          height: 5,
+          cornerRadius: 0,
+          transform: [1, 0, 0, 1, 500, 200],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          group: "star",
+        },
+      },
+    ]);
+    const of = (drawn: Document, name: RegExp) =>
+      drawn.layers.filter((layer) => name.test(layer.name));
+    const cells = (drawn: Document) =>
+      of(drawn, /^Test \d/).map((layer) => layer.laser);
+    assert.deepEqual(cells(document), values);
+    const plywood = materialOf("plywood-3") as Material;
+    const set = applyAll(
+      document,
+      chooseMaterialEdit(document, plywood).operations,
+    ).document;
+    assert.deepEqual(cells(set), values);
+    assert.deepEqual(
+      [...of(set, /^(Insert|Plain|Kerf test)$/)]
+        .map(({ name, laser, kerf }) => [name, laser, kerf] as const)
+        .sort(([one], [two]) => one.localeCompare(two)),
+      [
+        ["Insert", steel, undefined],
+        // The cut of the comb takes the power of the material, but no kerf, which it tells.
+        ["Kerf test", plywood.laser.cut, undefined],
+        ["Plain", plywood.laser.cut, 0.15],
+      ],
+    );
+    // Nor does another module change them, which the answer says.
+    const made = modulesEdit(set, ["cut", "score"], {
+      ...DEFAULT_MODULES,
+      cut: "20@blue",
+      score: "20@blue",
+    });
+    const diode = applyAll(set, made.operations).document;
+    assert.deepEqual(cells(diode), values);
+    assert.deepEqual(of(diode, /^Insert$/)[0]?.laser, steel);
+    assert.deepEqual(
+      of(diode, /^Kerf test$/)[0]?.laser,
+      plywood.modules?.["20@blue"]?.cut,
+    );
+    assert.equal(made.kept.length, values.length + 1);
   });
 
   it("go to xTool Studio with the objects of their layers", () => {

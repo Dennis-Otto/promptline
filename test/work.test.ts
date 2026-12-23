@@ -119,6 +119,8 @@ class FakeThread implements WorkerLike {
     }
   }
   emit(event: "error" | "exit"): void {
+    // As Node does: an error that nobody listens for ends the process.
+    assert.ok(event === "exit" || this.listeners.error?.length, "Uncaught.");
     for (const listener of this.listeners[event] ?? []) {
       listener((event === "error" ? new Error("gone") : 1) as never);
     }
@@ -576,7 +578,10 @@ describe("the long work of the main process", () => {
     for (let failure = 1; failure <= THREAD_FAILURES; failure += 1) {
       const job = work.run("check", { document: drawing(900), machines: [] });
       const thread = threads.at(-1) as FakeThread;
-      thread.emit("error");
+      // One that ends by itself, as where it runs out of memory, says no error first.
+      if (failure > 1) {
+        thread.emit("error");
+      }
       // Its end after the error counts once.
       thread.emit("exit");
       assert.equal(thread.terminated, 1);

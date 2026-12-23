@@ -410,6 +410,18 @@ export function piecePicture(
     : null;
 }
 
+/** Whether a face shows one of the model's pictures that could be read. */
+function showsPicture(
+  solid: Solid,
+  face: number,
+  pictures: readonly (Pixels | null)[],
+): boolean {
+  return (solid.faces[face] as Solid["faces"][number]).triangles.some((at) => {
+    const { texture, uv } = solid.triangles[at] as Solid["triangles"][number];
+    return texture !== undefined && uv !== undefined && !!pictures[texture];
+  });
+}
+
 /** What paperEdit makes: the step, and the groups of the pieces with their objects, each a part to nest. */
 export interface PaperEdit {
   readonly operations: Operation[];
@@ -543,10 +555,25 @@ export function paperEdit(
       ids.push(id);
     };
     if (printLayer) {
-      const picture =
-        options.print === "picture"
-          ? piecePicture(solid, piece, laid, options.pictures ?? [])
-          : null;
+      const pictures =
+        options.print === "picture" ? (options.pictures ?? []) : [];
+      const picture = piecePicture(solid, piece, laid, pictures);
+      // Each face without a picture in its colour, and a little past its edges, so that no
+      // white shows where the knife strays; below the picture of the others.
+      const byColor = new Map<string, Point[][]>();
+      for (const face of piece.faces) {
+        if (!(picture && showsPicture(solid, face.face, pictures))) {
+          const color = faceColor(solid, face.face, options.color);
+          byColor.set(color, [...(byColor.get(color) ?? []), [...face.points]]);
+        }
+      }
+      for (const [color, loops] of byColor) {
+        add(printLayer, `${names.print} ${color}`, {
+          kind: "path",
+          d: pathOf(laid.map, loops),
+          style: { fill: color, stroke: color, strokeWidth: 0.6 },
+        });
+      }
       if (picture) {
         add(printLayer, names.print, {
           kind: "image",
@@ -554,21 +581,6 @@ export function paperEdit(
           height: tidy(picture.height),
           src: dataUrlOf(encodePng(picture.pixels), "image/png"),
         });
-      } else {
-        // Each face in its colour, and a little past its edges, so that no white shows
-        // where the knife strays.
-        const byColor = new Map<string, Point[][]>();
-        for (const face of piece.faces) {
-          const color = faceColor(solid, face.face, options.color);
-          byColor.set(color, [...(byColor.get(color) ?? []), [...face.points]]);
-        }
-        for (const [color, loops] of byColor) {
-          add(printLayer, `${names.print} ${color}`, {
-            kind: "path",
-            d: pathOf(laid.map, loops),
-            style: { fill: color, stroke: color, strokeWidth: 0.6 },
-          });
-        }
       }
     }
     add(cutLayer, names.outline, {

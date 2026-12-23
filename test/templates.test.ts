@@ -937,7 +937,7 @@ describe("the sheet of templates", () => {
     const html = templateGridHtml(templates, "de", "t1", "t2");
     assert.ok(
       html.includes(
-        '<div class="template-tile chosen"><button type="button" role="option" aria-selected="true" data-template="t1" title="Stern &lt;1&gt;">',
+        '<div class="template-tile chosen"><button type="button" aria-pressed="true" data-template="t1" title="Stern &lt;1&gt;">',
       ),
     );
     assert.ok(html.includes("<span>Stern &lt;1&gt;</span>"));

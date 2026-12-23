@@ -8,14 +8,16 @@ import { type Dialogs, Project } from "../src/main/project.ts";
 import { outlinesHere } from "../src/renderer/combiner.ts";
 import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
 import type { Geometry } from "../src/renderer/tools/boolean.ts";
-import { kerfEdit } from "../src/renderer/tools/kerf.ts";
+import { kerfEdit, kerfOutline } from "../src/renderer/tools/kerf.ts";
 import { History } from "../src/shared/document/history.ts";
+import type { MaterialTest } from "../src/shared/document/material-test.ts";
 import { MECHANISM_DEFAULTS } from "../src/shared/document/mechanism.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
   type Document,
   DocumentError,
+  type DrawObject,
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -235,6 +237,48 @@ describe("the kerf of a layer that cuts", () => {
       ).d,
       "M0.1 0.1 L1 0 L1 1 Z",
     );
+    // Nor is the comb of a kerf test, whose slots tell the kerf only as they are drawn,
+    // though a material chosen after it gave its layer one; the cells of a grid are.
+    const tested = (test: MaterialTest): Document => ({
+      ...document,
+      groups: { g: { id: "g", name: "Panels", test } },
+    });
+    const comb = tested({ kind: "kerf", kerfs: [0.1, 0.2] });
+    assert.deepEqual(
+      applyAll(comb, (await kerfEdit(comb, here))?.operations ?? []).document
+        .objects.square,
+      comb.objects.square,
+    );
+    const grid = tested({ kind: "grid" });
+    assert.notDeepEqual(
+      applyAll(grid, (await kerfEdit(grid, here))?.operations ?? []).document
+        .objects.square,
+      grid.objects.square,
+    );
+  });
+
+  it("shrinks a hole of several parts as it is drawn where they can't be united", () => {
+    // Two squares in a hole: what makes them one fails, as `combine` of this geometry.
+    const squares = "M0 0 H10 V10 H0 Z M20 0 H30 V10 H20 Z";
+    const asked: [string, number][] = [];
+    const made = kerfOutline(
+      shape("holes", { kind: "path", d: squares }) as unknown as DrawObject,
+      [true, true],
+      0.1,
+      {
+        ...geometry,
+        outline: () => squares,
+        offset: (d, distance) => {
+          asked.push([d, distance]);
+          return d;
+        },
+      },
+    );
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0]?.[1], -0.1);
+    // Both parts are still there, neither lost with what failed.
+    assert.equal(made, asked[0]?.[0]);
+    assert.equal(made?.match(/M/g)?.length, 2);
   });
 
   it("is a width above 0 and at most 2 mm, which the chat sets and takes away", () => {
@@ -269,7 +313,7 @@ describe("the kerf of a layer that cuts", () => {
     const rows = layerRows(plate(), textOf("de"));
     assert.match(
       rows,
-      /data-layer="layer-1"[\s\S]*?<input class="kerf-input" data-act="kerf" name="kerf" value="0.2" placeholder="Fuge"[^>]*aria-label="Die Schnittfuge von Cut in mm"/,
+      /data-layer="layer-1"[\s\S]*?<span class="value-name">Fuge<\/span><input class="kerf-input" data-act="kerf" name="kerf" value="0.2" placeholder="–"[^>]*aria-label="Die Schnittfuge von Cut in mm"/,
     );
     assert.match(rows, /data-layer="plain"[\s\S]*?name="kerf" value=""/);
     assert.equal(

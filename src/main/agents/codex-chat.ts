@@ -8,6 +8,7 @@
  * command line.
  */
 import { randomUUID } from "node:crypto";
+import { sessionId } from "../../shared/chat-log.ts";
 import type { Text } from "../../shared/i18n.ts";
 import { limitHitIn } from "../../shared/limit-stop.ts";
 import {
@@ -69,9 +70,10 @@ export interface CodexTurn {
  */
 export function codexChatArgs(turn: CodexTurn): string[] {
   const server = `mcp_servers.${SERVER}`;
+  const session = sessionId(turn.session);
   return [
     "exec",
-    ...(turn.session ? ["resume"] : []),
+    ...(session ? ["resume"] : []),
     // The pictures first: --image takes each value up to the next flag.
     ...turn.images.flatMap((file) => ["--image", file]),
     "--json",
@@ -101,7 +103,7 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     `project_doc_max_bytes=${CODEX_RULES_BYTES}`,
     ...(turn.model ? ["--model", turn.model] : []),
     ...(turn.effort ? ["-c", `model_reasoning_effort=${turn.effort}`] : []),
-    ...(turn.session ? [turn.session] : ["--sandbox", "read-only"]),
+    ...(session ? [session] : ["--sandbox", "read-only"]),
     "-",
   ];
 }
@@ -148,6 +150,18 @@ export function parseCodexLine(
     }
     case "error": {
       const message = String(event.message ?? "");
+      // It says so of each new try too, after which it goes on.
+      const again = RECONNECTING.exec(message);
+      if (again) {
+        const [attempt, most] = [Number(again[1]), Number(again[2])];
+        return [
+          {
+            type: "status",
+            status: "retry",
+            ...(attempt > 0 && most > 0 ? { attempt, most } : {}),
+          },
+        ];
+      }
       return [...limitHit(message, now), { type: "error", message }];
     }
     case "item.started":
@@ -160,6 +174,9 @@ export function parseCodexLine(
       return [];
   }
 }
+
+/** What Codex says as it tries to reach its service again: "Reconnecting... 2/5 (…)", or that it waits for the network. */
+const RECONNECTING = /^Reconnecting\b(?:\W+(\d+)\/(\d+))?/;
 
 /** That a limit of the plan stopped Codex, where its error says so. */
 function limitHit(message: string, now: number): ChatEvent[] {
@@ -341,6 +358,10 @@ export async function* askCodex(
     // mark of their own, so that the chat shows each in a row of its own.
     const mark = randomUUID().slice(0, 8);
     let session = asked.session;
+    // Why it failed, in the first words of it: Codex says it as an error, again as the
+    // end of its turn, and its process ends with a code; the chat says it once.
+    let failure: string | null = null;
+    let done = false;
     try {
       for await (const event of agentTurn(
         spawn(codexChatArgs(asked)),
@@ -348,7 +369,12 @@ export async function* askCodex(
         parse,
         text,
         signal ? AbortSignal.any([signal, cut.signal]) : cut.signal,
+        "Codex",
       )) {
+        if (event.type === "error") {
+          failure ??= event.message;
+          continue;
+        }
         if (event.type === "session") {
           session = event.id;
         }
@@ -359,10 +385,18 @@ export async function* askCodex(
             continue;
           }
           steering?.listen(null);
+          done = true;
+          if (!event.ok && !event.text && failure !== null) {
+            yield { ...event, text: failure };
+            continue;
+          }
         }
         yield event.type === "tool" || event.type === "tool-result"
           ? { ...event, id: `${mark}-${event.id}` }
           : event;
+      }
+      if (failure !== null && !done && !cut.signal.aborted) {
+        yield { type: "error", message: failure };
       }
     } finally {
       steering?.listen(null);

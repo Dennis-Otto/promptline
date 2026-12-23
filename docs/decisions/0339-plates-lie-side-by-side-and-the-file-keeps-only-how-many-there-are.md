@@ -1,6 +1,6 @@
 # Plates lie side by side beside the artboard, and the file keeps only how many there are
 
-- Status: accepted
+- Status: accepted; where the plates lie changed by [0384](0384-promptline-builds-the-plates-in-3d-in-solidcraft.md), what the file keeps by [0366](0366-plates-have-names-the-phone-numbers-them-and-a-sketch-takes-any-plate.md) and [0476](0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md), the photo of the bed by [0373](0373-the-photo-of-the-bed-lies-under-any-plate.md)
 - Date: 2026-12-07
 
 ## Context

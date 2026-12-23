@@ -18,9 +18,11 @@ import { fitProblems } from "../src/shared/solid/check.ts";
 import {
   type HoleFit,
   holeFits,
+  OPEN_SLOT,
   PIN_FILL,
   PIN_LEAST,
   PIN_TOLERANCE,
+  pinFits,
   pinLoose,
   pinTight,
 } from "../src/shared/solid/fit.ts";
@@ -228,6 +230,68 @@ describe("how the holes fit their pins", () => {
     assert.equal(pinLoose(sliding as HoleFit), false);
   });
 
+  it("measures the slots open at an edge as holes, and names two parts crossed once", () => {
+    // Two cards crossed by half a slot each, as wide as given, in material of 3 mm.
+    const cards = (wide: number, other = wide) => {
+      const card = (name: string, x: number, slit: number) =>
+        part(name, [
+          [x, 0],
+          [x + 50 - slit / 2, 0],
+          [x + 50 - slit / 2, 30],
+          [x + 50 + slit / 2, 30],
+          [x + 50 + slit / 2, 0],
+          [x + 100, 0],
+          [x + 100, 60],
+          [x, 60],
+        ]);
+      return [
+        placed(card("Upright", 0, wide), {
+          at: [0, 48.5, 60],
+          facing: "front",
+          turn: 0,
+        }),
+        placed(card("Turned", 200, other), {
+          at: [48.5, 0, 0],
+          facing: "left",
+          turn: 180,
+        }),
+      ];
+    };
+    assert.deepEqual(
+      fits(cards(3)).map(({ hole, filled, reach, slot }) => [
+        hole,
+        filled,
+        reach,
+        slot,
+      ]),
+      [
+        [OPEN_SLOT, 100, 0, true],
+        [OPEN_SLOT, 100, 0, true],
+      ],
+    );
+    const said = (parts: readonly ChosenPart[]) =>
+      pinFits(parts, 3).map(({ fit, tight, loose }) => [
+        fit.part.name,
+        fit.pin.name,
+        tight,
+        loose,
+      ]);
+    // As wide as the board, or as a press fit: they go together. A wider one wobbles,
+    // which glue holds.
+    assert.deepEqual(said(cards(3)), [["Upright", "Turned", false, false]]);
+    assert.deepEqual(said(cards(2.7)), [["Upright", "Turned", false, false]]);
+    assert.deepEqual(said(cards(3.5)), [["Upright", "Turned", false, false]]);
+    // For a thinner sheet: the tighter of the two slots is named.
+    assert.deepEqual(said(cards(2.4)), [["Upright", "Turned", true, false]]);
+    assert.deepEqual(said(cards(3, 2.4)), [["Turned", "Upright", true, false]]);
+    assert.deepEqual(
+      fitProblems(cards(3, 2.4), 3, true).filter(
+        (problem) => problem.kind === "pin-tight",
+      ),
+      [{ kind: "pin-tight", part: "Turned", pin: "Upright", length: 0.3 }],
+    );
+  });
+
   it("knows no pin where nothing passes, or a part only passes through a window", () => {
     // A window of 12 mm that the axle fills to 6 %, and a disc away from everything.
     const window = disc("Window", rectangle(14, 14, 12, 12), 8);
@@ -386,7 +450,7 @@ describe("the check of the pins in their holes", () => {
     const english = checkListHtml(findings, assembled, textOf("en"));
     assert.match(
       english,
-      /1 hole is smaller than the part through it, which reaches 0\.6 mm into the material/,
+      /1 hole or slot is smaller than the part through it, which reaches 0\.6 mm into the material/,
     );
     assert.match(
       english,
@@ -394,13 +458,13 @@ describe("the check of the pins in their holes", () => {
     );
     assert.match(
       checkListHtml(findings, assembled, textOf("de"), "de"),
-      /1 Bohrung füllt das Teil darin nur zu 62 %/,
+      /1 Loch füllt das Teil darin nur zu 62 %/,
     );
     const problems = newProblems(drawn, assembled);
     const prompt = reviewPrompt(problems, assembled);
     assert.match(
       prompt,
-      /- small-hole \(small-hole\) and axle \(axle\) are a hole and the part through it, which reaches 0\.6 mm into the material around the hole: it doesn't go in or splits the part at 80, 20 mm \[pin-tight:axle\+small-hole\]/,
+      /- small-hole \(small-hole\) and axle \(axle\) are a hole or slot and the part through it, which reaches 0\.6 mm into the material around it: it doesn't go in or splits the part at 80, 20 mm \[pin-tight:axle\+small-hole\]/,
     );
     assert.match(
       prompt,

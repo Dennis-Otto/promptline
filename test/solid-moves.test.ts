@@ -140,6 +140,29 @@ describe("the shapes of the holes", () => {
         Math.abs(Math.abs(along.along[0]) - 1) < 1e-9 &&
         Math.abs(along.centre[0] - 70) < 0.01,
     );
+    // As far to the right as down makes no difference for one, but elsewhere it does.
+    assert.deepEqual(holeShape(circle(40, 25, 7)), {
+      kind: "round",
+      centre: [40, 25],
+      radius: 7,
+    });
+    // A slot turned by 30° about its middle keeps its middle and its size.
+    const [cos, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const tilted = holeShape(
+      slot(0, 0, 20, 6).map(
+        ([x, y]): Point => [50 + x * cos - y * sin, 20 + x * sin + y * cos],
+      ),
+    );
+    assert.ok(tilted?.kind === "slot");
+    for (const [value, wanted] of [
+      [tilted.centre[0], 50],
+      [tilted.centre[1], 20],
+      [tilted.along[1] / tilted.along[0], sin / cos],
+      [tilted.length, 20],
+      [tilted.width, 6],
+    ] as const) {
+      assert.ok(Math.abs(value - wanted) < 0.1, `${value} for ${wanted}`);
+    }
     // A slot turned by 45° runs that way.
     const turned = slot(0, 0, 20, 6).map(
       ([x, y]): Point => [(x - y) / Math.SQRT2, (x + y) / Math.SQRT2],
@@ -315,6 +338,12 @@ describe("the parts that move", () => {
     for (const wrong of [
       { ...TURN, kind: "slide" as const },
       { ...TURN, to: [40, 30, 0] as Joint["to"] },
+      // Through the middle of the hole, but at a slant of 31° to its axis.
+      {
+        ...TURN,
+        from: [27, 30, -2] as Joint["from"],
+        to: [33, 30, 8] as Joint["to"],
+      },
       {
         ...TURN,
         from: [80, 30, 0] as Joint["from"],
@@ -324,6 +353,18 @@ describe("the parts that move", () => {
       { ...TURN, part: "Elsewhere" },
     ]) {
       assert.deepEqual(free({ Wheel: wrong }), ["turns-free"]);
+    }
+    // A slide goes along the slot, either way round, not across it nor at a slant.
+    const sliding = (Bolt: Joint) =>
+      moveProblems([front, pin], 6, { Bolt }).map((problem) => problem.kind);
+    assert.deepEqual(sliding({ ...SLIDE, to: [-7, 30, 3] }), []);
+    for (const wrong of [
+      { ...SLIDE, kind: "hinge" as const },
+      { ...SLIDE, to: [0, 40, 3] as Joint["to"] },
+      { ...SLIDE, to: [10, 36, 3] as Joint["to"] },
+      { ...SLIDE, to: [10, 30, 9] as Joint["to"] },
+    ]) {
+      assert.deepEqual(sliding(wrong), ["slides-free"]);
     }
   });
 

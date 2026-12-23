@@ -15,11 +15,10 @@
  * series with their names, are also laid in rows as a hand lays them (lattice.ts),
  * every one in the same way, and the rest round them. Of the ways it tries, the one
  * that leaves the fewest parts out wins, then the one that leaves the largest free
- * rectangle for the next job, then the tightest. A group moves as one, as a sign with
- * its holes and text does, unless it is all there is or holds the panels of a box:
- * then its parts are nested each on its own, and stay in their group, so that the box
- * keeps its numbers. The parts keep a margin from the edges of the artboard, where a
- * sheet seldom ends straight. Where the camera of the laser found material, the parts
+ * rectangle for the next job, then the tightest. What moves as one, as a sign with its
+ * holes and text does, the caller says (nest-parts.ts), or nestParts where it gives the
+ * objects alone. The parts keep a margin from the edges of the artboard, where a sheet
+ * seldom ends straight. Where the camera of the laser found material, the parts
  * keep to its zone instead: their cells, not those of the gap, to the cells wholly in
  * it. A plain function, so that the window, the chat and the worker nest the same.
  */
@@ -35,6 +34,7 @@ import {
   processOf,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { nestParts } from "./nest-parts.ts";
 import type { Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import { hullOf, leastBox } from "./region.ts";
@@ -198,7 +198,11 @@ export function turnsOf(lines: readonly Point[][], turn: boolean): number[] {
   ];
 }
 
-/** Draws lines onto cells, walked in steps shorter than a cell. */
+/**
+ * Draws a line onto cells: every cell that it goes through, from the one of its start to
+ * the one of its end, over the nearer edge each time. Tried every third of a cell, it
+ * missed a cell whose corner it only cut, and a part laid there came too near.
+ */
 function stroke(
   cells: Uint8Array,
   line: readonly Point[],
@@ -210,13 +214,25 @@ function stroke(
   for (let at = 1; at < line.length; at += 1) {
     const [x0, y0] = line[at - 1] as Point;
     const [x1, y1] = line[at] as Point;
-    const steps = Math.max(
-      1,
-      Math.ceil((Math.hypot(x1 - x0, y1 - y0) / cell) * 3),
-    );
-    for (let step = 0; step <= steps; step += 1) {
-      const x = Math.floor((x0 + ((x1 - x0) * step) / steps - left) / cell);
-      const y = Math.floor((y0 + ((y1 - y0) * step) / steps - top) / cell);
+    const [fromX, fromY] = [(x0 - left) / cell, (y0 - top) / cell];
+    const [dx, dy] = [(x1 - left) / cell - fromX, (y1 - top) / cell - fromY];
+    let [x, y] = [Math.floor(fromX), Math.floor(fromY)];
+    const endX = Math.floor((x1 - left) / cell);
+    const endY = Math.floor((y1 - top) / cell);
+    const [stepX, stepY] = [Math.sign(endX - x), Math.sign(endY - y)];
+    // How far along the line, from 0 to 1, it leaves the cell across and down.
+    let overX = (x + (stepX > 0 ? 1 : 0) - fromX) / dx;
+    let overY = (y + (stepY > 0 ? 1 : 0) - fromY) / dy;
+    cells[y * width + x] = 1;
+    const steps = Math.abs(endX - x) + Math.abs(endY - y);
+    for (let step = 0; step < steps; step += 1) {
+      if (y === endY || (x !== endX && overX < overY)) {
+        x += stepX;
+        overX += Math.abs(1 / dx);
+      } else {
+        y += stepY;
+        overY += Math.abs(1 / dy);
+      }
       cells[y * width + x] = 1;
     }
   }
@@ -295,8 +311,9 @@ export function rasterOf(
   const [minX, minY, maxX, maxY] = extentOf(lines);
   const left = minX - cell;
   const top = minY - cell;
-  const width = Math.ceil((maxX - left) / cell) + 2;
-  const height = Math.ceil((maxY - top) / cell) + 2;
+  // An empty cell on each side, round which the outside goes.
+  const width = Math.floor((maxX - left) / cell) + 2;
+  const height = Math.floor((maxY - top) / cell) + 2;
   const cells = new Uint8Array(width * height);
   // The lines that lie on the material, as an engraving, apart: no hole holds one.
   const marks = new Uint8Array(width * height);
@@ -315,8 +332,24 @@ export function rasterOf(
     // How many outlines that bound the material each cell lies in.
     const depth = new Uint8Array(width * height);
     for (const line of cut) {
-      zoneCells([line], width, height, cell, left, top).forEach((on, at) => {
-        depth[at] = (depth[at] as number) + on;
+      // On the cells round the outline alone: over all of a panel with 400 holes for
+      // each of them, a way of the panel took most of a second.
+      const [x0, y0, x1, y1] = extentOf([line]);
+      const column = Math.max(0, Math.floor((x0 - left) / cell) - 1);
+      const row = Math.max(0, Math.floor((y0 - top) / cell) - 1);
+      const across = Math.floor((x1 - left) / cell) + 2 - column;
+      const down = Math.floor((y1 - top) / cell) + 2 - row;
+      zoneCells(
+        [line],
+        across,
+        down,
+        cell,
+        left + column * cell,
+        top + row * cell,
+      ).forEach((on, at) => {
+        const own =
+          (row + Math.floor(at / across)) * width + column + (at % across);
+        depth[own] = (depth[own] as number) + on;
       });
     }
     const open = (at: number) =>
@@ -352,10 +385,44 @@ export function rasterOf(
   return { x: left, y: top, width, height, cells };
 }
 
+/** How much nearer than the gap a cell may come, in mm: what rounding makes of one just at it. */
+const EDGE = 1e-5;
+
+/** How far a point lies from a square about a middle, whose sides are twice `half` long. */
+function fromSquare(
+  x: number,
+  y: number,
+  px: number,
+  py: number,
+  half: number,
+) {
+  return Math.hypot(
+    Math.max(0, Math.abs(x - px) - half),
+    Math.max(0, Math.abs(y - py) - half),
+  );
+}
+
+/** How far a point lies from a line between two others. */
+function fromLine(
+  x: number,
+  y: number,
+  [x0, y0]: Point,
+  [x1, y1]: Point,
+): number {
+  const [dx, dy] = [x1 - x0, y1 - y0];
+  const length = dx * dx + dy * dy;
+  const along =
+    length > 0
+      ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length))
+      : 0;
+  return Math.hypot(x0 + along * dx - x, y0 + along * dy - y);
+}
+
 /**
  * The cells that another part may not touch: those of the part, and each whose square
  * comes nearer than the gap to its lines, measured to the lines themselves and not to
- * their cells, so that the gap is kept and little more is given away.
+ * their cells, so that the gap is kept and nothing more is given away: squares of 10 mm
+ * lie 12 mm apart with a gap of 2 mm, not 12.5.
  */
 function grown(
   raster: Raster,
@@ -376,15 +443,17 @@ function grown(
   }
   const left = raster.x - by * cell;
   const top = raster.y - by * cell;
-  // A square is nearer than the gap where its middle is nearer than the gap and half
-  // its diagonal.
-  const reach = gap + (cell * Math.SQRT2) / 2;
+  const half = cell / 2;
+  // A square may be nearer than the gap where its middle is nearer than the gap and half
+  // its diagonal, and is where its middle is nearer than the gap alone.
+  const reach = gap + half * Math.SQRT2;
+  const near = gap - EDGE;
   for (const line of lines) {
     for (let at = 1; at < line.length; at += 1) {
-      const [x0, y0] = line[at - 1] as Point;
-      const [x1, y1] = line[at] as Point;
-      const [dx, dy] = [x1 - x0, y1 - y0];
-      const length = dx * dx + dy * dy;
+      const from = line[at - 1] as Point;
+      const to = line[at] as Point;
+      const [x0, y0] = from;
+      const [x1, y1] = to;
       const fromX = Math.max(
         0,
         Math.floor((Math.min(x0, x1) - reach - left) / cell),
@@ -408,16 +477,19 @@ function grown(
             continue;
           }
           const px = left + (column + 0.5) * cell;
-          const along =
-            length > 0
-              ? Math.max(
-                  0,
-                  Math.min(1, ((px - x0) * dx + (py - y0) * dy) / length),
-                )
-              : 0;
-          const ax = x0 + along * dx - px;
-          const ay = y0 + along * dy - py;
-          if (ax * ax + ay * ay < reach * reach) {
+          const middle = fromLine(px, py, from, to);
+          // Between the two, by the corners of the square and the ends of the line: the
+          // line goes through none of these squares, which are the part's own.
+          if (
+            middle < near ||
+            (middle < reach &&
+              (fromSquare(x0, y0, px, py, half) < near ||
+                fromSquare(x1, y1, px, py, half) < near ||
+                fromLine(px - half, py - half, from, to) < near ||
+                fromLine(px + half, py - half, from, to) < near ||
+                fromLine(px - half, py + half, from, to) < near ||
+                fromLine(px + half, py + half, from, to) < near))
+          ) {
             cells[row * width + column] = 1;
           }
         }
@@ -469,7 +541,41 @@ export interface Way {
   readonly haloRuns: Runs;
   /** The runs of the part, which keep to the zone of the material where there is one. */
   readonly partRuns: Runs;
+  /** Rows of the halo with how many free cells in a row each needs, the most first, in pairs. */
+  readonly needs: Int32Array;
 }
+
+/** How many rows of a halo a row of the sheet is asked for first, whether it has the room at all. */
+const NEEDS = 8;
+
+/** The longest run of some rows of a halo, evenly over its height with its longest among them, the longest first. */
+function needsOf({ start, runs }: Runs): Int32Array {
+  const rows = Array.from({ length: start.length - 1 }, (_, row) => {
+    let most = 0;
+    for (
+      let at = start[row] as number;
+      at < (start[row + 1] as number);
+      at += 2
+    ) {
+      most = Math.max(most, runs[at + 1] as number);
+    }
+    return { row, most };
+  });
+  const every = Math.max(1, Math.floor(rows.length / NEEDS));
+  const widest = rows.reduce((one, two) => (two.most > one.most ? two : one));
+  return Int32Array.from(
+    [widest, ...rows.filter(({ row }) => row % every === every >> 1)]
+      .sort((one, two) => two.most - one.most)
+      .flatMap(({ row, most }) => [row, most]),
+  );
+}
+
+/**
+ * How much smaller than it is a part is drawn onto its cells, on each side, in mm: a side
+ * that ends just where a cell does takes none of the next, so that a part of 100 mm lies
+ * on an artboard of 100 mm.
+ */
+const HAIR = 1e-4;
 
 /**
  * A way that a part of lines may lie, turned by degrees, on cells of a size, with its
@@ -487,7 +593,7 @@ export function wayOf(
   // Drawn from the corner of the turned part, to a millionth of a millimetre, so that
   // parts of one shape have the same cells wherever they lie.
   const shape = turned(lines, degrees);
-  const [left, top] = extentOf(shape);
+  const [left, top, right, bottom] = extentOf(shape);
   const local = shape.map((line) =>
     line.map(
       ([x, y]): Point => [
@@ -496,23 +602,34 @@ export function wayOf(
       ],
     ),
   );
-  const near = rasterOf(local, cell, bounds);
-  const around = grown(near, local, gap, by, cell);
-  const part = { ...near, x: near.x + left, y: near.y + top };
+  const inner = (size: number) => (at: number) =>
+    size > 2 * HAIR ? HAIR + (at * (size - 2 * HAIR)) / size : at;
+  const [across, down] = [inner(right - left), inner(bottom - top)];
+  const near = rasterOf(
+    local.map((line) => line.map(([x, y]): Point => [across(x), down(y)])),
+    cell,
+    bounds,
+  );
+  // The corner of the raster lies a cell before that of the part, as it would unshrunk.
+  const own = { ...near, x: -cell, y: -cell };
+  const around = grown(own, local, gap, by, cell);
+  const part = { ...own, x: own.x + left, y: own.y + top };
   const halo = { ...around, x: around.x + left, y: around.y + top };
+  const haloRuns = runsOf(halo);
   return {
     degrees,
     part,
     halo,
-    haloRuns: runsOf(halo),
+    haloRuns,
     partRuns: runsOf(part),
+    needs: needsOf(haloRuns),
   };
 }
 
 /**
  * The sheet that parts are laid on: the artboard on cells of a size, with a margin
- * round it where only the halo of a part may lie, `by` cells wide. Its cell `by + 1`
- * begins at 0 mm, as the parts land.
+ * round it where only the halo of a part may lie, `by + 1` cells wide: the empty cell on
+ * each side of a part and its gap. Its cell `by + 1` begins at 0 mm, as the parts land.
  */
 export interface Sheet {
   readonly cell: number;
@@ -537,7 +654,8 @@ export interface Sheet {
  * Each cell of a row as a run: in a free cell, how many free cells follow it from
  * there to the right, itself among them; in a taken one, how many taken ones, less
  * than 0. A spot that needs n free cells from a column finds at once whether they are,
- * and where not, how far on to look next.
+ * and where not, how far on to look next. And the most free cells side by side before
+ * each of some columns, as `most` asks.
  */
 function rowRuns(
   bits: Uint32Array,
@@ -545,7 +663,11 @@ function rowRuns(
   columns: number,
   row: number,
   into: Int32Array,
+  most: ReadonlyMap<number, Int32Array> = new Map(),
 ): void {
+  for (const each of most.values()) {
+    each[row] = 0;
+  }
   const base = row * columns;
   const words = row * stride;
   // Run by run from the right: where the run that ends at a column begins is found a
@@ -569,6 +691,12 @@ function rowRuns(
     for (let cell = column, run = step; cell >= start; cell -= 1, run += step) {
       into[base + cell] = run;
     }
+    if (!taken) {
+      for (const [reach, each] of most) {
+        const wide = Math.min(column + 1, reach) - start;
+        each[row] = Math.max(each[row] as number, wide);
+      }
+    }
     column = start - 1;
   }
 }
@@ -580,8 +708,11 @@ export function sheetOf(
   by: number,
   zone: Bed["zone"] | null,
 ): Sheet {
-  const columns = Math.floor(artboard.width / cell) + 2 * by;
-  const rows = Math.floor(artboard.height / cell) + 2 * by;
+  // As many whole cells as fit, whatever rounding makes of the last.
+  const across = Math.floor(artboard.width / cell + 1e-6);
+  const down = Math.floor(artboard.height / cell + 1e-6);
+  const columns = across + 2 * by + 2;
+  const rows = down + 2 * by + 2;
   const stride = (columns >> 5) + 3;
   // Where material lies, the cells wholly in its zone, and the others blocked; the
   // search begins at the corner of the zone and the strips span it.
@@ -597,7 +728,7 @@ export function sheetOf(
       startX: 0,
       startY: 0,
       reachX: columns,
-      room: Math.max(0, columns - 2 * by) * Math.max(0, rows - 2 * by),
+      room: across * down,
     };
   }
   const origin = (-by - 1) * cell;
@@ -629,9 +760,9 @@ export function sheetOf(
     stride,
     blocked,
     inside,
-    startX: Math.max(0, left - by),
-    startY: Math.max(0, top - by),
-    reachX: Math.min(columns, right + by),
+    startX: Math.max(0, left - by - 1),
+    startY: Math.max(0, top - by - 1),
+    reachX: Math.min(columns, right + by + 1),
     room,
   };
 }
@@ -640,23 +771,37 @@ export function sheetOf(
 export interface Taken {
   readonly bits: Uint32Array;
   readonly free: Int32Array;
+  /** The most free cells side by side in each row before a column, for the columns that a search reaches to. */
+  readonly most: ReadonlyMap<number, Int32Array>;
 }
 
-/** The cells taken on a sheet, from their bits, none unless given. */
-export function takenOf(sheet: Sheet, bits?: Uint32Array): Taken {
+/**
+ * The cells taken on a sheet, from their bits, none unless given, for searches that
+ * reach to a column, to the whole sheet unless said.
+ */
+export function takenOf(
+  sheet: Sheet,
+  bits?: Uint32Array,
+  reaches: readonly number[] = [sheet.reachX],
+): Taken {
   const taken = {
     bits: bits ?? new Uint32Array(sheet.stride * sheet.rows),
     free: new Int32Array(sheet.columns * sheet.rows),
+    most: new Map(reaches.map((reach) => [reach, new Int32Array(sheet.rows)])),
   };
-  for (let row = 0; row < sheet.rows; row += 1) {
-    rowRuns(taken.bits, sheet.stride, sheet.columns, row, taken.free);
-  }
+  refreshRows(sheet, taken, 0, sheet.rows - 1);
   return taken;
 }
 
-/** A copy of the cells taken, which a try may take more of. */
+/** A copy of the cells taken, which a try may take more of, as far as it reaches. */
 export function copyTaken(taken: Taken): Taken {
-  return { bits: taken.bits.slice(), free: taken.free.slice() };
+  return {
+    bits: taken.bits.slice(),
+    free: taken.free.slice(),
+    most: new Map(
+      [...taken.most].map(([reach, each]) => [reach, each.slice()]),
+    ),
+  };
 }
 
 /** The runs of the rows from one to another, after their bits changed. */
@@ -671,7 +816,14 @@ export function refreshRows(
     row <= Math.min(sheet.rows - 1, to);
     row += 1
   ) {
-    rowRuns(taken.bits, sheet.stride, sheet.columns, row, taken.free);
+    rowRuns(
+      taken.bits,
+      sheet.stride,
+      sheet.columns,
+      row,
+      taken.free,
+      taken.most,
+    );
   }
 }
 
@@ -765,6 +917,25 @@ export function fitsAt(
   return nextAt(sheet, taken, way, x, y) === x;
 }
 
+/**
+ * Whether a way may fit anywhere with its halo from row y on, by the most free cells
+ * side by side in each row: not where a row has nowhere as many as the halo needs there.
+ */
+function roomAt(
+  most: Int32Array | undefined,
+  { needs }: Way,
+  y: number,
+): boolean {
+  for (let at = 0; most && at < needs.length; at += 2) {
+    if (
+      (most[y + (needs[at] as number)] as number) < (needs[at + 1] as number)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Where a search found a spot, whether it fits there, and where a search for the same way may go on. */
 export interface Found {
   readonly x: number;
@@ -791,6 +962,7 @@ export function firstFit(
 ): Found {
   const lastX = reach - way.halo.width;
   const lastY = sheet.rows - way.halo.height;
+  const most = taken.most.get(reach);
   let resume: { x: number; y: number } | null = null;
   for (let row = y; row <= lastY; row += 1) {
     const first = row === y ? x : sheet.startX;
@@ -807,7 +979,9 @@ export function firstFit(
         resume: resume ?? { x: first, y: row },
       };
     }
-    let column = first;
+    // Most rows of a sheet that fills have no room anywhere for the part, which the most
+    // free cells of each say at once, without a look along it.
+    let column = roomAt(most, way, row) ? first : last + 1;
     while (column <= last) {
       const next = nextAt(sheet, taken, way, column, row);
       if (next === column) {
@@ -868,9 +1042,8 @@ export interface CellBox {
 export function remnantOf(sheet: Sheet, taken: Taken): CellBox {
   const { columns, rows, stride, by, blocked } = sheet;
   // Without a zone, the cells of the artboard; the margin round it is no material.
-  const [fromX, toX, fromY, toY] = blocked
-    ? [0, columns, 0, rows]
-    : [by, columns - by, by, rows - by];
+  const edge = blocked ? 0 : by + 1;
+  const [fromX, toX, fromY, toY] = [edge, columns - edge, edge, rows - edge];
   const span = Math.max(0, toX - fromX);
   // The heights of the columns one on: before the first, -1, lower than any column,
   // and after the last, 0, which ends every rectangle still open at the end of a row.
@@ -1014,6 +1187,9 @@ export interface NestTry extends NestEdit {
   readonly best: number;
 }
 
+/** What a nesting lays: its parts, each the ids that move as one, or ids that nestParts makes parts of. */
+export type Laying = readonly Id[] | readonly (readonly Id[])[];
+
 /**
  * The step that nests the objects on the artboard by their shapes, with a gap between
  * them, and how many parts didn't fit, which stay where they are, and how many turned;
@@ -1025,7 +1201,7 @@ export interface NestTry extends NestEdit {
  */
 export function shapeNestEdit(
   document: Document,
-  ids: readonly Id[],
+  laying: Laying,
   boxOf: BoxOf,
   gap: number = NEST_GAP,
   turn = false,
@@ -1038,7 +1214,7 @@ export function shapeNestEdit(
 ): NestEdit | null {
   const steps = shapeNestSteps(
     document,
-    ids,
+    laying,
     boxOf,
     gap,
     turn,
@@ -1062,11 +1238,11 @@ export function shapeNestEdit(
  * soon as it is laid, so that the window can show it, and the best is what it returns.
  * Where what doesn't fit goes on onto a plate after this one (`onward`), the way that
  * lays the most of the parts by their area beats one that leaves fewer of them out
- * (better). A single group nests its parts apart, unless `apart` is false.
+ * (better).
  */
 export function* shapeNestSteps(
   document: Document,
-  ids: readonly Id[],
+  laying: Laying,
   boxOf: BoxOf,
   gap: number = NEST_GAP,
   turn = false,
@@ -1076,36 +1252,24 @@ export function* shapeNestSteps(
   around: readonly Id[] = [],
   stop: () => boolean = () => false,
   onward = false,
-  apart = true,
 ): Generator<NestTry, NestEdit | null> {
-  const side = Math.max(document.artboard.width, document.artboard.height);
-  // Without material found, the artboard less its margin is where the parts go.
   const { width, height } = document.artboard;
-  const area =
-    zone ??
-    (margin > 0 && 2 * margin < Math.min(width, height)
-      ? [
-          [
-            [margin, margin],
-            [width - margin, margin],
-            [width - margin, height - margin],
-            [margin, height - margin],
-          ] as Point[],
-        ]
-      : null);
+  const side = Math.max(width, height);
+  // Without material found, the artboard less its margin is where the parts go.
+  const inset = !zone && 2 * margin < Math.min(width, height) ? margin : 0;
   return yield* nested(
     document,
-    ids,
+    laying,
     boxOf,
     gap,
     turn,
     Math.max(0.5, side / 1200),
     quick,
-    area,
+    zone,
+    inset,
     around,
     stop,
     onward,
-    apart,
   );
 }
 
@@ -1141,37 +1305,58 @@ interface Laid {
   readonly degrees: ReadonlyMap<Unit, number>;
 }
 
-/**
- * The parts of a nesting: the ids that move together, as a group does, unless it is
- * the only one, where `apart` says so, or holds the panels of a box.
- */
-function partsOf(
-  document: Document,
-  ids: readonly Id[],
-  apart: boolean,
-): Id[][] {
-  const groups = new Map<Id, Id[]>();
-  for (const id of ids) {
-    const object = document.objects[id];
-    if (object) {
-      // The panels of a box are parts of their own; another group is one part.
-      const key =
-        object.group && !document.groups?.[object.group]?.box
-          ? object.group
-          : id;
-      const members = groups.get(key);
-      if (members) {
-        members.push(id);
-      } else {
-        groups.set(key, [id]);
-      }
-    }
-  }
-  // A single group nests its parts, as the panels of a box onto the material.
-  const only = [...groups.values()];
-  return apart && only.length === 1 && (only[0] as Id[]).length > 1
-    ? (only[0] as Id[]).map((id) => [id])
-    : only;
+/** The parts of a nesting that the document has: those given, or those that nestParts makes of the ids. */
+function partsOf(document: Document, laying: Laying): Id[][] {
+  const named = (part: Laying[number]): part is readonly Id[] =>
+    typeof part !== "string";
+  const parts = laying.every(named)
+    ? laying
+    : nestParts(document, laying as readonly Id[]);
+  return parts
+    .map((part) => part.filter((id) => document.objects[id]))
+    .filter((part) => part.length > 0);
+}
+
+/** How far the points of two outlines may lie apart, in mm, and the parts still be of one kind. */
+const SAME = 0.02;
+
+/** The outlines of a part along the edge of its silhouette or of a hole in it, from its corner in mm. */
+function edgesOf(lines: readonly Point[][], part: Raster, cell: number) {
+  const { width, cells } = part;
+  const open = (at: number) => !cells[at];
+  return lines.flatMap((line) => {
+    const own = line.map(([x, y]): Point => [x - part.x, y - part.y]);
+    const edge = own.some(([x, y]) => {
+      const at = Math.floor(y / cell) * width + Math.floor(x / cell);
+      return [-1, 0, 1].some(
+        (row) =>
+          open(at + row * width - 1) ||
+          open(at + row * width) ||
+          open(at + row * width + 1),
+      );
+    });
+    return edge ? [own] : [];
+  });
+}
+
+/** Whether two parts have the same outlines along their edges, point by point. */
+function sameEdges(
+  one: readonly (readonly Point[])[],
+  two: readonly (readonly Point[])[],
+): boolean {
+  return (
+    one.length === two.length &&
+    one.every((line, at) => {
+      const other = two[at] as readonly Point[];
+      return (
+        line.length === other.length &&
+        line.every(([x, y], place) => {
+          const [u, v] = other[place] as Point;
+          return Math.abs(x - u) <= SAME && Math.abs(y - v) <= SAME;
+        })
+      );
+    })
+  );
 }
 
 /**
@@ -1180,28 +1365,40 @@ function partsOf(
  */
 function* nested(
   document: Document,
-  ids: readonly Id[],
+  laying: Laying,
   boxOf: BoxOf,
   gap: number,
   turn: boolean,
   cell: number,
   quick: boolean,
   zone: Bed["zone"] | null,
+  /** How far the sheet lies in from each edge of the artboard, in mm. */
+  inset: number,
   around: readonly Id[],
   stop: () => boolean,
   onward: boolean,
-  apart: boolean,
 ): Generator<NestTry, NestEdit | null> {
   // How far the cells that keep the gap reach beyond those of the part.
   const by = Math.ceil(gap / cell + 1);
-  // Each part as it lies, and its kind: parts of one silhouette are of one kind.
-  const parts = partsOf(document, ids, apart).flatMap((members) => {
+  // Each part as it lies, and its kind: parts of one silhouette are of one kind, where
+  // their edges are too. By the cells alone, a tag of 40.4 mm counted as one of 40.3 mm
+  // and came nearer than the gap once it turned.
+  const edges = new Map<string, Point[][][]>();
+  const parts = partsOf(document, laying).flatMap((members) => {
     const shape = shapeOf(document, members, boxOf);
     if (shape.lines.length === 0) {
       return [];
     }
     const first = wayOf(shape.lines, 0, cell, gap, by, shape.bounds);
-    return [{ members, shape, first, kind: kindOf(first.part) }];
+    const silhouette = kindOf(first.part);
+    const own = edgesOf(shape.lines, first.part, cell);
+    const known = edges.get(silhouette) ?? [];
+    edges.set(silhouette, known);
+    let at = known.findIndex((each) => sameEdges(each, own));
+    if (at < 0) {
+      at = known.push(own) - 1;
+    }
+    return [{ members, shape, first, kind: `${silhouette}#${at}` }];
   });
   if (parts.length === 0) {
     return null;
@@ -1246,33 +1443,63 @@ function* nested(
       halo: areaOf(first.halo),
     };
   });
-  const sheet = sheetOf(document.artboard, cell, by, zone);
+  const sheet = sheetOf(
+    {
+      width: document.artboard.width - 2 * inset,
+      height: document.artboard.height - 2 * inset,
+    },
+    cell,
+    by,
+    zone,
+  );
   const { rows, startX, startY, reachX } = sheet;
   // What lies there already, by its silhouette, which each way of laying the parts
   // begins with: a part keeps its gap from it, and may lie in the holes of what the
   // laser cuts, not in a helper, which keeps all inside its outline free.
   const lying = takenOf(sheet);
+  let best: Laid | null = null;
+  /** Whether a way was laid already, which a search that stops keeps. */
+  const known = () => best !== null;
   for (const id of around) {
     const shape = shapeOf(document, [id], boxOf);
     if (shape.lines.length > 0) {
       const helper = document.objects[id]?.helper === true;
-      cover(
-        sheet,
-        lying,
-        rasterOf(shape.lines, cell, helper ? undefined : shape.bounds),
+      const lies = rasterOf(
+        shape.lines,
+        cell,
+        helper ? undefined : shape.bounds,
       );
+      cover(sheet, lying, { ...lies, x: lies.x - inset, y: lies.y - inset });
     }
   }
   /**
    * The parts laid in an order, each where it leaves the box of all of them
-   * smallest, after those that rows of one shape laid already.
+   * smallest, after those that rows of one shape laid already; null where the search
+   * is to stop in the middle of them and has a way already.
    */
   const lay = (
     order: readonly Unit[],
     width: number,
     inRows: readonly { unit: Unit; spot: Spot }[] = [],
-  ): Laid => {
-    const taken = copyTaken(lying);
+  ): Laid | null => {
+    // Each part in the strip, or where it fits there no more, in the strip widened
+    // by a quarter of what is left beside it, by half, or by all of it: what doesn't
+    // fit fills the sheet on from the strip, and the rest beside it stays whole.
+    const limits = [
+      ...new Set(
+        [0, 0.25, 0.5, 1].map(
+          (share) => width + Math.ceil((reachX - width) * share),
+        ),
+      ),
+    ].map((limit) => ({
+      limit,
+      memo: new Map<string, { x: number; y: number }[]>(),
+    }));
+    const taken = takenOf(
+      sheet,
+      lying.bits.slice(),
+      limits.map(({ limit }) => limit),
+    );
     const operations: Operation[] = [];
     const degrees = new Map<Unit, number>();
     let left = 0;
@@ -1299,6 +1526,8 @@ function* nested(
           x,
           y,
           (document.objects[id] as DrawObject).transform,
+          inset,
+          inset,
         );
         operations.push({ type: "update-object", id, patch: { transform } });
       }
@@ -1362,20 +1591,10 @@ function* nested(
       });
       return best;
     };
-    // Each part in the strip, or where it fits there no more, in the strip widened
-    // by a quarter of what is left beside it, by half, or by all of it: what doesn't
-    // fit fills the sheet on from the strip, and the rest beside it stays whole.
-    const limits = [
-      ...new Set(
-        [0, 0.25, 0.5, 1].map(
-          (share) => width + Math.ceil((reachX - width) * share),
-        ),
-      ),
-    ].map((limit) => ({
-      limit,
-      memo: new Map<string, { x: number; y: number }[]>(),
-    }));
     for (const unit of order) {
+      if (known() && stop()) {
+        return null;
+      }
       let best: Choice | null = null;
       for (const { limit, memo } of limits) {
         best = search(unit, limit, memo);
@@ -1401,8 +1620,8 @@ function* nested(
         rest:
           remnant > 0
             ? {
-                x: tidy((rest.column - by - 1) * cell),
-                y: tidy((rest.row - by - 1) * cell),
+                x: tidy((rest.column - by - 1) * cell + inset),
+                y: tidy((rest.row - by - 1) * cell + inset),
                 width: tidy(rest.columns * cell),
                 height: tidy(rest.rows * cell),
               }
@@ -1482,7 +1701,6 @@ function* nested(
     (rowed.length > 0 ? 1 : 0) +
     (distinct.length + kept.length) * widths.length +
     (turn && !quick ? 1 : 0);
-  let best: Laid | null = null;
   let tried = 0;
   /** A way laid: the best so far where it beats it, and as it comes. */
   const show = (
@@ -1502,20 +1720,22 @@ function* nested(
   };
   if (rowed.length > 0) {
     const placed = new Set(rowed.map(({ unit }) => unit));
+    // Without a way before it, the first is always laid to its end.
     yield show(
       lay(
         (orders[0] as Unit[]).filter((unit) => !placed.has(unit)),
         reachX,
         rowed,
-      ),
+      ) as Laid,
     );
   }
   for (const order of [...distinct, ...kept]) {
     for (const strip of widths) {
-      if (best && stop()) {
-        return (best as Laid).edit;
+      const laid = lay(order, strip);
+      if (!laid) {
+        return (best as unknown as Laid).edit;
       }
-      yield show(lay(order, strip));
+      yield show(laid);
     }
   }
   const found = best as unknown as Laid;
@@ -1550,7 +1770,9 @@ function* nested(
     };
   });
   const tilted = lay(finer, found.width);
-  yield show(tilted, clearlyBetter(tilted, found, sheet.room, onward));
+  if (tilted) {
+    yield show(tilted, clearlyBetter(tilted, found, sheet.room, onward));
+  }
   return (best as unknown as Laid).edit;
 }
 

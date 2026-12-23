@@ -490,16 +490,20 @@ describe("boards that cross", () => {
     assert.deepEqual(notesOf(roof), []);
   });
 
-  it("go whole through a slot of the other where they end on both sides within it", () => {
-    const made = kit([
-      block("Wall", [100, 3, 80]),
-      block("Bar", [20, 60, 3], [40, -30, 40]),
-    ]);
-    assert.deepEqual(sizes(made), ["Wall: 100 × 80", "Bar: 20 × 60"]);
-    assert.ok(Math.abs(volumeOf(made) - (100 * 80 * 3 + 20 * 57 * 3)) < 1);
-    assert.deepEqual(notesOf(made), [
-      "1 board goes through a slot of another.",
-    ]);
+  it("go whole through a slot of the other where they end on both sides within it, whichever the file names first", () => {
+    const wall = block("Wall", [100, 3, 80]);
+    const bar = block("Bar", [20, 60, 3], [40, -30, 40]);
+    for (const solids of [
+      [wall, bar],
+      [bar, wall],
+    ]) {
+      const made = kit(solids);
+      assert.deepEqual(sizes(made).sort(), ["Bar: 20 × 60", "Wall: 100 × 80"]);
+      assert.ok(Math.abs(volumeOf(made) - (100 * 80 * 3 + 20 * 57 * 3)) < 1);
+      assert.deepEqual(notesOf(made), [
+        "1 board goes through a slot of another.",
+      ]);
+    }
   });
 
   it("get half a slot each", () => {

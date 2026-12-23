@@ -126,7 +126,7 @@ export function flatSheetHtml(
         : select("across", ACROSS) + mm("pins", text("flat.pinsHint"))
     }${select("letters", LETTERS)}</div>` +
     `<p class="hint">${escapeHtml(text("flat.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-flat="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("flat.make"))}</button></div>`
   );

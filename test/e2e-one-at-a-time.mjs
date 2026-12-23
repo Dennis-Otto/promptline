@@ -1,10 +1,11 @@
 // What the user has begun, while something else happens in the window: another choice on
 // the canvas, another tab, a step meanwhile. test/e2e.mjs runs these steps in tabs of their
 // own with its own helpers.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { packProject } from "../src/shared/document/file.ts";
+import { removeFolder } from "./remove-folder.mjs";
 
 const canvasData = (page, name) =>
   page.evaluate(
@@ -490,6 +491,7 @@ async function combineLookSteps(page, { expect }) {
 /** A picture moved while its dots are made is engraved where it lies then. */
 async function movedPictureSteps(page) {
   const layer = (await read(page)).layers[0].id;
+  const before = Number(await canvasData(page, "objects"));
   await page.evaluate(async (layer) => {
     // Large, so that its dots take the worker a while.
     const canvas = document.createElement("canvas");
@@ -520,6 +522,11 @@ async function movedPictureSteps(page) {
       },
     ]);
   }, layer);
+  // The document has it before the window, which a slow computer takes a while to tell.
+  await until(async () => {
+    const objects = Number(await canvasData(page, "objects"));
+    return [objects > before, objects];
+  }, "The picture doesn't come.");
   await click(page, 60, 130);
   await until(async () => {
     const chosen = await canvasData(page, "selected");
@@ -816,7 +823,7 @@ async function chatEndSteps(page, app, { expect }) {
     if (tab !== active) {
       await closeTab(page, tab);
     }
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 

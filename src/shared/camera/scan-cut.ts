@@ -155,17 +155,19 @@ export function printLoops(
     ),
     band,
   );
-  const { sheet, owner } = found;
-  /** The sheet that the material found where a pixel lies, by its number; below 0 for none. */
-  const ownerOf = (at: number) => {
+  const { sheet, owner, even } = found;
+  /** The pixel of the material found where a pixel lies. */
+  const foundAt = (at: number) => {
     const x = at % width;
     const row = Math.floor((((at - x) / width) * MATERIAL_SCALE) / perMm);
     const column = Math.floor((x * MATERIAL_SCALE) / perMm);
-    return owner[
+    return (
       Math.min(sheet.height - 1, row) * sheet.width +
-        Math.min(sheet.width - 1, column)
-    ] as number;
+      Math.min(sheet.width - 1, column)
+    );
   };
+  /** The sheet that the material found where a pixel lies, by its number; below 0 for none. */
+  const ownerOf = (at: number) => owner[foundAt(at)] as number;
   const printed = new Uint8Array(width * height);
   for (const piece of piecesOf(sheets)) {
     // The paper of the sheet that the material found here; a stain has none.
@@ -176,9 +178,11 @@ export function printLoops(
     const paper = found.paper[ownerOf(on)] as readonly [number, number, number];
     const [red, green, blue] = paper;
     for (const at of piece) {
-      const r = colours[at * 3] as number;
-      const g = colours[at * 3 + 1] as number;
-      const b = colours[at * 3 + 2] as number;
+      // In the light of the middle of its sheet, where the bed's light falls off.
+      const times = even ? (even[foundAt(at)] as number) : 1;
+      const r = (colours[at * 3] as number) * times;
+      const g = (colours[at * 3 + 1] as number) * times;
+      const b = (colours[at * 3 + 2] as number) * times;
       const distance = (r - red) ** 2 + (g - green) ** 2 + (b - blue) ** 2;
       if (
         distance > PRINT_LIKE * PRINT_LIKE &&

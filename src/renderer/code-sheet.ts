@@ -260,7 +260,7 @@ export function codeSheetHtml(
     "</div>" +
     `<p class="hint">${say("code.invertHint")}</p>` +
     '<div class="code-preview" aria-hidden="true"></div>' +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-code="cancel">${say("file.cancel")}</button>` +
     `<button type="submit" class="default">${say(editing ? "code.apply" : "code.make")}</button></div>`
   );

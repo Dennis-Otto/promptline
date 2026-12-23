@@ -6,17 +6,43 @@ description: "How Promptline reaches the X1, the O1 and the C1 of xTool: what it
 
 Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisions/0031-promptline-complements-xtool-studio.md) says. From the devices themselves, Promptline takes only what helps to place a design on the material: a picture of the bed and, on the X1, the height of the material. It reaches each device in its own network, after the user pairs it by the button on the device.
 
-| Device | Picture of the bed | Height | What moves | Tested |
-| --- | --- | --- | --- | --- |
-| X1 | A photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm | The red dot measures where the user clicks on the picture, at one point or up to nine, after a window of Promptline asks | The measurement by the red dot and the detail photo move the head; the measurement also the bed where the material lies low | The photos on an X1; the red dot and the detail photo not yet |
-| C1 | A scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps: the last one, or a new one by *Start scan* | The C1 measures no height | Only *Start scan*, after a window of Promptline asks: the C1 pulls the loaded mat through | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio; *Start scan* not yet |
-| O1 | The board seen by its scanner, 10 pixels per mm: the last scan that xTool Studio keeps, or a new one by *Start scan*, stitched as Studio does | Its scanner measures how high the board stands, for its own scan | Only *Start scan*, after a window of Promptline asks: the head goes home, measures and runs the scanner over the board; nothing prints | The board from Studio's scan on an O1; *Start scan* not yet |
+This page is long. What are you looking for?
+
+- **Start:** [pair a device](#the-sheet-xtool-devices), [find the values of a material and your kerf](#material-tests)
+- **Lay it out:** [several plates and both sides](#several-plates), [O1, X1 and C1 in one project](#a-project-on-several-devices), [what to charge for it](#a-quote-for-a-job)
+- **X1:** [photo, height and modules](#x1), [live video](#live-video), [inside a crystal](#inside-a-crystal), [round a cup](#round-a-cup-on-the-x1)
+- **O1:** [the board and the ink](#o1), [prints on top of each other](#prints-on-top-of-each-other), [a series on loose blanks](#series-on-the-board), [round a cup](#round-a-cup)
+- **C1:** [its scan](#c1), [stickers](#sticker-sheets), [vinyl](#vinyl-in-colours), [cards and boxes](#folding-boxes-cards-and-envelopes), [papercraft](#papercraft-from-3d), [iron-on](#iron-on-templates), [its tools](#the-tools-of-the-c1)
+- **Try what is new:** [a test of each device, step by step](#a-checklist-for-the-first-tests)
+
+## What each device gives
+
+### From the X1
+
+- **Picture of the bed:** a photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm.
+- **Height:** the red dot measures where you click on the picture, at one point or up to nine.
+- **What moves:** the measurement and the detail photo move the head, the measurement also the bed where the material lies low, each after a window of Promptline asks.
+- **Tested:** the photos on an X1; the red dot and the detail photo not yet.
+
+### From the C1
+
+- **Picture of the mat:** a scan of its line scanner, made straight in mm by the calibration that the C1 keeps: the last one, or a new one by *Start scan*. It measures no height.
+- **What moves:** only *Start scan*, after a window of Promptline asks: the C1 pulls the loaded mat through.
+- **Tested:** the pairing and the last scan on a C1, within 0.3 mm of xTool Studio; *Start scan* not yet.
+
+### From the O1
+
+- **Picture of the board:** the board seen by its scanner, 10 pixels per mm: the last scan that xTool Studio keeps, or a new one by *Start scan*, stitched as Studio does. For its own scan, it measures how high the board stands.
+- **What moves:** only *Start scan*, after a window of Promptline asks: the head goes home, measures and runs the scanner over the board; nothing prints.
+- **Tested:** the board from Studio's scan on an O1; *Start scan* not yet.
 
 ## Several plates
 
 Where the parts don't fit onto one sheet of material, the drawing takes several plates: sheets of the size of the artboard on the canvas in rows of three, each with the grid of the artboard, the first the artboard itself, the second and third to its right, the fourth under the first, and so on. Between them lies a tenth of the plate's width beside and a fifth of its height under, at least 20 and 40 mm, so that many plates still show large and each name has room over its plate. Each plate is a job of its own. Where the artboard gets another size or machine, every plate moves with what lies on it, and *Fit to content* takes the largest plate.
 
 - **Nesting.** *Nest* in the inspector, and `nest_objects` in the chat, lay what doesn't fit onto the first plate onto the next, and on, with as many new plates as they take, each clear of what lies on it already, helpers and reserved areas included. The material that the camera found belongs to the plate that its photo lies under; the other plates are fresh sheets, which take the parts that are too large for that material; so does a later plate on a machine with a larger working area those too large for the first. A plate of two sides takes no part and keeps those that it has, as its back is engraved onto them there. The parts lie as tightly as their shapes let them: with *Turn parts* by the degree, so that a rectangle drawn askew lies flat; L shapes lock into each other, and small parts lie in the holes that the laser cuts out of large ones, the gap kept all round.
+
+  What lies on a part goes with it, in a group or not: a hole drawn inside a panel, the text engraved on a tag, the print of a sticker inside its cut contour or a little over it. So a kit from the web, one group of loose outlines, keeps its slots, and a sign its words. A shape in the *hole* of another is a part of its own, and so are shapes that touch or cross. To nest shapes apart that lie inside each other, move them off each other first.
 
   Each plate takes as much of the parts by area as it can, from all of them still to lay, whichever plate they lay on before: the large parts fill the first plates, and the small ones that they leave fill the gaps of the next, so that the last plate keeps as much material as it can. Plates at the end that the nesting emptied go; plates that were empty before stay. Of the layouts that take the fewest plates, nesting keeps the one that leaves the largest free rectangle on the last plate, the rest for the next job, and the same parts always give the same layout.
 - **Watching it.** Nesting runs beside the app, which stays responsive however many parts it lays. The canvas, and the phone, show each layout as it is tried, and the bar above the canvas says how far it is, such as *12 of 40 ways · best rest 38 %*. Escape, or the × in the bar, ends it, and the parts stay where they were; the layout found is one step, which undo takes back.
@@ -155,7 +181,7 @@ After a photo, the largest piece of material suggests its preset, such as *Looks
 
 - **How.** Its mean hue, chroma and lightness and its texture, how much its grey changes half a millimetre on, lie nearest the look of light wood (poplar or birch), walnut, MDF, cardboard, card, white or black acrylic, leather or slate, or of an example photo that you keep of a material.
 - **Your materials.** *Materials…* in the File menu, and *Edit Materials…* at the end of every material menu, open the library: Promptline's materials and your own, each with its thickness, kerf, the values of each process and its presets. Add and delete materials there, and *Restore Defaults* brings Promptline's back as they came, your own staying. Under *Example Photos*, *From Bed Photo* keeps how the material looks in the selection, else in the zone found, else on the whole photo; *From Picture…* takes the middle of a PNG, JPEG or WebP. From then on a piece that looks like an example photo suggests that material, before one of Promptline's that looks alike.
-- **Presets.** Once a material is chosen, each layer has a menu of presets under its name: *Standard*, the values of the material, and yours, such as *Dark* and *Light*. *Save as Preset…* keeps the power, speed and passes of the layer under a name, and of an engraving its lines per cm, its DPI, its µs per dot and its beam, for every layer of its process; choosing one sets them as one step that undo takes back. Values changed by hand show *Custom values*. A project names its material, so on a computer whose library lacks it, it opens with its values, and the menu says the material by its name.
+- **Presets.** Once a material is chosen, each layer has a menu of presets under its name: *Standard*, the values of the material, and yours, such as *Dark* and *Light*. *Save as Preset…* keeps the power, speed and passes of the layer under a name, and of an engraving its lines per cm, its DPI, its µs per dot and its beam, for every layer of its process that runs on the same module of the X1, as a cut of the diode at full power would burn with the CO₂; choosing one sets them as one step that undo takes back. Values changed by hand show *Custom values*. A layer that comes later, such as that of a puzzle, a jig or a folding, takes the values and the kerf of the material too, where it brings none of its own. A project names its material, so on a computer whose library lacks it, it opens with its values, and the menu says the material by its name.
 - **Use.** The button makes the material the drawing's and sets the laser of each layer for it, as one step, as the material menu does; the thickness stays, as does the height that the photo lies at.
 - **A guess.** The sheet says *perhaps* where two looks lie close, and suggests nothing where none does; it never switches by itself. Walnut and leather, or white card and white acrylic, look alike, and clear acrylic isn't found at all. The looks are first guesses from the colours of the materials, not yet measured on photos of an X1.
 - **The chat.** `capture_bed` tells the agent the same suggestion with its certainty, and the agent can look at the photo itself.
@@ -171,7 +197,8 @@ A series can go onto the pieces found, such as wooden tags or slices of a branch
 
 A photo of the bed finds every piece of material by itself, with its outline, and what holds it down.
 
-- **Several pieces.** Two coasters on the bed are two pieces, also where they touch, and coarse material such as slate counts as well as smooth plywood. The pieces are numbered as a reader goes, rows from the top, each from the left, alike in the series, the chat and the canvas.
+- **Several pieces.** Two coasters on the bed are two pieces, also where they touch, and coarse material such as slate counts as well as smooth plywood. The pieces are numbered as a reader goes, rows from the top, each from the left, alike in the series, the chat and the canvas. The smallest piece is one of 4 cm², about 22 mm across.
+- **Uneven light.** The fill light of the camera falls off across the bed, so that the far side of a large sheet can come out as dark as a burn at its near side. A burn and print are told from the wood by the light where they lie: the sheet stays one piece with its true edges, its zone has no holes where the wood is only in less light, and *Cut around print* follows the print, not the shade. On made-up photos this holds down to a third of the light at the far side.
 - **Never the honeycomb in shadow.** Far from the fill light of the camera, at the far edges of the bed, the photo loses most of the light of the walls of the honeycomb, and the honeycomb there looks as dark and even as black acrylic. Where faint light lines run smoothly into darker cells all through a dark patch, it is the honeycomb and no piece; black acrylic, black slate with its grain and dark wood stay pieces. On a real photo of the X1, Promptline used to find five such dark pieces along the far edges of the bed; now it finds none, and the same pieces and holders as before. A dark sheet engraved all over in thin light lines looks the same, and is left out with it.
 - **Never the frame.** The frame around the honeycomb and the edges of the honeycomb are never a piece: bands along the border of the photo, thin strips and small bits along it are left out.
 - **Holders.** Small things of another colour at the edge of a piece or on it, such as white clamps, weights or magnets, are holders, no material: the piece goes around them, and the canvas outlines them in orange. At the edge, a holder reaches over it onto the bed, out of the outline of the material around it, and is no long band; on a piece, it has the shape of a magnet, at most 40 mm across and about as wide as long, and is lighter than all around it. Inside a piece, only what is lighter than it is a holder; a darker mark there is a burn.
@@ -336,6 +363,7 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
   - Then along its rim at the scan's full 10 pixels per mm: across the rim at each 0.2 mm of it, the step from the board to the blank is read every half pixel and found to a fraction of a pixel, the same step all round, so that a shadow, a stripe of the scanner, a speck of dust or print near the edge doesn't pull it away.
   - Then fitted: lines, arcs and, where neither fits, smooth curves, with the corners where they meet and the rounded corners between two lines. How far the rim lies from that shape, the root of the mean square and the largest in mm, comes with each blank.
   - On thick material, the outline is the edge of its top face, where the print lands; the shadow and the side beside it are left out.
+  - Coasters, cards and slate that cover most of the board are told apart as well, as three round coasters in a row on the small board: what the board looks like is measured only where it is bare. A hole in a blank stays a hole, also in clear acrylic, whose rim shows only on the side of the light; look at the outline where the blank is glass or has its protective film on, as a hole can still be missed there.
   - The canvas shows it grow: orange as found roughly, blue as the rim is followed, green once fitted. It runs in a thread of its own, about 2 s for the large board, and the answer says how long it took.
   - A blank whose rim didn't show all round, or whose shape doesn't fit it closely, is counted as unsure, and the sheet says so. **Trace blank** in the O1's sheet then takes a click on the blank, or on its rim: its rim is followed round that point alone, and its outline is added as a green helper marked as traced, the blank a piece of the bed in place of what the scan found there. That is one step, which undo takes back. `trace_blank` does the same in the chat, with a point in mm or without one for every blank.
   - A picture or a series onto an outline drawn by hand on the scan is refused in the chat, naming `trace_blank`: a hand-drawn outline rarely follows the rim.
@@ -391,7 +419,7 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
   - The X1 cuts both. Lay the stop into the top left corner of the board and the jig against it.
   - Save the jig as a template to use it again: it stays a jig.
   - `make_jig` does the same in the chat, with the number of pockets, the room, the board and the stop.
-- **Print into the jig.** Lay the blanks into the jig and the jig onto the board. The selected design goes into every pocket, for one print job. The jig lies where the scan finds it, else against its corner stop. `fill_jig` does the same in the chat.
+- **Print into the jig.** Lay the blanks into the jig and the jig onto the board. The selected design goes into every pocket, for one print job. The jig lies where the scan finds it, else against its corner stop, and the board shows its outline and its blanks there. `fill_jig` does the same in the chat.
 - **One sheet for print and cut.** *Nest on One Sheet: O1 + X1 (330 × 320 mm)* under *More › Arrange* in the inspector, there where the drawing has a plate on the O1's board, or `nest_objects` with `sheet` in the chat, nests within the sheet that both machines take. Each plate is used from its top left corner, and its corners are marked. The same layout then prints on the O1 and cuts on the X1, or on the C1 with its 304.8 mm mat, laid into the corner that each counts from.
 
 ### Round a cup
@@ -534,7 +562,7 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 - an address in black ink in *EMS Readability*, 4 mm high, on a layer of the pen (`DQ_BRUSH_LINE`);
 - the folds stay on their own layer, which embosses them.
 
-The pen and the foil follow a line once, so only the single-line fonts are offered: *Hershey Sans*, *Hershey Script*, *EMS Readability* and *EMS Allure*. A font of outlines is refused, as each letter would be drawn twice round its edge; a box takes no words, which `add_text` writes on it.
+The pen and the foil follow a line once, so only the single-line fonts are offered: *Hershey Sans*, *Hershey Script*, *EMS Readability* and *EMS Allure*. They write the names of most of Europe, such as Łukasz, Jiří, Gergő and Yıldız: a letter with a mark that a font lacks is made of its letter and its mark. A font of outlines is refused, as each letter would be drawn twice round its edge; a box takes no words, which `add_text` writes on it.
 
 ### Papercraft from 3D
 

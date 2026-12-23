@@ -8,12 +8,14 @@ import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import {
   BED_Z,
   DOT_ZERO_Z,
+  type Laser,
   LID,
   MARK_SCALE,
   MARK_WINDOW,
   type MarkShot,
   MOSAIC_LIGHT_WAIT,
   MOSAIC_SETTLE,
+  MOVE,
   SCALES,
   SECONDS_PER_MARK,
   type Vision,
@@ -31,6 +33,7 @@ import {
   problem,
   service,
 } from "./x1-bench.ts";
+import type { Json } from "./x1-fakes.ts";
 
 describe("a measurement of the height by the red dot", () => {
   it("takes a detail photo once the user lets the head move: a grid of photos of the close camera, the light on for all, and home", async () => {
@@ -376,21 +379,29 @@ describe("a measurement of the height by the red dot", () => {
       problem("lid-open"),
     );
     assert.deepEqual(moves, []);
-    // A camera 400 mm right of the head: the head stops at the bed's left edge, and
-    // the frame misses the point; the light of the laser can't be read.
-    const far = bench({ record: { ...PAIRED, near: [400, 0] } });
-    far.x1.answers.set("/v1/project/peripheral/fill-light", {
-      code: 0,
-      data: {},
-    });
-    const missed = await far.laser.captureMarks(
-      [[150, 100]],
-      3,
-      async () => true,
-      undefined,
-      2.5,
-    );
-    assert.deepEqual(missed, { result: "taken", shots: [null] });
+    // A camera far right of the head, left of it, below or above it: the head stops at
+    // the edge of the bed, and the frame misses the point; the light of the laser can't
+    // be read.
+    for (const near of [
+      [400, 0],
+      [-700, 0],
+      [0, 400],
+      [0, -500],
+    ] as Point[]) {
+      const far = bench({ record: { ...PAIRED, near } });
+      far.x1.answers.set("/v1/project/peripheral/fill-light", {
+        code: 0,
+        data: {},
+      });
+      const missed = await far.laser.captureMarks(
+        [[150, 100]],
+        3,
+        async () => true,
+        undefined,
+        2.5,
+      );
+      assert.deepEqual(missed, { result: "taken", shots: [null] }, `${near}`);
+    }
     // The camera fails: the head goes home all the same.
     const failing = bench();
     failing.x1.answers.set("/v1/platform/camera/snap", {
@@ -407,5 +418,40 @@ describe("a measurement of the height by the red dot", () => {
     );
     assert.deepEqual(failing.moves.at(-1), { x: 0, y: 0 });
     assert.equal(failing.laser.status().busy, false);
+  });
+
+  it("fails where the link to the laser drops between its photos, asks nothing more of it, and works again after", async () => {
+    const take = {
+      mosaic: (laser: Laser) =>
+        laser.captureMosaic(AREA, 3, async () => true) as Promise<unknown>,
+      marks: (laser: Laser) =>
+        laser.captureMarks(
+          [
+            [150, 100],
+            [250, 100],
+          ],
+          3,
+          async () => true,
+        ),
+    };
+    for (const run of Object.values(take)) {
+      const { x1, laser, moves } = bench();
+      const moved = x1.answers.get(MOVE) as (request: Json) => Json;
+      x1.answers.set(MOVE, (request) => {
+        const answer = moved(request);
+        if (moves.length === 2) {
+          x1.sockets[x1.opened.lastIndexOf("instruction")]?.drop("Gone.");
+        }
+        return answer;
+      });
+      await assert.rejects(run(laser), problem("closed"));
+      // The second stop was the last thing that it heard: neither home nor the light.
+      assert.equal(moves.length, 2);
+      assert.equal(x1.requests.at(-1)?.url, MOVE);
+      assert.equal(laser.status().busy, false);
+      x1.answers.set(MOVE, moved);
+      assert.equal(((await run(laser)) as { result: string }).result, "taken");
+      assert.deepEqual(moves.at(-1), { x: 0, y: 0 });
+    }
   });
 });

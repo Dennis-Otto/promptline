@@ -135,7 +135,7 @@ describe("the count of how many more fit, off the page", () => {
   });
 
   it("lays the copies anew in the worker where rows lay more, as on the page", () => {
-    // A circle of 20 mm on an artboard of 80 mm: eight one by one, nine in rows.
+    // A circle of 20 mm on an artboard of 70 × 80 mm: eight one by one, nine in rows.
     const document = {
       ...board([
         {
@@ -151,7 +151,7 @@ describe("the count of how many more fit, off the page", () => {
           process: null,
         } as DrawObject,
       ]),
-      artboard: { width: 80, height: 80 },
+      artboard: { width: 70, height: 80 },
     };
     const said: FitAnswer[] = [];
     answerFit(

@@ -699,6 +699,10 @@ describe("a quote as the user reads it", () => {
     assert.match(html, /<tr class="grand"><th scope="row">Total<\/th>/);
     assert.doesNotMatch(html, /class="each"/);
     assert.match(html, /small business under § 19 UStG/);
+    // The law is Germany's: a quote in another currency only says that there is no VAT.
+    const swiss = quoteTables({ ...quote, currency: "CHF" }, "de");
+    assert.match(swiss, /<li>Es wird keine Umsatzsteuer berechnet\.<\/li>/);
+    assert.doesNotMatch(swiss, /UStG/);
   });
 
   it("says what it still needs, with dashes for the amounts it can't reckon", () => {

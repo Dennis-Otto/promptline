@@ -6,9 +6,23 @@
  * other, each in a tab.
  */
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** A project of Promptline, or one of xTool Studio or xTool Creative Space, which Open opens too. */
 const PROJECT = /\.(promptline|xc?s)$/i;
+
+/** The path of a file that a desktop of Linux may give as its address, file:///…; else as it is. */
+function pathOf(arg: string): string {
+  if (!/^file:/i.test(arg)) {
+    return arg;
+  }
+  try {
+    return fileURLToPath(arg);
+  } catch {
+    // The address of another computer has no path here.
+    return arg;
+  }
+}
 
 /**
  * The projects that a command line names, absolute from the folder that it started
@@ -16,7 +30,9 @@ const PROJECT = /\.(promptline|xc?s)$/i;
  */
 export function projectArgs(args: readonly string[], folder: string): string[] {
   return args
-    .filter((arg) => !arg.startsWith("-") && PROJECT.test(arg))
+    .filter((arg) => !arg.startsWith("-"))
+    .map(pathOf)
+    .filter((arg) => PROJECT.test(arg))
     .map((arg) => path.resolve(folder, arg));
 }
 

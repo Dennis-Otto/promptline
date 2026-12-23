@@ -194,7 +194,111 @@ describe("the chat tool make_assembly_guide, which keeps what it is made of", ()
   });
 });
 
+describe("a guide of more than its file holds", () => {
+  it("isn't made, as it could be neither edited nor shown on the phone", async () => {
+    assert.ok(make);
+    const { workspace, offered } = chat();
+    const crowd = Array.from({ length: 27 }, (_, at) => rect(`p${at}`, 0, 5));
+    const crowded = {
+      ...design,
+      plates: 2,
+      plateBacks: [{ plate: 1, flip: "sideways" }],
+      layers: [{ ...design.layers[0], objects: crowd.map(({ id }) => id) }],
+      objects: Object.fromEntries(
+        crowd.map((part, at) => [
+          part.id,
+          { ...part, transform: [1, 0, 0, 1, 10 * at, 10] },
+        ]),
+      ),
+    } as unknown as Document;
+    const letters = Array.from({ length: 27 }, (_, at) =>
+      at < 26 ? String.fromCharCode(65 + at) : "AA",
+    );
+    await assert.rejects(
+      async () =>
+        make.run({ ...workspace, history: new History(crowded) }, {
+          title: "Box",
+          steps: Array.from({ length: 60 }, (_, at) => ({
+            text: "Glue.",
+            parts: at === 0 ? letters : [],
+            pictures: [photo(1)],
+          })),
+        } as never),
+      /Step 1 takes parts of more than 26 letters: put them on in several steps..*A guide has at most 60 steps, and this one 61 with the 1 that turn/,
+    );
+    assert.equal(offered.length, 0);
+  });
+});
+
 describe("the chat tool edit_assembly_guide", () => {
+  it("says where the design changed since, keeps the pictures of the chapters and what to hold in the language of now", async () => {
+    assert.ok(edit);
+    const made = await guided();
+    const first = made.offered[0];
+    assert.ok(first);
+    const hold = "Part A holds only once part B is on: hold it until then.";
+    const { source } = first.kept;
+    const [one, two, three] = source.steps;
+    assert.ok(one && two && three);
+    // The guide as a view would have counted it, with chapters of its own.
+    const counted: KeptGuide = {
+      ...first.kept,
+      source: {
+        ...source,
+        chapters: [
+          { title: "Frame", picture: nameOf(1) },
+          { title: "Lid", picture: nameOf(2) },
+        ],
+        steps: [
+          { ...one, chapter: "Frame", counts: { A: 1 }, hold },
+          { ...two, chapter: "Lid", counts: { B: 1 } },
+          { ...three, chapter: "Lid" },
+        ],
+      },
+    };
+    made.offered[0] = { ...first, kept: counted };
+    const wider = {
+      ...design,
+      objects: { ...design.objects, b: rect("b", 150, 12) },
+    } as unknown as Document;
+    const workspace = { ...made.workspace, history: new History(wider) };
+    const result = (await edit.run(workspace, {
+      language: "de",
+      steps: [{ op: "change", step: 1, chapter: "Rahmen" }],
+    } as never)) as { outdated?: string };
+    assert.match(
+      result.outdated ?? "",
+      /^The design changed since this guide was made: Part b B has another size./,
+    );
+    const now = made.offered[1]?.kept.source;
+    assert.deepEqual(now?.chapters, [
+      { title: "Rahmen", picture: nameOf(1) },
+      { title: "Lid", picture: nameOf(2) },
+    ]);
+    assert.equal(
+      now?.steps[0]?.hold,
+      "Teil A hält erst, wenn Teil B sitzt: halte es bis dahin fest.",
+    );
+    // B goes on before A now, so that nothing waits any more.
+    const moved = await edit.run(made.workspace, {
+      steps: [{ op: "move", step: 1, to: 3 }],
+    } as never);
+    assert.equal("outdated" in (moved as object), false);
+    assert.equal(made.offered[2]?.kept.source.steps[2]?.hold, undefined);
+  });
+
+  it("refuses a step with more letters than one holds", async () => {
+    assert.ok(edit);
+    const made = await guided();
+    await assert.rejects(
+      async () =>
+        edit.run(made.workspace, {
+          steps: [{ op: "change", step: 1, parts: Array(27).fill("A") }],
+        } as never),
+      /Step 1 takes parts of more than 26 letters/,
+    );
+  });
+
   it("changes the texts and the steps of the newest guide, one change after another, as a new version", async () => {
     assert.ok(edit);
     assert.equal(edit.readOnly, true);

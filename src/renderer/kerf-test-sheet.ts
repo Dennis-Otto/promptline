@@ -43,7 +43,7 @@ export function kerfTestSheetHtml(
     `<label class="setting"><span>${escapeHtml(text("kerf.step"))}</span>${withUnit("step", KERF_RANGE.step)}</label>` +
     `<label class="setting"><span>${escapeHtml(text("kerf.tab"))}</span>${withUnit("tab", KERF_TAB)}</label>` +
     `<label class="setting"><span>${escapeHtml(text("kerf.depth"))}</span>${withUnit("depth", KERF_DEPTH)}</label>` +
-    `</div><p class="grid-summary"></p><p class="refusal" hidden></p>` +
+    `</div><p class="grid-summary"></p><p class="refusal" role="alert" hidden></p>` +
     `<div class="alert-buttons"><button type="button" data-kerf="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("grid.make"))}</button></div>`
   );

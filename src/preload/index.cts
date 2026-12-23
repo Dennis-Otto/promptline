@@ -301,6 +301,8 @@ contextBridge.exposeInMainWorld("app", {
     chatModels: (): Promise<unknown> => ipcRenderer.invoke("chat-models"),
     agentReadiness: (): Promise<unknown> =>
         ipcRenderer.invoke("agent-readiness"),
+    agentSetup: (agent: string, step: string): Promise<unknown> =>
+        ipcRenderer.invoke("agent-setup", agent, step),
     // The errors of the page, kept with those of the app, and the report of them.
     reportProblem: (problem: unknown): Promise<unknown> =>
         ipcRenderer.invoke("report-problem", problem),

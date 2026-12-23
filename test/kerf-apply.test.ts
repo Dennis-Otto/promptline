@@ -275,6 +275,22 @@ describe("the measured kerf for the whole design", () => {
     ]);
   });
 
+  it("leaves a box whose slots a kerf would close, and says why", () => {
+    const document = createDocument();
+    const box = boxEdit(
+      document,
+      { width: 40, depth: 40, height: 20, thickness: 0.5, kerf: 0.1 },
+      { x: 10, y: 10, layer: "layer-1" },
+    );
+    const plan = kerfPlan(applyAll(document, box.operations).document, 1.6);
+    assert.deepEqual(plan.changes, []);
+    assert.deepEqual(
+      plan.left.map(({ id, reason }) => [id, reason]),
+      [[box.group, "refused"]],
+    );
+    assert.match(plan.left[0]?.why ?? "", /as wide as the slots/);
+  });
+
   it("leaves the kerf tests and the inlays, and the layers they cut on, as they are", () => {
     const made = design();
     const test = kerfTestEdit(

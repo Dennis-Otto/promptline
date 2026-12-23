@@ -181,6 +181,25 @@ describe("the distance inside a cover", () => {
     assert.equal(distance[2 * 7 + 2], 2);
   });
 
+  it("counts a step across as four thirds, whichever way the nearest cell outside lies", () => {
+    // Covered but for the cell in its middle.
+    const wide: Grid = { x: 0, y: 0, columns: 15, rows: 15, pitch: 1 };
+    const cover = new Uint8Array(15 * 15).fill(1);
+    cover[7 * 15 + 7] = 0;
+    const distance = distanceInside(wide, cover);
+    for (const [column, row] of [
+      [1, 1],
+      [-1, 1],
+      [1, -1],
+      [-1, -1],
+    ] as const) {
+      for (const far of [1, 2]) {
+        const at = (7 + row * far) * 15 + 7 + column * far;
+        assert.equal(distance[at], Math.fround((far * 4) / 3));
+      }
+    }
+  });
+
   it("takes what lies beyond the grid as uncovered", () => {
     const small: Grid = { x: 0, y: 0, columns: 3, rows: 3, pitch: 1 };
     const distance = distanceInside(small, new Uint8Array(9).fill(1));

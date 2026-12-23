@@ -1938,8 +1938,8 @@ function sheetItems(
 
 /**
  * What the assembly that place_parts placed shows, on the parts as it places them; none
- * without an assembly. The holes that don't fit the part through them: where it is
- * larger than the hole, how far it reaches into the material, in mm to a tenth; where it
+ * without an assembly. The holes and the slots open at an edge that don't fit the part
+ * in them: where it is larger, how far it reaches into the material, in mm to a tenth; where it
  * is loose in it, how much of the hole it fills, in %. Each names the object of the hole
  * and that of the outline of the part through it. And the marks that the assembled
  * piece hides or shows the wrong way, as solid/mark-check.ts finds them: each names the
@@ -1958,6 +1958,7 @@ function assemblyItems(document: Document, thickness: number): Item[] {
       }
       const kind = tight ? "pin-tight" : "pin-loose";
       const ids = [
+        // The outline of the part first, which an open slot (OPEN_SLOT) is in.
         (fit.part.part.sources[fit.hole + 1] as { object: Id }).object,
         (fit.pin.part.sources[0] as { object: Id }).object,
       ];

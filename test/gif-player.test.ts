@@ -404,6 +404,18 @@ describe("a GIF read", () => {
       parseGif(gifBytes({ width: 4096, height: 4096, colours: [RED], frames })),
     );
     assert.equal(MAX_GIF_PIXELS, 4096 * 4096);
+    // So does one whose frame is far larger than itself, as a broken file may say.
+    assert.equal(
+      parseGif(
+        gifBytes({
+          width: 2,
+          height: 2,
+          colours: [RED],
+          frames: [...frames, { width: 65535, height: 65535, indices: [0] }],
+        }),
+      ),
+      null,
+    );
   });
 
   it("keeps the frames before a block that no GIF has, and those of a GIF cut short", () => {
@@ -745,7 +757,10 @@ describe("the tempo", () => {
       bar,
       /<input type="range" class="gif-speed" min="0" max="7" step="1" value="4" aria-label="Tempo" aria-valuetext="1,5×" title="Tempo">/,
     );
-    assert.match(bar, /<output class="gif-factor">1,5×<\/output><\/div>$/);
+    assert.match(
+      bar,
+      /<output class="gif-factor" aria-live="off">1,5×<\/output><\/div>$/,
+    );
     const paused = tempoBarHtml(1, false, "en", english);
     assert.match(paused, /aria-label="Speed"/);
     assert.match(paused, /aria-label="Play"/);

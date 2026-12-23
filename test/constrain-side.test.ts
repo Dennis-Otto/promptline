@@ -6,6 +6,7 @@ import {
   constrainEdit,
   pointIndex,
   pointsOf,
+  type SideConstraint,
   type Solver,
 } from "../src/shared/document/constraints.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -106,15 +107,25 @@ describe("constraining a side of a path", () => {
       ) as Draft[],
     );
     assert.ok((leftward[1]?.[0] ?? 0) < 10);
-    const up = constrainEdit(back, "p", { kind: "vertical", from: 1 }, solve);
-    assert.ok(typeof up !== "string");
+    const pointsAfter = (document: Document, constraint: SideConstraint) => {
+      const made = constrainEdit(document, "p", constraint, solve);
+      assert.ok(typeof made !== "string", String(made));
+      const after = applyAll(document, made.operations).document.objects.p;
+      return pointsOf(parsePath((after as { d: string }).d) as Draft[]);
+    };
+    // Up the page, as its points did, and straight.
+    const [, foot, head] = pointsAfter(back, { kind: "vertical", from: 1 });
+    near(head?.[0], foot?.[0] as number);
+    assert.ok((head?.[1] as number) < (foot?.[1] as number) - 1);
     const flat = withPath("M0 0 L0 0 L5 5");
-    for (const constraint of [
-      { kind: "horizontal", from: 0 },
-      { kind: "length", from: 0, length: 3 },
+    for (const [constraint, length] of [
+      [{ kind: "horizontal", from: 0 }, 1],
+      [{ kind: "length", from: 0, length: 3 }, 3],
     ] as const) {
-      const made = constrainEdit(flat, "p", constraint, solve);
-      assert.ok(typeof made !== "string", constraint.kind);
+      const [from, to] = pointsAfter(flat, constraint);
+      near(from?.[0], 0);
+      near(to?.[0], length);
+      near(to?.[1], 0);
     }
   });
 
@@ -141,7 +152,7 @@ describe("constraining a side of a path", () => {
         },
       },
     } as unknown as Document;
-    // Horizontal and vertical at once can't keep a length of 10 mm.
+    // A direction goes beside a length, as neither says what the other does.
     const flat = constrainEdit(
       both,
       "p",
@@ -149,9 +160,28 @@ describe("constraining a side of a path", () => {
       solve,
     );
     assert.ok(typeof flat !== "string");
-    const fake: Solver = () => null;
+    // Two sides of 10 mm never reach the ends of a third of 30 mm.
+    const triangle = applyAll(withPath("M0 0 L10 0 L5 8 Z"), [
+      {
+        type: "update-object",
+        id: "p",
+        patch: {
+          constraints: [
+            { kind: "length", from: 0, length: 10 },
+            { kind: "length", from: 1, length: 10 },
+          ],
+        } as never,
+      },
+    ]).document;
     assert.match(
-      String(constrainEdit(document, "p", { kind: "vertical", from: 0 }, fake)),
+      String(
+        constrainEdit(
+          triangle,
+          "p",
+          { kind: "length", from: 2, length: 30 },
+          solve,
+        ),
+      ),
       /contradict/,
     );
     assert.throws(

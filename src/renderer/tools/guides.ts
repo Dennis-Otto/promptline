@@ -1,7 +1,7 @@
 /**
  * Smart guides: while the selection moves, its edges and its middle snap to those of
- * the other objects and of the artboard where they come within reach, and a line shows
- * what they line up with. And the guides of the rulers, which a drag out of a ruler
+ * the other objects and of the plate that it lies on where they come within reach, and a
+ * line shows what they line up with. And the guides of the rulers, which a drag out of a ruler
  * places, which moves snap to as well. Plain functions, so that the tests run them
  * without a page.
  */
@@ -35,7 +35,7 @@ interface AxisMarks {
   readonly order: Int32Array;
 }
 
-/** The marks of the boxes on both axes, and the boxes, the artboard last. */
+/** The marks of the boxes on both axes, and the boxes, the plate last. */
 interface Marks {
   readonly targets: readonly Box[];
   readonly x: AxisMarks;
@@ -55,35 +55,30 @@ function axisMarks(targets: readonly Box[], axis: "x" | "y"): AxisMarks {
 }
 
 /**
- * The marks of the others with the artboard, by the list of the others, which a drag
- * keeps while it lasts: each frame of it finds the nearest among thousands at once.
+ * The marks of the others with the plate, by the list of the others, which a drag keeps
+ * while it lasts: each frame of it finds the nearest among thousands at once, until it
+ * comes onto another plate.
  */
-const marksKept = new WeakMap<
-  readonly Box[],
-  {
-    artboard: { readonly width: number; readonly height: number };
-    marks: Marks;
-  }
->();
+const marksKept = new WeakMap<readonly Box[], { plate: Box; marks: Marks }>();
 
-function marksOf(
-  others: readonly Box[],
-  artboard: { readonly width: number; readonly height: number },
-): Marks {
+function marksOf(others: readonly Box[], plate: Box): Marks {
   const kept = marksKept.get(others);
-  if (kept?.artboard === artboard) {
+  if (
+    kept &&
+    kept.plate.x === plate.x &&
+    kept.plate.y === plate.y &&
+    kept.plate.width === plate.width &&
+    kept.plate.height === plate.height
+  ) {
     return kept.marks;
   }
-  const targets: Box[] = [
-    ...others,
-    { x: 0, y: 0, width: artboard.width, height: artboard.height },
-  ];
+  const targets: Box[] = [...others, plate];
   const marks = {
     targets,
     x: axisMarks(targets, "x"),
     y: axisMarks(targets, "y"),
   };
-  marksKept.set(others, { artboard, marks });
+  marksKept.set(others, { plate, marks });
   return marks;
 }
 
@@ -134,16 +129,17 @@ function nearestMark(
 }
 
 /**
- * How far the moved box goes on to line up, on each axis, and the guides that show
- * with what; 0 and none on an axis with nothing within the tolerance, in mm.
+ * How far the moved box goes on to line up with the others and the plate that it lies on,
+ * on each axis, and the guides that show with what; 0 and none on an axis with nothing
+ * within the tolerance, in mm.
  */
 export function smartSnap(
   moved: Box,
   others: readonly Box[],
-  artboard: { readonly width: number; readonly height: number },
+  plate: Box,
   tolerance: number,
 ): { dx: number; dy: number; guides: Guide[] } {
-  const found = marksOf(others, artboard);
+  const found = marksOf(others, plate);
   const guides: Guide[] = [];
   const shift = { x: 0, y: 0 };
   for (const axis of ["x", "y"] as const) {
@@ -311,15 +307,21 @@ function span(box: Box, axis: "x" | "y"): readonly [number, number] {
     : [box.y, box.y + box.height];
 }
 
-/** The nearest ends of the others before the box and after it along an axis, of those beside it across. */
+/**
+ * The nearest ends of the others before the box and after it along an axis, of those
+ * beside it across; none beyond the edges of the plate that the box lies on, where the
+ * next plate begins.
+ */
 function neighbours(
   moved: Box,
   others: readonly Box[],
+  plate: Box,
   axis: "x" | "y",
 ): { before: number | null; after: number | null } {
   const across = axis === "x" ? "y" : "x";
   const [start, end] = span(moved, axis);
   const [low, high] = span(moved, across);
+  const [first, last] = span(plate, axis);
   let before: number | null = null;
   let after: number | null = null;
   // Read without a list for each of thousands, in each frame of a drag.
@@ -338,29 +340,33 @@ function neighbours(
       after = otherStart;
     }
   }
-  return { before, after };
+  return {
+    before:
+      before !== null && before <= first && first <= start ? null : before,
+    after: after !== null && after >= last && last >= end ? null : after,
+  };
 }
 
 /**
  * The distances of the moved box to the nearest object beside it on each side, or to
- * the edge of the artboard where none is, as lines through its middle with their
- * lengths in mm; none where it touches.
+ * the edge of the plate that it lies on where none is, as lines through its middle with
+ * their lengths in mm; none where it touches.
  */
 export function spacings(
   moved: Box,
   others: readonly Box[],
-  artboard: { readonly width: number; readonly height: number },
+  plate: Box,
 ): Spacing[] {
   const found: Spacing[] = [];
   for (const axis of ["x", "y"] as const) {
     const across = axis === "x" ? "y" : "x";
     const [start, end] = span(moved, axis);
     const [low, high] = span(moved, across);
-    const { before, after } = neighbours(moved, others, axis);
-    const size = axis === "x" ? artboard.width : artboard.height;
+    const { before, after } = neighbours(moved, others, plate, axis);
+    const [first, last] = span(plate, axis);
     const ends: [number, number][] = [
-      [before ?? Math.min(0, start), start],
-      [end, after ?? Math.max(size, end)],
+      [before ?? Math.min(first, start), start],
+      [end, after ?? Math.max(last, end)],
     ];
     for (const [from, to] of ends) {
       if (to - from > 1e-6) {
@@ -379,16 +385,18 @@ export function spacings(
 
 /**
  * How far the moved box goes on, on each axis, to lie as far from the object before
- * it as from the one after it, where it is within the tolerance of that; 0 elsewhere.
+ * it as from the one after it on its plate, where it is within the tolerance of that; 0
+ * elsewhere.
  */
 export function evenSnap(
   moved: Box,
   others: readonly Box[],
+  plate: Box,
   tolerance: number,
 ): { dx: number; dy: number } {
   const shift = { x: 0, y: 0 };
   for (const axis of ["x", "y"] as const) {
-    const { before, after } = neighbours(moved, others, axis);
+    const { before, after } = neighbours(moved, others, plate, axis);
     if (before === null || after === null) {
       continue;
     }

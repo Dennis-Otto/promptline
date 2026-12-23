@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type Assembly,
+  type Joint,
   type Placement,
   worldBox,
 } from "../src/shared/document/assembly.ts";
@@ -10,6 +11,7 @@ import { apply } from "../src/shared/document/operations.ts";
 import { canvasPictureKey } from "../src/shared/phone.ts";
 import { plateMarks } from "../src/shared/solid/marks.ts";
 import {
+  type ModelPart,
   modelReport,
   SHOWN_THICKNESS,
   type SolidModel,
@@ -179,6 +181,32 @@ describe("the 3D model of a design", () => {
     assert.deepEqual(model.joints, []);
   });
 
+  it("takes the box and the pictures of a part that lies away from the corner of its plate", () => {
+    const model = solidModel(
+      design([
+        [layer("cut", "cut"), [rect("board", 40, 30, 60, 20)]],
+        [
+          layer("engrave", "engrave-raster"),
+          [picture("cat", PNG, moved(45, 37))],
+        ],
+      ]),
+      [],
+    );
+    assert.deepEqual(
+      [model.min, model.max],
+      [
+        [40, -50, 0],
+        [100, -30, SHOWN_THICKNESS],
+      ],
+    );
+    assert.deepEqual(modelReport(model).size, [60, 20, SHOWN_THICKNESS]);
+    const [cat] = model.parts[0]?.front ?? [];
+    assert.deepEqual(
+      cat?.kind === "picture" && cat.transform,
+      [1, 0, 0, 1, 5, 7],
+    );
+  });
+
   it("keeps the holes of a part from the corner of its box", () => {
     const ring = solidModel(MARKED, []).parts.find(
       (part) => part.id === "ring",
@@ -238,6 +266,8 @@ describe("the 3D model of a design", () => {
       width: 20,
       height: 10,
       transform: [1, 0, 0, 1, 15 - (base?.box.x ?? 0), 25 - (base?.box.y ?? 0)],
+      // As the laser burns it into birch plywood, for a layer that engraves.
+      burn: "#5b3a1f",
     });
     assert.doesNotMatch(JSON.stringify(model), /data:image/);
     assert.equal(byId.wall?.front, null);
@@ -354,6 +384,23 @@ describe("the 3D model after an edit", () => {
     assert.equal(afterPin.base, afterBack.base);
     assert.notEqual(afterPin.pin?.key, afterBack.pin?.key);
     assert.deepEqual(afterPin.pin?.frame.origin, [25, 20, 3]);
+    // A part of another size in the same place has another shape, so another key.
+    const wider = byId(
+      solidModel(edited(pinMoved, "pin", { radiusX: 6, radiusY: 6 }), []),
+    );
+    assert.deepEqual(wider.pin?.frame, afterPin.pin?.frame);
+    assert.notEqual(wider.pin?.key, afterPin.pin?.key);
+    assert.equal(wider.base, afterPin.base);
+    // A wider artboard moves the plate of the back, and with it the face on it.
+    const drawn = (model: Record<string, ModelPart>) =>
+      model.base?.back?.layers.map((each) =>
+        each.kind === "svg" ? /translate\([^)]*\)/.exec(each.svg)?.[0] : null,
+      );
+    assert.deepEqual(drawn(afterPin), ["translate(-340 -60)"]);
+    const broad = { ...pinMoved, artboard: { width: 310, height: 200 } };
+    assert.deepEqual(drawn(byId(solidModel(broad, []))), [
+      "translate(-350 -60)",
+    ]);
     // Thicker: every part is new, its shape too.
     const thicker = solidModel(
       { ...pinMoved, assembly: { ...pinMoved.assembly, thickness: 4 } },
@@ -383,27 +430,25 @@ describe("the 3D model after an edit", () => {
       ]),
       artboard: { width: 1000, height: 1000 },
     };
-    let started = performance.now();
     const first = solidModel(many, []);
-    const whole = performance.now() - started;
-    const times = [7, 9].map((at) => {
+    assert.equal(first.parts.length, 1500);
+    for (const at of [7, 9, 1499]) {
       const shifted = edited(many, `p${at}`, {
-        transform: moved(at * 10 + 1, 1),
+        transform: moved((at % side) * 10 + 1, Math.floor(at / side) * 10 + 1),
       });
-      started = performance.now();
-      const model = solidModel(shifted, []);
-      const took = performance.now() - started;
-      assert.equal(model.parts.length, first.parts.length);
-      // The parts that the edit left are the very same.
-      assert.equal(model.parts[0], first.parts[0]);
-      assert.notEqual(model.parts[at], first.parts[at]);
-      return took;
-    });
-    const edit = Math.min(...times);
-    assert.ok(
-      edit * 3 < whole + 30,
-      `An edit took ${Math.round(edit)} ms, the whole model ${Math.round(whole)} ms.`,
-    );
+      const { parts } = solidModel(shifted, []);
+      // Counted, not timed, as a busy computer lengthens the time of either: all the
+      // parts that the edit left are the very same.
+      assert.deepEqual(
+        parts.flatMap((part, index) =>
+          part === first.parts[index] ? [] : [part.id],
+        ),
+        [`p${at}`],
+      );
+      assert.equal(parts.length, 1500);
+      assert.deepEqual(parts[at]?.outline, first.parts[at]?.outline);
+      assert.notEqual(parts[at]?.key, first.parts[at]?.key);
+    }
   });
 
   it("keeps the marks of a plate whose marks are the same, after an edit of a cut", () => {
@@ -459,6 +504,22 @@ describe("what the user sees of the 3D model", () => {
       // The nut glued on the pin moves with it.
       { name: "Slide", kind: "slide", min: -5, max: 5, moves: ["pin", "nut"] },
     ]);
+    // With a joint of its own on the wall, the nut goes with the wall, whatever it is
+    // glued on.
+    const Spin = { ...PLACED.joints?.Lid, part: "nut", base: "wall" } as Joint;
+    assert.deepEqual(
+      modelReport(
+        solidModel(
+          assembled(MARKED, { ...PLACED, joints: { ...PLACED.joints, Spin } }),
+          [],
+        ),
+      ).joints.map((joint) => [joint.name, joint.moves]),
+      [
+        ["Lid", ["Wall", "nut"]],
+        ["Slide", ["pin"]],
+        ["Spin", ["nut"]],
+      ],
+    );
   });
 
   it("says where the marked faces of a tilted part look besides the way it faced", () => {

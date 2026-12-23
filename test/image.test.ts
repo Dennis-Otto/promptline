@@ -24,6 +24,7 @@ import {
 import { applyAll } from "../src/shared/document/operations.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** A PNG of a pixel, with its density in a pHYs chunk where given. */
 function pngBytes(
@@ -297,7 +298,7 @@ describe("pictures in the document", () => {
         object: { ...picture, src: large, original: large },
       },
     ]).document;
-    const started = performance.now();
+    const spent = cpuClock();
     for (let step = 0; step < 50; step += 1) {
       applyAll(placed, [
         {
@@ -307,7 +308,7 @@ describe("pictures in the document", () => {
         },
       ]);
     }
-    assert.ok(performance.now() - started < 1000);
+    assert.ok(spent() < 1000);
   });
 
   it("keep their bytes as a data URL in base64, of any length", () => {

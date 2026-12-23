@@ -21,7 +21,11 @@ import {
   wantsMarks,
 } from "../src/shared/document/align-marks.ts";
 import { duplicateEdit } from "../src/shared/document/copies.ts";
-import type { Document, Matrix } from "../src/shared/document/model.ts";
+import type {
+  Document,
+  DrawObject,
+  Matrix,
+} from "../src/shared/document/model.ts";
 import { alignMarksProblem, MAX_FRAMED } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
@@ -65,6 +69,18 @@ describe("alignment marks of the O1", () => {
     const tiny = markPlaces({ x: 0, y: 0, width: 4, height: 4 });
     assert.ok(lopsided(tiny) < 0);
     assert.ok(tiny[0][0] < 2);
+    // Sides of 30, 40 and 50 mm differ by 10; a photo may be 3 mm and 1.5 % of 50 mm
+    // off at each of two marks.
+    assert.ok(
+      Math.abs(
+        lopsided([
+          [0, 0],
+          [30, 0],
+          [30, 40],
+        ]) -
+          (10 - 2 * (3 + 0.75)),
+      ) < 1e-9,
+    );
   });
 
   it("draws each mark as a white disc under a black dot and ring, by either rule of filling", () => {
@@ -94,6 +110,12 @@ describe("alignment marks of the O1", () => {
       "ellipse",
       "path",
     ]);
+    // Each drawn as large as it is, the disc and its mark round one centre.
+    group.centres.forEach(([x, y], at) => {
+      for (const id of group.objects.slice(2 * at, 2 * at + 2)) {
+        assert.deepEqual(document.objects[id]?.transform, [1, 0, 0, 1, x, y]);
+      }
+    });
     const layer = document.layers.at(-1);
     assert.equal(layer?.name, MARK_LAYERS[0]);
     assert.equal(layer?.process, "print-and-cut");
@@ -278,6 +300,31 @@ describe("alignment marks of the O1", () => {
     );
   });
 
+  it("leaves a layer of marks that is hidden or no longer prints, and takes a new one", () => {
+    const document = marked();
+    const id = document.layers.find((each) => MARK_LAYERS.includes(each.name))
+      ?.id as string;
+    const shifted = {
+      type: "update-object",
+      id: "contour",
+      patch: { transform: [1, 0, 0, 1, 90, 78] },
+    } as const;
+    for (const patch of [{ process: "cut" }, { visible: false }] as const) {
+      const before = applyAll(document, [
+        shifted,
+        { type: "update-layer", id, patch },
+      ]).document;
+      const made = marksEdit(before, 0) as { operations: Operation[] };
+      const after = applyAll(before, made.operations).document;
+      const holding = after.layers.find((each) =>
+        each.objects.includes(markGroups(after)[0]?.objects[0] as string),
+      );
+      assert.notEqual(holding?.id, id);
+      assert.equal(holding?.process, "print-and-cut");
+      assert.equal(holding?.visible, true);
+    }
+  });
+
   it("finds no room near the edge of the plate, and nothing without a design", () => {
     const sticker = stickerDocument();
     const edge = applyAll(sticker, [
@@ -301,6 +348,38 @@ describe("alignment marks of the O1", () => {
       },
     ]).document;
     assert.equal(marksEdit(bottom, 0).result, "no-room");
+    // Up to each edge of the plate there is room, and a mm on there isn't, by that mm.
+    const centres = markPlaces({ x: 98, y: 78, width: 64, height: 44 });
+    const [across, down] = [0, 1].map((axis) =>
+      centres.map((at) => at[axis] as number),
+    ) as [number[], number[]];
+    const { width, height } = sticker.artboard;
+    const half = MARK.size / 2;
+    const at = (dx: number, dy: number) =>
+      marksEdit(
+        applyAll(
+          sticker,
+          ["sticker", "contour"].map((id): Operation => {
+            const [a, b, c, d, e, f] = (sticker.objects[id] as DrawObject)
+              .transform;
+            return {
+              type: "update-object",
+              id,
+              patch: { transform: [a, b, c, d, e + dx, f + dy] },
+            };
+          }),
+        ).document,
+        0,
+      );
+    for (const [dx, dy, x, y] of [
+      [half - Math.min(...across), 0, -1, 0],
+      [width - half - Math.max(...across), 0, 1, 0],
+      [0, half - Math.min(...down), 0, -1],
+      [0, height - half - Math.max(...down), 0, 1],
+    ] as const) {
+      assert.equal(at(dx, dy).result, "placed", `${[dx, dy]}`);
+      assert.deepEqual(at(dx + x, dy + y), { result: "no-room", by: 1 });
+    }
     assert.deepEqual(
       marksEdit({ ...sticker, layers: sticker.layers.slice(1) }, 0),
       { result: "nothing" },

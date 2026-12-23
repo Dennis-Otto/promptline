@@ -22,6 +22,7 @@ import {
   type Layer,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const rect = (
   id: string,
@@ -275,6 +276,16 @@ describe("the job of the laser", () => {
       seconds(engraving(photo({ mode: "grey", linesPerMm: 13 }))),
       22 * 130,
     );
+    // The lines per cm of the layer come first, as xTool Studio engraves at them.
+    const fine = engraving(photo({ mode: "grey", linesPerMm: 13 }));
+    const dense = {
+      ...fine,
+      layers: fine.layers.map((layer) => ({
+        ...layer,
+        laser: { power: 55, speed: 350, passes: 1, lines: 140 },
+      })),
+    };
+    assert.equal(Math.round(seconds(dense)), 22 * 140);
     // The lines of the user's own machine where the picture names none, for a filled shape too.
     const own = [
       {
@@ -514,10 +525,10 @@ describe("the order of the cuts of many objects", () => {
       3,
     ]);
     const { document, ids } = cutting(boxes);
-    const started = performance.now();
+    const spent = cpuClock();
     const order = cutOrder(document, ids);
     // The slow way took minutes for as many.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
     assert.equal(new Set(order).size, ids.length);
     // From the origin to the nearest, then down the rows, which lie nearer than the columns.
     assert.deepEqual(order.slice(0, 3), ["Probe 0", "Probe 200", "Probe 400"]);
@@ -575,9 +586,9 @@ describe("the order of the cuts of many objects", () => {
         ),
       },
     ]);
-    const started = performance.now();
+    const spent = cpuClock();
     const edit = cutOrderEdit(document);
-    const took = performance.now() - started;
+    const took = spent();
     assert.ok(edit && edit.operations.length > 0);
     // Moving thousands in a list for each took seconds, a large drawing for each step.
     assert.ok(took < 3000, `the order took ${took} ms`);

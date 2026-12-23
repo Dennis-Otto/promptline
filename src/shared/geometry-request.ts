@@ -60,8 +60,10 @@ export type GeometryRequest =
       /** The one picture, traced into a drawing of its dark shapes above it. */
       readonly kind: "trace";
       readonly ids: readonly string[];
-      /** The grey from 0 to 255 under which a pixel is dark. */
-      readonly threshold: number;
+      /** The grey from 0 to 255 under which a pixel is dark; null as the picture says itself. */
+      readonly threshold: number | null;
+      /** The area in mm² below which a shape or a hole is a speck and goes; 0 unless given. */
+      readonly speck?: number;
       /** In place of the dark shapes: the picture in at most this many colours, each a drawing. */
       readonly colors?: number;
     }
@@ -70,9 +72,11 @@ export type GeometryRequest =
       readonly kind: "vectorize";
       readonly ids: readonly string[];
       readonly mode: VectorizeMode;
-      /** The grey from 0 to 255 under which a pixel is dark. */
-      readonly threshold: number;
+      /** The grey from 0 to 255 under which a pixel is dark; null as the picture says itself. */
+      readonly threshold: number | null;
       readonly smoothness: Smoothness;
+      /** The area in mm² below which a shape or a hole is a speck and goes; 0 unless given. */
+      readonly speck?: number;
       /** Whether the picture stays; else the drawing takes its place. */
       readonly keepPicture: boolean;
     }

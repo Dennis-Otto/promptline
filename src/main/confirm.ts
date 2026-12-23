@@ -11,12 +11,14 @@
  */
 import type * as Electron from "electron";
 import type { AlertRequest } from "../shared/alert.ts";
+import type { Locale } from "../shared/i18n.ts";
 import type { Alert } from "./dialogs.ts";
 import { HOST, SCHEME } from "./protocol.ts";
 
-/** What the page of the window asks for: the question, and the accent of the system. */
+/** What the page of the window asks for: the question, the accent of the system, and the language of its words. */
 export interface ConfirmRequest extends AlertRequest {
   readonly accent: string | null;
+  readonly locale: Locale;
 }
 
 /** The page of the question, beside the app's own. */
@@ -58,6 +60,8 @@ export interface ConfirmDeps {
   readonly open: (owner: Electron.BrowserWindow) => ConfirmWindow;
   /** The accent of the system as #rrggbb, or null for the app's own. */
   readonly accent: () => string | null;
+  /** The language of the app, in which a screen reader reads the question. */
+  readonly locale: () => Locale;
   readonly wait?: (run: () => void, ms: number) => void;
   /** The time in ms, which only runs forward. */
   readonly now?: () => number;
@@ -124,7 +128,7 @@ export function windowConfirms(deps: ConfirmDeps): Alert {
         }
       };
       asked.set(id, {
-        request: { ...request, accent: deps.accent() },
+        request: { ...request, accent: deps.accent(), locale: deps.locale() },
         fit: (height) => {
           if (typeof height === "number" && Number.isFinite(height)) {
             window.setContentSize(

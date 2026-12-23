@@ -9,6 +9,7 @@ import path from "node:path";
 import { MODEL_FORMATS } from "../shared/crystal/mesh.ts";
 import type { Transaction } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
+import type { Locale } from "../shared/i18n.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import type { Mesh } from "../shared/papercraft/mesh.ts";
 import {
@@ -26,6 +27,7 @@ import {
 } from "../shared/papercraft/paper.ts";
 import { SHAPE_KINDS, type Shape } from "../shared/papercraft/shapes.ts";
 import type { Pixels } from "../shared/png.ts";
+import { refusalWords } from "../shared/refusal.ts";
 import { type SolidModel, solidModel } from "../shared/solid/model.ts";
 import type { Nesting } from "./nesting.ts";
 import { makePaper, type PaperAsk, type PaperHost } from "./papercraft.ts";
@@ -216,6 +218,8 @@ export interface PaperIpc {
   readonly nesting: Nesting;
   readonly show: (look: NestLook | null) => void;
   readonly parts: PaperParts;
+  /** The language of the window, in which it reads why no paper came; English unless given. */
+  readonly locale?: (() => Locale) | undefined;
   /** The bytes of a file; those on the disk unless given. */
   readonly read?: ((file: string) => Uint8Array) | undefined;
   /** How long each piece shows alone. */
@@ -281,7 +285,7 @@ export function paperIpc(deps: PaperIpc): void {
       const made = await makePaper(host, ask);
       return made ? { made } : null;
     } catch (error) {
-      return { refused: (error as Error).message };
+      return { refused: refusalWords(error, deps.locale?.() ?? "en") };
     }
   });
 }

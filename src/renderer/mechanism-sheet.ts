@@ -7,6 +7,7 @@
 import { plateGrid } from "../shared/document/free-place.ts";
 import { boxOfIds } from "../shared/document/measure.ts";
 import {
+  freeRadius,
   KIT_THICKNESS,
   keptMechanism,
   kitRefusal,
@@ -175,7 +176,7 @@ export function mechanismSheetHtml(
     `<label class="setting"><span>${escapeHtml(text("mechanism.kind"))}</span><select name="kind" data-mechanism="kind">${kinds}</select></label>` +
     `${fields}</div>` +
     `<p class="hint">${escapeHtml(text(`mechanism.hint.${kind}`))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-mechanism="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("mechanism.make"))}</button></div>`
   );
@@ -231,12 +232,27 @@ export function readMechanismSheet(
   );
 }
 
-/** The form of the sheet of a living hinge as HTML, in the language: which way its line runs, the radius and the angle of its bend. */
+/** What the sheet of a living hinge starts from: the thickness and the kerf of the material, and how long the part is. */
+export interface LivingSheetStart {
+  readonly thickness: number;
+  readonly kerf?: number | undefined;
+  readonly length?: number | undefined;
+}
+
+/**
+ * The form of the sheet of a living hinge as HTML, in the language: which way its line
+ * runs, the radius and the angle of its bend. It starts with a quarter bend of the
+ * radius from which on the slits leave room for it, or of as much as the part takes.
+ */
 export function livingSheetHtml(
   locale: Locale = "en",
-  start: { readonly thickness: number } = { thickness: 3 },
+  start: LivingSheetStart = { thickness: 3 },
 ): string {
   const text = textOf(locale);
+  const { thickness, kerf, length = Number.POSITIVE_INFINITY } = start;
+  const free = freeRadius(thickness, undefined, kerf);
+  const most = Math.floor(length / (Math.PI / 2) - thickness / 2);
+  const radius = Math.max(10, thickness, Math.min(free, most));
   const field = (name: "radius" | "angle", value: number, unit: string) =>
     `<label class="setting"><span>${escapeHtml(text(`living.${name}`))}</span>` +
     `<span class="with-unit"><input name="${name}" value="${escapeHtml(formatNumber(locale, formatMm(value)))}" inputmode="decimal" autocomplete="off"><span class="unit">${unit}</span></span></label>`;
@@ -248,10 +264,10 @@ export function livingSheetHtml(
     .join("");
   return (
     `<div class="settings-group"><label class="setting"><span>${escapeHtml(text("living.line"))}</span><select name="line">${lines}</select></label>` +
-    `${field("radius", Math.max(10, start.thickness), "mm")}${field("angle", 90, "°")}` +
-    `<input type="hidden" name="thickness" value="${escapeHtml(formatMm(start.thickness))}"></div>` +
-    `<p class="hint">${escapeHtml(text("living.hint", { thickness: formatNumber(locale, formatMm(start.thickness)) }))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    `${field("radius", radius, "mm")}${field("angle", 90, "°")}` +
+    `<input type="hidden" name="thickness" value="${escapeHtml(formatMm(thickness))}"></div>` +
+    `<p class="hint">${escapeHtml(text("living.hint", { thickness: formatNumber(locale, formatMm(thickness)), free: formatNumber(locale, formatMm(free)) }))}</p>` +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-living="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("living.make"))}</button></div>`
   );

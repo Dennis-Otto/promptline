@@ -254,14 +254,14 @@ describe("a series of names in the worker", () => {
 
   it("leaves copies that draw nothing where they are", () => {
     // A single-line font that lacks each letter draws nothing, which no layout takes.
-    const document = applyAll(tag("Hershey Sans", "ŐŐ"), [
+    const document = applyAll(tag("Hershey Sans", "→→"), [
       { type: "remove-object", id: "frame" },
     ]).document;
-    const rows = run(jobOf(document, ["ŐŐ", "ŰŰ"], "rows")).result;
+    const rows = run(jobOf(document, ["→→", "←←"], "rows")).result;
     assert.equal(rows.left, 0);
     assert.equal(rows.copies.length, 2);
     const nested = run(
-      jobOf(document, ["ŐŐ", "ŰŰ"], "nest", { budget: 50 }),
+      jobOf(document, ["→→", "←←"], "nest", { budget: 50 }),
     ).result;
     assert.equal(nested.left, 2);
     assert.equal(nested.plates, 1);

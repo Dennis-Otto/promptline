@@ -102,13 +102,14 @@ export async function papercraftSteps(
   // What the bar over the canvas says while the paper comes.
   await page.evaluate(() => {
     window.papercraftTitles = [];
-    new MutationObserver(() => {
+    window.papercraftWatch = new MutationObserver(() => {
       const title = document.querySelector("#nest-look .title")?.textContent;
       const bar = document.querySelector("#nest-look");
       if (title && bar && !bar.hidden) {
         window.papercraftTitles.push(title);
       }
-    }).observe(document.body, {
+    });
+    window.papercraftWatch.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,
@@ -195,7 +196,10 @@ export async function papercraftSteps(
     ).length;
   });
   expect(outside === 0, `${outside} objects of the paper lie off the mat.`);
-  const titles = await page.evaluate(() => window.papercraftTitles);
+  const titles = await page.evaluate(() => {
+    window.papercraftWatch.disconnect();
+    return window.papercraftTitles;
+  });
   expect(
     titles.includes(german ? "Auffalten" : "Unfolding"),
     `The canvas didn't show the pieces come: ${JSON.stringify(titles)}.`,

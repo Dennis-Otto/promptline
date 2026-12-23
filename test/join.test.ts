@@ -12,6 +12,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { type Draft, parsePath } from "../src/shared/document/path-data.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const parts = (d: string) => parsePath(d) as Draft[];
 const joined = (d: string) => {
@@ -60,6 +61,19 @@ describe("joining paths", () => {
     });
     assert.deepEqual(joined("M5 0 L10 0 M5 0 L0 0"), {
       d: "M 0 0 L 5 0 L 10 0",
+      joins: 1,
+    });
+  });
+
+  it("closes a ring where a third line begins at its seam, as the stem of a leaf does", () => {
+    assert.deepEqual(joined("M0 0 L5 5 L0 10 M0 10 L-5 5 L0 0 M0 10 L0 20"), {
+      d: "M 0 0 L 5 5 L 0 10 L -5 5 Z M 0 10 L 0 20",
+      joins: 2,
+    });
+    // The same with the leaf drawn as one line that ends where it began.
+    assert.deepEqual(joined("M0 10 L0 20 M0 10 L5 5 L-5 5 L0 10").joins, 1);
+    assert.deepEqual(joined("M0 10 L5 5 L-5 5 L0 10 M0 10 L0 20"), {
+      d: "M 0 10 L 5 5 L -5 5 Z M 0 10 L 0 20",
       joins: 1,
     });
   });
@@ -217,7 +231,7 @@ describe("joining paths", () => {
       { length: 20_000 },
       (_, at) => `M${at % 200} ${Math.floor(at / 200) * 3} v2`,
     );
-    const started = performance.now();
+    const spent = cpuClock();
     assert.equal(
       joinable(withPaths(["hinge", slits.join(" ")]), ["hinge"]),
       false,
@@ -239,7 +253,7 @@ describe("joining paths", () => {
       assert.deepEqual(made.parts[0]?.anchors[0]?.at, [0, 0]);
     }
     // It took half a minute while each part was looked at for each other.
-    assert.ok(performance.now() - started < 8000);
+    assert.ok(spent() < 8000);
   });
 
   it("joins only ends on one point without a tolerance, and a part that meets itself", () => {

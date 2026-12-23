@@ -26,7 +26,7 @@ export function weedingSheetHtml(locale: Locale = "en"): string {
     `<label class="setting"><span>${escapeHtml(text("weeding.margin"))}</span><span class="with-unit"><input name="margin" value="${escapeHtml(formatNumber(locale, DEFAULT_WEEDING.margin))}" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("weeding.lines"))}</span><select name="lines">${options}</select></label></div>` +
     `<p class="hint">${escapeHtml(text("weeding.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-weeding="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("weeding.make"))}</button></div>`
   );

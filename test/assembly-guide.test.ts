@@ -711,6 +711,11 @@ describe("the page of an assembly guide", () => {
     assert.equal(guideFileName('Box: "Mia" / 2'), "Box- -Mia- - 2.pdf");
     assert.equal(guideFileName(" ?* "), "--.pdf");
     assert.equal(guideFileName("   "), "Guide.pdf");
+    // None that Windows takes for a device, nor half of an emoji at its end.
+    assert.equal(guideFileName("aux"), "aux-.pdf");
+    assert.equal(guideFileName("COM1"), "COM1-.pdf");
+    assert.equal(guideFileName("Auxiliary"), "Auxiliary.pdf");
+    assert.equal(guideFileName(`${"x".repeat(99)}🏠`), `${"x".repeat(99)}.pdf`);
   });
 });
 

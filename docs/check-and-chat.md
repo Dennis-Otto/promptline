@@ -4,7 +4,11 @@ description: "How Promptline checks a design before it goes to xTool Studio: fin
 
 # The check and the chat
 
-The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, what the chat does when the agent is done, hangs, or only has to do a small thing, what each task cost of the limits of your plan, and how a task goes on when a limit stops the agent.
+Promptline checks the design for your machine as you draw, and the chat works with what it finds.
+
+- **The check:** [what it finds, and where](#findings-with-their-places), [leaving a finding as it is](#leaving-a-finding-as-it-is), [keeping an area free](#areas-kept-free)
+- **The chat:** [looking things up on the web](#research-on-the-web), [drafts to choose from](#drafts-to-choose-from), [an agent that says nothing](#a-turn-that-hangs)
+- **Your plan:** [what a task costs](#what-a-task-costs), [what happens at a limit](#when-a-limit-stops-the-agent)
 
 ## Findings with their places
 
@@ -31,7 +35,7 @@ The check looks at the parts of all layers at once. A part is a group, or an obj
 - **What the laser makes otherwise than the canvas shows it:** a line to engrave drawn 1 mm wide or wider, which it engraves as thin as its beam, until *Outline stroke* turns the line into an area; a white or light area to engrave, such as the white background of an SVG, which burns like any dark one, as the laser goes by the layer and not by the colour; and a picture on a layer that cuts or scores, of which no machine makes anything.
 - **Marks over a cut:** a text or a small closed shape that the laser burns mostly onto one part, and that reaches over the part's edge, into a slot of a finger joint or over a hole, by more than 0.3 mm, so that the cut takes a piece of it away. Its place is where it reaches furthest over the cut. What crosses a cut on purpose is left out: a pattern of many shapes or of six or more alike, an area that runs over the edge across most of its own width, as a bleed does, a picture, anything printed, a mark that lies across several parts, an ornament round a hole, a mark in a group with its cut, and marks to build by, such as glue lines.
 - **Pins that don't fit their holes:** once the parts are placed in 3D (`place_parts`), a hole whose part through it, such as an axle or a pin, doesn't fit it. Its place is the middle of the hole on its plate, with the hole and the part through it.
-  - **Too tight:** the part through the hole is larger than the hole and reaches more than 0.2 mm into the material around it, so it doesn't go in or splits the part. Where the outlines of a box or a kit make up for their kerf, a press fit overlaps by as much in the drawing, which counts as a fit.
+  - **Too tight:** the part through the hole, or the board in a slot open at an edge, is larger than it and reaches more than 0.2 mm into the material around it, so it doesn't go in or splits the part. Where the outlines of a box or a kit make up for their kerf, a press fit overlaps by as much in the drawing, which counts as a fit.
   - **Too loose:** the part through it fills less than 85 % of the hole, such as a square axle in a round hole, so it turns loose or doesn't grip. A slot, in which a part slides by design, is never loose, and neither is a hole that turns on its pin by a hinge of the assembly, such as the knuckles of a lid or the discs of a lock.
 - **Marks that the assembled piece hides or shows the wrong way:** once two parts or more are placed in 3D, Promptline looks at each engraving, score and picture on its own model of the piece, without SolidCraft. Its place is the middle of the mark, with the mark, its part and, where one covers it, the other part.
   - **Covered:** another part lies on the mark or close in front of it and covers 8 % of it or more, such as a steering wheel over a name or a wall over a motif. The finding says how much and which part.
@@ -105,6 +109,10 @@ Ask for drafts, such as *show me three*, and the agent lays two or three side by
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
   <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1160">
 </picture>
+
+## The steps of an answer
+
+While the agent works, the chat shows each step as it comes. Once the answer is there, four steps or more in a row that went well fold behind one row, such as **28 steps**, so that your question, the pictures and the answer stay in sight. A click on the row, or Enter on it, shows them again. A step that failed stays in sight, and so does everything that the agent wrote or made. The search of the chat finds the steps too, and opens the row that it finds one in.
 
 ## A turn that hangs
 

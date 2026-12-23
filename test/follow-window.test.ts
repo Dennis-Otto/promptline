@@ -53,6 +53,13 @@ describe("following a side from the window", () => {
       at: 0.5,
       distance: 2,
     });
+    // A side that slants, 100 mm long: a quarter along it and 5 mm beside it.
+    const slant = { ...panel, d: "M0 0 L80 60" } as DrawObject;
+    assert.deepEqual(nearestSide(slant, [10 + 20 - 3, 20 + 15 + 4]), {
+      side: 0,
+      at: 0.25,
+      distance: 5,
+    });
     // Beyond its end, a side is nearest at its end; a point of a side of no length too.
     assert.equal(nearestSide(panel, [-30, 20])?.at, 0);
     const turned = { ...panel, transform: [0, 1, -1, 0, 0, 0] } as DrawObject;

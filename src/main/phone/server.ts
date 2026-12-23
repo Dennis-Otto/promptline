@@ -57,6 +57,7 @@ import { isPictureStyle } from "../../shared/picture-styles.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
 import type { SolidModel } from "../../shared/solid/model.ts";
 import { pictureType } from "../chat-pictures.ts";
+import { listenAt } from "../free-port.ts";
 import type { ReadGuide } from "../guide-pdf.ts";
 import { MAX_REGION_PROMPT } from "../region-job.ts";
 import {
@@ -834,7 +835,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
     if (document !== seen.document || photo !== seen.photo) {
       const after = canvasOf(document, photo);
-      const change = sent ? canvasChange(linesOf(sent), linesOf(after)) : null;
+      // The page that listens first set both before the first look (listen).
+      const change = canvasChange(linesOf(sent as Made), linesOf(after));
       if (change) {
         part.canvasChange = change;
       } else {
@@ -859,7 +861,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       );
     }
     if (writing !== seen.writing) {
-      part.writing = writingChange(seen.writing ?? "", writing);
+      part.writing = writingChange(seen.writing as string, writing);
     }
     if (locale !== seen.locale) {
       part.locale = locale;
@@ -1385,20 +1387,6 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       request.resume();
     });
   });
-  const tryPort = (server: Server, port: number) =>
-    new Promise<number>((resolve, reject) => {
-      const failed = (error: Error) => {
-        server.off("listening", ready);
-        reject(error);
-      };
-      const ready = () => {
-        server.off("error", failed);
-        resolve((server.address() as AddressInfo).port);
-      };
-      server.once("error", failed);
-      server.once("listening", ready);
-      server.listen(port, options.host);
-    });
   /**
    * The first free port from one, `at` ports on, or any for 0: the next one where
    * another program has it, a few times.
@@ -1409,7 +1397,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     at: number,
   ): Promise<number> => {
     try {
-      return await tryPort(server, first === 0 ? 0 : first + at);
+      return await listenAt(server, options.host, first === 0 ? 0 : first + at);
     } catch (error) {
       if (
         (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ||

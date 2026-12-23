@@ -17,6 +17,7 @@ import {
   GUIDE_LIMITS,
   type GuideEditRefusal,
   type GuideSource,
+  movedSteps,
   type StepCounts,
 } from "../shared/assembly-guide.ts";
 import type { Text } from "../shared/i18n.ts";
@@ -315,26 +316,24 @@ export function withoutStep(editor: EditorGuide, step: number): EditorGuide {
       );
 }
 
-/** The editor with a step moved to another place, held to the steps. */
+/** The editor with a step moved to another place, held to the steps, in the chapter that it comes to lie in. */
 export function movedStep(
   editor: EditorGuide,
   from: number,
   to: number,
 ): EditorGuide {
-  const step = editor.steps[from];
-  if (!step) {
+  if (!editor.steps[from]) {
     return editor;
   }
   const place = Math.min(Math.max(to, 0), editor.steps.length - 1);
-  const rest = editor.steps.filter((_, at) => at !== from);
-  return withSteps(editor, [
-    ...rest.slice(0, place),
-    step,
-    ...rest.slice(place),
-  ]);
+  return withSteps(editor, movedSteps(editor.steps, from, place));
 }
 
-/** The editor with its steps in the order of their ids, as a drag left them; others after. */
+/**
+ * The editor with its steps in the order of their ids, as a drag left them; others after.
+ * The one step that the drag moved comes into the chapter that it lies in then, as by the
+ * arrow keys.
+ */
 export function ordered(
   editor: EditorGuide,
   ids: readonly number[],
@@ -343,10 +342,21 @@ export function ordered(
     const place = ids.indexOf(id);
     return place === -1 ? ids.length : place;
   };
-  return withSteps(
-    editor,
-    [...editor.steps].sort((a, b) => at(a.id) - at(b.id)),
+  const steps = [...editor.steps].sort((a, b) => at(a.id) - at(b.id));
+  // The step without which both orders are the same.
+  const others = (all: readonly EditorStep[], moved: EditorStep) =>
+    all
+      .filter((step) => step !== moved)
+      .map((step) => step.id)
+      .join();
+  const from = editor.steps.findIndex(
+    (step, place) =>
+      steps[place] !== step &&
+      others(steps, step) === others(editor.steps, step),
   );
+  return from < 0
+    ? withSteps(editor, steps)
+    : movedStep(editor, from, steps.indexOf(editor.steps[from] as EditorStep));
 }
 
 /** Why the guide of the editor can't be saved, by its pictures as they are chosen. */
@@ -384,6 +394,28 @@ export function draftOf(editor: EditorGuide): GuideDraft {
 /** Whether the editor holds anything else than what it opened with, which closing it would lose. */
 export function changedGuide(opened: EditorGuide, now: EditorGuide): boolean {
   return JSON.stringify(draftOf(opened)) !== JSON.stringify(draftOf(now));
+}
+
+/** The most parts that the editor names of those that the design has otherwise now. */
+const NAMED_CHANGES = 12;
+
+/**
+ * What the editor says as it opens a guide whose design changed since it was made, by the
+ * letters of the parts that changed; null where none did.
+ */
+export function outdatedText(
+  changed: readonly string[],
+  text: Text,
+): string | null {
+  if (changed.length === 0) {
+    return null;
+  }
+  const named = changed.slice(0, NAMED_CHANGES);
+  return text("guide.outdated", {
+    parts: [...named, ...(changed.length > named.length ? ["…"] : [])].join(
+      ", ",
+    ),
+  });
 }
 
 /** What the editor says for why a guide can't be saved, each reason a sentence. */

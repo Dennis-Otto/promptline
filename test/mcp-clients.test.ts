@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -12,6 +12,7 @@ import {
   USE_INTERVAL,
 } from "../src/main/mcp/clients.ts";
 import { startMcp } from "../src/main/mcp/server.ts";
+import { filesPutAside } from "../src/main/write-whole.ts";
 import { mcpClientsHtml, whenText } from "../src/renderer/mcp-clients-view.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -93,8 +94,11 @@ describe("the clients that the user allows", () => {
     const where = folder();
     const file = path.join(where, "mcp-clients.json");
     assert.deepEqual(new AllowedClients(file).list(), []);
+    filesPutAside();
     writeFileSync(file, "{");
     assert.deepEqual(new AllowedClients(file).list(), []);
+    // Put aside, not written over, and the window says so once.
+    assert.deepEqual(readdirSync(where), filesPutAside());
     writeFileSync(file, JSON.stringify({ not: "a list" }));
     assert.deepEqual(new AllowedClients(file).list(), []);
     const good = {
@@ -132,6 +136,14 @@ describe("the clients that the user allows", () => {
     rmSync(where, { recursive: true });
     assert.equal(clients.get(made.token), "Agent");
     assert.ok(clients.list()[0]?.lastUsed);
+    // A new one isn't allowed then, as nobody sees its token; one taken back is gone.
+    assert.throws(() => clients.allow("Another"), /ENOENT/);
+    assert.deepEqual(
+      clients.list().map((client) => client.name),
+      ["Agent"],
+    );
+    assert.throws(() => clients.revoke(made.client.id), /ENOENT/);
+    assert.equal(clients.get(made.token), undefined);
   });
 
   it("call the server by their token, and get 401 once taken back", async () => {

@@ -198,14 +198,19 @@ export function joinWidth(capHeight: number): number {
   return Math.max(1, Math.round(capHeight * JOIN_SHARE * 100) / 100);
 }
 
+/** How much larger the transform of an object makes its outline, on average both ways, as of a text dragged larger; 1 for one that flattens it. */
+export function scaleOf({ transform: [a, b, c, d] }: DrawObject): number {
+  return Math.sqrt(Math.abs(a * d - b * c)) || 1;
+}
+
 /**
  * The width of the bridges and the connectors of the letters of a text or a path, as
  * they start: that of letters whose capitals are as high as 0.7 of the size of the
- * font of a text, or of the height of a path as it shows.
+ * font of a text, or of the height of a path, both as they show.
  */
 export function lettersWidth(object: DrawObject): number {
   if (object.kind === "text") {
-    return joinWidth(object.fontSize * CAP_HEIGHT);
+    return joinWidth(object.fontSize * CAP_HEIGHT * scaleOf(object));
   }
   const box = boundsOf(Object.values(outlinesOf(object)).flat());
   return joinWidth((box?.height ?? 0) * CAP_HEIGHT);

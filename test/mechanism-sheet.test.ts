@@ -85,7 +85,7 @@ describe("the sheet of a hinge or a lock", () => {
     assert.match(html, /<p class="hint">Knuckles on the lid and on the back/);
     assert.ok(
       html.endsWith(
-        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-mechanism="cancel">Cancel</button>' +
+        '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-mechanism="cancel">Cancel</button>' +
           '<button type="submit" class="default">Make</button></div>',
       ),
     );
@@ -330,7 +330,7 @@ describe("the refusals of the sheet of a hinge or a lock", () => {
     };
     const cases: [Record<string, string>, RegExp][] = [
       [{ ...hinge, thickness: "30" }, /ist 0,5 bis 20 mm stark/],
-      [{ ...hinge, kerf: "2" }, /Schnittbreite ist 0 bis 1 mm/],
+      [{ ...hinge, kerf: "2" }, /Schnittfuge ist 0 bis 1 mm breit/],
       [{ ...hinge, clearance: "1" }, /Spiel ist 0 bis 0,5 mm/],
       [{ ...hinge, radius: "200" }, /Radius eines Glieds/],
       [{ ...hinge, radius: "3" }, /einen Radius von mindestens 4,9 mm/],
@@ -360,7 +360,7 @@ describe("the sheet of a living hinge", () => {
     assert.ok(
       html.startsWith(
         '<div class="settings-group"><label class="setting"><span>Line of the bend</span><select name="line"><option value="down">Down the part</option><option value="across">Across the part</option></select></label>' +
-          '<label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="10" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
+          '<label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="23" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
           '<label class="setting"><span>Angle of the bend</span><span class="with-unit"><input name="angle" value="90" inputmode="decimal" autocomplete="off"><span class="unit">°</span></span></label>' +
           '<input type="hidden" name="thickness" value="3"></div>',
       ),
@@ -371,11 +371,20 @@ describe("the sheet of a living hinge", () => {
     );
     assert.ok(
       html.endsWith(
-        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-living="cancel">Cancel</button>' +
+        '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-living="cancel">Cancel</button>' +
           '<button type="submit" class="default">Make</button></div>',
       ),
     );
-    const de = livingSheetHtml("de", { thickness: 12.5 });
+    assert.match(html, /From a radius of about 23 mm on they leave room/);
+    // As much of a radius as the part takes for a quarter bend, at least the thickness.
+    const short = livingSheetHtml("en", {
+      thickness: 3,
+      kerf: 0.2,
+      length: 26,
+    });
+    assert.ok(short.includes('<input name="radius" value="15"'));
+    assert.match(short, /From a radius of about 17 mm on/);
+    const de = livingSheetHtml("de", { thickness: 12.5, length: 20 });
     assert.ok(de.includes('<input name="radius" value="12,5"'));
     assert.ok(
       de.includes('<input type="hidden" name="thickness" value="12.5">'),

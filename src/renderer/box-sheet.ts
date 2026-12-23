@@ -18,7 +18,7 @@ const FIELDS = [
 ] as const;
 type BoxField = (typeof FIELDS)[number];
 
-/** The values that the sheet starts with, a small box of 3 mm plywood. */
+/** The values that the sheet starts with, a small box, of 3 mm plywood where nothing says another. */
 export const BOX_DEFAULTS: Record<BoxField, string> = {
   width: "100",
   depth: "80",
@@ -28,12 +28,33 @@ export const BOX_DEFAULTS: Record<BoxField, string> = {
   kerf: "0,1",
 };
 
-/** The form of the sheet as HTML, in the language. */
-export function boxSheetHtml(locale: Locale = "en"): string {
+/** What the drawing says of the material of a new box: how thick it is, and the kerf of its cuts. */
+export interface BoxSheetStart {
+  readonly thickness?: number | undefined;
+  readonly kerf?: number | undefined;
+}
+
+/**
+ * The form of the sheet as HTML, in the language, with the thickness and the kerf of the
+ * drawing's material, so that the fingers fit the sheet that the user cuts.
+ */
+export function boxSheetHtml(
+  locale: Locale = "en",
+  start: BoxSheetStart = {},
+): string {
   const text = textOf(locale);
+  const own: Partial<Record<BoxField, number | undefined>> = {
+    thickness: start.thickness,
+    kerf: start.kerf,
+  };
   const fields = FIELDS.map((key) => {
-    const value =
-      locale === "en" ? BOX_DEFAULTS[key].replace(",", ".") : BOX_DEFAULTS[key];
+    const given = own[key];
+    const value = formatNumber(
+      locale,
+      given === undefined
+        ? BOX_DEFAULTS[key].replace(",", ".")
+        : formatMm(given),
+    );
     const placeholder =
       key === "finger"
         ? ` placeholder="${escapeHtml(text("box.fingerAuto"))}"`
@@ -48,7 +69,7 @@ export function boxSheetHtml(locale: Locale = "en"): string {
     `<label class="setting"><span>${escapeHtml(text("box.outer"))}</span><input type="checkbox" role="switch" name="outer"></label>` +
     `<label class="setting"><span>${escapeHtml(text("box.lid"))}</span><input type="checkbox" role="switch" name="lid"></label>` +
     `<label class="setting"><span>${escapeHtml(text("box.hinged"))}</span><input type="checkbox" role="switch" name="hinged"></label></div>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-box="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("box.make"))}</button></div>`
   );

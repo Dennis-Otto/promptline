@@ -23,6 +23,53 @@ function megabytes(bytes: number, locale: Locale): string {
   );
 }
 
+/** What the bar says while a model downloads: how much came of how much, and its share. */
+function downloadLook(
+  title: string,
+  look: { readonly received: number; readonly total: number },
+  locale: Locale,
+  text: Text,
+) {
+  const received = megabytes(look.received, locale);
+  return {
+    title,
+    // Of a size that the server didn't tell, how much came so far.
+    detail:
+      look.total > 0
+        ? text("depth.look.megabytes", {
+            received,
+            total: megabytes(look.total, locale),
+          })
+        : `${received} MB`,
+    share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
+    busy: true,
+  };
+}
+
+/** What a model that downloads is for, by its name. */
+const DOWNLOADS = {
+  triposr: "model3d.look.download",
+  isnet: "model3d.look.downloadIsnet",
+  lines: "lines.look.download",
+  sam: "segment.look.download",
+  text: "text.look.download",
+} as const;
+
+/**
+ * What a screen reader says of the bar: what happens, once for each stage, and at its end
+ * what came of it. The megabytes, the parts and the seconds that it counts are for the
+ * eye: read out, they were all that one heard for minutes.
+ */
+export function depthSaid(look: {
+  readonly title: string;
+  readonly detail: string;
+  readonly busy: boolean;
+}): string {
+  return look.busy || !look.detail
+    ? look.title
+    : `${look.title}: ${look.detail}`;
+}
+
 /**
  * What the bar above the canvas says of a depth map: what happens, how far it came,
  * the share of a download for its bar, and the button that makes the map the other
@@ -42,15 +89,7 @@ export function depthLookText(
 } {
   switch (look.kind) {
     case "download":
-      return {
-        title: text("depth.look.download"),
-        detail: text("depth.look.megabytes", {
-          received: megabytes(look.received, locale),
-          total: megabytes(look.total, locale),
-        }),
-        share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
-        busy: true,
-      };
+      return downloadLook(text("depth.look.download"), look, locale, text);
     case "estimating":
       return { title: text("depth.look.estimating"), detail: "", busy: true };
     case "drawing":
@@ -60,15 +99,7 @@ export function depthLookText(
         busy: true,
       };
     case "upscale-download":
-      return {
-        title: text("upscale.look.download"),
-        detail: text("depth.look.megabytes", {
-          received: megabytes(look.received, locale),
-          total: megabytes(look.total, locale),
-        }),
-        share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
-        busy: true,
-      };
+      return downloadLook(text("upscale.look.download"), look, locale, text);
     case "upscaling":
       return {
         title: text("upscale.look.running"),
@@ -108,25 +139,7 @@ export function depthLookText(
         busy: false,
       };
     case "model3d-download":
-      return {
-        title: text(
-          look.model === "isnet"
-            ? "model3d.look.downloadIsnet"
-            : look.model === "lines"
-              ? "lines.look.download"
-              : look.model === "sam"
-                ? "segment.look.download"
-                : look.model === "text"
-                  ? "text.look.download"
-                  : "model3d.look.download",
-        ),
-        detail: text("depth.look.megabytes", {
-          received: megabytes(look.received, locale),
-          total: megabytes(look.total, locale),
-        }),
-        share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
-        busy: true,
-      };
+      return downloadLook(text(DOWNLOADS[look.model]), look, locale, text);
     case "model3d":
       return {
         title: text(`model3d.look.${look.stage}`),

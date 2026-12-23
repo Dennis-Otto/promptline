@@ -329,6 +329,7 @@ describe("the preset of a cell of the agent", () => {
     assert.deepEqual(call("save_preset", { cell: dark.id, name: "Dunkel" }), {
       material: "plywood-3",
       process: "engrave-vector",
+      module: "55@co2",
       preset: { id: "preset-1", name: "Dunkel" },
     });
     const kept = store.list().find((each) => each.id === "plywood-3");
@@ -336,6 +337,7 @@ describe("the preset of a cell of the agent", () => {
       id: "preset-1",
       name: "Dunkel",
       laser: { power: 30, speed: 200, passes: 1 },
+      module: "55@co2",
     });
     // Another material may be named in place of the test's.
     assert.equal(

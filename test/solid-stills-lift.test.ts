@@ -184,24 +184,15 @@ describe("many new parts of one shape", () => {
   });
 
   it("show the one that comes most toward the camera and up, as of the profiles round a tyre", () => {
-    // Bars round a disc, four of each side, which go in from below, a side and above.
+    // Bars round a disc, four that go in from below and four from above.
     const disc = plate("disc", standing([0, 20, 0], 60), 60, 60);
-    const bar = (id: string, at: Vector, on: boolean) => ({
-      ...plate(
-        id,
-        on ? flat(at, 20) : standing(at, 6),
-        on ? 6 : 6,
-        on ? 20 : 6,
-      ),
+    const bar = (id: string, at: Vector) => ({
+      ...plate(id, flat(at, 20), 6, 20),
       form: "bar",
     });
     const bars = [
-      ...[0, 1, 2, 3].map((at) =>
-        bar(`low-${at}`, [6 + at * 12, 10, -3], true),
-      ),
-      ...[0, 1, 2, 3].map((at) =>
-        bar(`top-${at}`, [6 + at * 12, 10, 60], true),
-      ),
+      ...[0, 1, 2, 3].map((at) => bar(`low-${at}`, [6 + at * 12, 10, -3])),
+      ...[0, 1, 2, 3].map((at) => bar(`top-${at}`, [6 + at * 12, 10, 60])),
     ];
     const plan = step([disc, ...bars], [2, 3, 4, 5, 6, 7, 8, 9]);
     const [lifted, ...more] = Object.keys(plan.moves);

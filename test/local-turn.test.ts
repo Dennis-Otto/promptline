@@ -67,6 +67,7 @@ describe("a message of the chat answered here", () => {
       ["remove the background", "remove_background"],
       ["Mach daraus eine Strichzeichnung", "draw_as_lines"],
       ["draw it as lines", "draw_as_lines"],
+      ["turn this photo into lines", "draw_as_lines"],
       ["Tiefenkarte erstellen", "make_depth_map"],
       ["make a depth map", "make_depth_map"],
       ["vektorisieren", "vectorize_picture"],
@@ -119,6 +120,8 @@ describe("a message of the chat answered here", () => {
       "",
       "Stell den Hund frei und mach ihn größer",
       "Zeichne einen Kreis",
+      // Lines beside the picture, not the picture as lines.
+      "draw lines",
       "Stell den Text frei",
       "Kannst du mir bitte den Hintergrund von diesem schönen alten Foto entfernen",
       "3D",

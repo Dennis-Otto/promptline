@@ -22,6 +22,7 @@ import {
   type Document,
   type Path,
   type Picture,
+  plateCornerOf,
   type Text,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
@@ -179,6 +180,28 @@ describe("a layered picture", () => {
       () => layeredEdit(document, "star", outlines, 5, NAMES),
       /star is no picture/,
     );
+  });
+
+  it("fills the rows of the plate that the picture lies on, not of the first", () => {
+    const base = applyAll(withPicture(), [
+      { type: "set-plates", plates: 2 },
+    ]).document;
+    const [left, top] = plateCornerOf(base, 1);
+    const document = applyAll(base, [
+      {
+        type: "update-object",
+        id: "photo",
+        patch: { transform: [1, 0, 0, 1, left + 20, top + 30] },
+      },
+    ]).document;
+    const sheet = "M0 0 L50 0 L50 40 L0 40 Z";
+    const made = layeredEdit(document, "photo", [sheet, sheet], 5, NAMES);
+    const after = applyAll(document, made.operations).document;
+    const [one, two] = ["path-1", "path-2"].map(
+      (id) => (after.objects[id] as Path).transform,
+    );
+    assert.equal(one?.[4], left + 20);
+    assert.deepEqual([two?.[4], two?.[5]], [left + 75, one?.[5]]);
   });
 
   it("goes on in a new row past the artboard, onto new layers, with ids still free", () => {

@@ -265,6 +265,49 @@ describe("aligning to marks", () => {
     assert.ok(Math.abs(aligned.shift[1] - (y - 100)) < 0.5);
   });
 
+  it("lays the cut onto the print where the user moved the design while the camera looked, and nothing where its marks went", async () => {
+    /** The scene in which the drawing changes as the close camera takes its photos. */
+    const meanwhile = (operations: (document: Document) => Operation[]) => {
+      const made: Scene = scene(markedOn(), {
+        near: (points) => {
+          const { history } = made;
+          history.commit({
+            label: "Meanwhile",
+            author: { kind: "user" },
+            operations: operations(history.document),
+          });
+          return points.map((at) => closeShot(at));
+        },
+      });
+      return made;
+    };
+    const [group] = markGroups(markedOn());
+    const all = [...(group?.objects ?? []), ...(group?.frames ?? [])];
+    // The design and its marks 12 mm to the right: the cut still lands on the print.
+    const dragged = meanwhile((document) =>
+      all.map((id) => {
+        const [a, b, c, d, e, f] = (
+          document.objects[id] as { transform: Matrix }
+        ).transform;
+        return {
+          type: "update-object",
+          id,
+          patch: { transform: [a, b, c, d, e + 12, f] },
+        };
+      }),
+    );
+    const aligned = await alignToMarks(dragged.aligner, ASKED);
+    assert.equal(aligned.result, "aligned");
+    assert.ok(contourOff(dragged.history.document) < 0.05);
+    const gone = meanwhile(() =>
+      (group?.objects ?? []).map((id) => ({ type: "remove-object", id })),
+    );
+    assert.deepEqual(await alignToMarks(gone.aligner, ASKED), {
+      result: "no-marks",
+    });
+    assert.deepEqual(gone.labels(), [PHOTO_LABEL, "Meanwhile"]);
+  });
+
   it("takes the overview photo alone where the user doesn't let the head move, or where it is told to", async () => {
     const declined = scene(markedOn(), { yes: false });
     const far = await alignToMarks(declined.aligner, ASKED);

@@ -109,7 +109,19 @@ describe("the hinges and locks for the chat", () => {
     );
     const kept = space.history.document.groups?.[lock.group]?.mechanism;
     assert.equal(kept?.kind === "number-lock" && kept.code, "421");
-    call("update_mechanism", { group: hinge.group, knuckles: 5 });
+    // Five knuckles of the hinge in place of three, on one pin all the same.
+    const longer = call("update_mechanism", {
+      group: hinge.group,
+      knuckles: 5,
+    });
+    assert.equal((longer.parts as string[]).length, 6);
+    assert.deepEqual(
+      Object.values(space.history.document.objects)
+        .filter((object) => object.group === hinge.group)
+        .map((object) => object.id)
+        .sort(),
+      [...(longer.parts as string[])].sort(),
+    );
   });
 
   it("refuses webs too thin, a fit that won't move, a name taken and a group without a kit", () => {
@@ -167,7 +179,9 @@ describe("the hinges and locks for the chat", () => {
       angle: 90,
       thickness: 3,
     });
-    assert.equal(made.margin, 3);
+    assert.equal((made.slits as { height: number }).height, 60);
+    // Tighter than the slits leave room for, which the agent then says.
+    assert.equal(made.freeRadius, 23);
     assert.equal((made.slits as { type: string }).type, "hinge");
     assert.throws(
       () => call("add_living_hinge", { id: "lid", radius: 10, angle: 90 }),

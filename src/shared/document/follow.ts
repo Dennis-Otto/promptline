@@ -541,6 +541,62 @@ export function nearestSide(
 }
 
 /**
+ * The steps that keep the objects which follow a side of a path in their places once
+ * the path has other points, as with its corners rounded: a side goes by the number of
+ * its first point, and with four more points before it, a slot at the bottom edge of a
+ * panel sat in its right one. Each follows the side now nearest to its place, at the same
+ * distance across it; one whose side is further than `reach` in mm from all of them,
+ * as it went, follows none any more and stays where it lies.
+ */
+export function followedAnew(
+  document: Document,
+  id: DrawObject["id"],
+  changed: Pick<DrawObject & { kind: "path" }, "d" | "transform">,
+  reach: number,
+): Operation[] {
+  const before = document.objects[id] as DrawObject;
+  const path = { ...before, ...changed } as DrawObject;
+  const ways = waysOf(path);
+  // How many mm a unit of the path is, below 0 where it is mirrored: the distance across
+  // a side is in its units, and to the right of its way.
+  const scaleOf = ({ transform: [a, b, c, d] }: DrawObject) => {
+    const area = a * d - b * c;
+    return Math.sign(area) * Math.sqrt(Math.abs(area));
+  };
+  const scale = scaleOf(path);
+  return followers(document.objects).flatMap((other): Operation[] => {
+    const { follows } = document.objects[other] as DrawObject;
+    if (follows?.id !== id) {
+      return [];
+    }
+    const { offset = 0, ...on } = follows;
+    const place = followPoint(document, on);
+    const local = place && toPath(path, place);
+    if (!local) {
+      return [];
+    }
+    const across = tidy((offset * scaleOf(before)) / scale);
+    let best: { side: number; at: number; distance: number } | null = null;
+    for (const { side, way } of ways) {
+      const near = way.nearest(local);
+      if (!best || near.distance < best.distance) {
+        best = { side, at: near.at, distance: near.distance };
+      }
+    }
+    const kept =
+      best && best.distance * Math.abs(scale) <= reach
+        ? {
+            ...on,
+            side: best.side,
+            at: Math.round(best.at * 1e6) / 1e6,
+            ...(across === 0 ? {} : { offset: across }),
+          }
+        : undefined;
+    return [{ type: "update-object", id: other, patch: { follows: kept } }];
+  });
+}
+
+/**
  * What an object follows with one of its numbers typed anew: the share of the side in
  * percent, from 0 to 100, the distance across it in mm, at most MAX_FOLLOW_OFFSET either
  * way, where 0 keeps the centre on the side, or the angle to it in degrees, at most 360 either

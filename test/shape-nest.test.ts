@@ -398,6 +398,222 @@ describe("nesting by shape", () => {
   });
 });
 
+describe("how close the parts lie", () => {
+  /** The boxes of all objects after a nesting, in their order. */
+  const boxesAfter = (document: Document, made: NestEdit | null) =>
+    Object.values(
+      applyAll(document, made?.operations ?? []).document.objects,
+    ).map((object) => boxOf(object) as NonNullable<ReturnType<typeof boxOf>>);
+  const rect = (width: number, height: number) =>
+    `M0 0 L${width} 0 L${width} ${height} L0 ${height} Z`;
+
+  it("is the gap, not up to a cell more, and a part as large as its room has room", () => {
+    // Four squares of 23 mm with 2 mm between them, just as wide as the artboard less
+    // its margin of 3 mm.
+    const row = sheet(
+      104,
+      40,
+      Array.from({ length: 4 }, () => ({ d: rect(23, 23) })),
+    );
+    const ids = Object.keys(row.objects);
+    const made = shapeNestEdit(row, ids, boxOf);
+    assert.equal(made?.left, 0);
+    assert.deepEqual(
+      boxesAfter(row, made)
+        .map((box) => Math.round(box.x * 1000) / 1000)
+        .sort((one, two) => one - two),
+      [3, 28, 53, 78],
+    );
+    // As large as the artboard, without a margin, and with one that leaves just its size.
+    const full = sheet(100, 80, [{ d: rect(100, 80) }]);
+    const whole = shapeNestEdit(full, ["p0"], boxOf, 2, false, null, 0);
+    assert.equal(whole?.left, 0);
+    assert.deepEqual(boxesAfter(full, whole)[0], {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 80,
+    });
+    assert.equal(whole?.rest, null);
+    const inner = sheet(100, 80, [{ d: rect(94, 74) }]);
+    assert.equal(shapeNestEdit(inner, ["p0"], boxOf)?.left, 0);
+    const larger = sheet(100, 80, [{ d: rect(94.2, 74) }]);
+    assert.equal(shapeNestEdit(larger, ["p0"], boxOf)?.left, 1);
+  });
+
+  it("is the gap at a slanted edge too, whose cells a line only cuts a corner of", () => {
+    // Wedges and triangles at odd angles, which meet along their slanted sides.
+    const parts = sheet(
+      150,
+      120,
+      Array.from({ length: 14 }, (_, at) => ({
+        d: `M0 0 L${31 + at * 1.37} ${3.3 + at * 0.71} L${5.7 + at} ${27.1 - at * 0.63} Z`,
+      })),
+    );
+    const made = shapeNestEdit(
+      parts,
+      Object.keys(parts.objects),
+      boxOf,
+      1,
+      true,
+    );
+    assert.equal(made?.left, 0);
+    const all = Object.values(
+      applyAll(parts, made?.operations ?? []).document.objects,
+    );
+    for (const [at, one] of all.entries()) {
+      for (const two of all.slice(at + 1)) {
+        const least = distance(one, two);
+        assert.ok(least >= 1 - 1e-3, `${one.id} and ${two.id}: ${least} mm`);
+      }
+    }
+  });
+
+  it("is that of each part's own size, where two lie on as many cells", () => {
+    // Tags of 40.1 and of 40.4 mm with a slanted end, both 81 cells of half a millimetre
+    // long: laid half round by the size of the first, the others reached 0.3 mm into
+    // the margin.
+    const tag = (width: number) => `M0 0 L${width} 0 L${width} 12 L7 12 Z`;
+    const tags = sheet(
+      90,
+      90,
+      Array.from({ length: 8 }, (_, at) => ({
+        d: tag(at === 0 ? 40.1 : 40.4),
+      })),
+    );
+    for (const way of shapeNestSteps(
+      tags,
+      Object.keys(tags.objects),
+      boxOf,
+      1,
+    )) {
+      for (const box of boxesAfter(tags, way)) {
+        assert.ok(box.x >= 3 - 1e-3 || box.x > 1000, `${box.x} mm`);
+      }
+    }
+  });
+
+  it("leaves the rest of the sheet to its edge, in mm from the corner of the artboard", () => {
+    const one = sheet(106, 56, [{ d: rect(40, 50) }]);
+    const made = shapeNestEdit(one, ["p0"], boxOf);
+    assert.deepEqual(made?.rest, { x: 43, y: 3, width: 60, height: 50 });
+    assert.equal(made?.remnant, 0.6);
+  });
+
+  it("keeps clear of what lies in the margin, by the gap", () => {
+    const beside = sheet(60, 40, [
+      { d: rect(2, 40), transform: [1, 0, 0, 1, 0, 0] },
+      { d: rect(20, 20) },
+    ]);
+    const made = shapeNestEdit(
+      beside,
+      ["p1"],
+      boxOf,
+      4,
+      false,
+      null,
+      3,
+      false,
+      undefined,
+      ["p0"],
+    );
+    const left = boxesAfter(beside, made)[1]?.x ?? 0;
+    // What lies there takes the cells of the sheet that it reaches into.
+    assert.ok(left >= 6 && left <= 6.5, `${left} mm`);
+  });
+});
+
+describe("a nesting that leaves a part out either way", () => {
+  it("lays the larger one, whichever order it tries", () => {
+    // A board of 50 × 30 mm or a taller one of 10 × 34 mm, never both.
+    const parts = sheet(60, 40, [
+      { d: "M0 0 L10 0 L10 34 L0 34 Z" },
+      { d: "M0 0 L50 0 L50 30 L0 30 Z" },
+    ]);
+    const made = shapeNestEdit(parts, ["p0", "p1"], boxOf);
+    assert.equal(made?.left, 1);
+    assert.deepEqual(
+      made?.operations.map((operation) => "id" in operation && operation.id),
+      ["p1"],
+    );
+  });
+});
+
+describe("a nesting that is to end", () => {
+  it("ends within a way of laying the parts, with the best before it", () => {
+    const parts = sheet(
+      120,
+      120,
+      [30, 25, 20, 15, 12, 10].map((size) => ({ d: star(size) })),
+    );
+    const ids = Object.keys(parts.objects);
+    let asked = 0;
+    const steps = shapeNestSteps(
+      parts,
+      ids,
+      boxOf,
+      2,
+      true,
+      null,
+      3,
+      false,
+      [],
+      // The first way is laid whole, however long it takes; then in the middle of the next.
+      () => {
+        asked += 1;
+        return asked > 3;
+      },
+    );
+    const first = steps.next().value as NestTry;
+    assert.equal(first.tried, 1);
+    assert.equal(asked, 0);
+    const end = steps.next();
+    assert.equal(end.done, true);
+    assert.equal(asked, 4);
+    assert.deepEqual(end.value?.operations, first.operations);
+  });
+
+  it("keeps the best straight way where it is to end in the one askew", () => {
+    const parts = sheet(120, 120, [{ d: star(30) }, { d: star(20) }]);
+    const ids = Object.keys(parts.objects);
+    const ways = (stop: () => boolean) => {
+      const steps = shapeNestSteps(
+        parts,
+        ids,
+        boxOf,
+        2,
+        true,
+        null,
+        3,
+        false,
+        [],
+        stop,
+      );
+      let count = 0;
+      for (;;) {
+        const next = steps.next();
+        if (next.done) {
+          return { count, edit: next.value };
+        }
+        count += 1;
+      }
+    };
+    let asks = 0;
+    const whole = ways(() => {
+      asks += 1;
+      return false;
+    });
+    // The last times that it asks are for the parts of the way askew.
+    let left = asks - 1;
+    const cut = ways(() => {
+      left -= 1;
+      return left < 0;
+    });
+    assert.equal(cut.count, whole.count - 1);
+    assert.equal(cut.edit?.left, 0);
+  });
+});
+
 describe("a nesting with parts a few degrees askew", () => {
   const laid = (left: number, placed: number, remnant: number, area = 100) =>
     ({ edit: { left }, placed, remnant, area }) as never;

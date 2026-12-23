@@ -46,18 +46,23 @@ import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
+import { partsSteps } from "./e2e-parts.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
+import { rareSheetSteps } from "./e2e-sheets.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { thicknessSteps } from "./e2e-thickness.mjs";
+import { vectorizeSheetSteps } from "./e2e-vectorize.mjs";
+import { waitForAnswers } from "./e2e-waits.ts";
 import { webSteps } from "./e2e-web.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
+import { removeFolder } from "./remove-folder.mjs";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -78,6 +83,70 @@ async function recordMenus(app) {
       return menu;
     };
   });
+}
+
+/** Has the window do a command of the menu, as the main process sends it. */
+function menuCommand(app, name) {
+  return app.evaluate(
+    ({ BrowserWindow }, name) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", name),
+    name,
+  );
+}
+
+/** Waits until the layers of the panel count so many objects together. */
+function layersList(page, count) {
+  return page.waitForFunction(
+    (n) =>
+      [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ) === n,
+    count,
+    { timeout: 5_000 },
+  );
+}
+
+/** Where a point of the artboard is on the page, as the canvas shows it now. */
+async function pointOnPage(page, x, y) {
+  const box = await page.locator("#canvas").boundingBox();
+  const [scale, left, top] = (
+    await page.$eval("#canvas", (canvas) => canvas.dataset.view)
+  )
+    .split(",")
+    .map(Number);
+  return [box.x + left + x * scale, box.y + top + y * scale];
+}
+
+/**
+ * Waits until the view of the canvas rests: the same for a tenth of a second and for
+ * five frames, which a busy computer draws later. The walk goes without motion, so the
+ * view is where a command takes it with the next frame.
+ */
+function viewRests(page) {
+  return page.evaluate(
+    () =>
+      new Promise((done) => {
+        const { dataset } = document.querySelector("#canvas");
+        let view = null;
+        let since = 0;
+        let frames = 0;
+        const look = (now) => {
+          if (dataset.view !== view) {
+            view = dataset.view;
+            since = now;
+            frames = 0;
+          }
+          frames += 1;
+          if (frames > 5 && now - since >= 100) {
+            done();
+          } else {
+            requestAnimationFrame(look);
+          }
+        };
+        requestAnimationFrame(look);
+      }),
+  );
 }
 
 /** Fails with what the page shows instead of what it should. */
@@ -149,6 +218,7 @@ function removeRunData(folder, systemTemp) {
  * once on the way; the user's own settings come back at the end, whatever happens.
  */
 export default async function test(page, app) {
+  waitForAnswers(page);
   // The first start of an installed app on a slow runner of Linux under Xvfb takes a
   // while; where the canvas never comes, the page says what it shows instead.
   await page
@@ -168,6 +238,17 @@ export default async function test(page, app) {
       throw new Error(`${error.message}
 The page says: ${JSON.stringify(shown)}`);
     });
+  // An update of Playwright may change what waitForAnswers changes: then each wait for an
+  // answer of the app would end at once again, and nothing else would say so.
+  expect(
+    await page
+      .waitForFunction(async () => false, null, { timeout: 200 })
+      .then(
+        () => false,
+        () => true,
+      ),
+    "waitForFunction takes a promise for a yes again: see test/e2e-waits.ts.",
+  );
   // Without motion, so that each step finds the page where it ends.
   await page.emulateMedia({ reducedMotion: "reduce" });
   // The temp folder of this run, in the test and in the app's main process, which keeps
@@ -238,6 +319,54 @@ The page says: ${JSON.stringify(shown)}`);
       ),
       `The setup shows the agents as ${agentStates}.`,
     );
+    // Claude Code isn't there, as the command above has it: a button installs it in the
+    // terminal, whose script is only written here, and the sheet waits for it.
+    await app.evaluate(() => {
+      process.env.PROMPTLINE_NO_TERMINAL = "1";
+    });
+    // Asked again, as a new profile asked before the command above was set.
+    await page.click('#setup-sheet [data-setup="recheck"]');
+    await page.waitForSelector(
+      '#setup-sheet [data-agent="claude"][data-state="missing"]',
+      { timeout: 40_000 },
+    );
+    await page.click(
+      '#setup-sheet [data-agent="claude"] [data-step="install"]',
+    );
+    await page.waitForFunction(
+      () => {
+        const row = document.querySelector(
+          '#setup-sheet [data-agent="claude"]',
+        );
+        return (
+          /terminal that opened/.test(row?.textContent ?? "") &&
+          row?.contains(document.activeElement)
+        );
+      },
+      null,
+      { timeout: 5_000 },
+    );
+    const script = await app.evaluate(async ({ app: electron }) => {
+      const { readFile } = process.getBuiltinModule("node:fs/promises");
+      const { join } = process.getBuiltinModule("node:path");
+      return readFile(
+        join(
+          electron.getPath("userData"),
+          "agent",
+          process.platform === "win32" ? "setup.ps1" : "setup.command",
+        ),
+        "utf8",
+      );
+    });
+    expect(
+      /https:\/\/claude\.ai\/install\.(ps1|sh)[\s\S]+auth login/.test(script),
+      `The setup would run ${script}`,
+    );
+    await page.click('#setup-sheet [data-setup="recheck"]');
+    await page.waitForSelector(
+      '#setup-sheet [data-agent="claude"][data-state="missing"]',
+      { timeout: 40_000 },
+    );
     const artboardWidth = async (width) => {
       for (let tries = 0; tries < 50; tries += 1) {
         const now = await page.evaluate(
@@ -303,6 +432,7 @@ The page says: ${JSON.stringify(shown)}`);
         (await page.$("#start-page textarea")) === null,
       `The start page offers ${start} at once, and a field of its own: ${(await page.$("#start-page textarea")) !== null}.`,
     );
+    await startPageRoom(page, app);
     const firstNames = await page.$$eval("#doc-tabs .doc-name", (all) =>
       all.map((each) => each.textContent).join(),
     );
@@ -508,7 +638,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,agentSetup,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -542,14 +672,7 @@ async function steps(page, app) {
     "The MCP server of the app didn't start.",
   );
   if (url !== null) {
-    const client = new Client({ name: "e2e", version: "1.0.0" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${allowed.token}` },
-        },
-      }),
-    );
+    const client = await connected(url, allowed.token, "e2e");
     const preview = await client.callTool({
       name: "render_preview",
       arguments: {},
@@ -670,14 +793,7 @@ async function steps(page, app) {
     const shapes = Object.entries(shown.objects)
       .filter(([, object]) => object.kind !== "text")
       .map(([id]) => id);
-    const nester = new Client({ name: "e2e-nest", version: "1.0.0" });
-    await nester.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${allowed.token}` },
-        },
-      }),
-    );
+    const nester = await connected(url, allowed.token, "e2e-nest");
     // The frame keeps its room: copies of the star fit only on the free border around
     // it, and counting them places none.
     const counted = await nester.callTool({
@@ -728,12 +844,16 @@ async function steps(page, app) {
     );
     const bar = await page.evaluate(() => {
       const shown = document.querySelector("#nest-look");
-      return (
-        shown && { hidden: shown.hidden, role: shown.getAttribute("role") }
+      const said = [...document.querySelectorAll("#chat-status > *")].map(
+        (line) => line.textContent,
       );
+      return shown && { hidden: shown.hidden, said };
     });
+    // A screen reader hears once that it nests, never each try.
     expect(
-      bar?.hidden === true && bar.role === "status",
+      bar?.hidden === true &&
+        bar.said.filter((line) => line.startsWith("Nesting")).join() ===
+          "Nesting",
       `The bar of the nesting didn't go: ${JSON.stringify(bar)}`,
     );
     await page.evaluate(() => window.app.undo());
@@ -800,14 +920,7 @@ async function steps(page, app) {
       ]);
     });
     expect(ballsAdded === null, `The balls weren't added: ${ballsAdded}`);
-    const baller = new Client({ name: "e2e-balls", version: "1.0.0" });
-    await baller.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${allowed.token}` },
-        },
-      }),
-    );
+    const baller = await connected(url, allowed.token, "e2e-balls");
     const ballIds = Array.from({ length: 9 }, (_, at) => `ball${at}`);
     const ballsNested = await baller.callTool({
       name: "nest_objects",
@@ -858,14 +971,7 @@ async function steps(page, app) {
 
     // An agent finds the heart by its German word and puts it in, centred on the
     // artboard, as the window computes its outline; undo takes it back.
-    const iconAgent = new Client({ name: "e2e-icons", version: "1.0.0" });
-    await iconAgent.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${allowed.token}` },
-        },
-      }),
-    );
+    const iconAgent = await connected(url, allowed.token, "e2e-icons");
     const found = await iconAgent.callTool({
       name: "search_icons",
       arguments: { query: "Herz", limit: 3 },
@@ -945,6 +1051,31 @@ async function steps(page, app) {
     { timeout: 15_000 },
   );
   await page.click('#laser-sheet [data-laser="back"]');
+  // That search asked the network for three seconds and found what lies there; each one
+  // after it gets its answer at once.
+  const discovered = (devices) =>
+    app.evaluate(({ ipcMain }, devices) => {
+      for (const channel of [
+        "laser-discover",
+        "cutter-discover",
+        "printer-discover",
+      ]) {
+        ipcMain.removeHandler(channel);
+      }
+      ipcMain.handle("laser-discover", () => ({
+        ok: true,
+        value: devices.filter((each) => each.code === "JS001"),
+      }));
+      ipcMain.handle("cutter-discover", () => ({
+        ok: true,
+        value: devices.filter((each) => each.code === "DQ003"),
+      }));
+      ipcMain.handle("printer-discover", () => ({
+        ok: true,
+        value: devices.filter((each) => each.code === "DT002"),
+      }));
+    }, devices);
+  await discovered([]);
   // The C1 chosen in the list sets the artboard to its mat as one step, which undo
   // takes back.
   const artboard = await page.evaluate(
@@ -1084,12 +1215,7 @@ async function steps(page, app) {
     "The sheet of the xTool devices didn't close.",
   );
   // The menu File opens it too, as xTool Devices…, and the toolbar shows a laser.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "devices",
-    ),
-  );
+  await menuCommand(app, "devices");
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="back"]:not([disabled])',
     { timeout: 15_000 },
@@ -1690,28 +1816,6 @@ async function steps(page, app) {
   );
   // Pairing another device: the search leaves out the X1 that is paired already, and
   // says so where it finds nothing else.
-  const discovered = (devices) =>
-    app.evaluate(({ ipcMain }, devices) => {
-      for (const channel of [
-        "laser-discover",
-        "cutter-discover",
-        "printer-discover",
-      ]) {
-        ipcMain.removeHandler(channel);
-      }
-      ipcMain.handle("laser-discover", () => ({
-        ok: true,
-        value: devices.filter((each) => each.code === "JS001"),
-      }));
-      ipcMain.handle("cutter-discover", () => ({
-        ok: true,
-        value: devices.filter((each) => each.code === "DQ003"),
-      }));
-      ipcMain.handle("printer-discover", () => ({
-        ok: true,
-        value: devices.filter((each) => each.code === "DT002"),
-      }));
-    }, devices);
   const pairedX1 = {
     ip: "192.0.2.10",
     name: "xTool X1",
@@ -1969,14 +2073,7 @@ async function steps(page, app) {
     const printer = await page.evaluate(() =>
       window.app.allowMcpClient("Probe print"),
     );
-    const cutClient = new Client({ name: "e2e-cut", version: "1.0.0" });
-    await cutClient.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${printer.token}` },
-        },
-      }),
-    );
+    const cutClient = await connected(url, printer.token, "e2e-cut");
     const cutResult = await cutClient.callTool({
       name: "cut_scan",
       arguments: { fetch: false },
@@ -2199,13 +2296,10 @@ async function steps(page, app) {
     const stickerAgent = await page.evaluate(() =>
       window.app.allowMcpClient("Probe sticker"),
     );
-    const stickerClient = new Client({ name: "e2e-sticker", version: "1.0.0" });
-    await stickerClient.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${stickerAgent.token}` },
-        },
-      }),
+    const stickerClient = await connected(
+      url,
+      stickerAgent.token,
+      "e2e-sticker",
     );
     const sheetResult = await stickerClient.callTool({
       name: "add_sticker_sheet",
@@ -2361,6 +2455,14 @@ async function steps(page, app) {
     null,
     { timeout: 20_000 },
   );
+  // What it lacks is said with the button that opens the setup.
+  await page.locator("#messages .message.failure .chat-setup").last().click();
+  await page.waitForSelector("#setup-sheet[open]", { timeout: 5_000 });
+  await page.click('#setup-sheet [data-setup="done"]');
+  await page.waitForSelector("#setup-sheet", {
+    state: "hidden",
+    timeout: 5_000,
+  });
   // A reply of the agent has a button that copies it as it was written.
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
@@ -2378,9 +2480,61 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
-  // A screen reader says the whole message, from a status beside the list.
-  const said = await page.$eval("#chat-status", (status) => status.textContent);
+  // A screen reader says the whole message, from a log beside the list.
+  const said = await page.$eval(
+    "#chat-status > :last-child",
+    (line) => line.textContent,
+  );
   expect(said === "A box of 3 mm", `The screen reader says "${said}".`);
+  // The steps of an answer that ended fold behind one row, but not the one that failed;
+  // the row shows them by the keyboard, and the search of the chat opens it.
+  const steps = ["get_document", "add_text", "align_objects", "nest_objects"];
+  await app.evaluate(({ BrowserWindow }, names) => {
+    for (const [at, name] of [...names, "check_document"].entries()) {
+      const id = `folded-${at}`;
+      const tell = (chat) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", chat);
+      tell({ type: "tool", id, name, input: {} });
+      tell({
+        type: "tool-result",
+        id,
+        ok: name !== "check_document",
+        text: "{}",
+      });
+    }
+  }, steps);
+  const foldButton =
+    "#messages .step-fold:has(+ [data-call='folded-0']) button";
+  const foldSeen = () =>
+    page.evaluate((button) => {
+      const fold = document.querySelector(button);
+      const shown = (at) =>
+        document
+          .querySelector(`#messages [data-call="folded-${at}"]`)
+          ?.checkVisibility() === true;
+      return `${fold?.textContent} ${fold?.getAttribute("aria-expanded")} ${[0, 3, 4].map(shown).join()}`;
+    }, foldButton);
+  await page.waitForSelector(foldButton, { timeout: 5_000 });
+  const closed = await foldSeen();
+  await page.focus(foldButton);
+  await page.keyboard.press("Enter");
+  const open = await foldSeen();
+  await page.keyboard.press("Enter");
+  await page.fill(".chat-find input", "Align objects");
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#messages [data-call="folded-2"]')
+        ?.checkVisibility(),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.press(".chat-find input", "Escape");
+  expect(
+    closed === "4 steps false false,false,true" &&
+      open === "4 steps true true,true,true",
+    `The steps of the answer show as ${closed}, then ${open}.`,
+  );
   // A chat longer than its panel shows the newest reply whole, with the space below it,
   // apart from the dots of the agent at work.
   await page.evaluate(() => {
@@ -2615,7 +2769,7 @@ async function steps(page, app) {
   await page.evaluate(() =>
     window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
   );
-  rmSync(fakes, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(fakes);
   // The keys of the tools need the field of the message without the focus.
   await page.evaluate(() => document.activeElement?.blur());
 
@@ -3297,26 +3451,9 @@ async function steps(page, app) {
     );
   const single = await objects();
   await page.click('#panel-inspector [data-act="repeat:grid"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 2,
-    single,
-    { timeout: 5_000 },
-  );
+  await layersList(page, single + 2);
   await page.evaluate(() => window.app.undo());
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    single,
-    { timeout: 5_000 },
-  );
+  await layersList(page, single);
   // The rectangle alone is selected again, for the steps that follow.
   await page.mouse.click(x + 40, y + 25);
 
@@ -4176,15 +4313,7 @@ async function steps(page, app) {
     }));
   const iconCountShown = async (count, when) => {
     try {
-      await page.waitForFunction(
-        (n) =>
-          [...document.querySelectorAll("#layers .layer .count")].reduce(
-            (sum, cell) => sum + Number(cell.textContent),
-            0,
-          ) === n,
-        count,
-        { timeout: 5_000 },
-      );
+      await layersList(page, count);
     } catch {
       expect(
         false,
@@ -4232,15 +4361,7 @@ async function steps(page, app) {
     `The heart didn't come in as a filled outline: ${JSON.stringify(placedIcon)}`,
   );
   await page.evaluate(() => window.app.undo());
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    countBeforeIcon,
-    { timeout: 5_000 },
-  );
+  await layersList(page, countBeforeIcon);
 
   // My templates: with nothing selected, the sheet keeps the whole drawing under the
   // name typed, its title saying {Name}; a click on the template shows that field,
@@ -4356,7 +4477,7 @@ async function steps(page, app) {
     '#variant-picks:not([hidden]) [data-variant="B"]',
     { timeout: 5_000 },
   );
-  await page.waitForTimeout(400);
+  await viewRests(page);
   const picks = await page.evaluate(() => {
     const box = document.querySelector("#canvas").getBoundingClientRect();
     return [...document.querySelectorAll("#variant-picks [data-variant]")].map(
@@ -4841,12 +4962,7 @@ async function steps(page, app) {
   expect(order === "Don't Save,Cancel,Save", `The sheet offers ${order}.`);
   // A note of the page, as that a drawing without a measured kerf takes none,
   // waits for the answer rather than taking the place of the question.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "apply-kerf",
-    ),
-  );
+  await menuCommand(app, "apply-kerf");
   await page.waitForTimeout(200);
   expect(
     (await page.textContent("#alert-title")) === asked,
@@ -5555,16 +5671,7 @@ async function steps(page, app) {
   await previewing();
   await page.click('#box-form button[type="submit"]');
   await page.waitForSelector("#box-sheet[open]", { state: "detached" });
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 5,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total + 5);
   // The box keeps its numbers: selected, the inspector shows them, a new height draws
   // the panels again, and the button Lid adds a sixth panel.
   await page.click('[data-panel="inspector"]');
@@ -5584,16 +5691,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await page.click('#panel-inspector [data-act="box:lid"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 6,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total + 6);
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
@@ -5677,40 +5775,14 @@ async function steps(page, app) {
       .find((item) => item.label === "Living Hinge")
       .click(),
   );
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total + 1);
   await page.evaluate(() => window.app.undo());
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total);
   // The jigsaw puzzle of the + menu fills an area with pieces as one object on a layer
   // that cuts, whose columns the inspector changes; undo takes both back.
   await page.click('#tools [data-command="add"]');
   await page.click('#add-menu [data-add="puzzle"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total + 1);
   await page.click('[data-panel="inspector"]');
   await page.fill('input[name="columns"]', "5");
   await page.press('input[name="columns"]', "Enter");
@@ -5739,28 +5811,20 @@ async function steps(page, app) {
   );
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total);
+  const menusSoFar = await app.evaluate(() => globalThis.recordedMenus.length);
   await page.mouse.click(box.x + box.width / 2, box.y + 86, {
     button: "right",
   });
-  labels = [];
-  for (let tries = 0; tries < 50 && labels.length === 0; tries += 1) {
-    await page.waitForTimeout(100);
-    labels = await app.evaluate(() => {
-      const menu = globalThis.recordedMenus.at(-1) ?? [];
-      return menu.length > 0 && globalThis.recordedMenus.length > 1
-        ? menu.map((item) => item.label ?? "—")
-        : [];
-    });
-  }
+  await until(
+    () =>
+      app.evaluate(
+        (_electron, before) => globalThis.recordedMenus.length > before,
+        menusSoFar,
+      ),
+    5_000,
+    "the menu of the canvas",
+  );
   await app.evaluate(() =>
     globalThis.recordedMenus
       .at(-1)
@@ -5776,25 +5840,9 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await page.keyboard.press(`${mod}+d`);
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    2 * total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, 2 * total);
   await page.keyboard.press(`${mod}+z`);
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total);
   // What another program copied, the SVG of a rectangle on the clipboard of the
   // system, pastes as a shape of its own; undo takes it back. The text that the
   // clipboard held before comes back afterwards.
@@ -5807,26 +5855,9 @@ async function steps(page, app) {
     ),
   );
   await page.keyboard.press(`${mod}+v`);
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total + 1);
   await page.keyboard.press(`${mod}+z`);
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) === n,
-    total,
-    { timeout: 5_000 },
-  );
+  await layersList(page, total);
   await app.evaluate(
     ({ clipboard }, text) => clipboard.writeText(text),
     clipboardBefore,
@@ -6315,12 +6346,7 @@ async function steps(page, app) {
 
   // Report a Problem shows the report, scrubbed, to read and to copy; nothing opens
   // by itself.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "report-problem",
-    ),
-  );
+  await menuCommand(app, "report-problem");
   await page.waitForSelector(
     '#problem-sheet[open] [data-problem="copy"]:not([disabled])',
     { timeout: 10_000 },
@@ -6391,12 +6417,7 @@ async function steps(page, app) {
   const onePlate =
     Math.floor((orderedArtboard.artboard.width + 2) / 62) *
     Math.floor((orderedArtboard.artboard.height + 2) / 42);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "prepare-order",
-    ),
-  );
+  await menuCommand(app, "prepare-order");
   await page.waitForSelector("#order-sheet[open]");
   await page.fill('#order-form input[name="each"]', String(onePlate + 1));
   await page.waitForFunction(
@@ -6490,6 +6511,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
+  await vectorizeSheetSteps(page, { expect });
   await newestDocumentSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
@@ -6544,6 +6566,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await batchSteps(page);
   await streamSteps(page);
   await answerUndoSteps(page, app);
+  await rareSheetSteps(page, app, { expect, useEchoAgent, agentSays });
   await limitSteps(page);
   await materialTestSteps(page, app);
   await photoSteps(page);
@@ -6553,6 +6576,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await personalizeSteps(page, app);
   await commandSteps(page);
   await keysSteps(page, app, { expect, recordMenus });
+  await partsSteps(page, app, { expect });
   await crowdedTabsSteps(page, app, { expect });
   await oneAtATimeSteps(page, app, { expect });
   await pointerSteps(page, app);
@@ -7423,12 +7447,7 @@ async function liveSteps(page, app) {
   });
   await page.click('#laser-sheet [data-laser="close"]');
   await page.waitForSelector("#toggle-live:not([hidden])", { timeout: 10_000 });
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "zoom-fit",
-    ),
-  );
+  await menuCommand(app, "zoom-fit");
   // Each drawing of the whole canvas writes how many objects it drew.
   await page.evaluate(() => {
     globalThis.liveDraws = 0;
@@ -7764,12 +7783,7 @@ async function liveSteps(page, app) {
     gone.video < through.video,
     `The video still shows under the artboard: ${JSON.stringify(gone)}`,
   );
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "live-view",
-    ),
-  );
+  await menuCommand(app, "live-view");
   await framesOver(0, "near");
 
   // Minimised, the window watches nothing and the X1 sends nothing; shown, it goes on.
@@ -8521,7 +8535,7 @@ async function useFakeClaude(page, more = {}) {
     await page.evaluate(() =>
       window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
     );
-    rmSync(fakes, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(fakes);
     await page.evaluate(() => document.activeElement?.blur());
   };
 }
@@ -8794,7 +8808,7 @@ async function reviewSteps(page) {
     input.remove();
     return put;
   });
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(folder);
   const brought = await page.evaluate(async () => {
     const shown = await window.app.document();
     const layer = shown.layers.find((each) => each.name === "Sample A");
@@ -10742,7 +10756,7 @@ async function thinWebSteps(page) {
     );
     await page.click("#check");
     await page.waitForSelector("#check-list:not([hidden])");
-    await listed("hole is smaller than the part through it");
+    await listed("hole or slot is smaller than the part through it");
     await listed(`hole is only ${loose.size} % filled`);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });
@@ -10764,12 +10778,6 @@ async function thinWebSteps(page) {
   );
 }
 
-/**
- * What the O1 prints is a picture, never a part or a cut: on a layer of print and cut,
- * an open line and two shapes printed over each other are no cut gone wrong on the O1,
- * and list_parts finds no part in them; on the C1, which cuts round its prints, the
- * check names them. Everything is put back as it was.
- */
 /**
  * The prints of a picture on the O1, as the user makes a night light of clear acrylic
  * printed from behind: a synthetic night sky over the sea, with stars of a white middle
@@ -11302,10 +11310,16 @@ async function o1PassesSteps(page, app) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
+/**
+ * What the O1 prints is a picture, never a part or a cut: on a layer of print and cut,
+ * an open line and two shapes printed over each other are no cut gone wrong on the O1,
+ * and list_parts finds no part in them; on the C1, which cuts round its prints, the
+ * check names them. Everything is put back as it was.
+ */
 async function o1PrintSteps(page) {
   const client = await mcpClient(page, "e2e-o1-print");
   if (!client) {
@@ -11642,10 +11656,19 @@ async function plateMachinesSteps(page) {
     const shown = await window.app.document();
     return (
       shown.plates === 3 &&
-      shown.plateBacks?.[0]?.plate === 0 &&
+      shown.plateBacks?.[0]?.plate === 1 &&
       (await window.app.plate()) === 1
     );
   }, "Both sides of the first plate didn't come");
+  // The inspector follows once the click is over, here as well.
+  await waitFor(
+    () =>
+      /back of plate 1|Rückseite von Platte 1/.test(
+        document.querySelector("#panel-inspector .inspect-head span")
+          ?.textContent ?? "",
+      ),
+    "The inspector doesn't show the back of the first plate",
+  );
   const sides = await page.evaluate(() => ({
     bar: [...document.querySelectorAll("#plate-bar .plate span")].map(
       (each) => each.textContent,
@@ -11777,7 +11800,7 @@ async function gridOnPlatesSteps(page) {
   if (hidden) {
     await page.click("#toggle-grid");
     await page.waitForSelector('#toggle-grid[aria-pressed="true"]');
-    await page.waitForTimeout(500);
+    await viewRests(page);
   }
   try {
     // Where lines of the grid inside the first two plates cross rows from their top
@@ -11929,13 +11952,8 @@ async function plateNamesSteps(page, app) {
   );
   // The name over a plate: a click makes it the plate shown and the view stays, a
   // double click names it there. All plates in view first, their names with them.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "zoom-fit",
-    ),
-  );
-  await page.waitForTimeout(1_000);
+  await menuCommand(app, "zoom-fit");
+  await viewRests(page);
   await gridOnPlatesSteps(page);
   const shownBefore = await page.$eval(
     '#plate-bar button[aria-pressed="true"]',
@@ -12167,8 +12185,8 @@ async function agentShowsPlateSteps(page, app, shownBefore) {
     '#plate-tags [data-plate="1"][aria-pressed="true"]',
     { timeout: 5_000 },
   );
-  // The glide ends, and the plate fills the canvas: the plates lie further apart.
-  await page.waitForTimeout(800);
+  // The view goes there, and the plate fills the canvas: the plates lie further apart.
+  await viewRests(page);
   const after = await lefts();
   const canvasBox = await page.locator("#canvas").boundingBox();
   const there = {
@@ -12245,7 +12263,7 @@ async function agentViewSteps(page) {
       "The grid didn't come back as the agent turned it on again.",
     );
     const zoomed = await callTool(client, "set_view", { zoom: "in" });
-    await page.waitForTimeout(600);
+    await viewRests(page);
     const shownZoom = await page.inputValue("#zoom");
     expect(
       zoomed.zoom > before.zoom && shownZoom === String(zoomed.zoom),
@@ -12287,14 +12305,9 @@ async function showPlateAgain(page, app, client, shownBefore) {
     `#plate-bar [data-plate="${shownBefore}"][aria-pressed="true"]`,
     { timeout: 5_000 },
   );
-  await page.waitForTimeout(400);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "zoom-fit",
-    ),
-  );
-  await page.waitForTimeout(600);
+  await viewRests(page);
+  await menuCommand(app, "zoom-fit");
+  await viewRests(page);
 }
 
 /**
@@ -12313,38 +12326,35 @@ async function phoneFollowsPlateSteps(page, app, phone, agent, shownBefore) {
     null,
     { timeout: 10_000 },
   );
-  await phone.waitForTimeout(800);
-  const view = await phone.evaluate(() => {
-    const [x, , width] = (
-      document.querySelector("#drawing")?.getAttribute("viewBox") ?? ""
-    )
-      .split(" ")
-      .map(Number);
-    const third = document.querySelectorAll("#canvas .artboard")[2];
-    return {
-      middle: x + width / 2,
-      plate:
-        Number(third?.getAttribute("x") ?? 0) +
-        Number(third?.getAttribute("width") ?? 0) / 2,
-    };
+  const seen = () =>
+    phone.evaluate(() => {
+      const [x, , width] = (
+        document.querySelector("#drawing")?.getAttribute("viewBox") ?? ""
+      )
+        .split(" ")
+        .map(Number);
+      const third = document.querySelectorAll("#canvas .artboard")[2];
+      return {
+        middle: x + width / 2,
+        plate:
+          Number(third?.getAttribute("x") ?? 0) +
+          Number(third?.getAttribute("width") ?? 0) / 2,
+      };
+    });
+  let view = await seen();
+  await until(
+    async () => {
+      view = await seen();
+      return Math.abs(view.middle - view.plate) < 1;
+    },
+    5_000,
+    "the phone to glide to the plate that the agent showed",
+  ).catch((error) => {
+    throw new Error(`${error.message} It shows ${JSON.stringify(view)}.`);
   });
-  expect(
-    Math.abs(view.middle - view.plate) < 1,
-    `The phone didn't glide to the plate that the agent showed: ${JSON.stringify(view)}.`,
-  );
   await showPlateAgain(page, app, agent, shownBefore);
 }
 
-/**
- * Several plates, as a user goes: three parts that each take a plate of their own lie
- * on the artboard; Nest lays the second and the third onto plates beside it; the bar
- * of the plates shows three, each with its part; a click shows the second; the sheet
- * of the laser says which plate it runs, and Next Plate opens the third in xTool
- * Studio, which isn't installed here, so the file it wrote says which plate went;
- * Save xTool Files saves a file for each plate; an empty plate added goes again; the
- * parts made smaller, Nest lays them all onto the first plate, and the plates that it
- * emptied go.
- */
 /**
  * The photo of the bed under any plate: one taken on the first plate, while the third
  * is shown, the sheet of the laser says lies under the first, and its button lays it
@@ -12865,7 +12875,7 @@ async function c1ToolsSteps(page, app) {
         { timeout: 15_000 },
       );
     }
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -13046,7 +13056,7 @@ async function xtoolAgainSteps(page, app) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -13354,12 +13364,7 @@ async function multiDeviceSteps(page, app) {
       "The price didn't give the time of each device and the ink, or the inspector the time of the job",
     );
     // The order: the time of each device.
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "prepare-order",
-      ),
-    );
+    await menuCommand(app, "prepare-order");
     await page.waitForSelector("#order-sheet[open]");
     // One piece: the sheet keeps the count of the order before.
     await page.fill('#order-form textarea[name="rows"]', "");
@@ -13481,7 +13486,7 @@ async function multiDeviceSteps(page, app) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -13492,9 +13497,7 @@ async function multiDeviceSteps(page, app) {
  */
 async function quoteSteps(page, app, folder) {
   const before = await page.evaluate(() => window.app.settings());
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", "quote"),
-  );
+  await menuCommand(app, "quote");
   await page.waitForSelector("#quote-sheet[open]");
   await page.waitForSelector("#quote-body .quote-needs li");
   const needs = await page.textContent("#quote-body .quote-needs");
@@ -13576,6 +13579,16 @@ The quote shows: ${await page.textContent("#quote-body")}`,
   );
 }
 
+/**
+ * Several plates, as a user goes: three parts that each take a plate of their own lie
+ * on the artboard; Nest lays the second and the third onto plates beside it; the bar
+ * of the plates shows three, each with its part; a click shows the second; the sheet
+ * of the laser says which plate it runs, and Next Plate opens the third in xTool
+ * Studio, which isn't installed here, so the file it wrote says which plate went;
+ * Save xTool Files saves a file for each plate; an empty plate added goes again; the
+ * parts made smaller, Nest lays them all onto the first plate, and the plates that it
+ * emptied go.
+ */
 async function platesSteps(page, app) {
   const started = Date.now();
   const placed = await page.evaluate(async () => {
@@ -13609,15 +13622,7 @@ async function platesSteps(page, app) {
     return refused;
   });
   expect(!placed, `The parts for the plates were refused: ${placed}.`);
-  const command = (name) =>
-    app.evaluate(
-      ({ BrowserWindow }, name) =>
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          "menu-command",
-          name,
-        ),
-      name,
-    );
+  const command = (name) => menuCommand(app, name);
   await command("select-all");
   await page.waitForFunction(
     () =>
@@ -14191,16 +14196,10 @@ async function bedSteps(page, app) {
     `read_bed says of the holders ${JSON.stringify(read.holders)}.`,
   );
   // A right click on the first coaster: its outline as a path, selected.
-  const onPage = async (x, y) => {
-    const box = await page.locator("#canvas").boundingBox();
-    const [scale, left, top] = (
-      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
-    )
-      .split(",")
-      .map(Number);
-    return [box.x + left + x * scale, box.y + top + y * scale];
-  };
+  const onPage = (x, y) => pointOnPage(page, x, y);
   await recordMenus(app);
+  await menuCommand(app, "zoom-fit");
+  await viewRests(page);
   const [x, y] = await onPage(80, 75);
   await page.mouse.click(x, y, { button: "right" });
   let labels = [];
@@ -14341,7 +14340,8 @@ async function bedSteps(page, app) {
  */
 async function combineProgressSteps(page, client) {
   const count = 8;
-  const spikes = 500;
+  // Enough for the workers and the bar, about a second of work: with 500 it took seven.
+  const spikes = 300;
   const star = (cx, cy, phase) =>
     `${Array.from({ length: 2 * spikes }, (_, i) => {
       const angle = (Math.PI * i) / spikes + phase;
@@ -14577,12 +14577,7 @@ async function agentGapsSteps(page, app) {
     // In the window: the lid less its slot keeps its name and its group.
     await callTool(client, "group_objects", { ids: made, name: "E2E Box" });
     await callTool(client, "select_objects", { ids: made });
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "subtract",
-      ),
-    );
+    await menuCommand(app, "subtract");
     await page.waitForFunction(
       (slot) => window.app.document().then((shown) => !shown.objects[slot]),
       made[1],
@@ -14642,6 +14637,17 @@ async function agentGapsSteps(page, app) {
   } finally {
     await client.close();
   }
+}
+
+/** A client connected to the MCP server of the app by the token of one allowed there. */
+async function connected(url, token, name) {
+  const client = new Client({ name, version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${token}` } },
+    }),
+  );
+  return client;
 }
 
 /**
@@ -15067,12 +15073,7 @@ async function bedLayerSteps(app, page) {
   await app.evaluate(({ Menu }) => {
     Menu.buildFromTemplate = globalThis.buildMenu;
   });
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "devices",
-    ),
-  );
+  await menuCommand(app, "devices");
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="back"]:not([disabled])',
     { timeout: 15_000 },
@@ -15201,24 +15202,14 @@ async function cleanUpSteps(page, app) {
     ],
   );
   expect(!refused, `The lines twice were refused: ${refused}.`);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.waitForFunction(
     () =>
       (document.querySelector("#canvas")?.dataset.selected ?? "")
         .split(" ")
         .filter(Boolean).length === 3,
   );
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "normalize-paths",
-    ),
-  );
+  await menuCommand(app, "normalize-paths");
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.objects === "1",
     null,
@@ -15393,22 +15384,12 @@ async function roundTraceSteps(page, app) {
       },
     ]);
   }, stairs);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.waitForFunction(
     () =>
       document.querySelector("#canvas")?.dataset.selected === "round-stairs",
   );
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "smooth-paths",
-    ),
-  );
+  await menuCommand(app, "smooth-paths");
   await page.waitForFunction(
     async () =>
       (
@@ -15715,21 +15696,11 @@ async function backgroundSteps(page, app) {
     ]);
   }, src);
   expect(!refused, `The sticker was refused: ${refused}.`);
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.selected === "sticker",
   );
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "remove-background",
-    ),
-  );
+  await menuCommand(app, "remove-background");
   // The worker of the pictures clears it off the page; the test waits, as the page doesn't.
   const cleared = (
     await documentWhen(
@@ -15824,12 +15795,7 @@ async function contourHolesSteps(page, app) {
     );
   }
   // The window: the picture selected, its box Inside too ticked, then Outside.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.selected === "sticker",
   );
@@ -15880,23 +15846,17 @@ async function contourHolesSteps(page, app) {
  */
 async function largePictureSteps(page) {
   // Black on the left half, white on the right, as a JPEG, as a generated picture comes.
-  const src = await page.evaluate(async () => {
+  const src = await page.evaluate(() => {
     const side = 5906;
-    const paper = new OffscreenCanvas(side, side);
+    const paper = document.createElement("canvas");
+    paper.width = side;
+    paper.height = side;
     const pen = paper.getContext("2d");
     pen.fillStyle = "#ffffff";
     pen.fillRect(0, 0, side, side);
     pen.fillStyle = "#000000";
     pen.fillRect(0, 0, side / 2, side);
-    const blob = await paper.convertToBlob({
-      type: "image/jpeg",
-      quality: 0.92,
-    });
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.readAsDataURL(blob);
-    });
+    return paper.toDataURL("image/jpeg", 0.92);
   });
   await page.evaluate(() => {
     globalThis.e2eLong = [];
@@ -15989,24 +15949,19 @@ async function largePictureSteps(page) {
     return;
   }
   try {
-    const sources = await page.evaluate(async () => {
-      const made = [];
-      for (let at = 0; at < 24; at += 1) {
-        const paper = new OffscreenCanvas(512, 512);
+    // Encoded at once, by toDataURL: convertToBlob waits until Chromium calls the page
+    // idle, which took it a second for each of them here, on every system.
+    const sources = await page.evaluate(() =>
+      Array.from({ length: 24 }, (_, at) => {
+        const paper = document.createElement("canvas");
+        paper.width = 512;
+        paper.height = 512;
         const pen = paper.getContext("2d");
         pen.fillStyle = `hsl(${at * 15} 60% 50%)`;
         pen.fillRect(0, 0, 512, 512);
-        const blob = await paper.convertToBlob({ type: "image/png" });
-        made.push(
-          await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-          }),
-        );
-      }
-      return made;
-    });
+        return paper.toDataURL("image/png");
+      }),
+    );
     const many = await place(
       "Place two dozen pictures",
       sources.map((source, at) =>
@@ -16429,18 +16384,10 @@ async function pictureOnPartSteps(page, app) {
       ]);
     });
     expect(!clearRefused, `Clearing the plate was refused: ${clearRefused}.`);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
-/**
- * The phone in the home network: the sheet of the window turns it on, a window of the
- * size of a phone opens its page by the code of the QR code, sees the canvas, undoes
- * and redoes a step, and sends a message with a photo, which the chat of the window
- * sends as its own; taken off the list, the phone is asked to pair again. Only where
- * the server stays on this computer, in CI or with PROMPTLINE_PHONE_HOST=127.0.0.1,
- * so that no firewall asks on the computer of a developer.
- */
 /**
  * Messages that the phone sends while the agent works: one that the agent reads at its
  * next step goes into the chat of the phone as written while it worked; one that it
@@ -16602,6 +16549,14 @@ async function phoneSteerSteps(page, phone) {
   }
 }
 
+/**
+ * The phone in the home network: the sheet of the window turns it on, a window of the
+ * size of a phone opens its page by the code of the QR code, sees the canvas, undoes
+ * and redoes a step, and sends a message with a photo, which the chat of the window
+ * sends as its own; taken off the list, the phone is asked to pair again. Only where
+ * the server stays on this computer, in CI or with PROMPTLINE_PHONE_HOST=127.0.0.1,
+ * so that no firewall asks on the computer of a developer.
+ */
 async function phoneSteps(page, app) {
   if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
     console.log(
@@ -16948,17 +16903,6 @@ async function phoneGuideSteps(page, app) {
 }
 
 /**
- * The 3D view of Promptline itself, without SolidCraft, as a user turns a box: an agent
- * draws five boxes of six panels, 30 parts, a mark engraved on the first lid, places
- * them with hinged lids and offers the model in the chat. In the window its entry opens
- * the view: the engraving shows on top of the lid, where its plate has it, not mirrored;
- * a drag turns, the wheel zooms, Reset brings the view back, the slider takes the parts
- * apart with the engraving on its lid, and the lid's slider opens it, its back to the
- * front, its engraving to the back. On a phone of 375 × 812 the entry opens the same
- * model, its code loaded only then; a finger turns, two zoom, the slider takes it apart.
- * Both measure how fast it turns, the phone also with a CPU four times as slow.
- */
-/**
  * A block of K9 crystal in the window: the chat makes the artboard its front, puts a
  * ring into it as a body, and shows it in 3D, where the sheet says the size of the
  * block and its points, a drag turns it freely, a double click brings back its view and
@@ -17074,6 +17018,28 @@ async function crystalSteps(page) {
     await page.keyboard.press("ArrowLeft");
     await page.waitForTimeout(200);
     expect(!(await shot()).equals(first), "An arrow key turns the crystal.");
+    // A view chosen by the keyboard keeps it, also where a change draws the buttons anew.
+    const held = () =>
+      page.evaluate(() => [
+        document.activeElement?.dataset.crystalView,
+        document.activeElement?.getAttribute("aria-pressed"),
+      ]);
+    await page.focus('#crystal-sheet [data-crystal-view="side"]');
+    await page.keyboard.press("Enter");
+    const pressed = await held();
+    await call("set_crystal", { pitch: 0.5 });
+    await page.waitForFunction(
+      (was) =>
+        document.querySelector("#crystal-sheet .crystal3d-facts")
+          ?.textContent !== was,
+      facts,
+      { timeout: 30_000 },
+    );
+    const kept = await held();
+    expect(
+      pressed.join() === "side,true" && kept.join() === "side,true",
+      `The keyboard on the view of the side came to ${pressed}, and after a change to ${kept}.`,
+    );
     // The file for xTool Studio holds the points that the sheet shows.
     const file = await call("export_crystal", {});
     expect(
@@ -17097,6 +17063,17 @@ async function crystalSteps(page) {
   }
 }
 
+/**
+ * The 3D view of Promptline itself, without SolidCraft, as a user turns a box: an agent
+ * draws five boxes of six panels, 30 parts, a mark engraved on the first lid, places
+ * them with hinged lids and offers the model in the chat. In the window its entry opens
+ * the view: the engraving shows on top of the lid, where its plate has it, not mirrored;
+ * a drag turns, the wheel zooms, Reset brings the view back, the slider takes the parts
+ * apart with the engraving on its lid, and the lid's slider opens it, its back to the
+ * front, its engraving to the back. On a phone of 375 × 812 the entry opens the same
+ * model, its code loaded only then; a finger turns, two zoom, the slider takes it apart.
+ * Both measure how fast it turns, the phone also with a CPU four times as slow.
+ */
 async function model3dSteps(page, app) {
   const client = await mcpClient(page, "e2e-3d");
   if (!client) {
@@ -17246,7 +17223,8 @@ async function model3dSteps(page, app) {
     const wood = ([r, , b]) => r > 140 && r > b + 30;
     // The middle of the picture on the second lid, which lies as the first does.
     const picture = [W + GAP + lid2.width * 0.5, D - lid2.height * 0.5, H];
-    const blue = ([r, g, b]) => b > r + 60 && b > g + 30;
+    // Blue as it is in the document, the laser burns it brown.
+    const burnt = ([r, g, b]) => r > b + 30 && r > g && r + g + b < 330;
     // The middle of the third lid, plain wood, which the view draws with the other plain
     // parts in one batch.
     const plainLid = [
@@ -17342,7 +17320,7 @@ async function model3dSteps(page, app) {
       `The engraving shows on top of the first lid, not mirrored: ${onMark} at it, ${onMirror} across.`,
     );
     expect(
-      blue(onPicture),
+      burnt(onPicture),
       `The picture on the second lid shows ${onPicture} in the window.`,
     );
     expect(
@@ -17471,7 +17449,7 @@ async function model3dSteps(page, app) {
         Math.abs(turnedRound.yaw - turnStart.yaw - Math.PI) < 0.02,
       `The open lid shows ${fromFront} from the front and ${fromBack} from the back (${said}).`,
     );
-    // How fast it turns: a turn at each frame for two seconds.
+    // How fast it turns, for the log: a turn at each frame for half a second.
     const speed = (target, selector, touch) =>
       target.evaluate(
         async ({ selector, touch }) => {
@@ -17505,7 +17483,7 @@ async function model3dSteps(page, app) {
                   bubbles: true,
                 }),
               );
-              if (now - started < 2000) {
+              if (now - started < 500) {
                 requestAnimationFrame(tick);
               } else {
                 resolve();
@@ -17677,7 +17655,7 @@ async function model3dSteps(page, app) {
           `On the phone the engraving shows ${phoneMark}, across ${phoneMirror}.`,
         );
         expect(
-          blue(phonePicture),
+          burnt(phonePicture),
           `On the phone the picture on the second lid shows ${phonePicture}.`,
         );
         const touches = (moves) =>
@@ -17887,12 +17865,7 @@ async function incrementalSolidcraftSteps(page, app) {
     );
     // The window, from its menu, after another part grew: it says what it did.
     await call("update_object", { id: "Side C", height: 44 });
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "solidcraft",
-      ),
-    );
+    await menuCommand(app, "solidcraft");
     await page
       .waitForFunction(
         () => {
@@ -17953,7 +17926,7 @@ async function incrementalSolidcraftSteps(page, app) {
       { timeout: 15_000 },
     );
     try {
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+      await removeFolder(folder);
     } catch {
       // The stand-in runs on until the app ends, and its command may hold the folder.
     }
@@ -18674,15 +18647,7 @@ async function canvasSteps(page, app) {
   const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-canvas-"));
   const file = path.join(folder, "Sterne.promptline");
   writeFileSync(file, starsProject(3000));
-  const command = (name) =>
-    app.evaluate(
-      ({ BrowserWindow }, name) =>
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          "menu-command",
-          name,
-        ),
-      name,
-    );
+  const command = (name) => menuCommand(app, name);
   /** Notes each picture that the canvas shows from now on, for what follows to look at. */
   const watchPictures = () =>
     page.evaluate(() => {
@@ -19397,12 +19362,7 @@ async function materialsSteps(page, app) {
     before.laser?.power,
   );
   // Deleted, the material stays the drawing's by its name, and its values stay.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "materials",
-    ),
-  );
+  await menuCommand(app, "materials");
   await page.waitForFunction(
     (id) =>
       document.querySelector("#materials-sheet")?.open &&
@@ -19835,12 +19795,7 @@ async function sizesSteps(page, app) {
   expect(existsSync(photo), `The chat kept no photo beside ${sent}.`);
   // A picture of its own for each step, as the guide wants.
   const thread = path.join(path.dirname(sent), "Kugel-Faden.png");
-  const agent = new Client({ name: "e2e-sizes", version: "1.0.0" });
-  await agent.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
-    }),
-  );
+  const agent = await connected(url, allowed.token, "e2e-sizes");
   const call = async (name, args) => {
     const answer = await agent.callTool({ name, arguments: args });
     expect(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
@@ -20098,12 +20053,7 @@ async function sizesSteps(page, app) {
   );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.click('[data-panel="inspector"]');
   const field = '#panel-inspector input[name="roundDiameter"]';
   await page.waitForSelector(field, { timeout: 5_000 });
@@ -20342,12 +20292,7 @@ async function pdfSteps(page, app) {
   const template = kept("Vorlage.pdf");
   const text = kept("Text.pdf");
   expect(template && text, `The chat kept no PDFs in ${attachments}.`);
-  const agent = new Client({ name: "e2e-pdf", version: "1.0.0" });
-  await agent.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
-    }),
-  );
+  const agent = await connected(url, allowed.token, "e2e-pdf");
   const call = async (name, args) => {
     const answer = await agent.callTool({ name, arguments: args });
     expect(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
@@ -20460,12 +20405,7 @@ async function xcsChatSteps(page, app) {
     .filter((file) => existsSync(file))
     .at(-1);
   expect(sent, `The chat kept no Flieger.xcs in ${attachments}.`);
-  const agent = new Client({ name: "e2e-xcs", version: "1.0.0" });
-  await agent.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
-    }),
-  );
+  const agent = await connected(url, allowed.token, "e2e-xcs");
   const before = await page.evaluate(() => window.app.document());
   const answer = await agent.callTool({
     name: "import_xs",
@@ -20618,12 +20558,7 @@ async function webpSteps(page, app) {
       : kept.subarray(1, 4).toString("latin1") === "PNG",
     `${sent} begins with ${kept.subarray(0, 12).toString("hex")}.`,
   );
-  const agent = new Client({ name: "e2e-webp", version: "1.0.0" });
-  await agent.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
-    }),
-  );
+  const agent = await connected(url, allowed.token, "e2e-webp");
   try {
     // The agent sees it, small, as it sees a PNG.
     const shown = await agent.callTool({
@@ -20724,15 +20659,7 @@ async function webpSteps(page, app) {
  */
 async function editSteps(page, app) {
   await recordMenus(app);
-  const command = (name) =>
-    app.evaluate(
-      ({ BrowserWindow }, name) =>
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          "menu-command",
-          name,
-        ),
-      name,
-    );
+  const command = (name) => menuCommand(app, name);
   /** A star of five points about a centre; the other way round for a hole. */
   const star = (x, y, outer, inner, back) => {
     const points = Array.from({ length: 10 }, (_, at) => {
@@ -20790,17 +20717,9 @@ async function editSteps(page, app) {
     { timeout: 5_000 },
   );
   await command("zoom-selection");
-  await page.waitForTimeout(500);
+  await viewRests(page);
   /** Where a point of the artboard is on the page, as the canvas shows it now. */
-  const onPage = async (x, y) => {
-    const box = await page.locator("#canvas").boundingBox();
-    const [scale, left, top] = (
-      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
-    )
-      .split(",")
-      .map(Number);
-    return [box.x + left + x * scale, box.y + top + y * scale];
-  };
+  const onPage = (x, y) => pointOnPage(page, x, y);
   /** The labels of the menu that a right click at a point of the artboard opens. */
   const rightClick = async (x, y) => {
     const before = await app.evaluate(() => globalThis.recordedMenus.length);
@@ -20939,12 +20858,7 @@ async function layerSteps(page) {
   if (url === null) {
     return;
   }
-  const client = new Client({ name: "e2e-layers", version: "1.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
-    }),
-  );
+  const client = await connected(url, allowed.token, "e2e-layers");
   try {
     const call = async (name, args) => {
       const result = await client.callTool({ name, arguments: args });
@@ -21069,14 +20983,7 @@ async function nestLiveSteps(page, app) {
   );
   const { url } = await page.evaluate(() => window.app.mcpClients());
   if (url !== null) {
-    const client = new Client({ name: "e2e-live-nest", version: "1.0.0" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${allowed.token}` },
-        },
-      }),
-    );
+    const client = await connected(url, allowed.token, "e2e-live-nest");
     const asked = Date.now();
     const call = client.callTool({
       name: "nest_objects",
@@ -21150,12 +21057,7 @@ async function nestLiveSteps(page, app) {
   await page.evaluate(() => {
     globalThis.liveLooks = [];
   });
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.waitForFunction(
     () =>
       (document.querySelector("#canvas")?.dataset.selected ?? "")
@@ -21346,12 +21248,7 @@ async function chatPictureSteps(page, app) {
     },
     { codex: fakeCodex, home },
   );
-  const client = new Client({ name: "e2e-pictures", version: "1.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
-    }),
-  );
+  const client = await connected(url, allowed.token, "e2e-pictures");
   try {
     const started = await client.callTool({
       name: "generate_pictures",
@@ -21655,13 +21552,13 @@ async function chatPictureSteps(page, app) {
         }
       }
     }, before);
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
 /**
- * The drawing once `check` holds for it, asked again and again from the test: a
- * predicate of waitForFunction that returns a promise holds at once.
+ * The drawing once `check` holds for it, asked again and again from the test, which says
+ * what it waited for where that never came.
  */
 async function documentWhen(page, check, ms, what) {
   let shown = null;
@@ -22185,6 +22082,113 @@ const NO_UPSCALE_MODEL = {
 const NO_KEY_CHECK = { PROMPTLINE_KEY_CHECK_URL: "http://127.0.0.1:9" };
 
 /**
+ * The window at its smallest: the start page lies between the tools and the sidebar and
+ * above the status bar, covering none of them, and takes the room of the sidebar once
+ * that is hidden; the way to xTool Studio and each panel of the sidebar have their names,
+ * and the check says in words, to a screen reader as well, how the drawing stands.
+ */
+async function startPageRoom(page, app) {
+  const sized = (width, height) =>
+    app.evaluate(
+      ({ BrowserWindow }, [width, height]) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        const before = window.getContentSize();
+        window.unmaximize();
+        window.setContentSize(width, height);
+        return before;
+      },
+      [width, height],
+    );
+  const placed = () =>
+    page.evaluate(() => {
+      const box = (selector) =>
+        document.querySelector(selector).getBoundingClientRect();
+      const [start, tools, sidebar, status] = [
+        "#start-page",
+        "#tools",
+        "#sidebar",
+        "#statusbar",
+      ].map(box);
+      return {
+        width: innerWidth,
+        clear:
+          start.left >= tools.right &&
+          start.bottom <= status.top &&
+          (sidebar.width === 0 || start.right <= sidebar.left),
+        // How far its middle lies from the middle of the room that it has.
+        off: Math.abs(
+          (start.left + start.right) / 2 -
+            (tools.right + (sidebar.width === 0 ? innerWidth : sidebar.left)) /
+              2,
+        ),
+      };
+    });
+  const before = await sized(900, 560);
+  await page.waitForFunction(() => innerWidth === 900, null, {
+    timeout: 10_000,
+  });
+  const beside = await placed();
+  expect(
+    beside.clear && beside.off < 8,
+    `Beside the sidebar, the start page lies ${JSON.stringify(beside)}.`,
+  );
+  await page.click('[data-command="sidebar"]');
+  await page.waitForFunction(
+    () => document.querySelector("#sidebar").getClientRects().length === 0,
+    null,
+    { timeout: 5_000 },
+  );
+  const alone = await placed();
+  expect(
+    alone.clear && alone.off < 8,
+    `Without the sidebar, the start page lies ${JSON.stringify(alone)}.`,
+  );
+  await page.click('[data-command="sidebar"]');
+  await page.waitForFunction(
+    () => document.querySelector("#sidebar").getClientRects().length > 0,
+    null,
+    { timeout: 5_000 },
+  );
+  await sized(1280, 800);
+  await page.waitForFunction(() => innerWidth === 1280, null, {
+    timeout: 10_000,
+  });
+  // The room beside the buttons of the system comes a moment after the size of the window.
+  await page
+    .waitForFunction(
+      () => document.querySelector(".to-studio-name").offsetWidth > 20,
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
+  const names = await page.$$eval(
+    '#titlebar [data-command="open-in-xtool"] span, .segmented [data-panel] span',
+    (all) =>
+      all.map((each) =>
+        each.offsetWidth > 20 && each.scrollWidth <= each.clientWidth
+          ? each.textContent.trim()
+          : `${each.textContent.trim()}, cut off`,
+      ),
+  );
+  expect(
+    names.join("|") ===
+      "Open in xTool Studio|Chat|Layers|Inspector|History|Features",
+    `The title bar and the sidebar name ${names.join("|")}.`,
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#check").getAttribute("aria-label") ===
+      "Check for the machine: Ready",
+    null,
+    { timeout: 10_000 },
+  );
+  await sized(...before);
+  await page.waitForFunction((width) => innerWidth === width, before[0], {
+    timeout: 10_000,
+  });
+}
+
+/**
  * A picture too coarse for its size, as a user finds it: placed far larger than its
  * pixels allow and engraved, check_document names it with its dpi, and the inspector
  * warns of it with how many it has and the laser needs. Make Sharp downloads the model
@@ -22313,12 +22317,7 @@ async function upscaleSteps(page, app) {
         attributeFilter: ["hidden", "value"],
       });
     });
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "select-all",
-      ),
-    );
+    await menuCommand(app, "select-all");
     await page.waitForFunction(
       () =>
         document.querySelector("#canvas")?.dataset.selected === "coarse-photo",
@@ -22563,12 +22562,7 @@ async function upscaleSteps(page, app) {
       return canvas.toDataURL("image/png");
     });
     await put([{ ...placed("sharp-photo", "Scharf", 120), src: sharp }], true);
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "select-all",
-      ),
-    );
+    await menuCommand(app, "select-all");
     await page.waitForFunction(
       () =>
         document.querySelector("#canvas")?.dataset.selected === "sharp-photo",
@@ -22837,7 +22831,7 @@ async function viewerZoomSteps(phone, animated) {
     `Two fingers on the viewer of the phone zoom it ${JSON.stringify(spread)}, not 3 times.`,
   );
   if (animated) {
-    const playing = await gifFramesIn(phone, picture, 1000);
+    const playing = await gifFramesIn(phone, picture, 500);
     const still = await zoom();
     expect(
       playing > 3 && still.scale === spread.scale && still.x === spread.x,
@@ -22979,6 +22973,33 @@ const GIF_COLOURS = [
   [240, 50, 230],
 ];
 
+/** An animation as SolidCraft's views make it: 8 frames of 100 ms, a colour for each. */
+function probeGif() {
+  const width = 320;
+  const height = 200;
+  return gifOf(
+    GIF_COLOURS.map((colour, at) => {
+      const pixels = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let paint = [240, 240, 240];
+          if (x < 64 && y < 64) {
+            paint = colour;
+          } else if (y >= 180) {
+            paint = GIF_COLOURS[Math.floor(x / 40)];
+          } else if (y >= 90 && y < 120 && Math.floor(x / 40) === at) {
+            paint = [40, 40, 40];
+          }
+          pixels.set([...paint, 255], (y * width + x) * 4);
+        }
+      }
+      return { pixels, time: 100 };
+    }),
+    width,
+    height,
+  );
+}
+
 /**
  * The tempo slider under an animated view of the 3D model, as a user moves it: a GIF
  * as SolidCraft's views make it, 8 frames of 100 ms, plays on a canvas in the chat at
@@ -23038,29 +23059,7 @@ async function gifTempoSteps(page, app) {
 
 /** The tempo of an animated view, with motion, in the window and on the phone. */
 async function gifTempoMoving(page, app) {
-  const width = 320;
-  const height = 200;
-  const gif = gifOf(
-    GIF_COLOURS.map((colour, at) => {
-      const pixels = new Uint8Array(width * height * 4);
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          let paint = [240, 240, 240];
-          if (x < 64 && y < 64) {
-            paint = colour;
-          } else if (y >= 180) {
-            paint = GIF_COLOURS[Math.floor(x / 40)];
-          } else if (y >= 90 && y < 120 && Math.floor(x / 40) === at) {
-            paint = [40, 40, 40];
-          }
-          pixels.set([...paint, 255], (y * width + x) * 4);
-        }
-      }
-      return { pixels, time: 100 };
-    }),
-    width,
-    height,
-  );
+  const gif = probeGif();
   const url = `data:image/gif;base64,${Buffer.from(gif).toString("base64")}`;
   await page.evaluate(() => window.app.setSettings({ language: "en" }));
   await page.click('[data-panel="chat"]');
@@ -23094,14 +23093,14 @@ async function gifTempoMoving(page, app) {
       shown.value === "3",
     `The animated view shows as ${JSON.stringify(shown)}.`,
   );
-  const normal = await gifFramesIn(page, view, 2000);
+  const normal = await gifFramesIn(page, view, 2_000);
   expect(
     normal > 8 && normal < 12,
     `The view plays ${normal} frames a second at 1×, not 10.`,
   );
   await page.focus(`${bar} .gif-speed`);
   await page.keyboard.press("End");
-  const fast = await gifFramesIn(page, view, 2000);
+  const fast = await gifFramesIn(page, view, 500);
   expect(
     (await page.$eval(`${bar} .gif-factor`, (each) => each.textContent)) ===
       "4×" &&
@@ -23110,7 +23109,7 @@ async function gifTempoMoving(page, app) {
     `The view plays ${fast} frames a second at 4×, not 40.`,
   );
   await page.keyboard.press("Home");
-  const slow = await gifFramesIn(page, view, 4000);
+  const slow = await gifFramesIn(page, view, 2_000);
   expect(
     (await page.$eval(`${bar} .gif-factor`, (each) => each.textContent)) ===
       "0.25×" &&
@@ -23133,7 +23132,7 @@ async function gifTempoMoving(page, app) {
     "A drag of the slider set no 4× or opened the view large.",
   );
   await page.click(`${bar} .gif-play`);
-  const paused = await gifFramesIn(page, view, 1000);
+  const paused = await gifFramesIn(page, view, 500);
   expect(paused === 0, `The paused view plays ${paused} frames a second.`);
   await page.click(`${bar} .gif-play`);
   // Large, at the same tempo; its arrows set the tempo of both, not the next picture.
@@ -23141,7 +23140,7 @@ async function gifTempoMoving(page, app) {
   await page.waitForSelector("#media-sheet[open] canvas.media-big.gif-frame", {
     timeout: 10_000,
   });
-  const large = await gifFramesIn(page, "#media-sheet canvas.media-big", 2000);
+  const large = await gifFramesIn(page, "#media-sheet canvas.media-big", 500);
   expect(
     (await page.$eval(
       "#media-sheet .gif-factor",
@@ -23258,7 +23257,7 @@ async function gifTempoMoving(page, app) {
       canvas.scrollIntoView({ block: "center" }),
     );
     await phone.waitForTimeout(200);
-    const onPhone = await gifFramesIn(phone, small, 2000);
+    const onPhone = await gifFramesIn(phone, small, 2_000);
     const howPhone =
       onPhone > 8 && onPhone < 12
         ? null
@@ -23363,7 +23362,7 @@ async function gifTempoMoving(page, app) {
     await slider.click({
       position: { x: sliderBox.width - 3, y: sliderBox.height / 2 },
     });
-    const phoneFast = await gifFramesIn(phone, small, 2000);
+    const phoneFast = await gifFramesIn(phone, small, 500);
     const tapped = await phone.evaluate(
       (row) => ({
         factor: document.querySelector(`${row} .gif-factor`)?.textContent,
@@ -23385,7 +23384,7 @@ async function gifTempoMoving(page, app) {
     const inViewer = await gifFramesIn(
       phone,
       "#viewer canvas.viewer-picture",
-      2000,
+      500,
     );
     expect(
       (await phone.$eval("#viewer .gif-factor", (each) => each.textContent)) ===
@@ -23423,7 +23422,7 @@ async function gifTempoMoving(page, app) {
         process.env.PROMPTLINE_PICTURE_STAND_IN = was;
       }
     }, was);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -23696,7 +23695,8 @@ async function chatMediaSteps(page, app, saveTo) {
 /**
  * Makes the chat talk to a stand-in for Claude Code in a folder, which says again what
  * it heard, so that a test sees what the agent reads, or another stand-in of the
- * fixtures by its name; gives the settings to put back.
+ * fixtures by its name, which finds the folder in PROMPTLINE_STAND_IN_FOLDER; gives the
+ * settings to put back.
  */
 async function useEchoAgent(page, folder, stand = "echo-claude") {
   const echo = fileURLToPath(
@@ -23709,8 +23709,8 @@ async function useEchoAgent(page, folder, stand = "echo-claude") {
   writeFileSync(
     echoClaude,
     process.platform === "win32"
-      ? `@node "${echo}" %*\r\n`
-      : `#!/bin/sh\nexec node "${echo}" "$@"\n`,
+      ? `@set "PROMPTLINE_STAND_IN_FOLDER=${folder}"\r\n@node "${echo}" %*\r\n`
+      : `#!/bin/sh\nPROMPTLINE_STAND_IN_FOLDER="${folder}" exec node "${echo}" "$@"\n`,
   );
   chmodSync(echoClaude, 0o755);
   const { claudeCommand, chatAgent } = await page.evaluate(() =>
@@ -23875,7 +23875,7 @@ async function sketchMarkSteps(page, paper) {
  * sketch marks up. Then an animation of the chat from the list of the pad, whose
  * frame the agent hears.
  */
-async function sketchOnPictureSteps(page) {
+async function sketchOnPictureSteps(page, app, home) {
   const paper = "#sketch-sheet .sketch-ink";
   await page.click(".chat-media-open");
   await page.waitForSelector("#media-sheet[open] .media-tile img");
@@ -23969,16 +23969,28 @@ async function sketchOnPictureSteps(page) {
       /A mark-up of a picture of the chat asks for a change/.test(heard),
     `For a mark-up the agent heard ${heard.slice(0, 1600)} (offered "${offered}").`,
   );
-  // An animation from the list of the pad: the frame that the chat shows.
-  const views = await page.evaluate(
-    () => document.querySelectorAll("#messages img.view[data-path]").length,
+  // An animation from the list of the pad: the frame that the chat shows. It comes to
+  // the chat here, as a view of a build does: those of the steps before went with it as
+  // another tab showed, and this was never walked.
+  const animation = path.join(home, "Probe.gif");
+  writeFileSync(animation, probeGif());
+  await app.evaluate(
+    ({ BrowserWindow }, picture) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+        type: "views",
+        title: "The bar goes round",
+        pictures: [picture],
+      }),
+    {
+      path: animation,
+      key: "e2e-sketch-frame",
+      url: `data:image/gif;base64,${readFileSync(animation).toString("base64")}`,
+    },
   );
-  if (views === 0) {
-    console.log(
-      "The frame of an animation goes untested: the chat has no view.",
-    );
-    return;
-  }
+  await page.waitForSelector("#messages img.view[data-path$='Probe.gif']", {
+    state: "attached",
+    timeout: 10_000,
+  });
   await page.click(".composer .sketch");
   await page.waitForSelector("#sketch-sheet[open] [data-sketch-place]");
   // The list offers the pictures of the chat as the sheet of the pictures does, the
@@ -24003,13 +24015,7 @@ async function sketchOnPictureSteps(page) {
     const at = kinds.indexOf("gif");
     return at >= 0 && at < 8 ? `picture:${at}` : null;
   });
-  if (!gif) {
-    console.log(
-      "The frame of an animation goes untested: no animation among the newest.",
-    );
-    await page.click('#sketch-sheet [data-sketch="cancel"]');
-    return;
-  }
+  expect(gif, "The pad doesn't offer the newest animation of the chat.");
   await page.selectOption("#sketch-sheet [data-sketch-place]", gif);
   await page.waitForFunction(
     () =>
@@ -24196,7 +24202,7 @@ async function sketchSteps(page, app) {
     expect(
       (await page.evaluate(
         () => document.querySelector("#canvas").dataset.activeTool,
-      )) !== "rect",
+      )) !== "rectangle",
       "A key behind the pad of the sketch chose a tool of the canvas.",
     );
     await sketchMarkSteps(page, paper);
@@ -24238,7 +24244,7 @@ async function sketchSteps(page, app) {
     await page.waitForSelector(".pending-files .pending-file");
     await page.press('.composer textarea[name="prompt"]', "Enter");
     await agentSays(page, "on blank paper, so an idea alone");
-    await sketchOnPictureSteps(page);
+    await sketchOnPictureSteps(page, app, home);
     const phone = await pairPhone(page, app);
     if (!phone) {
       console.log(
@@ -24278,7 +24284,7 @@ async function sketchSteps(page, app) {
       (restored) => window.app.setSettings(restored),
       restore,
     );
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -24539,13 +24545,7 @@ async function depthSteps(page, app) {
         });
       });
     });
-    const selectAll = () =>
-      app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          "menu-command",
-          "select-all",
-        ),
-      );
+    const selectAll = () => menuCommand(app, "select-all");
     await selectAll();
     await page.waitForFunction(
       () =>
@@ -24674,12 +24674,7 @@ async function depthSteps(page, app) {
       () =>
         document.querySelector("#canvas")?.dataset.selected === "depth-photo",
     );
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "depth-map",
-      ),
-    );
+    await menuCommand(app, "depth-map");
     await mapMade("local");
     const second = await mapOf();
     const again = await page.evaluate(() => globalThis.depthLooks);
@@ -25159,7 +25154,7 @@ async function answerUndoSteps(page, app) {
       selfCheck,
       language,
     });
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -25300,7 +25295,7 @@ async function limitSteps(page) {
       language,
       limitResume,
     });
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -25752,8 +25747,14 @@ async function streamSteps(page) {
     await page.click('[data-panel="chat"]');
     await page.evaluate(() => document.activeElement?.blur());
     // The click into the field starts Claude Code, which the message then finds.
+    const ahead = path.join(home, "started");
+    rmSync(ahead, { force: true });
     await page.focus(field);
-    await page.waitForTimeout(2000);
+    await until(
+      () => existsSync(ahead),
+      15_000,
+      "Claude Code to start as the field has the focus",
+    );
     await page.fill(field, "Write a long answer");
     // Each change of the chat as the page saw it, a frame's drawing being one.
     await page.evaluate(() => {
@@ -25826,7 +25827,7 @@ async function streamSteps(page) {
       (settings) => window.app.setSettings(settings),
       restore,
     );
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -26058,7 +26059,7 @@ async function batchSteps(page) {
       selfCheck,
       language,
     });
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -26170,13 +26171,8 @@ async function materialTestSteps(page, app) {
   );
   // The grid fills the canvas; a click into the middle of the cell of the highest
   // power at the lowest speed picks it.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "zoom-selection",
-    ),
-  );
-  await page.waitForTimeout(500);
+  await menuCommand(app, "zoom-selection");
+  await viewRests(page);
   const best = cells.find(
     (layer) => layer.laser.power === 23 && layer.laser.speed === 75,
   );
@@ -26186,15 +26182,7 @@ async function materialTestSteps(page, app) {
     cell?.kind === "rect" && cell.style.fill === null,
     `The cell is ${JSON.stringify(cell)}.`,
   );
-  const onPage = async (x, y) => {
-    const box = await page.locator("#canvas").boundingBox();
-    const [scale, left, top] = (
-      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
-    )
-      .split(",")
-      .map(Number);
-    return [box.x + left + x * scale, box.y + top + y * scale];
-  };
+  const onPage = (x, y) => pointOnPage(page, x, y);
   const [cx, cy] = await onPage(
     cell.transform[4] + cell.width / 2,
     cell.transform[5] + cell.height / 2,
@@ -26718,15 +26706,7 @@ async function photoSteps(page) {
  * a DataMatrix and changes it by its id.
  */
 async function codesSteps(page, app) {
-  const command = (name) =>
-    app.evaluate(
-      ({ BrowserWindow }, name) =>
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          "menu-command",
-          name,
-        ),
-      name,
-    );
+  const command = (name) => menuCommand(app, name);
   const cleared = await page.evaluate(async () => {
     const shown = await window.app.document();
     return window.app.edit(
@@ -26799,16 +26779,8 @@ async function codesSteps(page, app) {
   );
   // A double click on the middle of its finder at the top left opens it again.
   await command("zoom-selection");
-  await page.waitForTimeout(300);
-  const onPage = async (x, y) => {
-    const box = await page.locator("#canvas").boundingBox();
-    const [scale, left, top] = (
-      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
-    )
-      .split(",")
-      .map(Number);
-    return [box.x + left + x * scale, box.y + top + y * scale];
-  };
+  await viewRests(page);
+  const onPage = (x, y) => pointOnPage(page, x, y);
   const finder = 3.5 * (wifi.code.width / modules);
   const [fx, fy] = await onPage(
     wifi.transform[4] + finder,
@@ -26928,15 +26900,7 @@ async function codesSteps(page, app) {
  * undo takes it back, and the chat makes one with make_stamp.
  */
 async function stampSteps(page, app) {
-  const command = (name) =>
-    app.evaluate(
-      ({ BrowserWindow }, name) =>
-        BrowserWindow.getAllWindows()[0]?.webContents.send(
-          "menu-command",
-          name,
-        ),
-      name,
-    );
+  const command = (name) => menuCommand(app, name);
   // An L of 20 by 10 mm, its foot reaching right, so that the mirror shows.
   const letter = await page.evaluate(async () => {
     const shown = await window.app.document();
@@ -26966,16 +26930,8 @@ async function stampSteps(page, app) {
   expect(letter, "The letter for the stamp wasn't drawn.");
   await command("select-all");
   await command("zoom-selection");
-  await page.waitForTimeout(300);
-  const onPage = async (x, y) => {
-    const box = await page.locator("#canvas").boundingBox();
-    const [scale, left, top] = (
-      await page.evaluate(() => document.querySelector("#canvas").dataset.view)
-    )
-      .split(",")
-      .map(Number);
-    return [box.x + left + x * scale, box.y + top + y * scale];
-  };
+  await viewRests(page);
+  const onPage = (x, y) => pointOnPage(page, x, y);
   // A right click on the letter opens its menu, natively, which the main process
   // records here instead of showing.
   await recordMenus(app);
@@ -27173,21 +27129,14 @@ async function inlaySteps(page, app) {
   expect(!refused, `The shapes of the inlay were refused: ${refused}.`);
   const stepsBefore = (await page.evaluate(() => window.app.history())).done
     .length;
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.waitForFunction(
     () =>
       (document.querySelector("#canvas")?.dataset.selected ?? "")
         .split(" ")
         .filter(Boolean).length === 2,
   );
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", "inlay"),
-  );
+  await menuCommand(app, "inlay");
   await page.waitForSelector("#inlay-sheet[open]");
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.previewing === "true",
@@ -27375,12 +27324,7 @@ async function inlaySteps(page, app) {
   );
   // The inspector of the shapes opens the sheet too, from its group Create; Escape
   // closes it and its preview.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "select-all",
-    ),
-  );
+  await menuCommand(app, "select-all");
   await page.click('[data-panel="inspector"]');
   await page.waitForSelector('#panel-inspector [data-act="inlay"]', {
     state: "attached",
@@ -27402,14 +27346,7 @@ async function inlaySteps(page, app) {
   const allowed = await page.evaluate(() => window.app.allowMcpClient("Inlay"));
   const { url } = await page.evaluate(() => window.app.mcpClients());
   if (url !== null) {
-    const client = new Client({ name: "e2e-inlay", version: "1.0.0" });
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: {
-          headers: { authorization: `Bearer ${allowed.token}` },
-        },
-      }),
-    );
+    const client = await connected(url, allowed.token, "e2e-inlay");
     const called = await client.callTool({
       name: "make_inlay",
       arguments: { ids: ["inlay-star"], insert: "walnut-3", nest: false },
@@ -27504,12 +27441,7 @@ async function personalizeSteps(page, app) {
   expect(!refused, `The bauble was refused: ${refused}.`);
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="p-name"]');
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "series",
-    ),
-  );
+  await menuCommand(app, "series");
   await page.waitForSelector("#series-sheet[open]");
   // The sheet keeps the names of the series before; without names, it makes nothing.
   await page.fill('#series-form textarea[name="rows"]', "");
@@ -27645,12 +27577,7 @@ async function personalizeSteps(page, app) {
   await page.evaluate(() => window.app.setSettings({ language: "de" }));
   await page.waitForFunction(() => document.documentElement.lang === "de");
   await page.click('#layers .node[data-object="p-name"]');
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0]?.webContents.send(
-      "menu-command",
-      "series",
-    ),
-  );
+  await menuCommand(app, "series");
   await page.waitForSelector("#series-sheet[open]");
   const german = await page.evaluate(() =>
     [

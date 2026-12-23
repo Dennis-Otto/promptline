@@ -6,7 +6,7 @@ What Promptline protects, what it trusts and which risks remain. [SECURITY.md](h
 
 ## What you can expect
 
-- Every page runs in the sandbox of Chromium, with context isolation and without Node: it reaches the system only through the calls of `window.app` that the preload script gives it, which the step *App* of `scripts/check.sh` checks.
+- Every page runs in the sandbox of Chromium, [but on some Linux systems](#residual-risks), with context isolation and without Node: it reaches the system only through the calls of `window.app` that the preload script gives it, which the step *App* of `scripts/check.sh` checks.
 - The pages come from `app://bundle/` only, which serves the files of `dist/renderer` and nothing else, under a Content Security Policy without inline script; a page can't navigate elsewhere, open a window or get a permission other than full screen.
 - The main process checks every value of a call of the page before it acts on it.
 - An installed app updates only from the releases of this repository, to an installer whose sha512 the release names.
@@ -60,6 +60,7 @@ Promptline has no call that starts a job, a cut, a print or a shot of the laser.
 
 - **A tampered update reaches the installed app.** It updates only to an installer that `latest*.yml` of the latest release names by its sha512.
 - **A model that isn't the one runs in the app.** Promptline downloads each model of its own only at its first use, from a pinned revision, writes each file beside its place until it is whole, and keeps it only where its SHA-256 is the one that the code names (`src/main/depth-model.ts`, `src/main/image3d-model.ts`, `src/main/upscale-model.ts`). The page's worker gets only files that were checked, and runs them sandboxed.
+- **The setup installs something other than Claude Code.** Only a click on *Install…* starts it, in a terminal where the user sees each command: the installer that Anthropic documents, from claude.ai over HTTPS, which checks the program that it downloads by its SHA-256. Promptline downloads and runs nothing of it itself, asks for no rights of an administrator, and sees nothing of the sign-in (`src/main/agents/setup.ts`).
 - **A package that it depends on runs code as it installs.** Every install is `npm ci --ignore-scripts`; only the install script of Electron runs, on purpose, and checks its binary against the locked checksums.
 
 Where each model comes from, and what makes Promptline download it:
@@ -103,4 +104,5 @@ How the app counters the weaknesses of the [CWE Top 25](https://cwe.mitre.org/to
 ## Residual risks
 
 - The app is as safe as Electron and its Chromium, which Renovate keeps current, and as the code of its main process; until its installers are signed, a user can't tell them from those of someone else without `gh attestation verify`, and macOS installs no update.
+- On a Linux that lets no program of the user make namespaces, as Ubuntu does from 24.04 on, the start script of the AppImage starts Promptline without the sandbox of Chromium, as it couldn't start with it. The pages stay without Node, isolated and under their Content Security Policy there, but a flaw of Chromium itself has one wall less in its way.
 - The page for phones speaks plain HTTP in the home network, as [docs/phone.md](phone.md#safety) says: whoever can read the traffic of that network sees the chat and the drawing and could take the key of a phone. It is off until the user turns it on and answers only private addresses.

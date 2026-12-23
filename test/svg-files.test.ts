@@ -13,6 +13,7 @@ import {
   type Document,
   type DrawObject,
   type Layer,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import type { Bounds } from "../src/shared/document/region.ts";
@@ -200,6 +201,58 @@ describe("the drawings of SVG files that the chat places", () => {
     assert.equal(
       groupBox(applied(document, huge.operations), huge.groups[0] as string).x,
       3,
+    );
+  });
+
+  it("lie side by side on a plate further right, up to its own edge", () => {
+    const document = applyAll(createDocument({ width: 100, height: 100 }), [
+      { type: "set-plates", plates: 2 },
+    ]).document;
+    const [left] = plateCornerOf(document, 1);
+    const made = svgFilesEdit(document, squares(3), 40, {
+      x: left,
+      y: 0,
+      gap: 5,
+    });
+    const after = applied(document, made.operations);
+    assert.deepEqual(
+      made.groups.map((group) => {
+        const { x, y } = groupBox(after, group);
+        return [x - left, y];
+      }),
+      [
+        [0, 0],
+        [45, 0],
+        [0, 45],
+      ],
+    );
+  });
+
+  it("go onto a layer that cuts and shows, rather than one that the user hid", () => {
+    const document = createDocument({ width: 100, height: 100 });
+    const layer = document.layers[0] as (typeof document.layers)[number];
+    const cut = (id: string, visible: boolean) => ({
+      ...layer,
+      id,
+      name: id,
+      process: "cut" as const,
+      visible,
+      objects: [],
+    });
+    const made = svgFilesEdit(
+      { ...document, layers: [layer, cut("seen", true), cut("hid", false)] },
+      squares(1),
+      10,
+    );
+    assert.ok(
+      made.operations.every(
+        (operation) =>
+          operation.type !== "add-object" || operation.layer === "seen",
+      ),
+    );
+    assert.equal(
+      made.operations.some((operation) => operation.type === "add-layer"),
+      false,
     );
   });
 
@@ -483,7 +536,7 @@ describe("the largest size at which the drawings fit", () => {
       drawn('<path d="M0 0 L10 0 L10 3 L3 3 L3 10 L0 10 Z"/>'),
       drawn('<rect width="10" height="7"/>'),
     ];
-    const files = [0, 1, 2, 3].map((n) => ({
+    const files = [0, 1, 2, 3, 4].map((n) => ({
       name: `Part ${n}.svg`,
       markup: shapes[n % 3] as string,
     }));
@@ -497,9 +550,10 @@ describe("the largest size at which the drawings fit", () => {
       );
     };
     const size = await largestSize(document, files);
-    // Nesting fits some sizes above one that it doesn't fit.
+    // Nesting fits some sizes above two that it doesn't fit.
     assert.ok(fits(size));
-    assert.ok(!fits(size - 1) || !fits(size - 2 * SIZE_STEP), `size ${size}`);
+    assert.ok(!fits(size - SIZE_STEP), `size ${size}`);
+    assert.ok(!fits(size - 2 * SIZE_STEP), `size ${size}`);
     // The search ends after some sizes in a row that don't fit.
     for (let more = 1; more <= CLIMB_MISSES; more += 1) {
       assert.ok(!fits(size + more * SIZE_STEP));
@@ -533,14 +587,15 @@ describe("the largest size at which the drawings fit", () => {
   });
 
   it("is tried a little smaller where the full nesting doesn't fit them all", () => {
-    const made = fillEdit(board, squares(4), 45, {
+    // Two of 46 mm and their gap are as wide as the artboard less its margins.
+    const made = fillEdit(board, squares(4), 47, {
       layer: "layer-1",
       gap: 2,
       margin: 3,
       turn: false,
     });
-    assert.ok(made.size < 45, `size ${made.size}`);
-    assert.ok(made.size >= 45 - (FILL_TRIES - 1) * SIZE_STEP);
+    assert.ok(made.size < 47, `size ${made.size}`);
+    assert.ok(made.size >= 47 - (FILL_TRIES - 1) * SIZE_STEP);
     assert.ok(
       made.operations.every(
         (operation) =>

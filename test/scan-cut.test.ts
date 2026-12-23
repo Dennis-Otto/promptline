@@ -232,6 +232,8 @@ describe("the step that cuts around the print", () => {
       first.kind === "path" && first.d,
       "M10 10 L20 10 L20 20 L10 20 Z",
     );
+    // In mm of the artboard, where the scan lies.
+    assert.deepEqual(first.transform, [1, 0, 0, 1, 0, 0]);
     assert.equal(after.bed?.photo, PHOTO);
     // Again: on the same layer, under the next name.
     const again = scanCutEdit(after, [square], {

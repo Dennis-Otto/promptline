@@ -16,7 +16,7 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
+import { listenAt } from "./free-port.ts";
 
 /** How long the sign-in waits for the browser, as long as OpenRouter keeps a code. */
 export const SIGN_IN_LIMIT = 10 * 60_000;
@@ -83,17 +83,6 @@ function pageHtml(words: ReturnType<SignIn["page"]>): string {
     "<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#1f2328;background:#fff}@media (prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}}</style>" +
     `</head><body><h1>${escapeHtml(words.title)}</h1><p>${escapeHtml(words.body)}</p></body></html>`
   );
-}
-
-/** Listens on a host at a port, 0 for a free one: the port, or why not. */
-function listen(server: Server, host: string, port: number): Promise<number> {
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => {
-      server.off("error", reject);
-      resolve((server.address() as AddressInfo).port);
-    });
-  });
 }
 
 /** Ends a server and the connections that it still holds. */
@@ -164,13 +153,13 @@ export async function signInOpenRouter(sign: SignIn): Promise<SignInResult> {
   const servers = [createServer(handle), createServer(handle)] as const;
   let port: number;
   try {
-    port = await listen(servers[0], first, 0);
+    port = await listenAt(servers[0], first, 0);
   } catch (error) {
     return { failure: "failed", why: (error as Error).message };
   }
   // Where the browser takes localhost for ::1, it finds the same port there; a system
   // without IPv6, or a port that another program has there, leaves it to 127.0.0.1.
-  await listen(servers[1], second, port).catch(() => {});
+  await listenAt(servers[1], second, port).catch(() => {});
   const callback = `http://localhost:${port}${CALLBACK_PATH}`;
   const authorize = new URL(sign.auth);
   authorize.searchParams.set("callback_url", callback);

@@ -10,6 +10,7 @@
  * so that the tests run them without a page.
  */
 
+import { quantized } from "./color-areas.ts";
 import type { Look } from "./look.ts";
 import {
   type Document,
@@ -17,13 +18,16 @@ import {
   type DrawObject,
   type Id,
   type Layer,
+  plateArtboard,
+  plateAt,
+  plateLeft,
   processLayer,
 } from "./model.ts";
 import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import { SINGLE_LINE_STROKE, singleLineFont } from "./single-line.ts";
 import { type OutlineFont, textOutline } from "./text.ts";
-import { loopsOf, pathOfLoops, quantized, turning } from "./trace.ts";
+import { loopsOf, pathOfLoops, turning } from "./trace.ts";
 
 /** How the layers are found: by even steps of brightness, or by the picture's own tones. */
 export const LAYERED_MODES = ["levels", "tones"] as const;
@@ -232,6 +236,14 @@ export function layeredEdit(
     picture.width + 2 * frame,
     picture.height + 2 * frame,
   ];
+  // The right edge of the plate that the picture lies on.
+  const plate = plateAt(
+    document,
+    corners.reduce((sum, [x]) => sum + (x as number) / corners.length, 0),
+    corners.reduce((sum, [, y]) => sum + (y as number) / corners.length, 0),
+  );
+  const edge =
+    plateLeft(document, plate) + plateArtboard(document, plate).width;
   // The number fits the corner of the frame, at most 5 mm high.
   const size = Math.min(5, frame * 0.6);
   // Promptline brings the font, whose digits all draw.
@@ -239,7 +251,7 @@ export function layeredEdit(
   const ids: Id[] = [];
   let [x, y] = [left, bottom + 2 * GAP];
   outlines.forEach((outline, at) => {
-    if (at > 0 && x + width > document.artboard.width) {
+    if (at > 0 && x + width > edge) {
       [x, y] = [left, y + height + GAP];
     }
     const number = at + 1;

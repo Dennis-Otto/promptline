@@ -89,6 +89,31 @@ describe("the way each new part of a step comes off first", () => {
     );
   });
 
+  it("takes a wheel off all the same where its axle holds it on both sides, as a rivet does, and others close it in", () => {
+    const parts = boxes({
+      wheel: WHEEL,
+      rivet: AXLE,
+      fender: box([0, 5, 0], [20, 8, 20]),
+    });
+    const pegs: Peg[] = [{ one: "wheel", other: "rivet", axis: 1 }];
+    // The heads of the rivet lie in its way along it and its shaft every other way,
+    // the fender on one side too: off the other face, past the rivet alone.
+    assert.deepEqual(
+      firstWays(["wheel"], parts, pegs, (_, other, way) =>
+        other === "fender" ? way[1] === 1 : true,
+      ).get("wheel"),
+      [0, -1, 0],
+    );
+    // A brace on the other side as well: through as few parts as any way takes.
+    const shut = boxes({
+      ...Object.fromEntries(parts),
+      brace: box([0, -5, 0], [20, -2, 20]),
+    });
+    const way = firstWays(["wheel"], shut, pegs, () => true).get("wheel");
+    assert.equal(way?.[1], 0);
+    assert.equal(way?.filter((each) => each !== 0).length, 1);
+  });
+
   it("takes a disc off the face of the part that it lies on, past those that it reaches into a little or touches at an edge", () => {
     const parts = boxes({
       disc: box([0, 0, 0], [10, 3, 10]),

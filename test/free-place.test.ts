@@ -18,6 +18,7 @@ import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plates.ts";
 import type { Bounds, Point } from "../src/shared/document/region.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** A rectangle at a place. */
 function rect(
@@ -147,6 +148,17 @@ describe("the free space of an area", () => {
     const left = grid.place(20, 10, "left", 1) as { x: number; y: number };
     assert.equal(left.x, 1);
     near(left.y, 20, 0.5);
+    // The last row of cells reaches beyond an area whose height is no whole number of
+    // them; what is placed doesn't, and what is a hair higher than the area fits nowhere.
+    const sheet = new FreeGrid({ x: 0, y: 0, width: 330, height: 122 });
+    assert.ok(sheet.rows * sheet.cell > 122.09);
+    const low = sheet.place(100, 50, "bottom-right", 0) as {
+      x: number;
+      y: number;
+    };
+    near(low.x + 100, 330, 1e-9);
+    near(low.y + 50, 122, 1e-9);
+    assert.equal(sheet.place(100, 122.05, "bottom", 0), null);
     // Larger than the area: nowhere.
     assert.equal(grid.place(120, 10, "top-left", 0), null);
     assert.equal(grid.place(10, 60, "centre", 0), null);
@@ -272,10 +284,10 @@ describe("the free space of a plate and of a part", () => {
     const document = drawing([], [], {
       bed: { shown: false, kept: false, zone: [slice] },
     });
-    const started = performance.now();
+    const spent = cpuClock();
     const free = plateGrid(document, 0).largest();
     // It took 20 seconds while each cell was asked for each of the points.
-    assert.ok(performance.now() - started < 5000);
+    assert.ok(spent() < 5000);
     near(free?.width ?? 0, 111, 6);
     near(free?.height ?? 0, 111, 6);
   });

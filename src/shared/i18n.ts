@@ -12,6 +12,8 @@ export type Locale = "en" | "de";
 const EN = {
   // The window and its title bar.
   "window.canvas": "Canvas",
+  "window.canvasHelp":
+    "Tab selects the next object, the arrow keys move it, F6 goes on to the next part of the window.",
   "window.edit": "Edit",
   "window.view": "View",
   "window.menu": "Menu",
@@ -79,6 +81,8 @@ const EN = {
   "shortcuts.cancelPick": "Give up choosing a side, a curve or an object",
   "shortcuts.zoom": "Zoom",
   "shortcuts.pan": "Pan",
+  "shortcuts.nextPart": "Go to the next part of the window",
+  "shortcuts.previousPart": "Go to the previous part of the window",
   "shortcuts.wheel": "Wheel",
   "shortcuts.middle": "Middle button",
   "shortcuts.spaceDrag": "Space + drag",
@@ -493,6 +497,8 @@ const EN = {
   "guide.refusedGone":
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
+  "guide.outdated":
+    "The design changed since this guide was made (parts {parts}): its sizes, its plates and its pictures show the parts as they were. Ask the chat to make the guide anew.",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.tool.web_search": "Search the web",
   "chat.web.search": "Searching the web: {query}",
@@ -502,6 +508,7 @@ const EN = {
   "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
+  "chat.steps": "{count} {count:step|steps}",
   // What a task of the chat cost, and what is left of the limits of the plan.
   "usage.decimal": "{whole}.{tenth}",
   "usage.seconds": "{s} s",
@@ -569,6 +576,28 @@ const EN = {
     "SolidCraft moves the joints: {total} {total:part|parts} built",
   "chat.solidcraft.picture": "SolidCraft takes the picture of the model",
   "chat.pictureJobFailed": "No pictures: {why}",
+  "picture.why.noKey":
+    "{provider} has no key yet: save one in the settings, under Pictures.",
+  "picture.why.signIn":
+    "You aren't signed in to OpenRouter: sign in in the settings, under Pictures.",
+  "picture.why.key":
+    "{provider} doesn't take the key: check it in the settings, under Pictures.",
+  "picture.why.keyLimit":
+    "The key has reached its limit at {provider}: raise the limit there, or sign in again in the settings.",
+  "picture.why.credit": "The credit at {provider} is used up: add some there.",
+  "picture.why.busy":
+    "{provider} takes no more requests for now: wait a little and try again.",
+  "picture.why.rules": "{provider} refused the picture by its rules.",
+  "picture.why.offline":
+    "{provider} can't be reached: check the connection to the internet.",
+  "picture.why.none":
+    "{provider} sent no picture: try again, or describe it in other words.",
+  "picture.why.broke": "The answer of {provider} broke off: try again.",
+  "picture.why.model":
+    "The model at {provider} made no picture, which costs nothing: try again, or choose another picture model under the chat.",
+  "picture.why.noCodex":
+    "The Codex app isn't installed: install it from OpenAI and sign in with ChatGPT, or choose another picture model under the chat.",
+  "picture.why.notSaved": "The picture came, but couldn't be saved: {why}",
   "chat.picturesMissing": "{count} {count:picture|pictures} didn't come: {why}",
   "chat.pictureJobReady": "Pictures in the making: {ready} of {count} there",
   "chat.pictureJobCancel": "Cancel",
@@ -776,13 +805,37 @@ const EN = {
   "chat.thinkingNow": "Thinking",
   "chat.thought": "Thought",
   "chat.stopped": "The agent stopped before it was done.",
-  "chat.notStarted":
-    "Claude Code didn't start ({reason}). Install it and sign in once with: claude",
-  "chat.ended": "Claude Code ended with {code}.",
+  // What a screen reader says of what came into the chat (chat-said.ts).
+  "chat.saidDone": "The agent is done.",
+  "chat.saidPictures": "{count} {count:picture|pictures} in the chat.",
+  "chat.saidFile": "The file {name} is in the chat.",
+  "chat.notStarted": "{agent} didn't start: {reason}.",
+  "chat.ended": "{agent} ended with {code}.",
   "chat.noServer":
     "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
   "chat.brokeOff": "This message broke off: {why}",
-  "chat.endedWith": "Claude Code ended with {code}: {detail}.",
+  "chat.endedWith": "{agent} ended with {code}: {detail}.",
+  "chat.need.claude.missing":
+    "The chat needs Claude Code, which isn't on this computer or wasn't found. The setup installs it.",
+  "chat.need.claude.signed-out":
+    "Claude Code isn't signed in. Sign in once with your plan of Claude, then send the message again.",
+  "chat.need.claude.outdated":
+    "This Claude Code is too old for the chat. Update it, then send the message again.",
+  "chat.need.codex.missing":
+    "ChatGPT in the chat needs Codex, which isn't on this computer or wasn't found.",
+  "chat.need.codex.signed-out":
+    "Codex isn't signed in. Sign in once with your ChatGPT, then send the message again.",
+  "chat.need.codex.outdated":
+    "This Codex is too old for the chat. Update it with codex update in a terminal, or its app, then send the message again.",
+  "chat.openSetup": "Set Up the Chat…",
+  "chat.sessionAnew":
+    "{agent} no longer has its own notes of this chat, which it keeps for about a month on one computer. It reads the messages again and goes on.",
+  "chat.serviceRetry":
+    "The service of {agent} doesn't answer. New try {attempt} of {most}…",
+  "chat.serviceWait":
+    "{agent} doesn't reach its service. It goes on once the network is back…",
+  "chat.compacting":
+    "The chat got long: {agent} sums it up to go on, which takes a moment…",
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
   "chat.tooManyFiles": "At most {count} files go with a message.",
@@ -847,6 +900,12 @@ const EN = {
   "layers.material": "Material…",
   "layers.laserHint":
     "What the laser does on this layer, which goes to xTool Studio: on the X1 the values that xTool Studio shows for its module",
+  "layers.power": "Power",
+  "layers.speed": "Speed",
+  "layers.passes": "Passes",
+  "layers.lines": "Lines",
+  "layers.dpi": "Resolution",
+  "layers.dot": "Dot time",
   "layers.powerOf": "Power of {name}",
   "layers.speedOf": "Speed of {name}",
   "layers.passesOf": "Passes of {name}",
@@ -1041,6 +1100,8 @@ const EN = {
   "menu.flipHorizontal": "Flip Horizontally",
   "menu.flipVertical": "Flip Vertically",
   "check.title": "Check for the machine",
+  "check.ready": "Ready",
+  "check.look": "to check",
   "check.ok": "Ready for xTool Studio: nothing to fix.",
   "check.outside":
     "{count} {count:object reaches|objects reach} beyond the artboard: move {count:it|them} onto it, or make the artboard larger.",
@@ -1083,7 +1144,7 @@ const EN = {
   "check.thin-web":
     "{count} {count:web|webs} of material between the cuts of a part {count:is|are} narrower than {size} mm, as between a hole and the edge: {count:it breaks or burns|they break or burn} through. Move the cuts apart, or make the hole smaller.",
   "check.pin-tight":
-    "{count} {count:hole is smaller than the part through it|holes are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part.",
+    "{count} {count:hole or slot is smaller than the part through it|holes or slots are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part. Make {count:it|them} larger.",
   "check.pin-loose":
     "{count} {count:hole is|holes are} only {size} % filled by the part through {count:it|them}: it turns loose or doesn't grip.",
   "check.mark-covered":
@@ -1447,6 +1508,7 @@ const EN = {
   "plates.show":
     "Shows plate {at}, which xTool Studio opens: {what}. A double click names it.",
   "plates.add": "Add a plate beside the last",
+  "plates.addShort": "Plate",
   "plates.earlier": "Earlier plates",
   "plates.later": "Later plates",
   "plates.remove": "Remove the empty plate {at}",
@@ -1584,7 +1646,7 @@ const EN = {
   "code.refused": "These values make no code.",
   "code.refused.tooLong": "The text is too long for this code.",
   "code.refused.ascii":
-    "Code 128 takes letters without umlauts, digits, spaces and signs.",
+    "Code 128 takes letters without accents, digits, spaces and signs such as - or /.",
   "code.refused.latin1": "A DataMatrix takes no € and no emoji.",
   "code.refused.digits": "An EAN-13 has 12 digits, or 13 with its check digit.",
   "code.refused.check": "The check digit of this EAN-13 is {check}.",
@@ -1661,7 +1723,7 @@ const EN = {
   "box.refused": "{field} takes a number of mm, more than 0.",
   "box.narrow":
     "A finger is at least as wide as the material is thick: {least} mm.",
-  "mechanism.title": "Hinge or lock",
+  "mechanism.title": "Hinge, latch or lock",
   "mechanism.kind": "Kind",
   "mechanism.pin-hinge": "Pin hinge for a lid",
   "mechanism.latch": "Sliding latch",
@@ -1692,6 +1754,8 @@ const EN = {
   "mechanism.refused.thickness":
     "The material of a kit is {least} to {most} mm thick.",
   "mechanism.refused.kerf": "The kerf is 0 to 1 mm.",
+  "mechanism.refused.wideKerf":
+    "The kerf is as wide as the holes of {most} mm: give the width of the cut, such as 0.15 mm.",
   "mechanism.refused.clearance": "The play is 0 to {most} mm.",
   "mechanism.refused.knuckles": "A pin hinge has 2 to 15 knuckles.",
   "mechanism.refused.radius":
@@ -1724,7 +1788,7 @@ const EN = {
   "living.radius": "Radius of the bend",
   "living.angle": "Angle of the bend",
   "living.hint":
-    "The slits go where the part bends: as long as the middle of the {thickness} mm material round the bend, across the whole part but a margin at each edge.",
+    "The slits go where the part bends: as long as the middle of the {thickness} mm material round the bend, and out over both edges. From a radius of about {free} mm on they leave room for the bend; a tighter one strains the material, so try it on a scrap first.",
   "living.make": "Make",
   "living.refused": "{field} takes a number, more than 0.",
   "living.refusedAngle":
@@ -2017,7 +2081,7 @@ const EN = {
   "hint.removeBackground":
     "Cut the subject of the picture out and make the rest clear, here on the computer: a plain background from the edges inwards, any other with ISNet",
   "hint.nest":
-    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
+    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is wasted; what lies on a part, such as its holes and its text, goes with it",
   "hint.nestTurn":
     "Let the parts turn by the degree, so that they lie as tightly as they can; without it they turn only half round, which keeps the grain of wood",
   "hint.fitText":
@@ -2143,7 +2207,7 @@ const EN = {
     "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
   "parameters.remove": "Remove {name}",
-  "refused.formulaOne": "A formula takes one object at a time.",
+  "refused.formulaOne": "A formula is for one object: select just one.",
   "formula.empty": "The formula is empty.",
   "formula.comma":
     "A comma only writes a decimal number: part values with a semicolon, such as max(10; 5).",
@@ -2373,17 +2437,31 @@ const EN = {
   "vectorize.threshold": "Dark below",
   "vectorize.thresholdHint":
     "The grey from 0 (black) to 255 (white) under which a pixel counts as dark",
+  "vectorize.automatic": "Automatic",
+  "vectorize.automaticHint":
+    "Halfway between the ink and the paper of this picture, also for a faint pencil or a photo of a sheet",
+  "vectorize.speck": "Leave out specks up to (mm²)",
+  "vectorize.speckHint":
+    "Shapes and holes smaller than this stay out, such as the grain of a scan",
+  "vectorize.preview": "The drawing over the picture",
+  "vectorize.previewing": "Drawing…",
+  "vectorize.noPreview":
+    "With AI, the picture is prepared first, so the drawing shows once it is made.",
+  "vectorize.size": "{shapes} shapes, {points} points.",
+  "vectorize.manyShapes":
+    "That is a lot for the laser: leave out more specks, smooth more, or engrave the picture as it is.",
   "vectorize.keep": "Keep the picture",
   "vectorize.svg": "Also save as SVG file",
   "vectorize.make": "Vectorize",
   "vectorize.nothing":
     "Nothing in the picture is dark enough to vectorize; try a higher value.",
   "vectorize.refusedThreshold": "The value is 1 to 254.",
+  "vectorize.refusedSpeck": "Specks are 0 to {most} mm² large.",
   "vectorize.of": "Vector of {name}",
   "vectorize.layerEngrave": "Vector engraving",
   "vectorize.layerScore": "Lines",
   "vectorize.ask":
-    "Prepare the picture {name} {how} with the picture model, then vectorize it for the laser with vectorize_picture: mode {mode}, smoothness {smoothness}, threshold {threshold}, keepPicture {keep}, saveSvg {svg}.",
+    "Prepare the picture {name} {how} with the picture model, then vectorize it for the laser with vectorize_picture: {options}.",
   "vectorize.howLineArt": "as a clean black line drawing on white",
   "vectorize.howSilhouette": "as a solid black silhouette on white",
   "inspector.crop": "Crop",
@@ -2721,7 +2799,7 @@ const EN = {
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
   "solidcraft.problem.pin-tight":
-    "{pin} is larger than its hole in {part}: it reaches {length} mm into the material around it. Make the hole as large as {pin}.",
+    "{pin} is larger than its hole or slot in {part}: it reaches {length} mm into the material around it. Make the hole or slot as large as {pin}.",
   "solidcraft.problem.pin-loose":
     "{pin} fills only {share} % of its hole in {part}: it turns loose or doesn't grip. Give the hole the shape and the size of {pin}.",
   "solidcraft.problem.mark-upside-down":
@@ -3276,6 +3354,7 @@ const EN = {
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   "file.pastedPdf": "Pasted PDF",
   "file.pdfPictures": "pictures",
+  "file.pdfDashed": "dashed",
   "file.pdfChanged": "{file} came in with some changes.",
   "file.pdfLocked":
     "The PDF is locked by a password: open it in a PDF viewer and save it without one.",
@@ -3290,7 +3369,10 @@ const EN = {
     "Pages {pages} stayed out: a drawing has {max} plates at most, and no further ones beside variants.",
   "file.pdf.gradient": "Gradients stayed out.",
   "file.pdf.pattern": "Patterns came in as black.",
-  "file.pdf.dash": "Dashed lines came in solid.",
+  "file.pdf.dash":
+    "Dashed lines came in solid, on a layer of their own: score them where they are folds.",
+  "file.pdf.mask":
+    "Shadows and fades came in whole, without their transparency.",
   "file.pdf.vertical-text": "Vertical text stayed out.",
   "file.pdf.large-picture": "Pictures over 40 megapixels stayed out.",
   "file.pdf.unreadable-picture": "Pictures that couldn't be read stayed out.",
@@ -3486,10 +3568,11 @@ const EN = {
   "quote.total": "Total",
   "quote.each": "Per piece",
   "quote.ruleMaterial":
-    "Material: the rectangle around the parts of each plate with {margin} mm all round for the cut edge; by the sheet its share of a sheet, never more than a whole one where the parts fit on one; by the piece one blank for each traced or scanned blank.",
+    "Material: the rectangle around the parts of each plate, with {margin} mm all round for the cut edge. Priced by the sheet, it counts its share of a sheet, at most a whole one where the parts fit on one; priced by the piece, one blank for each outline traced or scanned.",
   "quote.ruleTime":
     "Times as Promptline reckons them from the design; xTool Studio may say a little more or less.",
   "quote.smallBusiness": "No VAT is charged: small business under § 19 UStG.",
+  "quote.noVat": "No VAT is charged.",
   "quote.needs": "The quote still needs:",
   "quote.need.parts": "a design with a part that a machine makes",
   "quote.need.material": "a material for the drawing, chosen in Materials",
@@ -3850,6 +3933,10 @@ const EN = {
   "start.idea.series.hint": "One for each name",
   "start.idea.series.prompt":
     "Design a key ring with a name and a hole, and make a series of it for names that you ask me for.",
+  "start.idea.organizer": "Drawer organizer",
+  "start.idea.organizer.hint": "Boards with joints",
+  "start.idea.organizer.prompt":
+    "A drawer organizer of 300 × 200 × 50 mm outside from my material: a long compartment for pens at the front and four smaller ones behind it, its boards with finger joints, nested on the artboard.",
   "start.idea.ornament": "Christmas ornament",
   "start.idea.ornament.hint": "Filigree, to hang",
   "start.idea.ornament.prompt":
@@ -3925,14 +4012,15 @@ const EN = {
   "chat.pictureCredit": "{left} of credit is left at OpenRouter.",
   "chat.pictureJobEstimate": "≈ {cost}",
   "pictures.usd": "{sign}{whole}.{part}",
+  "pictures.charged": "charged to your key",
   "chat.pictureCost": "The pictures cost {cost}; {spent} this month so far.",
   "chat.pictureCostBudget":
     "The pictures cost {cost}; {spent} of the budget of {budget} this month so far.",
   "pictures.budget":
-    "The budget of pictures for this month is reached: {spent} of {budget} spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+    "The budget of pictures for this month is reached: {spent} of {budget} spent. It can be raised in the settings, under Pictures; else the next month starts anew.",
   "chat.thinkingCodex": "Codex is working…",
   "chat.noCodexApp":
-    "ChatGPT in the chat needs the Codex app of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
+    "ChatGPT in the chat needs Codex of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
   "atomm.signIn": "Promptline – sign in at Atomm to download its projects",
   "pictures.off":
     "Pictures are off in the chat; choose a picture model under the chat.",
@@ -3959,6 +4047,15 @@ const EN = {
   "setup.title": "Welcome to Promptline",
   "setup.intro":
     "Everything is set to start; change what doesn't fit. You find it all again in the settings.",
+  "setup.step.describe": "Describe it",
+  "setup.step.describe.hint":
+    "Say in the chat what you want to make, or draw it yourself.",
+  "setup.step.check": "Check it",
+  "setup.step.check.hint":
+    "Promptline looks for what goes wrong on your machine.",
+  "setup.step.make": "Make it",
+  "setup.step.make.hint":
+    "It opens in xTool Studio with the settings of each layer.",
   "setup.machine": "Your machine",
   "setup.machine.x1": "laser",
   "setup.machine.c1": "cutter",
@@ -3972,21 +4069,39 @@ const EN = {
   "setup.claude": "Claude Code",
   "setup.claude.checking": "Checking…",
   "setup.claude.ready": "Ready",
-  "setup.claude.signed-out":
-    "Installed; sign in once in a terminal with: claude",
+  "setup.claude.signed-out": "Installed, but not signed in with your plan yet",
   "setup.claude.missing":
-    "Not found. Install it from claude.com/claude-code, then sign in with: claude",
+    "Not installed yet. It comes from Anthropic and needs a paid plan of Claude",
+  "setup.claude.outdated": "An old version; the chat may miss functions",
+  "setup.claude.install": "Install…",
+  "setup.claude.sign-in": "Sign In…",
+  "setup.claude.update": "Update…",
+  "setup.claude.byHand":
+    "No terminal opened. Follow code.claude.com/docs/en/setup, then sign in with: claude auth login",
+  "setup.waiting":
+    "Go on in the terminal that opened, and in your browser. This turns to Ready by itself",
   "setup.codex": "ChatGPT through Codex",
   "setup.codex.checking": "Checking…",
   "setup.codex.ready": "Ready",
-  "setup.codex.signed-out":
-    "Installed; sign in with your ChatGPT in the Codex app",
+  "setup.codex.signed-out": "Installed, but not signed in with your ChatGPT",
+  "setup.codex.install": "How to Install",
+  "setup.codex.sign-in": "Sign In…",
+  "setup.codex.byHand":
+    "No terminal opened. Sign in in a terminal with: codex login",
   "setup.codex.missing":
     "Not installed; optional, for ChatGPT in the chat and for pictures",
   "setup.chat.hint": "The chat needs one of them; Claude Code is the default.",
   "setup.device": "Your X1 or C1",
   "setup.device.hint":
     "Optional: paired, Promptline takes photos of the bed and measures the height of the material. It works without too.",
+  "setup.terminal.install":
+    "Promptline runs the installer of {agent} from its maker, then its sign-in in your browser.",
+  "setup.terminal.update": "Promptline updates {agent}.",
+  "setup.terminal.signIn":
+    "Promptline starts the sign-in of {agent}, which goes on in your browser.",
+  "setup.terminal.failed":
+    "{agent} isn't there. Read above what went wrong, or install it by hand: code.claude.com/docs/en/setup",
+  "setup.terminal.close": "Go back to Promptline. Enter closes this window.",
   "setup.recheck": "Check again",
   "setup.pair": "Pair a device…",
   "setup.start": "Get started",
@@ -4169,6 +4284,25 @@ const EN = {
     "{count} {count:tab found no room of its own and touches another part: cut it|tabs found no room of their own and touch another part: cut them} shorter by hand.",
   "papercraft.stopped": "The nesting was stopped: the pieces lie in a row.",
   "papercraft.failed": "No papercraft: {why}",
+  "papercraft.why.flat": "the model is flat and makes no body of paper.",
+  "papercraft.why.few":
+    "the model has too few faces for a body of paper: take another one, or allow more faces.",
+  "papercraft.why.sheet":
+    "a face of the model is larger than the sheet: make the model smaller, choose As large as the sheet, or take a larger sheet.",
+  "papercraft.why.empty":
+    "the file holds no faces to unfold: export the model anew, as STL or 3MF.",
+  "papercraft.why.many":
+    "the model has {count} triangles, more than the {most} that Promptline unfolds: make it simpler in the program that it comes from.",
+  "papercraft.why.broken":
+    "the file is damaged, as a face names a point that it lacks: export the model anew.",
+  "papercraft.why.unread":
+    "Promptline can't read the file: export the model anew, as STL or 3MF.",
+  "papercraft.why.apart":
+    "the parts aren't put together yet: choose Assemble in 3D first, or name one part.",
+  "papercraft.why.noPart":
+    "the drawing has no part “{name}”: write its name as the layers show it.",
+  "papercraft.why.sheets":
+    "{count} {count:piece finds|pieces find} no sheet, as the drawing takes no more plates: make the model smaller, or unfold it in a new tab.",
   "papercraft.look.title": "Unfolding",
   "papercraft.look.pieces": "{laid} of {of} pieces laid",
   "chat.tool.unfold_model": "Unfold a 3D model into papercraft",
@@ -4650,6 +4784,8 @@ export type MessageKey = keyof typeof EN;
 
 const DE: Record<MessageKey, string> = {
   "window.canvas": "Zeichenfläche",
+  "window.canvasHelp":
+    "Tab wählt das nächste Objekt aus, die Pfeiltasten verschieben es, F6 geht weiter zum nächsten Teil des Fensters.",
   "window.edit": "Bearbeiten",
   "window.view": "Ansicht",
   "window.menu": "Menü",
@@ -4718,6 +4854,8 @@ const DE: Record<MessageKey, string> = {
     "Wahl einer Seite, Kurve oder eines Objekts abbrechen",
   "shortcuts.zoom": "Zoomen",
   "shortcuts.pan": "Ansicht verschieben",
+  "shortcuts.nextPart": "Zum nächsten Teil des Fensters",
+  "shortcuts.previousPart": "Zum vorigen Teil des Fensters",
   "shortcuts.wheel": "Mausrad",
   "shortcuts.middle": "Mittlere Maustaste",
   "shortcuts.spaceDrag": "Leertaste + Ziehen",
@@ -5132,6 +5270,8 @@ const DE: Record<MessageKey, string> = {
   "guide.refusedGone":
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
+  "guide.outdated":
+    "Der Entwurf hat sich geändert, seit diese Anleitung entstand (Teile {parts}): Ihre Maße, Platten und Bilder zeigen die Teile, wie sie waren. Bitte den Chat, die Anleitung neu zu erstellen.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.tool.web_search": "Im Internet suchen",
   "chat.web.search": "Sucht im Internet: {query}",
@@ -5141,6 +5281,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
+  "chat.steps": "{count} {count:Schritt|Schritte}",
   // Was eine Aufgabe des Chats gekostet hat, und was von den Limits des Plans übrig ist.
   "usage.decimal": "{whole},{tenth}",
   "usage.seconds": "{s} s",
@@ -5209,6 +5350,30 @@ const DE: Record<MessageKey, string> = {
     "SolidCraft bewegt die Gelenke: {total} {total:Teil|Teile} gebaut",
   "chat.solidcraft.picture": "SolidCraft macht das Bild des Modells",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
+  "picture.why.noKey":
+    "Für {provider} ist noch kein Schlüssel gespeichert: Speichere einen in den Einstellungen unter „Bilder“.",
+  "picture.why.signIn":
+    "Du bist nicht bei OpenRouter angemeldet: Melde dich in den Einstellungen unter „Bilder“ an.",
+  "picture.why.key":
+    "{provider} nimmt den Schlüssel nicht an: Prüfe ihn in den Einstellungen unter „Bilder“.",
+  "picture.why.keyLimit":
+    "Der Schlüssel hat sein Limit bei {provider} erreicht: Erhöhe es dort oder melde dich in den Einstellungen neu an.",
+  "picture.why.credit":
+    "Das Guthaben bei {provider} ist aufgebraucht: Lade es dort auf.",
+  "picture.why.busy":
+    "{provider} nimmt gerade keine Anfragen mehr an: Warte ein wenig und versuche es noch einmal.",
+  "picture.why.rules": "{provider} hat das Bild nach seinen Regeln abgelehnt.",
+  "picture.why.offline":
+    "{provider} ist nicht erreichbar: Prüfe die Internetverbindung.",
+  "picture.why.none":
+    "{provider} hat kein Bild geschickt: Versuche es noch einmal oder beschreibe es anders.",
+  "picture.why.broke":
+    "Die Antwort von {provider} ist abgebrochen: Versuche es noch einmal.",
+  "picture.why.model":
+    "Das Modell bei {provider} hat kein Bild gemacht, das kostet nichts: Versuche es noch einmal oder wähle unter dem Chat ein anderes Bildmodell.",
+  "picture.why.noCodex":
+    "Die Codex-App ist nicht installiert: Installiere sie von OpenAI und melde dich mit ChatGPT an, oder wähle unter dem Chat ein anderes Bildmodell.",
+  "picture.why.notSaved": "Das Bild kam, ließ sich aber nicht speichern: {why}",
   "chat.picturesMissing": "{count} {count:Bild kam|Bilder kamen} nicht: {why}",
   "chat.pictureJobReady": "Bilder in Arbeit: {ready} von {count} da",
   "chat.pictureJobCancel": "Abbrechen",
@@ -5381,11 +5546,11 @@ const DE: Record<MessageKey, string> = {
   "depth.look.failed": "Keine Tiefenkarte",
   "depth.look.close": "Schließen",
   "depth.failed.offline":
-    "Das Tiefenmodell ließ sich nicht laden: Internetverbindung prüfen.",
+    "Das Tiefenmodell ließ sich nicht laden: Prüfe die Internetverbindung.",
   "depth.failed.mismatch":
-    "Das geladene Tiefenmodell ist beschädigt: später erneut versuchen.",
+    "Das geladene Tiefenmodell ist beschädigt: Versuche es später erneut.",
   "depth.failed.picture-off":
-    "Das Bildmodell ist aus: unter dem Chat eines wählen oder die Tiefenkarte lokal erstellen.",
+    "Das Bildmodell ist aus: Wähle unter dem Chat eines, oder erstelle die Tiefenkarte auf diesem Computer.",
   "depth.failed.picture": "Das Bildmodell hat keine erstellt: {why}",
   "depth.failed.gone": "Das Bild ist nicht mehr da.",
   "depth.failed.window": "Das Bild ließ sich nicht lesen.",
@@ -5417,13 +5582,36 @@ const DE: Record<MessageKey, string> = {
   "chat.thinkingNow": "Denkt nach",
   "chat.thought": "Gedanken",
   "chat.stopped": "Der Agent hat aufgehört, bevor er fertig war.",
-  "chat.notStarted":
-    "Claude Code ist nicht gestartet ({reason}). Installiere es und melde dich einmal an mit: claude",
-  "chat.ended": "Claude Code endete mit {code}.",
+  "chat.saidDone": "Der Agent ist fertig.",
+  "chat.saidPictures": "{count} {count:Bild|Bilder} im Chat.",
+  "chat.saidFile": "Die Datei {name} liegt im Chat.",
+  "chat.notStarted": "{agent} ist nicht gestartet: {reason}.",
+  "chat.ended": "{agent} endete mit {code}.",
   "chat.noServer":
     "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
   "chat.brokeOff": "Diese Nachricht ist abgebrochen: {why}",
-  "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
+  "chat.endedWith": "{agent} endete mit {code}: {detail}.",
+  "chat.need.claude.missing":
+    "Der Chat braucht Claude Code, das auf diesem Computer fehlt oder nicht gefunden wurde. Die Einrichtung installiert es.",
+  "chat.need.claude.signed-out":
+    "Claude Code ist nicht angemeldet. Melde dich einmal mit deinem Abo von Claude an und sende die Nachricht dann noch einmal.",
+  "chat.need.claude.outdated":
+    "Dieses Claude Code ist zu alt für den Chat. Aktualisiere es und sende die Nachricht dann noch einmal.",
+  "chat.need.codex.missing":
+    "ChatGPT im Chat braucht Codex, das auf diesem Computer fehlt oder nicht gefunden wurde.",
+  "chat.need.codex.signed-out":
+    "Codex ist nicht angemeldet. Melde dich einmal mit deinem ChatGPT an und sende die Nachricht dann noch einmal.",
+  "chat.need.codex.outdated":
+    "Dieses Codex ist zu alt für den Chat. Aktualisiere es im Terminal mit codex update oder seine App und sende die Nachricht dann noch einmal.",
+  "chat.openSetup": "Chat einrichten …",
+  "chat.sessionAnew":
+    "{agent} hat seine eigenen Notizen zu diesem Chat nicht mehr; es behält sie etwa einen Monat und nur auf einem Computer. Es liest die Nachrichten neu und macht weiter.",
+  "chat.serviceRetry":
+    "Der Dienst von {agent} antwortet nicht. Neuer Versuch {attempt} von {most} …",
+  "chat.serviceWait":
+    "{agent} erreicht seinen Dienst nicht. Es geht weiter, sobald das Netz wieder da ist …",
+  "chat.compacting":
+    "Der Chat ist lang geworden: {agent} fasst ihn zusammen, um weiterzumachen. Das dauert einen Moment …",
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
   "chat.tooManyFiles": "Höchstens {count} Dateien gehen mit einer Nachricht.",
@@ -5488,6 +5676,12 @@ const DE: Record<MessageKey, string> = {
   "layers.material": "Material …",
   "layers.laserHint":
     "Was der Laser auf dieser Ebene macht, das nach xTool Studio geht: auf dem X1 die Werte, die xTool Studio für sein Modul zeigt",
+  "layers.power": "Leistung",
+  "layers.speed": "Tempo",
+  "layers.passes": "Durchgänge",
+  "layers.lines": "Linien",
+  "layers.dpi": "Auflösung",
+  "layers.dot": "Punktdauer",
   "layers.powerOf": "Leistung von {name}",
   "layers.speedOf": "Geschwindigkeit von {name}",
   "layers.passesOf": "Durchgänge von {name}",
@@ -5679,6 +5873,8 @@ const DE: Record<MessageKey, string> = {
   "menu.flipHorizontal": "Horizontal spiegeln",
   "menu.flipVertical": "Vertikal spiegeln",
   "check.title": "Für die Maschine prüfen",
+  "check.ready": "Bereit",
+  "check.look": "zu prüfen",
   "check.ok": "Bereit für xTool Studio: nichts zu beheben.",
   "check.outside":
     "{count} {count:Objekt ragt|Objekte ragen} über die Arbeitsfläche hinaus: Schieb {count:es|sie} ganz darauf oder mach die Arbeitsfläche größer.",
@@ -5721,9 +5917,9 @@ const DE: Record<MessageKey, string> = {
   "check.thin-web":
     "{count} {count:Steg|Stege} zwischen den Schnitten eines Teils {count:ist|sind} schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: {count:Er bricht oder brennt|Sie brechen oder brennen} durch. Schieb die Schnitte auseinander oder mach das Loch kleiner.",
   "check.pin-tight":
-    "{count} {count:Bohrung ist|Bohrungen sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
+    "{count} {count:Loch oder Schlitz ist|Löcher oder Schlitze sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil. Vergrößere {count:das Loch oder den Schlitz|die Löcher oder Schlitze}.",
   "check.pin-loose":
-    "{count} {count:Bohrung|Bohrungen} füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+    "{count} {count:Loch|Löcher} füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
   "check.mark-covered":
     "{count} {count:Markierung ist|Markierungen sind} im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
   "check.mark-facing-in":
@@ -5764,7 +5960,7 @@ const DE: Record<MessageKey, string> = {
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
   "menu.editPoints": "Punkte bearbeiten",
-  "menu.breakApart": "Aufbrechen",
+  "menu.breakApart": "Zerlegen",
   "menu.fillHoles": "Löcher füllen",
   "menu.fillHoleHere": "Dieses Loch füllen",
   "menu.removeSubpathHere": "Diesen Teil entfernen",
@@ -5776,7 +5972,7 @@ const DE: Record<MessageKey, string> = {
   "menu.series": "Serie mit Namen …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
-  "menu.mechanism": "Scharnier oder Schloss …",
+  "menu.mechanism": "Scharnier, Riegel oder Schloss …",
   "menu.livingHinge": "Biegescharnier für eine Biegung …",
   "menu.stretch": "Strecken …",
   "menu.keepSlots": "Skalieren, Schlitze behalten …",
@@ -5833,7 +6029,7 @@ const DE: Record<MessageKey, string> = {
     "Speichere das Projekt zuerst: Das 3D-Modell kommt daneben",
   "order.toPlates": "Als Platten übernehmen",
   "order.toPlatesHint":
-    "Legt die Kopien statt des Entwurfs auf die Platten der Zeichnung, um Platte für Platte zu lasern; Rückgängig nimmt es zurück.",
+    "Legt die Kopien statt des Designs auf die Platten der Zeichnung, um Platte für Platte zu lasern; Rückgängig nimmt es zurück.",
   "order.noFont":
     "Die Schrift {font} des Designs lässt sich hier nicht lesen, darum können seine Texte die Wörter der Bestellungen nicht annehmen.",
   "order.notSaved":
@@ -5921,7 +6117,7 @@ const DE: Record<MessageKey, string> = {
   "phone.fit": "Arbeitsfläche einpassen",
   "phone.prompt": "Nachricht an den Agenten",
   "phone.pairHint":
-    "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
+    "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer im Menü „Handy …“ und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
   "phone.dropPhoto": "{name} entfernen",
   "phone.photoComing": "Ein Foto wird vorbereitet",
   "phone.filesFull":
@@ -6094,6 +6290,7 @@ const DE: Record<MessageKey, string> = {
   "plates.show":
     "Zeigt Platte {at}, die xTool Studio öffnet: {what}. Ein Doppelklick benennt sie.",
   "plates.add": "Eine Platte hinter der letzten hinzufügen",
+  "plates.addShort": "Platte",
   "plates.earlier": "Frühere Platten",
   "plates.later": "Spätere Platten",
   "plates.remove": "Die leere Platte {at} entfernen",
@@ -6235,7 +6432,7 @@ const DE: Record<MessageKey, string> = {
   "code.refused": "Diese Werte ergeben keinen Code.",
   "code.refused.tooLong": "Der Text ist zu lang für diesen Code.",
   "code.refused.ascii":
-    "Code 128 nimmt Buchstaben ohne Umlaute, Ziffern, Leerzeichen und Zeichen.",
+    "Code 128 nimmt Buchstaben ohne Umlaute und Akzente, Ziffern, Leerzeichen und Zeichen wie - oder /.",
   "code.refused.latin1": "Ein DataMatrix-Code nimmt kein € und keine Emoji.",
   "code.refused.digits":
     "Ein EAN-13 hat 12 Ziffern, oder 13 mit seiner Prüfziffer.",
@@ -6277,7 +6474,7 @@ const DE: Record<MessageKey, string> = {
   "box.thickness": "Materialstärke",
   "box.finger": "Breite eines Zinkens",
   "box.fingerAuto": "3 × die Stärke",
-  "box.kerf": "Schnittbreite des Lasers",
+  "box.kerf": "Schnittfuge des Lasers",
   "box.outer": "Außenmaße",
   "box.lid": "Mit Deckel",
   "box.hinged": "Deckel zum Klappen, ohne Zinken",
@@ -6314,14 +6511,14 @@ const DE: Record<MessageKey, string> = {
   "box.refused": "{field} nimmt eine Zahl in mm, mehr als 0.",
   "box.narrow":
     "Ein Zinken ist mindestens so breit, wie das Material dick ist: {least} mm.",
-  "mechanism.title": "Scharnier oder Schloss",
+  "mechanism.title": "Scharnier, Riegel oder Schloss",
   "mechanism.kind": "Art",
   "mechanism.pin-hinge": "Stiftscharnier für einen Deckel",
   "mechanism.latch": "Schieberiegel",
   "mechanism.number-lock": "Zahlenschloss",
   "mechanism.thickness": "Materialstärke",
   "mechanism.clearance": "Spiel beweglicher Teile",
-  "mechanism.kerf": "Schnittbreite des Lasers",
+  "mechanism.kerf": "Schnittfuge des Lasers",
   "mechanism.kerfAuto": "Wie die Ebene",
   "mechanism.knuckles": "Scharnierglieder",
   "mechanism.radius": "Radius eines Glieds",
@@ -6337,14 +6534,16 @@ const DE: Record<MessageKey, string> = {
   "mechanism.hint.pin-hinge":
     "Glieder abwechselnd auf dem Deckel und hinten an der Box, und ein Stift durch sie. Die 3D-Ansicht dreht den Deckel darauf.",
   "mechanism.hint.latch":
-    "Ein Riegel in einer Führung vorn an der Box, der nach oben in eine Falle am Deckel gleitet, mit Knopf und Griff zum Schieben.",
+    "Ein Riegel in einer Führung vorn an der Box, der nach oben in eine Falle am Deckel gleitet, mit Knauf und Griff zum Schieben.",
   "mechanism.hint.number-lock":
     "Eine Scheibe mit den Ziffern 0 bis 9 für jede Ziffer des Codes, auf einer Vierkantachse zwischen zwei Seitenplatten; der Bügel fällt in ihre Kerben, wenn der Code stimmt.",
   "mechanism.make": "Erstellen",
   "mechanism.refused": "{field} nimmt eine Zahl, mehr als 0.",
   "mechanism.refused.thickness":
     "Das Material eines Bausatzes ist {least} bis {most} mm stark.",
-  "mechanism.refused.kerf": "Die Schnittbreite ist 0 bis 1 mm.",
+  "mechanism.refused.kerf": "Die Schnittfuge ist 0 bis 1 mm breit.",
+  "mechanism.refused.wideKerf":
+    "Die Schnittfuge ist so breit wie die Löcher von {most} mm: Gib die Breite des Schnitts an, etwa 0,15 mm.",
   "mechanism.refused.clearance": "Das Spiel ist 0 bis {most} mm.",
   "mechanism.refused.knuckles": "Ein Stiftscharnier hat 2 bis 15 Glieder.",
   "mechanism.refused.radius":
@@ -6378,7 +6577,7 @@ const DE: Record<MessageKey, string> = {
   "living.radius": "Radius der Biegung",
   "living.angle": "Winkel der Biegung",
   "living.hint":
-    "Die Schlitze liegen, wo das Teil sich biegt: so lang wie die Mitte des {thickness} mm starken Materials um die Biegung, über das ganze Teil bis auf einen Rand an jeder Kante.",
+    "Die Schlitze liegen, wo das Teil sich biegt: so lang wie die Mitte des {thickness} mm starken Materials um die Biegung und über beide Kanten hinaus. Ab einem Radius von etwa {free} mm lassen sie der Biegung Platz; eine engere spannt das Material, probiere sie also erst an einem Reststück.",
   "living.make": "Erstellen",
   "living.refused": "{field} nimmt eine Zahl, mehr als 0.",
   "living.refusedAngle":
@@ -6574,8 +6773,8 @@ const DE: Record<MessageKey, string> = {
   "field.depth": "Tiefe",
   "field.boxHeight": "Höhe",
   "field.thickness": "Materialstärke",
-  "field.finger": "Fingerbreite",
-  "field.kerf": "Schnittbreite",
+  "field.finger": "Zinkenbreite",
+  "field.kerf": "Schnittfuge",
   "kind.topper": "Tortenstecker",
   "field.topperText": "Name",
   "field.topperHeight": "Höhe",
@@ -6598,7 +6797,7 @@ const DE: Record<MessageKey, string> = {
   "inspector.lid": "Deckel",
   "inspector.outer": "Außenmaße",
   "refused.box":
-    "Die Box nimmt Maße größer als ihr Material, eine Materialstärke über 0 mm, Finger mindestens so breit wie diese und eine Schnittbreite ab 0 mm.",
+    "Die Box nimmt Maße größer als ihr Material, eine Materialstärke über 0 mm, Zinken mindestens so breit wie diese und eine Schnittfuge ab 0 mm.",
   "field.foldLength": "Länge",
   "field.foldWidth": "Breite",
   "field.foldHeight": "Höhe",
@@ -6677,7 +6876,7 @@ const DE: Record<MessageKey, string> = {
   "hint.removeBackground":
     "Das Motiv des Bildes freistellen und den Rest durchsichtig machen, hier auf dem Computer: einen einfarbigen Hintergrund von den Rändern her, jeden anderen mit ISNet",
   "hint.nest":
-    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
+    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Verschnitt entsteht; was auf einem Teil liegt, etwa Löcher und Text, geht mit",
   "hint.nestTurn":
     "Die Teile dürfen sich gradweise drehen, damit sie so eng wie möglich liegen; ohne nur um 180°, was die Maserung des Holzes erhält",
   "hint.fitText":
@@ -6805,7 +7004,7 @@ const DE: Record<MessageKey, string> = {
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",
   "parameters.remove": "{name} entfernen",
-  "refused.formulaOne": "Eine Formel nimmt ein Objekt auf einmal.",
+  "refused.formulaOne": "Eine Formel gilt für ein Objekt: Wähle nur eines aus.",
   "formula.empty": "Die Formel ist leer.",
   "formula.comma":
     "Ein Komma schreibt nur eine Dezimalzahl: Trenne Werte mit einem Semikolon, etwa max(10; 5).",
@@ -7037,17 +7236,31 @@ const DE: Record<MessageKey, string> = {
   "vectorize.threshold": "Dunkel unter",
   "vectorize.thresholdHint":
     "Der Grauwert von 0 (schwarz) bis 255 (weiß), unter dem ein Pixel als dunkel zählt",
+  "vectorize.automatic": "Automatisch",
+  "vectorize.automaticHint":
+    "In der Mitte zwischen Farbe und Papier dieses Bildes, auch bei blassem Bleistift oder dem Foto eines Blattes",
+  "vectorize.speck": "Krümel weglassen bis (mm²)",
+  "vectorize.speckHint":
+    "Kleinere Formen und Löcher bleiben weg, etwa das Korn eines Scans",
+  "vectorize.preview": "Die Zeichnung über dem Bild",
+  "vectorize.previewing": "Wird gezeichnet …",
+  "vectorize.noPreview":
+    "Mit KI wird das Bild erst vorbereitet, darum zeigt sich die Zeichnung erst danach.",
+  "vectorize.size": "{shapes} Formen, {points} Punkte.",
+  "vectorize.manyShapes":
+    "Das ist viel für den Laser: Lass mehr Krümel weg, glätte stärker oder graviere das Bild, wie es ist.",
   "vectorize.keep": "Bild behalten",
   "vectorize.svg": "Auch als SVG-Datei speichern",
   "vectorize.make": "Vektorisieren",
   "vectorize.nothing":
     "Nichts im Bild ist dunkel genug zum Vektorisieren; versuch einen höheren Wert.",
   "vectorize.refusedThreshold": "Der Wert liegt zwischen 1 und 254.",
+  "vectorize.refusedSpeck": "Krümel sind 0 bis {most} mm² groß.",
   "vectorize.of": "Vektor von {name}",
   "vectorize.layerEngrave": "Vektorgravur",
   "vectorize.layerScore": "Linien",
   "vectorize.ask":
-    "Bereite das Bild {name} {how} mit dem Bildmodell vor und vektorisiere es dann für den Laser mit vectorize_picture: mode {mode}, smoothness {smoothness}, threshold {threshold}, keepPicture {keep}, saveSvg {svg}.",
+    "Bereite das Bild {name} {how} mit dem Bildmodell vor und vektorisiere es dann für den Laser mit vectorize_picture: {options}.",
   "vectorize.howLineArt": "als saubere schwarze Strichzeichnung auf Weiß",
   "vectorize.howSilhouette": "als massive schwarze Silhouette auf Weiß",
   "inspector.crop": "Zuschneiden",
@@ -7380,14 +7593,14 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.overlap":
     "{a} und {b} überschneiden sich um {volume} mm³.",
   "solidcraft.problem.fit-empty":
-    "{part}: {length} mm seiner Schlitze bleiben leer, keine Zinke greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
+    "{part}: {length} mm seiner Schlitze bleiben leer, kein Zinken greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
   "solidcraft.problem.fit-inside":
     "{part}: {length} mm seiner Zinken und Kanten stecken in einem anderen Teil.",
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
   "solidcraft.problem.pin-tight":
-    "{pin} ist größer als sein Loch in {part}: Es ragt {length} mm ins Material darum. Mach das Loch so groß wie {pin}.",
+    "{pin} ist größer als sein Loch oder Schlitz in {part}: Es ragt {length} mm ins Material darum. Mach das Loch oder den Schlitz so groß wie {pin}.",
   "solidcraft.problem.pin-loose":
     "{pin} füllt nur {share} % seines Lochs in {part}: Es dreht sich lose oder greift nicht. Gib dem Loch die Form und die Größe von {pin}.",
   "solidcraft.problem.mark-upside-down":
@@ -7953,6 +8166,7 @@ const DE: Record<MessageKey, string> = {
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "file.pastedPdf": "Eingefügtes PDF",
   "file.pdfPictures": "Bilder",
+  "file.pdfDashed": "gestrichelt",
   "file.pdfChanged": "„{file}“ kam mit einigen Änderungen.",
   "file.pdfLocked":
     "Das PDF ist mit einem Passwort geschützt: Öffne es in einem PDF-Programm und speichere es ohne Passwort.",
@@ -7967,7 +8181,9 @@ const DE: Record<MessageKey, string> = {
     "Die Seiten {pages} blieben draußen: Eine Zeichnung hat höchstens {max} Platten, und neben Varianten keine weiteren.",
   "file.pdf.gradient": "Verläufe blieben draußen.",
   "file.pdf.pattern": "Muster kamen schwarz.",
-  "file.pdf.dash": "Gestrichelte Linien kamen durchgezogen.",
+  "file.pdf.dash":
+    "Gestrichelte Linien kamen durchgezogen, auf eine eigene Ebene: Falze werden geritzt.",
+  "file.pdf.mask": "Schatten und Verblassendes kamen ganz, ohne Transparenz.",
   "file.pdf.vertical-text": "Senkrechter Text blieb draußen.",
   "file.pdf.large-picture": "Bilder über 40 Megapixel blieben draußen.",
   "file.pdf.unreadable-picture":
@@ -8168,10 +8384,11 @@ const DE: Record<MessageKey, string> = {
   "quote.total": "Gesamt",
   "quote.each": "Je Stück",
   "quote.ruleMaterial":
-    "Material: das Rechteck um die Teile jeder Platte mit {margin} mm rundum für die Schnittkante; je Platte sein Anteil an einer Platte, nie mehr als eine ganze, wo die Teile auf eine passen; je Stück ein Rohling für jeden nachgezeichneten oder gescannten Rohling.",
+    "Material: das Rechteck um die Teile jeder Platte, mit {margin} mm rundum für die Schnittkante. Bei einem Preis je Platte zählt sein Anteil an einer Materialplatte, höchstens eine ganze, wenn die Teile auf eine passen; bei einem Preis je Stück zählt ein Rohling für jeden nachgezeichneten oder gescannten Umriss.",
   "quote.ruleTime":
     "Zeiten, wie Promptline sie aus dem Entwurf rechnet; xTool Studio kann etwas mehr oder weniger angeben.",
   "quote.smallBusiness": "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
+  "quote.noVat": "Es wird keine Umsatzsteuer berechnet.",
   "quote.needs": "Für das Angebot fehlt noch:",
   "quote.need.parts": "ein Entwurf mit einem Teil, das eine Maschine fertigt",
   "quote.need.material":
@@ -8542,6 +8759,10 @@ const DE: Record<MessageKey, string> = {
   "start.idea.series.hint": "Einer pro Name",
   "start.idea.series.prompt":
     "Entwirf einen Schlüsselanhänger mit Namen und Loch und mach daraus eine Serie für Namen, nach denen du mich fragst.",
+  "start.idea.organizer": "Schubladeneinsatz",
+  "start.idea.organizer.hint": "Bretter mit Zinken",
+  "start.idea.organizer.prompt":
+    "Ein Schubladeneinsatz von 300 × 200 × 50 mm außen aus meinem Material: vorn ein langes Fach für Stifte, dahinter vier kleinere, die Bretter mit Fingerzinken und auf der Arbeitsfläche verschachtelt.",
   "start.idea.ornament": "Weihnachtsschmuck",
   "start.idea.ornament.hint": "Filigran, zum Aufhängen",
   "start.idea.ornament.prompt":
@@ -8621,6 +8842,7 @@ const DE: Record<MessageKey, string> = {
   "chat.pictureCredit": "Bei OpenRouter sind noch {left} Guthaben übrig.",
   "chat.pictureJobEstimate": "≈ {cost}",
   "pictures.usd": "{whole},{part} {sign}",
+  "pictures.charged": "kostet über deinen Schlüssel",
   "chat.pictureCost":
     "Die Bilder kosteten {cost}; diesen Monat bisher {spent}.",
   "chat.pictureCostBudget":
@@ -8629,7 +8851,7 @@ const DE: Record<MessageKey, string> = {
     "Das Monatsbudget für Bilder ist erreicht: {spent} von {budget} ausgegeben. Du kannst es in den Einstellungen unter „Bilder“ erhöhen, sonst beginnt der nächste Monat von vorn.",
   "chat.thinkingCodex": "Codex arbeitet …",
   "chat.noCodexApp":
-    "ChatGPT im Chat braucht die Codex-App von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
+    "ChatGPT im Chat braucht Codex von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
   "atomm.signIn":
     "Promptline – bei Atomm anmelden, um seine Projekte herunterzuladen",
   "pictures.off":
@@ -8658,6 +8880,15 @@ const DE: Record<MessageKey, string> = {
   "setup.title": "Willkommen bei Promptline",
   "setup.intro":
     "Alles ist zum Loslegen eingestellt; ändere, was nicht passt. Du findest alles später in den Einstellungen wieder.",
+  "setup.step.describe": "Beschreiben",
+  "setup.step.describe.hint":
+    "Sag im Chat, was du machen möchtest, oder zeichne es selbst.",
+  "setup.step.check": "Prüfen",
+  "setup.step.check.hint":
+    "Promptline sucht, was auf deiner Maschine schiefgehen würde.",
+  "setup.step.make": "Herstellen",
+  "setup.step.make.hint":
+    "In xTool Studio öffnet es sich mit den Einstellungen jeder Ebene.",
   "setup.machine": "Deine Maschine",
   "setup.machine.x1": "Laser",
   "setup.machine.c1": "Schneideplotter",
@@ -8672,14 +8903,27 @@ const DE: Record<MessageKey, string> = {
   "setup.claude.checking": "Wird geprüft …",
   "setup.claude.ready": "Bereit",
   "setup.claude.signed-out":
-    "Installiert; melde dich einmal im Terminal an mit: claude",
+    "Installiert, aber noch nicht mit deinem Abo angemeldet",
   "setup.claude.missing":
-    "Nicht gefunden. Installiere es von claude.com/claude-code und melde dich an mit: claude",
+    "Noch nicht installiert. Es kommt von Anthropic und braucht ein bezahltes Abo von Claude",
+  "setup.claude.outdated":
+    "Eine alte Version; dem Chat fehlen damit vielleicht Funktionen",
+  "setup.claude.install": "Installieren …",
+  "setup.claude.sign-in": "Anmelden …",
+  "setup.claude.update": "Aktualisieren …",
+  "setup.claude.byHand":
+    "Es ging kein Terminal auf. Folge code.claude.com/docs/en/setup und melde dich an mit: claude auth login",
+  "setup.waiting":
+    "Mach im Terminal weiter, das aufging, und in deinem Browser. Hier steht von selbst Bereit, wenn es so weit ist",
   "setup.codex": "ChatGPT über Codex",
   "setup.codex.checking": "Wird geprüft …",
   "setup.codex.ready": "Bereit",
   "setup.codex.signed-out":
-    "Installiert; melde dich in der Codex-App mit deinem ChatGPT an",
+    "Installiert, aber nicht mit deinem ChatGPT angemeldet",
+  "setup.codex.install": "So installierst du es",
+  "setup.codex.sign-in": "Anmelden …",
+  "setup.codex.byHand":
+    "Es ging kein Terminal auf. Melde dich im Terminal an mit: codex login",
   "setup.codex.missing":
     "Nicht installiert; optional, für ChatGPT im Chat und für Bilder",
   "setup.chat.hint":
@@ -8687,6 +8931,15 @@ const DE: Record<MessageKey, string> = {
   "setup.device": "Dein X1 oder C1",
   "setup.device.hint":
     "Optional: gekoppelt macht Promptline Fotos vom Bett und misst die Höhe des Materials. Es geht auch ohne.",
+  "setup.terminal.install":
+    "Promptline startet den Installer von {agent} von seinem Hersteller und danach die Anmeldung in deinem Browser.",
+  "setup.terminal.update": "Promptline aktualisiert {agent}.",
+  "setup.terminal.signIn":
+    "Promptline startet die Anmeldung von {agent}, die in deinem Browser weitergeht.",
+  "setup.terminal.failed":
+    "{agent} ist nicht da. Lies oben, was schiefging, oder installiere es von Hand: code.claude.com/docs/en/setup",
+  "setup.terminal.close":
+    "Geh zurück zu Promptline. Enter schließt dieses Fenster.",
   "setup.recheck": "Erneut prüfen",
   "setup.pair": "Gerät koppeln …",
   "setup.start": "Los geht’s",
@@ -8869,6 +9122,26 @@ const DE: Record<MessageKey, string> = {
   "papercraft.stopped":
     "Das Verschachteln wurde beendet: Die Teile liegen in einer Reihe.",
   "papercraft.failed": "Kein Papercraft: {why}",
+  "papercraft.why.flat":
+    "Das Modell ist flach und ergibt keinen Körper aus Papier.",
+  "papercraft.why.few":
+    "Das Modell hat zu wenige Flächen für einen Körper aus Papier: Nimm ein anderes oder erlaube mehr Flächen.",
+  "papercraft.why.sheet":
+    "Eine Fläche des Modells ist größer als der Bogen: Mach das Modell kleiner, wähle „So groß wie der Bogen“ oder nimm einen größeren Bogen.",
+  "papercraft.why.empty":
+    "Die Datei enthält keine Flächen zum Auffalten: Exportiere das Modell neu, als STL oder 3MF.",
+  "papercraft.why.many":
+    "Das Modell hat {count} Dreiecke, mehr als die {most}, die Promptline auffaltet: Vereinfache es in dem Programm, aus dem es kommt.",
+  "papercraft.why.broken":
+    "Die Datei ist beschädigt, weil eine Fläche einen Punkt nennt, den sie nicht hat: Exportiere das Modell neu.",
+  "papercraft.why.unread":
+    "Promptline kann die Datei nicht lesen: Exportiere das Modell neu, als STL oder 3MF.",
+  "papercraft.why.apart":
+    "Die Teile sind noch nicht zusammengesetzt: Wähle zuerst „In 3D zusammensetzen“ oder nenne ein Teil.",
+  "papercraft.why.noPart":
+    "Die Zeichnung hat kein Teil „{name}“: Schreib seinen Namen, wie ihn die Ebenen zeigen.",
+  "papercraft.why.sheets":
+    "{count} {count:Teil findet|Teile finden} keinen Bogen, weil die Zeichnung keine Platten mehr fasst: Mach das Modell kleiner oder falte es in einem neuen Tab auf.",
   "papercraft.look.title": "Auffalten",
   "papercraft.look.pieces": "{laid} von {of} Teilen gelegt",
   "chat.tool.unfold_model": "3D-Modell zu Papercraft auffalten",

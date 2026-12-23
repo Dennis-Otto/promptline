@@ -82,8 +82,9 @@ describe("the characters that a font lacks", () => {
     ]).document;
     assert.deepEqual(lackingSince(written, moved, fontOf), []);
     assert.deepEqual(
-      lackingSince(written, titled("Łódź", "Hershey Sans"), fontOf),
-      [{ family: "Hershey Sans", characters: ["Ł", "ź"] }],
+      lackingSince(written, titled("Łódź → Ж", "Hershey Sans"), fontOf),
+      // It makes the letters with marks of its own.
+      [{ family: "Hershey Sans", characters: ["→", "Ж"] }],
     );
     // Two texts in one font, a new one among them, and one in a font not read yet.
     const title = written.objects.title as DrawObject;
@@ -154,9 +155,12 @@ describe("the characters that a font lacks", () => {
       html("Łukasz", "en").includes("The font Inter has no Ł and draws"),
     );
     assert.ok(
-      html("Łukasz", "de", "Hershey Sans").includes(
-        "Die Schrift Hershey Sans hat kein Ł und lässt dort eine Lücke.",
+      html("Женя", "de", "Hershey Sans").includes(
+        "Die Schrift Hershey Sans hat kein Ж е н я und lässt dort eine Lücke.",
       ),
+    );
+    assert.ok(
+      !html("Łukasz", "de", "Hershey Sans").includes("inspector-warning"),
     );
     assert.ok(!html("Lukas", "de").includes("inspector-warning"));
     assert.equal(

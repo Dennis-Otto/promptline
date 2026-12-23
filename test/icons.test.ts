@@ -445,7 +445,7 @@ describe("the sheet of the icons", () => {
     const grid = iconGridHtml([heart, named("circle-dot")], "herz", "de");
     assert.match(
       grid,
-      /^<button type="button" role="option" data-icon="heart" title="heart" aria-label="heart"><svg viewBox="0 0 24 24"[^>]*stroke="currentColor"[^>]*><path d="M2 9.5a5.5/,
+      /^<button type="button" data-icon="heart" title="heart" aria-label="heart"><svg viewBox="0 0 24 24"[^>]*stroke="currentColor"[^>]*><path d="M2 9.5a5.5/,
     );
     assert.match(grid, /<circle cx="12" cy="12" r="1"\/>/);
     // Only the elements and the attributes that icons have, their values escaped.

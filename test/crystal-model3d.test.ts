@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { dataUrlBytes } from "../src/shared/base64.ts";
 import type { Block, Columns } from "../src/shared/crystal/columns.ts";
 import { type Mesh, meshBox, writeModel } from "../src/shared/crystal/mesh.ts";
 import {
@@ -16,7 +17,6 @@ import {
   modelSize,
   openShare,
   placeModel,
-  urlBytes,
 } from "../src/shared/crystal/model3d.ts";
 import type { Grid } from "../src/shared/crystal/raster.ts";
 import type { Picture } from "../src/shared/document/model.ts";
@@ -159,7 +159,7 @@ function opaque(pixels: Pixels): number {
 describe("the data URL of a model", () => {
   it("turns bytes into a data URL of base64 and back", () => {
     assert.equal(bytesUrl(MESH_URL, Uint8Array.of(1, 2, 3)), `${MESH_URL}AQID`);
-    assert.deepEqual(urlBytes(`${MESH_URL}AQID`), Uint8Array.of(1, 2, 3));
+    assert.deepEqual(dataUrlBytes(`${MESH_URL}AQID`), Uint8Array.of(1, 2, 3));
     // Many bytes go in pieces, which together are the same.
     const many = Uint8Array.from(
       { length: 100_000 },
@@ -167,7 +167,7 @@ describe("the data URL of a model", () => {
     );
     const url = bytesUrl(CLOUD_URL, many);
     assert.ok(url.startsWith(CLOUD_URL));
-    assert.deepEqual(urlBytes(url), many);
+    assert.deepEqual(dataUrlBytes(url), many);
   });
 });
 
@@ -598,6 +598,18 @@ describe("the picture of the front of a model", () => {
     assert.equal(left[3], 255);
     assert.equal(right[3], 255);
     assert.ok((left[0] as number) > (right[0] as number) + 60);
+    // Turned an eighth round x: the upper one to the light.
+    const tipped = modelPicture(
+      model3dOf({
+        src: glbUrl(boxMesh([0, 0, 0], [10, 10, 10])),
+        turn: [45, 0, 0],
+      }),
+      20,
+    );
+    assert.equal(tipped.width, 14);
+    const [upper, lower] = [pixel(tipped, 7, 4), pixel(tipped, 7, 15)];
+    assert.deepEqual([upper[3], lower[3]], [255, 255]);
+    assert.ok((upper[0] as number) > (lower[0] as number) + 60);
   });
 
   it("is clear where a mesh isn't, and grey where it is", () => {
@@ -681,6 +693,11 @@ describe("the picture of the front of a model", () => {
     const upperLeft = pixel(picture, 5, 5)[0] as number;
     const lowerRight = pixel(picture, 10, 10)[0] as number;
     assert.ok(upperLeft > lowerRight + 40);
+    // Above the middle and beside it each lighter than on the other side of it.
+    const redAt = (column: number, row: number) =>
+      pixel(picture, column, row)[0] as number;
+    assert.ok(redAt(8, 4) > redAt(8, 11) + 40);
+    assert.ok(redAt(4, 8) > redAt(11, 8) + 40);
   });
 
   it("shades a field without a slope in its darkest grey, and gives up on a ray that creeps along a surface", () => {

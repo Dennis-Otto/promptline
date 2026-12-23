@@ -14,6 +14,15 @@
 import type { IronOnMaterial } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
 import {
+  DEFAULT_MODULE,
+  DEFAULT_MODULES,
+  MATERIALS,
+  type Material,
+  materialLaser,
+  materialOf,
+  type ProcessModules,
+} from "./materials.ts";
+import {
   type Document,
   DocumentError,
   type DrawObject,
@@ -75,6 +84,39 @@ export function staysOn(material: TemplateMaterial): boolean {
 /** The machine that cuts a template of a material. */
 export function templateMachine(material: TemplateMaterial): "c1" | "x1" {
   return material === "plywood" || material === "acrylic" ? "x1" : "c1";
+}
+
+/** The material of the library that the X1 cuts a template of; the C1's have no values of a laser. */
+const SHEET_MATERIALS = {
+  plywood: "plywood-3",
+  acrylic: "acrylic-3",
+} as const;
+
+/**
+ * What the X1 does where it cuts a template: the values and the kerf of its own material,
+ * as the user's library has them, never those of the drawing's, such as the film. Where
+ * the material has none for the module that the settings choose to cut, as acrylic for the
+ * diode, the CO2 cuts it. Nothing for a template that the C1 cuts.
+ */
+function templateLaser(
+  material: TemplateMaterial,
+  library: readonly Material[],
+  modules: ProcessModules,
+): Partial<Pick<Layer, "laser" | "kerf" | "module">> {
+  if (material !== "plywood" && material !== "acrylic") {
+    return {};
+  }
+  const id = SHEET_MATERIALS[material];
+  // Promptline's own where the user deleted it, or took away how it is cut.
+  const sheet = [materialOf(id, library), materialOf(id)].find(
+    (each) => each?.laser.cut,
+  ) as Material;
+  const laser = materialLaser(sheet, "cut", modules.cut);
+  return {
+    laser: laser ?? sheet.laser.cut,
+    ...(laser ? {} : { module: DEFAULT_MODULE }),
+    ...(sheet.kerf ? { kerf: sheet.kerf } : {}),
+  };
 }
 
 /** The room between a piece and its window, in mm, and its bounds. */
@@ -274,6 +316,13 @@ const EDGE_NAMES = {
   neck: { key: "ironTemplate.edge.neck" },
   brim: { key: "ironTemplate.edge.brim" },
   straight: { key: "ironTemplate.edge.straight" },
+} as const;
+
+/** The same edges in the words of the tools of the chat. */
+const EDGE_WORDS = {
+  neck: "collar",
+  brim: "brim",
+  straight: "edge",
 } as const;
 
 /** The edge of the garment that the template lies against. */
@@ -1256,7 +1305,7 @@ export function templatePlan(
       }
       if (!window.every((point) => inside(outline, point))) {
         throw new DocumentError(
-          `Piece ${number} of ${layer.layer.name} doesn't fit on its template: it comes over the ${garment.edge.kind === "neck" ? "collar" : garment.edge.kind === "brim" ? "brim" : "edge"} or the notch of the crease. Place the design further from it (distance).`,
+          `Piece ${number} of ${layer.layer.name} doesn't fit on its template: it comes over the ${EDGE_WORDS[garment.edge.kind]} or the notch of the crease. Place the design further from it (distance).`,
           {
             key: "refused.ironOver",
             values: {
@@ -1406,7 +1455,8 @@ const AREAS = {
 /**
  * The step that makes the templates of the design ironed on for a garment: each on a
  * plate of its own after the last, on a layer that cuts it, made on the C1 or the X1
- * by its material; the pieces of print that needed a notch cut with it. Throws a
+ * by its material, on the X1 with the values of the library for it; the pieces of print
+ * that needed a notch cut with it. Throws a
  * DocumentError as templatePlan does, where a template is larger than the working
  * area of its machine either way round, and where the plates would be too many.
  */
@@ -1414,6 +1464,8 @@ export function ironTemplateEdit(
   document: Document,
   template: IronTemplate,
   names: IronTemplateNames = IRON_TEMPLATE_NAMES,
+  library: readonly Material[] = MATERIALS,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): {
   label: string;
   operations: Operation[];
@@ -1433,7 +1485,7 @@ export function ironTemplateEdit(
     box.width + 2 * PLATE_MARGIN <= area.height;
   if (!(upright || turned)) {
     throw new DocumentError(
-      `The template is ${tidy(box.width)} × ${tidy(box.height)} mm, larger than the ${area.width} × ${area.height} mm that the ${machine.toUpperCase()} cuts: make the design smaller, bring it nearer the ${plan.garment.edge.kind === "neck" ? "collar" : plan.garment.edge.kind === "brim" ? "brim" : "edge"}${machine === "c1" ? ", or make the template of plywood on the X1" : ""}.`,
+      `The template is ${tidy(box.width)} × ${tidy(box.height)} mm, larger than the ${area.width} × ${area.height} mm that the ${machine.toUpperCase()} cuts: make the design smaller, bring it nearer the ${EDGE_WORDS[plan.garment.edge.kind]}${machine === "c1" ? ", or make the template of plywood on the X1" : ""}.`,
       {
         key: machine === "c1" ? "refused.ironLargeC1" : "refused.ironLarge",
         values: {
@@ -1497,6 +1549,7 @@ export function ironTemplateEdit(
       locked: false,
       process: "cut",
       ...(machine === "c1" ? { cutMode: "through" as const } : {}),
+      ...templateLaser(template.material, library, modules),
       objects: [],
     },
     index: steps.layers().length,

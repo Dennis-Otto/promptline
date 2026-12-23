@@ -103,7 +103,12 @@ export type ChatEntry =
     }
   | { readonly type: "tool-result"; readonly id: string; readonly ok: boolean }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
-  | { readonly type: "error"; readonly message: string }
+  | {
+      readonly type: "error";
+      readonly message: string;
+      /** Whether the setup of the agents helps, which its row then opens. */
+      readonly setup?: true;
+    }
   /** A word of the app between the messages, such as that a job of pictures was cancelled. */
   | { readonly type: "note"; readonly text: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
@@ -251,6 +256,14 @@ export function sessionOf(log: ChatLog, agent: ChatAgent): string | null {
   return agent === "claude" ? log.session : (log.codexSession ?? null);
 }
 
+/** What the id of a session looks like, as Claude Code and Codex give it. */
+const SESSION = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
+
+/** The session that a value names, or null for one that hasn't the form of an id. */
+export function sessionId(value: unknown): string | null {
+  return typeof value === "string" && SESSION.test(value) ? value : null;
+}
+
 /** The chat with the session of an agent set, or taken away with null. */
 export function withSession(
   log: ChatLog,
@@ -258,8 +271,8 @@ export function withSession(
   session: string | null,
 ): ChatLog {
   return agent === "claude"
-    ? { ...log, session }
-    : { ...log, codexSession: session };
+    ? { ...log, session: sessionId(session) }
+    : { ...log, codexSession: sessionId(session) };
 }
 
 /** The most characters of the chat that an agent is told of when it takes over. */
@@ -383,7 +396,13 @@ export function entryFrom(raw: unknown): ChatEntry | null {
     }
     case "error": {
       const message = text(entry.message);
-      return message === null ? null : { type: "error", message };
+      return message === null
+        ? null
+        : {
+            type: "error",
+            message,
+            ...(entry.setup === true ? { setup: true as const } : {}),
+          };
     }
     case "note": {
       const said = text(entry.text);
@@ -508,9 +527,9 @@ export function chatLogFrom(raw: unknown): ChatLog {
         return entry ? [entry] : [];
       })
     : [];
-  const codex = text(log.codexSession);
+  const codex = sessionId(log.codexSession);
   return {
-    session: text(log.session),
+    session: sessionId(log.session),
     ...(codex ? { codexSession: codex } : {}),
     entries: entries.slice(-MAX_CHAT_ENTRIES),
   };
