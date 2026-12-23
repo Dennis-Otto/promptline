@@ -38,6 +38,7 @@ import {
   RESERVED_TINT,
   ROTATE_GAP,
   TURNED,
+  UNSURE_COLOR,
   ZONE_COLOR,
   zonePath,
 } from "../src/renderer/canvas/draw.ts";
@@ -246,6 +247,9 @@ function fakeKit(
     setColorFilter(filter: string) {
       this.color = `${this.color}&${filter}`;
     }
+    setPathEffect(effect: { dash: string }) {
+      this.color = `${this.color}&${effect.dash}`;
+    }
     delete() {
       deleted += 1;
     }
@@ -253,6 +257,14 @@ function fakeKit(
   const kit = {
     Paint,
     PaintStyle: { Fill: "fill", Stroke: "stroke" },
+    PathEffect: {
+      MakeDash: (intervals: number[]) => ({
+        dash: `dash ${intervals.join(" ")}`,
+        delete() {
+          deleted += 1;
+        },
+      }),
+    },
     // A filter that burns a picture into a material, by its colour.
     ColorFilter: {
       MakeMatrix: (rows: number[]) =>
@@ -850,6 +862,42 @@ describe("drawDocument", () => {
     );
     assert.ok(!bare.calls.some((call) => call.startsWith("image")));
     assert.ok(bare.calls.some((call) => call.includes(ZONE_COLOR)));
+    // An edge that the photo only guesses is dashed, on what is found alone.
+    const guessed = {
+      ...document,
+      bed: {
+        shown: true,
+        kept: false,
+        zone,
+        unsure: [
+          [
+            [1, 2],
+            [3, 4],
+            [5, 6],
+          ] as const,
+        ],
+      },
+    };
+    const dashed = fakeKit();
+    drawDocument(
+      dashed.kit,
+      dashed.canvas,
+      guessed,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      true,
+    );
+    assert.ok(
+      dashed.calls.some(
+        (call) =>
+          call.includes("M1 2 L3 4 L5 6") &&
+          call.includes(`${UNSURE_COLOR}&dash 3 2`),
+      ),
+      dashed.calls.join("\n"),
+    );
     // The holders, such as clamps, in their own colour.
     assert.ok(
       bare.calls.some((call) => call.endsWith(`stroke:${HOLDER_COLOR}:0.75`)),

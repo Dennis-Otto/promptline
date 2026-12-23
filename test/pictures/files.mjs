@@ -246,16 +246,17 @@ export async function mountains(page) {
 
 /**
  * A scan of the small board of the O1, 330 × 122 mm and 5 mm more on each side, drawn by
- * the page: twenty key fobs of maple, 32 × 50 mm, laid down by hand in two rows.
+ * the page: eighteen key fobs of maple, 29 × 48 mm, laid down by hand in two rows; for
+ * the next round, as many more of them as are given, which lie more askew.
  */
-export async function boardScan(page) {
-  const url = await page.evaluate(() => {
+export async function boardScan(page, next = 0) {
+  const url = await page.evaluate((next) => {
     const scale = 6;
     const canvas = document.createElement("canvas");
     canvas.width = 340 * scale;
     canvas.height = 132 * scale;
     const context = canvas.getContext("2d");
-    let state = 711;
+    let state = 711 + next;
     const random = () => {
       state = (state * 48_271) % 2_147_483_647;
       return state / 2_147_483_647;
@@ -267,13 +268,13 @@ export async function boardScan(page) {
     context.fillStyle = "#545454";
     context.fillRect(0, 0, 330, 122);
     for (let row = 0; row < 2; row += 1) {
-      for (let column = 0; column < 9; column += 1) {
+      for (let column = 0; column < (next || 9); column += 1) {
         context.save();
         context.translate(
-          25 + column * 35 + (random() - 0.5) * 1.6,
+          25 + column * (next ? 280 / (next - 1) : 35) + (random() - 0.5) * 1.6,
           33 + row * 56 + (random() - 0.5) * 2,
         );
-        context.rotate((random() - 0.5) * 0.12);
+        context.rotate((random() - 0.5) * (next ? 0.7 : 0.12));
         const fob = new Path2D();
         fob.roundRect(-14.5, -24, 29, 48, 6);
         fob.arc(0, -17.5, 2.4, 0, 2 * Math.PI);
@@ -298,7 +299,7 @@ export async function boardScan(page) {
       }
     }
     return canvas.toDataURL("image/jpeg", 0.95);
-  });
+  }, next);
   return Buffer.from(url.split(",")[1], "base64");
 }
 

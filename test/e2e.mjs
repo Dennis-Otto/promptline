@@ -54,6 +54,7 @@ import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import { rareSheetSteps } from "./e2e-sheets.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
+import { surePhotoSteps } from "./e2e-sure-photo.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { thicknessSteps } from "./e2e-thickness.mjs";
@@ -6524,6 +6525,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await thinWebSteps(page);
   await printCutSteps(page, app);
   await o1SeriesSteps(page, app);
+  await surePhotoSteps(page, { expect });
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
   await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
@@ -9689,6 +9691,41 @@ async function o1SeriesSteps(page, app) {
         blanksLooks.at(-1) === null,
       `The design didn't glide onto the blanks: ${JSON.stringify({ onBlanks, blanksLooks })}`,
     );
+    // The next round of the series: three new blanks laid elsewhere and scanned, the same
+    // button again. The design goes onto them, and the prints of the round before are gone.
+    await writeScan([
+      { polygon: laidOut(tag, 0, false, 40, 40) },
+      { polygon: laidOut(tag, 0, false, 110, 30) },
+      { polygon: laidOut(tag, 90, false, 200, 45) },
+    ]);
+    await series(
+      "board-blanks",
+      german
+        ? /Das Design liegt auf 3 Rohlingen, auf Platte 2\..* Die Drucke der letzten Runde sind weg\./
+        : /The design lies on 3 blanks, on plate 2\..* The prints of the round before are gone\./,
+    );
+    const secondRound = await page.evaluate(async () => {
+      const { objects, series } = await window.app.document();
+      return {
+        logos: Object.values(objects).filter((object) =>
+          /^Logo( \d)?$/.test(object.name),
+        ).length,
+        design: series?.design,
+      };
+    });
+    expect(
+      // The logo itself on the plate of the X1, and one print on each of the three.
+      secondRound.logos === 4 &&
+        JSON.stringify(secondRound.design) === '["series-logo"]',
+      `After the second round the drawing holds ${JSON.stringify(secondRound)}.`,
+    );
+    await undo();
+    await writeScan([
+      { polygon: laidOut(tag, 0, false, 20, 30) },
+      { polygon: laidOut(tag, 90, false, 75, 45) },
+      { polygon: laidOut(tag, 30, false, 160, 32) },
+      { disc: [270, 61, 22] },
+    ]);
     await undo();
     await page.click('#laser-sheet [data-laser="close"]');
     // The chat, the same: the newest scan fetched, and one step.

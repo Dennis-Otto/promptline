@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
+import { shadowedBed } from "../e2e-sure-photo.mjs";
 import {
   bedPicture,
   birdhouseFile,
@@ -1032,7 +1033,7 @@ async function variants(stage) {
 
 /** Where the O1's scans lie, as xTool Studio keeps them. */
 const STUDIO = mkdtempSync(path.join(tmpdir(), "studio-"));
-/** Key fobs on the board of the O1, each with the print where it lies. */
+/** Key fobs on the board of the O1, each with the print where it lies, then the next ones. */
 async function blanks(stage) {
   const folder = path.join(
     STUDIO,
@@ -1049,6 +1050,40 @@ async function blanks(stage) {
   await stage.page.mouse.wheel(0, 158);
   await stage.page.mouse.move(2, 2);
   await still(stage, "blanks", CANVAS);
+  // The next round: six in a row, scanned, and the same step again.
+  await gif(stage, "next-blanks", { clip: CANVAS }, async (frame) => {
+    await frame(2.5);
+    writeFileSync(path.join(folder, "1.jpeg"), await boardScan(stage.page, 6));
+    const answer = await stage.page.evaluate(() =>
+      window.app.printer.blanks([]),
+    );
+    if (!(answer.ok && answer.value.removed > 0)) {
+      throw new Error(`The next round placed ${JSON.stringify(answer)}.`);
+    }
+    await stage.page.waitForTimeout(700);
+    await frame(3.5);
+  });
+}
+
+/** A board on the X1's bed in the shadow of the lid, whose guessed edges are dashed. */
+async function unsureEdge(stage) {
+  const { page } = stage;
+  await page.locator('[data-start="blank"]').click();
+  const bed = await shadowedBed(page);
+  await page.evaluate(
+    (bed) =>
+      window.app.edit("A photo of a board in a shadow", [
+        {
+          type: "set-artboard",
+          artboard: { width: 300, height: 200, machine: "x1" },
+        },
+        { type: "set-bed", bed },
+      ]),
+    bed,
+  );
+  await fit(page);
+  await onlyCanvas(stage);
+  await still(stage, "unsure-edge", CANVAS);
 }
 
 /** The file of the live video that stands in for that of the X1. */
@@ -1285,7 +1320,7 @@ await session(["lock"], lock);
 await session(["live"], live, { env: { PROMPTLINE_LIVE_STAND_IN: LIVE } });
 await session(["vinyl"], vinyl);
 await session(["variants"], variants);
-await session(["blanks"], blanks, {
+await session(["blanks", "next-blanks"], blanks, {
   env: { PROMPTLINE_STUDIO_STAND_IN: STUDIO },
   size: CANVAS_SIZE,
 });
@@ -1303,5 +1338,6 @@ await session(["board-kit"], boardKit);
 await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
 await session(["slots"], slots);
 await session(["kerf-test"], kerfTest);
+await session(["unsure-edge"], unsureEdge, { size: CANVAS_SIZE });
 // The connection to the app that was ended at once would keep Node waiting.
 process.exit(0);

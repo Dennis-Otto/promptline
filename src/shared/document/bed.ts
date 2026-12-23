@@ -52,6 +52,8 @@ export type BedShape = readonly (readonly Point[])[];
 export interface BedOutlines {
   readonly pieces: readonly BedShape[];
   readonly holders: readonly BedShape[];
+  /** The stretches of the edges of the pieces that the photo only guesses, each a line. */
+  readonly unsure?: readonly (readonly Point[])[];
 }
 
 /** The bed: its photo, whether the project keeps it, and the zone. */
@@ -96,6 +98,13 @@ export interface Bed {
    * kept free keep the parts off once the user wants it.
    */
   readonly holders?: readonly BedShape[] | undefined;
+  /**
+   * The stretches of the edges of the pieces that the photo doesn't show clearly, each a
+   * line in mm on the artboard, which the canvas draws dashed: where a shadow lies across a
+   * board, or a dark sheet over the dark bed. None where it is sure of all of them, and in a
+   * file of an older Promptline.
+   */
+  readonly unsure?: readonly (readonly Point[])[] | undefined;
   /**
    * The plate, counted from 0, that the bed lies under on the canvas, which its photo,
    * its zone and its heights belong to: the plate shown when the photo was taken, or
@@ -339,6 +348,12 @@ export function bedProblem(bed: unknown): string | null {
     !(Number.isInteger(raw.plate) && (raw.plate as number) >= 0)
   ) {
     return "the plate of the bed is a whole number from 0";
+  }
+  if (raw.unsure !== undefined) {
+    const problem = zoneProblem(raw.unsure);
+    if (problem) {
+      return `the unsure edges of the bed are lines as the loops of a zone are: ${problem}`;
+    }
   }
   return raw.zone === undefined ? null : zoneProblem(raw.zone);
 }
@@ -633,6 +648,7 @@ export function photographedBed(
     ...(on && on.height === meanHeight(heights) ? { measuredOn: on } : {}),
     ...(outlines?.pieces.length ? { pieces: outlines.pieces } : {}),
     ...(outlines?.holders.length ? { holders: outlines.holders } : {}),
+    ...(outlines?.unsure?.length ? { unsure: outlines.unsure } : {}),
   };
 }
 
@@ -657,6 +673,34 @@ export function bedFound(bed: Bed | undefined): boolean {
   );
 }
 
+/** The pieces of the bed, counted from 0, of whose edge the photo only guesses a stretch: a stretch lies on the outline of its piece. */
+export function unsurePieces(bed: Bed): ReadonlySet<number> {
+  const outlines = (bed.pieces ?? []).map((piece) => piece.flat());
+  return new Set(
+    (bed.unsure ?? []).map(([first]) => {
+      const [x, y] = first as Point;
+      const away = outlines.map((points) =>
+        Math.min(
+          ...points.map((point, at) => {
+            const [ax, ay] = point;
+            const [bx, by] = points[(at + 1) % points.length] as Point;
+            const [dx, dy] = [bx - ax, by - ay];
+            const along = Math.min(
+              1,
+              Math.max(
+                0,
+                ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1),
+              ),
+            );
+            return Math.hypot(x - ax - along * dx, y - ay - along * dy);
+          }),
+        ),
+      );
+      return away.indexOf(Math.min(...away));
+    }),
+  );
+}
+
 /** The labels of the steps that remove the photo of a camera, and a scan of the C1 or the O1. */
 export const REMOVE_PHOTO_LABEL = "Remove the bed photo";
 export const REMOVE_SCAN_LABEL = "Remove the scan";
@@ -678,6 +722,7 @@ export function photoRemoval(
     zone: _zone,
     pieces: _pieces,
     holders: _holders,
+    unsure: _unsure,
     ...rest
   } = bed as Bed;
   const scanned = photo?.camera === "scan" || photo?.camera === "board";
@@ -753,6 +798,7 @@ export function movedBed(bed: Bed, by: number, down: number): Bed {
     ...(bed.holders
       ? { holders: bed.holders.map((holder) => movedLoops(holder, by, down)) }
       : {}),
+    ...(bed.unsure ? { unsure: movedLoops(bed.unsure, by, down) } : {}),
     ...(bed.heights
       ? {
           heights: bed.heights.map((at) => ({
