@@ -990,6 +990,28 @@ export async function canvasMenuSteps(page, app) {
   await layersList(page, 2 * total);
   await page.keyboard.press(`${mod}+z`);
   await layersList(page, total);
+  // Held, the second copy comes before the drawing has the first: neither is lost, and
+  // each is a step of its own.
+  await page.keyboard.press(`${mod}+a`);
+  await page.evaluate((mac) => {
+    for (let time = 0; time < 2; time += 1) {
+      document.querySelector("#canvas").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "d",
+          code: "KeyD",
+          ctrlKey: !mac,
+          metaKey: mac,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }
+  }, mod === "Meta");
+  await layersList(page, 3 * total);
+  await page.keyboard.press(`${mod}+z`);
+  await layersList(page, 2 * total);
+  await page.keyboard.press(`${mod}+z`);
+  await layersList(page, total);
   // What another program copied, the SVG of a rectangle on the clipboard of the
   // system, pastes as a shape of its own; undo takes it back. The text that the
   // clipboard held before comes back afterwards.

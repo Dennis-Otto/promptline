@@ -220,6 +220,13 @@ const EN = {
   "sketch.blank": "Blank",
   "sketch.place": "What shows behind the sketch",
   "sketch.picture": "Picture",
+  "sketch.dropAsk": "Throw this sketch away?",
+  "sketch.dropDetail":
+    "It isn't in the message yet, and nothing brings it back.",
+  "sketch.drop": "Throw Away",
+  "region.dropAsk": "Throw away what you painted?",
+  "region.dropDetail":
+    "The picture stays as it is, and nothing brings the painted part back.",
   "sketch.bed": "Photo of the bed",
   "sketch.pictures": "Pictures of the chat",
   "sketch.pictureNumber": "Picture {number}",
@@ -857,7 +864,7 @@ const EN = {
   "chat.filesTooLarge":
     "The files of a message have at most {size} MB together.",
   "chat.leftOutKind":
-    "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT or XS.",
+    "Only pictures, PDFs, text, 3D models and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT, STL or XS.",
   "chat.leftOutLarge": "A file has at most {size} MB.",
   "chat.leftOut": "Left out: {names}.",
   "chat.andMore": "{names} and {count} more",
@@ -1676,6 +1683,8 @@ const EN = {
   "kerfApply.changed": "{name} stays as it is: its parts were changed by hand.",
   "kerfApply.refused":
     "{name} stays as it is: its numbers don't take this kerf.",
+  "kerfApply.inlay":
+    "{name} keeps the kerf that it was made with: make the inlay again where its insert has to fit.",
   "kerfApply.undo": "Undo takes it back.",
   "kerfApply.done": "The design takes the kerf of {kerf} now.",
   "kerfApply.none": "Nothing to bring to the kerf",
@@ -3757,7 +3766,13 @@ const EN = {
   "quote.notSaved":
     "The PDF couldn't be saved. If it is open in another program, close it there and save again. ({why})",
   "quote.close": "Close",
+  "quote.failed":
+    "The quote couldn't be reckoned. Change a field to try again; Report a Problem… says what went wrong.",
+  "quote.pdfFailed": "The PDF couldn't be made. Try again.",
   "quote.wait": "Reckoning…",
+  "order.fileTooLarge": "{file} is too large for a list.",
+  "order.fileTooLargeDetail":
+    "A list of names or orders has at most 1 MB, which is tens of thousands of rows. Save it from your spreadsheet as CSV, without pictures.",
   "order.timeDevices": "Time",
   "steps.title": "Steps",
   "steps.print": "{device} prints",
@@ -4429,6 +4444,7 @@ const EN = {
   "papercraft.sheet.mat": "C1 mat",
   "papercraft.sheet.a4": "A4",
   "papercraft.sheet.a3": "A3",
+  "papercraft.sheet.letter": "Letter",
   "papercraft.size": "Size",
   "papercraft.sizeHint": "As the model is",
   "papercraft.fit": "As large as the sheet",
@@ -5174,6 +5190,13 @@ const DE: Record<MessageKey, string> = {
   "sketch.blank": "Leer",
   "sketch.place": "Was hinter der Skizze liegt",
   "sketch.picture": "Bild",
+  "sketch.dropAsk": "Diese Skizze verwerfen?",
+  "sketch.dropDetail":
+    "Sie ist noch nicht in der Nachricht, und nichts bringt sie zurück.",
+  "sketch.drop": "Verwerfen",
+  "region.dropAsk": "Deine Markierung verwerfen?",
+  "region.dropDetail":
+    "Das Bild bleibt, wie es ist, und nichts bringt die Markierung zurück.",
   "sketch.bed": "Foto des Betts",
   "sketch.pictures": "Bilder des Chats",
   "sketch.pictureNumber": "Bild {number}",
@@ -5818,7 +5841,7 @@ const DE: Record<MessageKey, string> = {
   "chat.filesTooLarge":
     "Die Dateien einer Nachricht haben zusammen höchstens {size} MB.",
   "chat.leftOutKind":
-    "Nur Bilder, PDFs, Text und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, AI, SVG, DXF, TXT oder XS.",
+    "Nur Bilder, PDFs, Text, 3D-Modelle und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, AI, SVG, DXF, TXT, STL oder XS.",
   "chat.leftOutLarge": "Eine Datei hat höchstens {size} MB.",
   "chat.leftOut": "Nicht dabei: {names}.",
   "chat.andMore": "{names} und {count} weitere",
@@ -6648,6 +6671,8 @@ const DE: Record<MessageKey, string> = {
     "{name} bleibt, wie es ist: Seine Teile wurden von Hand geändert.",
   "kerfApply.refused":
     "{name} bleibt, wie es ist: Seine Maße nehmen diese Fuge nicht.",
+  "kerfApply.inlay":
+    "{name} behält die Fuge, mit der es entstand: Mache die Einlegearbeit neu, wenn das Teil passen muss.",
   "kerfApply.undo": "Rückgängig nimmt es zurück.",
   "kerfApply.done": "Der Entwurf hat jetzt die Fuge von {kerf}.",
   "kerfApply.none": "Nichts auf die Fuge zu bringen",
@@ -8763,7 +8788,13 @@ const DE: Record<MessageKey, string> = {
   "quote.notSaved":
     "Das PDF konnte nicht gesichert werden. Ist es in einem anderen Programm geöffnet, schließ es dort und sichere noch einmal. ({why})",
   "quote.close": "Schließen",
+  "quote.failed":
+    "Das Angebot ließ sich nicht rechnen. Ändere ein Feld für einen neuen Versuch; „Problem melden …“ sagt, was schiefging.",
+  "quote.pdfFailed": "Das PDF ließ sich nicht machen. Versuche es noch einmal.",
   "quote.wait": "Wird gerechnet …",
+  "order.fileTooLarge": "„{file}“ ist zu groß für eine Liste.",
+  "order.fileTooLargeDetail":
+    "Eine Liste von Namen oder Bestellungen hat höchstens 1 MB, das sind Zehntausende Zeilen. Speichere sie aus deiner Tabellenkalkulation als CSV, ohne Bilder.",
   "order.timeDevices": "Zeit",
   "steps.title": "Schritte",
   "steps.print": "{device} druckt",
@@ -9453,6 +9484,7 @@ const DE: Record<MessageKey, string> = {
   "papercraft.sheet.mat": "C1-Matte",
   "papercraft.sheet.a4": "A4",
   "papercraft.sheet.a3": "A3",
+  "papercraft.sheet.letter": "Letter",
   "papercraft.size": "Größe",
   "papercraft.sizeHint": "Wie das Modell ist",
   "papercraft.fit": "So groß wie der Bogen",

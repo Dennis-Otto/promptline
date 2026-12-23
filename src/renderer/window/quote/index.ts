@@ -55,6 +55,9 @@ async function showQuote() {
     );
   } catch (error) {
     keepProblem(error);
+    if (asked === quoteAsks) {
+      quoteBody.textContent = text("quote.failed");
+    }
   }
 }
 
@@ -90,7 +93,11 @@ quoteForm.addEventListener("submit", (event) => {
         quoteSaved.hidden = false;
       }
     })
-    .catch(keepProblem)
+    .catch((error) => {
+      keepProblem(error);
+      quoteSaved.textContent = text("quote.pdfFailed");
+      quoteSaved.hidden = false;
+    })
     .finally(() => {
       quoteSave.disabled = false;
     });

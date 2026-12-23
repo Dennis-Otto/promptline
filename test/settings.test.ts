@@ -319,3 +319,20 @@ describe("the width of the sidebar", () => {
     assert.equal(sidebarWidth(0, 500, 8), SIDEBAR_LIMITS[0]);
   });
 });
+
+describe("an amount in the settings that is emptied", () => {
+  it("is refused rather than taken for 0, which leaves it out of every quote", () => {
+    for (const materialPrice of ["", "  ", null]) {
+      const { settings, refused } = checkSettings(DEFAULT_SETTINGS, {
+        materialPrice,
+      });
+      assert.deepEqual(refused, ["materialPrice"]);
+      assert.equal(settings.materialPrice, DEFAULT_SETTINGS.materialPrice);
+    }
+    assert.equal(
+      checkSettings(DEFAULT_SETTINGS, { materialPrice: "0" }).settings
+        .materialPrice,
+      0,
+    );
+  });
+});

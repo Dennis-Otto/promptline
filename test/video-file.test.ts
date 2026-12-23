@@ -4,6 +4,7 @@ import {
   type EncodedFrame,
   KEY_EVERY,
   mp4Of,
+  recordsMp4,
   VIDEO_CODECS,
   webmOf,
 } from "../src/shared/solid/video.ts";
@@ -391,3 +392,22 @@ function sizeLength(element: Element): number {
   }
   return length;
 }
+
+describe("whether the window records an MP4", () => {
+  it("is what the encoder says of one of its codecs", async () => {
+    const asked: string[] = [];
+    const last = VIDEO_CODECS.mp4.at(-1);
+    assert.equal(
+      await recordsMp4(async (codec) => {
+        asked.push(codec);
+        if (codec === VIDEO_CODECS.mp4[0]) {
+          throw new TypeError("no such codec");
+        }
+        return codec === last;
+      }),
+      true,
+    );
+    assert.deepEqual(asked, [...VIDEO_CODECS.mp4]);
+    assert.equal(await recordsMp4(async () => undefined), false);
+  });
+});

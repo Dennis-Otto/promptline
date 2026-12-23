@@ -5,6 +5,7 @@
 import type { Document, Id } from "../../../shared/document/model.ts";
 import { wholeDesign } from "../../../shared/document/personalize.ts";
 import { bedPieces } from "../../../shared/document/pieces.ts";
+import { tell } from "../../alerts/index.ts";
 import { escapeHtml } from "../../html.ts";
 import { locale, text } from "../../language.ts";
 import { MAX_ORDER_FILE, orderFileText } from "../../order-sheet.ts";
@@ -201,7 +202,14 @@ seriesForm
 seriesFile.addEventListener("change", async () => {
   const file = seriesFile.files?.[0];
   seriesFile.value = "";
-  if (!file || file.size > MAX_ORDER_FILE) {
+  if (!file) {
+    return;
+  }
+  if (file.size > MAX_ORDER_FILE) {
+    void tell(
+      text("order.fileTooLarge", { file: file.name }),
+      text("order.fileTooLargeDetail"),
+    );
     return;
   }
   seriesRowsField.value = orderFileText(await file.arrayBuffer());

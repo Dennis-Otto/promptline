@@ -11,7 +11,7 @@ import { TAB_COMMANDS, type TabCommand } from "../document-tabs.ts";
 import { IMPORTED_FILE, OPENED_FILE } from "../dropped.ts";
 import { alignedToScan, stepOfPrint } from "../print-passes.ts";
 import type { ProjectCommand } from "../project.ts";
-import { withoutRecent, writeRecent } from "../recent.ts";
+import { placeIsThere, withoutRecent, writeRecent } from "../recent.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { EditsPart } from "./edits.ts";
 import type { AppHost } from "./host.ts";
@@ -22,7 +22,7 @@ import type { SettingsPart } from "./settings.ts";
 import type { StepsPart } from "./steps.ts";
 
 export function startFiles(
-  { electron, paths, history, work, appWindow, current }: AppHost,
+  { electron, paths, platform, history, work, appWindow, current }: AppHost,
   { kept }: SettingsPart,
   { changed }: DrawingPart,
   { ownDrawing, noteInChat }: PicturesPart,
@@ -162,7 +162,11 @@ export function startFiles(
     },
     open: (file) =>
       void openFile(file).then((done) => {
-        if (!done && !existsSync(file)) {
+        if (
+          !done &&
+          !existsSync(file) &&
+          placeIsThere(file, platform, existsSync)
+        ) {
           remember(withoutRecent(current.recent, file));
         }
       }),

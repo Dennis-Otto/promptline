@@ -1,7 +1,7 @@
 /**
  * Snapping to the points of the objects, as in the programs of CAD: while snapping is
- * on, the pointer catches a corner, a point of a path or the middle of another object
- * within reach, before the grid. Plain functions, so that the tests run them.
+ * on, the pointer catches a corner, a point of a path or the middle of a rectangle,
+ * a picture or an ellipse within reach, before the grid. Plain functions, so that the tests run them.
  */
 import type { Document, DrawObject, Id } from "../../shared/document/model.ts";
 import { type Point, parsePath } from "../../shared/document/path-data.ts";

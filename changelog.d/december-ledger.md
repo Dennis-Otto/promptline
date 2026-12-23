@@ -10,3 +10,10 @@
 ### Bug fixes
 
 - *Compare…* of a picture opens at the first click after the start. It opened nothing until another of the rarely used sheets, such as that of a QR code, had been open once.
+- **Copies made quickly all come:** Ctrl+D or Ctrl+V pressed twice in a moment, or held, lost every other copy on a large drawing.
+- **Escape asks before it throws a sketch away,** or the part of a picture that you painted for *Change only this*.
+- A quote that can't be reckoned says so, and so does its PDF. The sheet said *Reckoning…* for good.
+- A list of names or orders of more than 1 MB says that it is too large. It was ignored without a word.
+- A product video comes as an MP4 wherever the window records one.
+- A project on a stick or a server that isn't there now stays in *Open Recent*.
+- An emptied price in the settings is refused with a word. It counted as 0, and every quote after it left the material or the ink out.

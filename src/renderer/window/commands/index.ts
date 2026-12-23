@@ -162,6 +162,53 @@ async function keepOnClipboard(svg: string): Promise<string | null> {
   return kept ? svg : clipboardMark(await window.app.readClipboard());
 }
 
+/** The copies that come before the next: made of one drawing, two in a row had the same new ids, and the second was lost. */
+let copying: Promise<unknown> = Promise.resolve();
+
+/** Pastes what was copied last, here or in another program, or duplicates the selection. */
+async function addCopies(command: "paste" | "duplicate"): Promise<void> {
+  // The drawing as the copies before left it.
+  documents.flush();
+  if (!current) {
+    return;
+  }
+  // What another program copied since comes before what Promptline copied.
+  // A copy just made is on it first, however fast the keys come.
+  const own = command === "paste" ? await clipboardOwn : null;
+  const pasted = command === "paste" ? await window.app.readClipboard() : null;
+  const source = pasted ? pasteSource(pasted, own) : "own";
+  // Files copied in a file manager come in as those dropped onto the window do.
+  if (pasted && source === "files") {
+    await takeFiles(
+      pasted.files.map((_name, at) => () => window.app.pasteFile(at)),
+    );
+    return;
+  }
+  // A PDF comes in as an import does, its paths true to size on layers by colour.
+  if (source === "pdf") {
+    await window.app.pastePdf();
+    return;
+  }
+  const foreign =
+    source === "svg"
+      ? { shapes: importSvg(pasted?.svg ?? "").shapes }
+      : source === "picture"
+        ? { shapes: [], picture: pasted?.picture ?? null }
+        : null;
+  const made =
+    command === "paste"
+      ? foreign
+        ? pastedEdit(current, foreign)
+        : pasteEdit(current, copied, settings.copyOffset, copiedIn !== shownTab)
+      : duplicateEdit(current, selection, settings.copyOffset);
+  if (made) {
+    await commit(made.edit);
+    // The copies become the selection, once the document has them.
+    setSelection(made.ids);
+    repaint();
+  }
+}
+
 export async function run(command: MenuCommand) {
   // A command acts on the newest document, also right after a step of the agent.
   documents.flush();
@@ -204,48 +251,12 @@ export async function run(command: MenuCommand) {
     }
     case "paste":
     case "duplicate": {
-      // What another program copied since comes before what Promptline copied.
-      // A copy just made is on it first, however fast the keys come.
-      const own = command === "paste" ? await clipboardOwn : null;
-      const pasted =
-        command === "paste" ? await window.app.readClipboard() : null;
-      const source = pasted ? pasteSource(pasted, own) : "own";
-      // Files copied in a file manager come in as those dropped onto the window do.
-      if (pasted && source === "files") {
-        await takeFiles(
-          pasted.files.map((_name, at) => () => window.app.pasteFile(at)),
-        );
-        return;
-      }
-      // A PDF comes in as an import does, its paths true to size on layers by colour.
-      if (source === "pdf") {
-        await window.app.pastePdf();
-        return;
-      }
-      const foreign =
-        source === "svg"
-          ? { shapes: importSvg(pasted?.svg ?? "").shapes }
-          : source === "picture"
-            ? { shapes: [], picture: pasted?.picture ?? null }
-            : null;
-      const made =
-        command === "paste"
-          ? foreign
-            ? pastedEdit(current, foreign)
-            : pasteEdit(
-                current,
-                copied,
-                settings.copyOffset,
-                copiedIn !== shownTab,
-              )
-          : duplicateEdit(current, selection, settings.copyOffset);
-      if (made) {
-        await commit(made.edit);
-        // The copies become the selection, once the document has them.
-        setSelection(made.ids);
-        repaint();
-      }
-      return;
+      const tab = shownTab;
+      const made = copying.then(() =>
+        tab === shownTab ? addCopies(command) : undefined,
+      );
+      copying = made.catch(() => {});
+      return made;
     }
     case "delete":
       await commit(removeEdit(current, selection));

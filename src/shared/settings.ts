@@ -306,6 +306,11 @@ function length(value: unknown, minimum: number): number | null {
 
 /** An amount of money or a percentage that a setting takes: from 0 to its most, rounded to a cent. */
 function amount(value: unknown, most: number): number | null {
+  // An emptied field is no price of 0, which would leave the ink or the material out of
+  // every quote without a word.
+  if (emptied(value)) {
+    return null;
+  }
   const number =
     typeof value === "string" ? Number(value.replace(",", ".")) : value;
   if (typeof number !== "number" || !Number.isFinite(number)) {

@@ -138,7 +138,7 @@ describe("files that go with a message of the chat", () => {
     assert.deepEqual(mixed.taken, [2, 4]);
     assert.equal(
       leftOutLine(mixed.left, text),
-      "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT or XS. Left out: setup.exe. A file has at most 20 MB. Left out: huge.pdf. The files of a message have at most 200 MB together. Left out: more.pdf.",
+      "Only pictures, PDFs, text, 3D models and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT, STL or XS. Left out: setup.exe. A file has at most 20 MB. Left out: huge.pdf. The files of a message have at most 200 MB together. Left out: more.pdf.",
     );
     assert.equal(
       leftOutLine(admitted([], { count: 0, bytes: 0 }).left, text),

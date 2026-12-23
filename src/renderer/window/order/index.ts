@@ -13,6 +13,7 @@ import type { Order } from "../../../shared/document/order.ts";
 import { materialDesign } from "../../../shared/document/pieces.ts";
 import { platesOf } from "../../../shared/document/plates.ts";
 import { placeholders } from "../../../shared/document/series.ts";
+import { tell } from "../../alerts/index.ts";
 import { fitBox } from "../../canvas/view.ts";
 import { KeptLast } from "../../kept-last.ts";
 import { locale, text } from "../../language.ts";
@@ -233,7 +234,14 @@ orderForm
 orderFile.addEventListener("change", async () => {
   const file = orderFile.files?.[0];
   orderFile.value = "";
-  if (!file || file.size > MAX_ORDER_FILE) {
+  if (!file) {
+    return;
+  }
+  if (file.size > MAX_ORDER_FILE) {
+    void tell(
+      text("order.fileTooLarge", { file: file.name }),
+      text("order.fileTooLargeDetail"),
+    );
     return;
   }
   const rows = orderForm.elements.namedItem("rows") as HTMLTextAreaElement;
