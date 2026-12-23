@@ -89,7 +89,6 @@ import {
   type Document,
   type DrawObject,
   IDENTITY,
-  type Matrix,
 } from "../src/shared/document/model.ts";
 import {
   apply,
@@ -189,6 +188,7 @@ describe("the view", () => {
       [2, 0, 0, 2, 2, 4],
     );
     // Any two: b takes a point somewhere, and a takes it on from there.
+    type Matrix = ReturnType<typeof multiply>;
     const at = ([a, b, c, d, e, f]: Matrix, [x, y]: readonly number[]) => [
       a * (x as number) + c * (y as number) + e,
       b * (x as number) + d * (y as number) + f,
