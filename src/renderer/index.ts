@@ -254,12 +254,12 @@ import {
 } from "../shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
+  kerfToStart,
   type LaserModule,
   MATERIALS,
   type Material,
   MODULE_NAMES,
   type ModuleKind,
-  materialKerf,
   materialOf,
   moduleOf,
   withMaterialKerf,
@@ -10060,10 +10060,12 @@ valuesForm.addEventListener("submit", () => {
 
 // The start page of an empty tab: the question, with a button into the chat, ideas
 // that start a chat, parts that come at once, the recipes, the projects opened last and
-// the sample; the first object drawn or "Start empty" puts it aside.
+// the sample; the first object drawn, a photo of the bed or "Start empty" puts it aside.
 function showStartPage(shown: Document) {
   const wanted =
     Object.keys(shown.objects).length === 0 &&
+    // It would lie over the photo that the user just took of the bed.
+    !shown.bed &&
     shownTab !== null &&
     !startDismissed.has(shownTab) &&
     // An empty drawing of the tests waits for the photo of a device, not for an idea.
@@ -13574,6 +13576,9 @@ settingsForm.addEventListener("change", async (event) => {
     if (made.operations.length > 0) {
       await commit(made);
     }
+    if (kind === "cut") {
+      await offerKerf();
+    }
   }
   control.setAttribute("aria-invalid", String(refused.length > 0));
   if (refusal) {
@@ -14092,7 +14097,7 @@ layerList.addEventListener("change", (event) => {
         modulesHere(),
         library.materials,
       ),
-    );
+    ).then(offerKerf);
     return;
   }
   // How the knife of the C1 cuts the layer: empty, as the material says.
@@ -15106,6 +15111,19 @@ async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
     canvasStatus.textContent = text("kerfApply.done", { kerf: offer.kerf });
   }
   return done;
+}
+/**
+ * Asks to bring the boxes and the kits to the kerf that the user measured for the module
+ * that cuts them now, as after another module was chosen: their joints made up for that
+ * of the one before.
+ */
+async function offerKerf() {
+  const material = current
+    ? chosenMaterial(current, library.materials, locale)?.material
+    : null;
+  if (material) {
+    await applyKerf(material, true);
+  }
 }
 /**
  * Apply to the design: the measured kerf of the material that the selected kerf test
@@ -22277,7 +22295,7 @@ function sheetKerf(document: Document): number | undefined {
   const material = chosenMaterial(document, library.materials)?.material;
   return (
     openCutLayer(document)?.kerf ??
-    (material ? materialKerf(material, modulesHere().cut) : undefined)
+    (material ? kerfToStart(material, modulesHere().cut) : undefined)
   );
 }
 /** The ids of the members of a group as a document has them. */

@@ -940,6 +940,11 @@ describe("the sheet of vectorizing", () => {
       vectorSizeText("M0 0 L1 0 C1 1 1 1 0 1 Z M5 5 L6 6"),
       "2 shapes, 5 points.",
     );
+    assert.equal(vectorSizeText("M0 0 L1 0 L1 1 Z"), "1 shape, 3 points.");
+    assert.match(
+      vectorSizeText("M0 0 L1 0 L1 1 Z", "de"),
+      /^1 Form, 3 Punkte\.$/,
+    );
     assert.match(
       vectorSizeText("M0 0 L1 1 ".repeat(MANY_SHAPES + 1), "de"),
       /^2\.?001 Formen, 4\.?002 Punkte\. Das ist viel für den Laser/,

@@ -44,6 +44,7 @@ import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
+import { askedNetwork, guardApp, NO_DEVICE_SEARCH } from "./e2e-network.mjs";
 import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
@@ -287,8 +288,15 @@ The page says: ${JSON.stringify(shown)}`);
     (_electron, set) => {
       Object.assign(process.env, set);
     },
-    { ...NO_UPSCALE_MODEL, ...NO_KEY_CHECK, ...ownTemp },
+    {
+      ...NO_UPSCALE_MODEL,
+      ...NO_KEY_CHECK,
+      ...NO_DEVICE_SEARCH,
+      ...ownTemp,
+    },
   );
+  // And nothing at all beyond this computer, which the end asks for.
+  await guardApp(app);
   const original = await page.evaluate(() => window.app.settings());
   // A command that no system has keeps Claude Code out of the test, as the field of the
   // chat starts it ahead once it has the focus; the steps of the chat give stand-ins.
@@ -584,6 +592,11 @@ The page says: ${JSON.stringify(shown)}`);
     await page.keyboard.press("Escape");
     await page.click(`[data-panel="${panel}"]`);
     await steps(page, app);
+    const asked = await askedNetwork(app);
+    expect(
+      asked.length === 0,
+      `The walk would send beyond this computer, to ${asked.join(", ")}: give what lies there a stand-in.`,
+    );
   } finally {
     for (const [name, value] of systemTemp) {
       if (value === undefined) {
@@ -1069,8 +1082,8 @@ async function steps(page, app) {
     { timeout: 15_000 },
   );
   await page.click('#laser-sheet [data-laser="back"]');
-  // That search asked the network for three seconds and found what lies there; each one
-  // after it gets its answer at once.
+  // That search took its three seconds and found nothing, as no test asks the network;
+  // each one after it gets its answer at once.
   const discovered = (devices) =>
     app.evaluate(({ ipcMain }, devices) => {
       for (const channel of [
@@ -6617,7 +6630,13 @@ The folder holds: ${JSON.stringify(saved)}`,
   await thinWebSteps(page);
   await printCutSteps(page, app);
   await o1SeriesSteps(page, app);
-  await surePhotoSteps(page, { expect });
+  await surePhotoSteps(page, {
+    expect,
+    fitView: async () => {
+      await menuCommand(app, "zoom-fit");
+      await viewRests(page);
+    },
+  });
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
   await byHandSteps(page, { expect, pointOnPage, viewRests });

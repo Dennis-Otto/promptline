@@ -94,7 +94,7 @@ describe("the sheet of a picture in colours", () => {
     );
     assert.equal(
       colorsSizeText(FLAG.slice(0, 1), "de"),
-      "1 Farbe außer dem Papier. 1 Formen, 3 Punkte.",
+      "1 Farbe außer dem Papier. 1 Form, 3 Punkte.",
     );
   });
 

@@ -575,6 +575,23 @@ const square = (phone) =>
   });
 
 /**
+ * Waits until the first square stands so many pixels from the left, five seconds at most:
+ * the browser hands a page the last move of a finger with its next frame, which a busy
+ * computer draws late. The page moves the canvas as it hears of it.
+ */
+const standsAt = (phone, left) =>
+  phone
+    .waitForFunction(
+      (left) =>
+        Math.round(
+          document.querySelector("#o0").getBoundingClientRect().left,
+        ) === left,
+      left,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
+
+/**
  * The canvas under real fingers: it goes as far as one moves, the name of its plate with
  * it, also while the finger is down; a tap points at an object; a double tap fits the
  * canvas and points at nothing, even where the second touch slips by a pixel; and two
@@ -594,11 +611,13 @@ async function canvasStep(phone, fake, expect) {
     );
   const tagged = await tag();
   await phone.drag([80, 560], [200, 560], { held: true });
+  await standsAt(phone, fitted.left + 120);
   const held = await square(phone);
   const tagHeld = await tag();
   await phone.touch("touchEnd", []);
   // Another move at once goes on from there, and doesn't fit the canvas.
   await phone.drag([200, 560], [160, 560]);
+  await standsAt(phone, fitted.left + 80);
   const moved = await square(phone);
   expect(
     held.left === fitted.left + 120 &&

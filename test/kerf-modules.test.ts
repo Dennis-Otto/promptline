@@ -40,6 +40,7 @@ import {
   DEFAULT_MODULES,
   kerfMeasuredOn,
   kerfOnModule,
+  kerfToStart,
   type LaserModule,
   MATERIALS,
   type Material,
@@ -109,6 +110,11 @@ describe("the kerf of a material for a module", () => {
   it("is its own where it was measured, else the one of the material", () => {
     assert.equal(materialKerf(PLYWOOD, DIODE), 0.15);
     assert.equal(kerfMeasuredOn(PLYWOOD, DIODE), false);
+    // What a new box starts with: none measured is 0, not a kerf that nobody knows.
+    assert.equal(kerfToStart(PLYWOOD, DIODE), PLYWOOD.kerf);
+    assert.equal(kerfToStart({ ...PLYWOOD, kerfs: { [DIODE]: 0 } }, DIODE), 0);
+    const { kerf: _, ...unknown } = PLYWOOD;
+    assert.equal(kerfToStart(unknown, DIODE), undefined);
     assert.deepEqual(
       [materialKerf(BOTH, CO2), materialKerf(BOTH, DIODE)],
       [0.12, 0.2],

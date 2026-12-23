@@ -251,6 +251,64 @@ export async function fitSteps(page, app, { expect }) {
     kept?.["20@blue"] === 0.2 && kept?.["55@co2"] === undefined,
     `The library keeps the kerfs ${JSON.stringify(kept)}.`,
   );
+
+  // 5. A box of the + menu makes up for the kerf of the CO2, which cuts it, on the layer
+  // that cuts; once the diode cuts instead, a question brings it to the kerf measured.
+  await command("finger-box");
+  await page.waitForSelector("#box-sheet[open]");
+  const starts = await page.inputValue('#box-form input[name="kerf"]');
+  expect(
+    starts === "0.15",
+    `A box of plywood starts with a kerf of ${starts}.`,
+  );
+  await page.click('#box-form button[type="submit"]');
+  await page.waitForSelector("#box-sheet", { state: "hidden" });
+  const boxes = async () => {
+    const { groups, layers, objects } = await read();
+    // Groups of boxes of before may be left without a panel.
+    const holds = (id) => (layer) =>
+      layer.objects.some((each) => objects[each].group === id);
+    const [id, box] = Object.entries(groups).find(
+      ([id, group]) => group.box && layers.some(holds(id)),
+    );
+    const cuts = layers.find(holds(id));
+    return { box: box.box.kerf, process: cuts.process, layer: cuts.kerf };
+  };
+  const fresh = await boxes();
+  expect(
+    fresh.box === 0.15 && fresh.process === "cut",
+    `The box came as ${JSON.stringify(fresh)}.`,
+  );
+  await page.click('[data-command="settings"]');
+  const module = '#settings-form select[name="cutModule"]';
+  await page.selectOption(module, "20@blue");
+  await page.waitForSelector("#alert[open]", { timeout: 10_000 });
+  const question = await page.textContent("#alert");
+  expect(
+    question.includes("0.15 mm → 0.2 mm"),
+    `After the diode was chosen, the question says ${question}.`,
+  );
+  await page.click("#alert button.default");
+  await page.waitForFunction(
+    async () =>
+      Object.values((await window.app.document()).groups).some(
+        (group) => group.box?.kerf === 0.2,
+      ),
+    null,
+    { timeout: 10_000 },
+  );
+  const after = await boxes();
+  expect(
+    after.box === 0.2 && !(await page.isVisible("#alert")),
+    `With the diode, the box and its layer have ${JSON.stringify(after)}.`,
+  );
+  await page.selectOption(module, "55@co2");
+  await page.waitForFunction(
+    async () => (await window.app.settings()).cutModule === "55@co2",
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#settings", { state: "hidden" });
+
   await command("materials");
   await page.waitForSelector("#materials-sheet[open] .material-kerfs");
   await page.click('#materials-form [data-material="plywood-3"]');

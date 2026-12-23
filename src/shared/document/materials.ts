@@ -562,6 +562,20 @@ export function kerfMeasuredOn(
 }
 
 /**
+ * The kerf that a new part of a material starts with where a module cuts it, such as a
+ * box: 0 where the user measured none, undefined where nobody knows it.
+ */
+export function kerfToStart(
+  material: Material,
+  module: LaserModule,
+): number | undefined {
+  return (
+    materialKerf(material, module) ??
+    (kerfMeasuredOn(material, module) ? 0 : undefined)
+  );
+}
+
+/**
  * The material with a kerf that the user measured, 0 for none to make up for: for one
  * module, whose own it is then, null taking its own away again; or without a module for
  * every one that has none of its own.

@@ -1,7 +1,7 @@
 // How sure the photo of the X1's bed is of the material, as the window shows it: a board
 // in the shadow of the lid, whose guessed edges the canvas dashes; no sheet of the devices
-// opens, which would look for them in the network. test/e2e.mjs runs these steps with its own helpers; with PROMPTLINE_E2E_STILLS
-// set to a folder, they leave a picture there.
+// opens, which would look for them. test/e2e.mjs runs these steps with its own helpers;
+// with PROMPTLINE_E2E_STILLS set to a folder, they leave a picture there.
 
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -61,7 +61,7 @@ export async function shadowedBed(page) {
   );
 }
 
-export async function surePhotoSteps(page, { expect }) {
+export async function surePhotoSteps(page, { expect, fitView }) {
   const started = Date.now();
   const bed = await shadowedBed(page);
   expect(
@@ -86,6 +86,12 @@ export async function surePhotoSteps(page, { expect }) {
   await page.waitForFunction(
     () => document.querySelector("#canvas").dataset.objects === "0",
   );
+  // Nothing is drawn yet, and still the photo shows, not the start page over it.
+  await page.waitForSelector("#start-page", {
+    state: "hidden",
+    timeout: 5_000,
+  });
+  await fitView();
   const shot = await page.locator("#canvas").screenshot();
   const red = await page.evaluate(
     async (src) => {

@@ -99,7 +99,7 @@ describe("the sheet of the settings", () => {
       html.match(
         /class="refusal" id="setting-\w+-refusal" role="alert" hidden/g,
       )?.length,
-      37,
+      38,
     );
   });
 

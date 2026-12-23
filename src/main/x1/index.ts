@@ -117,7 +117,15 @@ export function link(ip: string, pinned: string | null) {
   return { link: new X1Link(open, clock, timezone), fingerprint: () => seen };
 }
 
+/**
+ * The socket that the devices are searched for with. While PROMPTLINE_NO_DEVICE_SEARCH
+ * is set, as in the end-to-end test, it sends nothing and finds none, so that no test
+ * ever asks the network that it runs in.
+ */
 export function udp(): Udp {
+  if (process.env.PROMPTLINE_NO_DEVICE_SEARCH) {
+    return { send: () => {}, listen: () => {}, close: () => {} };
+  }
   const socket = createSocket({ type: "udp4", reuseAddr: true });
   // Whoever searches closes it, once: a search that finds nothing says so.
   socket.on("error", () => undefined);
