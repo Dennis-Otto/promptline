@@ -244,7 +244,7 @@ describe("the bar of the steps", () => {
     const mixedHtml = stepBarHtml(mixed, {}, "de");
     assert.match(
       mixedHtml,
-      /data-step-open="0:none" title="In xTool Studio öffnen: nur der Job des kein Gerät">1 · kein Gerät schneiden/,
+      /data-step-open="0:none" title="In xTool Studio öffnen: nur der Job des kein Gerät">1 · kein Gerät schneidet/,
     );
     assert.match(mixedHtml, /Als Nächstes: kein Gerät/);
   });

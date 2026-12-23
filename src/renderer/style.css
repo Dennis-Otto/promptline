@@ -1104,6 +1104,9 @@ body.sidebar-hidden #sidebar {
 }
 
 .messages {
+  /* Whose words a message is, in the language of the window, comes from the page. */
+  --you: "";
+  --agent: "";
   margin: 0;
   padding: 0 0 10px;
   list-style: none;

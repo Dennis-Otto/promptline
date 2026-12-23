@@ -2653,7 +2653,7 @@ export function inspectorHtml(
         machines
           .map(
             (each) =>
-              `<option value="${escapeHtml(each.act)}" data-act="${escapeHtml(each.act)}"${each.hint ? ` title="${escapeHtml(each.hint)}"` : ""}${each.pressed ? " selected" : ""}>${escapeHtml(each.label)}</option>`,
+              `<option value="${escapeHtml(each.act)}" data-act="${escapeHtml(each.act)}" title="${escapeHtml(each.hint as string)}"${each.pressed ? " selected" : ""}>${escapeHtml(each.label)}</option>`,
           )
           .join("") +
         "</select></label>" +

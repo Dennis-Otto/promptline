@@ -200,6 +200,17 @@ describe("the choice of what the machine does", () => {
     assert.equal(after.objects["rect-1"]?.process, null);
     assert.equal(after.objects["rect-1"]?.style.stroke, "#000000");
     assert.equal(layerHolding(after, "rect-1").id, engrave);
+    // So does one in a colour of its own, which loses its process alone.
+    const blue = drawn(
+      rect("rect-1", engrave, {
+        process: "cut",
+        style: { ...line, stroke: "#0000ff" },
+      }),
+    );
+    assert.deepEqual(
+      workEdit(blue, ["rect-1"], "engrave-vector", "Engrave")?.operations,
+      [{ type: "update-object", id: "rect-1", patch: { process: null } }],
+    );
     // A filled shape keeps its look: only a bare outline says by its colour what it is.
     const filled = with_(
       document,
