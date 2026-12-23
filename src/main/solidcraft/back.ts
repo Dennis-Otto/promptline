@@ -10,6 +10,7 @@ import type { Point } from "../../shared/document/bed.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
 import {
   type BodyFace,
+  type FlatFace,
   flatFaces,
   laserFace,
   newFrame,
@@ -69,17 +70,22 @@ async function facesOf(link: Link, body: string): Promise<BodyFace[]> {
   return (reply.data as { faces?: BodyFace[] } | null)?.faces ?? [];
 }
 
-/** How thick a body is across a direction: the spread of its box's corners along it. */
-function across(body: MeasuredBody, normal: Frame["normal"]): number {
+/**
+ * How thick a body is across its largest flat face, in mm: as its box is where that face
+ * looks along an axis of the world. The box of one that leans is far thicker than it, so
+ * it is as thick as its volume over that face, as a plate cut to its outline is.
+ */
+function thicknessOf(body: MeasuredBody, { normal, area }: FlatFace): number {
   const { min, max } = body.bbox;
-  const along = [min, max].flatMap((x) =>
-    [min, max].flatMap((y) =>
-      [min, max].map(
-        (z) => x[0] * normal[0] + y[1] * normal[1] + z[2] * normal[2],
-      ),
-    ),
-  );
-  return Math.round((Math.max(...along) - Math.min(...along)) * 100) / 100;
+  const upright = normal.some((value) => Math.abs(value) > 1 - 1e-6);
+  const thick =
+    upright || !body.volume_mm3 || !area
+      ? ([0, 1, 2] as const).reduce<number>(
+          (sum, axis) => sum + Math.abs(normal[axis]) * (max[axis] - min[axis]),
+          0,
+        )
+      : body.volume_mm3 / area;
+  return Math.round(thick * 100) / 100;
 }
 
 /**
@@ -133,7 +139,7 @@ export async function readBack(
       );
       added.push({
         name: body.name,
-        thickness: across(body, face.normal),
+        thickness: thicknessOf(body, face),
         loops,
         size: shapeSize(loops),
       });

@@ -4,7 +4,10 @@
  * codec of pictures that stands in for Electron's nativeImage.
  */
 import { strToU8, zipSync } from "fflate";
-import type { SolidcraftReply } from "../src/main/solidcraft/link.ts";
+import {
+  SolidcraftError,
+  type SolidcraftReply,
+} from "../src/main/solidcraft/link.ts";
 import type { ViewCodec, ViewImage } from "../src/main/solidcraft/views.ts";
 import type { Assembly } from "../src/shared/document/assembly.ts";
 import {
@@ -170,7 +173,8 @@ export interface Asked {
 /**
  * A link to SolidCraft that answers as SolidCraft does and records each call: a tool by
  * its name, and a command (call_command) by its id. An answer gives the data of the
- * reply, or a reply with pictures; one that throws makes the step fail.
+ * reply, or a reply with pictures; one that throws makes SolidCraft refuse the step with
+ * its words, as the link tells a refusal.
  */
 export function fakeLink(
   answers: Readonly<Record<string, Answer>> = {},
@@ -182,7 +186,14 @@ export function fakeLink(
     args: Readonly<Record<string, unknown>>,
   ): Promise<SolidcraftReply> => {
     const answer = answers[key];
-    const data = answer ? await answer(args) : null;
+    let data: unknown;
+    try {
+      data = answer ? await answer(args) : null;
+    } catch (error) {
+      throw error instanceof SolidcraftError
+        ? error
+        : new SolidcraftError("failed", (error as Error).message);
+    }
     return data !== null &&
       typeof data === "object" &&
       "pictures" in (data as object)
@@ -223,26 +234,42 @@ export interface FakeTab {
   active: boolean;
 }
 
+/** The steps that only read a design or the tabs; any other marks the design in front changed. */
+const READING =
+  /^(?:document\.|file\.|doc\.|inspect\.|model\.|joint\.sweep$|screenshot$|agent_cursor$)/;
+
 /**
  * A link to SolidCraft that keeps its tabs as SolidCraft does: file.new opens a new tab
- * in front, document.activate brings one to the front, document.close closes one,
- * file.save gives the tab in front its file and marks it saved, and document.list lists
- * them all. An answer given for one of these comes after what the tabs do, and gives
- * the reply or throws; the others come from those given, as fakeLink takes them. A test
- * marks a tab changed by the user itself.
+ * in front, document.activate brings one to the front, document.close closes one, whose
+ * neighbour then shows, file.save gives the tab in front its file and marks it saved,
+ * document.list lists them all, and selection.delete says what went; a tab that it
+ * doesn't have is refused. Any step that changes the design in front marks it changed
+ * until it is saved, a view too, which moves the camera and hides parts though it puts
+ * all back, as decision 0384 says. An answer given for one of these comes after what the
+ * tabs do, and gives the reply or throws; the others come from those given, as fakeLink
+ * takes them. A test marks a tab changed by the user itself.
  */
 export function tabbedLink(answers: Readonly<Record<string, Answer>> = {}) {
   const tabs: FakeTab[] = [];
   let opened = 0;
   const front = () => tabs.find((tab) => tab.active);
+  const at = (args: Readonly<Record<string, unknown>>) => {
+    const found = tabs.findIndex((tab) => tab.document_id === args.document_id);
+    if (found < 0) {
+      throw new Error(`No tab ${String(args.document_id)}.`);
+    }
+    return found;
+  };
+  const show = (shown: FakeTab | undefined) => {
+    for (const tab of tabs) {
+      tab.active = tab === shown;
+    }
+  };
   const own: Record<string, Answer> = {
     "document.list": () => ({
       documents: tabs.map((tab) => ({ ...tab })),
     }),
     "file.new": () => {
-      for (const tab of tabs) {
-        tab.active = false;
-      }
       opened += 1;
       tabs.push({
         document_id: `tab-${opened}`,
@@ -250,21 +277,27 @@ export function tabbedLink(answers: Readonly<Record<string, Answer>> = {}) {
         dirty: false,
         active: true,
       });
+      show(tabs.at(-1));
       return {};
     },
     "document.activate": (args) => {
-      for (const tab of tabs) {
-        tab.active = tab.document_id === args.document_id;
-      }
+      show(tabs[at(args)]);
       return {};
     },
     "document.close": (args) => {
-      tabs.splice(
-        tabs.findIndex((tab) => tab.document_id === args.document_id),
-        1,
-      );
+      const [closed] = tabs.splice(at(args), 1);
+      if (closed?.active) {
+        show(tabs.at(-1));
+      }
       return {};
     },
+    // What it took away, what it couldn't, and what it didn't find, as it lists them.
+    "selection.delete": (args) => ({
+      deleted: [args.canvases ?? [], args.components ?? []].flat(),
+      deleted_joints: args.joints ?? [],
+      would_fail: [],
+      skipped: [],
+    }),
     "file.save": (args) => {
       const tab = front() as FakeTab;
       tab.path = args.path as string;
@@ -282,7 +315,28 @@ export function tabbedLink(answers: Readonly<Record<string, Answer>> = {}) {
         }
       : answer;
   }
-  return { ...fakeLink(handled), tabs };
+  const fake = fakeLink(handled);
+  /** Marks the design in front changed once a step changed it. */
+  const changing = (step: string) => {
+    const tab = front();
+    if (tab && !READING.test(step)) {
+      tab.dirty = true;
+    }
+  };
+  const link: typeof fake.link = {
+    ...fake.link,
+    call: async (tool, args) => {
+      const reply = await fake.link.call(tool, args);
+      changing(tool);
+      return reply;
+    },
+    command: async (id, params) => {
+      const reply = await fake.link.command(id, params);
+      changing(id);
+      return reply;
+    },
+  };
+  return { ...fake, link, tabs };
 }
 
 /** A picture of the fake codec: its size and its pixels, blue, green, red and alpha. */

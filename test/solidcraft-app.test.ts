@@ -43,10 +43,6 @@ function itemOf(items: readonly Item[], label: string): Item | undefined {
 }
 
 /**
- * The parts of Electron that the app uses, as far as these tests need them: its windows,
- * which note what is sent to them, its handlers, its menus and a codec of pictures.
- */
-/**
  * Where the save dialog of the fake app saves the project, as the user chooses it; null
  * where the user cancels it.
  */
@@ -60,6 +56,10 @@ function savingIn(): { folder: string; file: string } {
   return { folder, file };
 }
 
+/**
+ * The parts of Electron that the app uses, as far as these tests need them: its windows,
+ * which note what is sent to them, its handlers, its menus and a codec of pictures.
+ */
 function fakeElectron(codec?: PictureCodec) {
   const handlers = new Map<string, Listener>();
   const sent: unknown[][] = [];

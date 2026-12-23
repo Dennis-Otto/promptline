@@ -265,6 +265,11 @@ describe("the link to SolidCraft", () => {
     assert.equal(broken.closed(), 1);
     assert.equal(fake.opened.length, 2);
     assert.deepEqual(fresh.calls, [["batch", { commands: [] }]]);
+    // A command as well as a tool.
+    const again = fakeDeps({ sessions: [broken.session, fresh.session] });
+    const other = new Solidcraft(again.deps);
+    assert.equal((await other.command("file.new")).text, "built");
+    assert.equal(again.opened.length, 2);
   });
 
   it("fails rather than go on in a new window once a work began, and so does each step after it", async () => {

@@ -24,6 +24,7 @@ import type {
 } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import type { BuildProblem } from "../src/shared/solid/check.ts";
+import { LOOK_ANGLES } from "../src/shared/solid/views.ts";
 import {
   type Answer,
   type Asked,
@@ -34,7 +35,9 @@ import {
   type FakeTab,
   fakeCodec,
   fakeLink,
+  JPEG,
   LID_JOINT,
+  PNG,
   tabbedLink,
   windowShot,
 } from "./solidcraft-fakes.ts";
@@ -257,9 +260,17 @@ describe("a build in SolidCraft", () => {
       kept.written.get(path.join(FOLDER, "part-3-1.svg")) as string,
       /^<svg/,
     );
-    assert.ok(
-      kept.written.get(path.join(FOLDER, "part-3-2.png")) instanceof Uint8Array,
-    );
+    for (const [file, src] of [
+      ["part-3-2.png", PNG],
+      ["part-3-3.jpg", JPEG],
+    ] as const) {
+      const written = kept.written.get(path.join(FOLDER, file)) as Uint8Array;
+      assert.equal(
+        Buffer.from(written).toString("base64"),
+        src.slice(src.indexOf("base64,") + "base64,".length),
+        file,
+      );
+    }
     // The tab of the last build closes, then a new one takes the design.
     const steps = fake.names();
     assert.deepEqual(steps.slice(0, 4), [
@@ -275,6 +286,11 @@ describe("a build in SolidCraft", () => {
     // another part lies on the same place.
     const batches = fake.asked.filter((each) => each.tool === "batch");
     assert.equal(batches.length, 5);
+    assert.ok(batches.every((each) => each.args.verbose === false));
+    assert.deepEqual(
+      fake.asked.find((each) => each.tool === "inspect.interference")?.args,
+      { budget_s: 60 },
+    );
     assert.ok(
       ((batches[2] as Asked).args.commands as { command: string }[]).every(
         (step) => step.command !== "canvas.decal",
@@ -356,6 +372,17 @@ describe("a build in SolidCraft", () => {
     assert.equal(
       JSON.parse(Buffer.from(built.picture as Uint8Array).toString()).quality,
       90,
+    );
+    // Of the model whole and as it stands, from the front corner.
+    assert.deepEqual(
+      fake.asked
+        .filter((each) => each.tool === "view.apply")
+        .map(({ args }) => (args.camera as { yaw: number })?.yaw ?? args.view),
+      ["iso", LOOK_ANGLES["front-right"][0], LOOK_ANGLES["front-right"][0]],
+    );
+    assert.deepEqual(
+      steps.filter((step) => /^(?:explode|canvas)\./.test(step)),
+      [],
     );
   });
 
@@ -986,6 +1013,28 @@ describe("a build again of the same design", () => {
     assert.equal(changed.record.parts.get("Lid"), record.parts.get("Lid"));
   });
 
+  it("builds a part again that lies elsewhere now, though it is as it was", async () => {
+    const box = assembledBox(null);
+    const { fake, again } = await first(box);
+    const before = fake.asked.length;
+    const built = await again({
+      ...box,
+      assembly: {
+        parts: {
+          ...BOX_PARTS,
+          lid: { at: [0, 60, 50], facing: "up", turn: 0 },
+        },
+      },
+    });
+    assert.equal(built.incremental, true);
+    assert.deepEqual([built.rebuilt, built.kept], [1, 2]);
+    assert.deepEqual(
+      since(fake, before).find((each) => each.tool === "selection.delete")
+        ?.args,
+      { components: ["Lid"] },
+    );
+  });
+
   it("makes the joints again, after taking away those that the last build made", async () => {
     let lidRefused = true;
     const glued: Document = {
@@ -1573,16 +1622,22 @@ describe("SolidCraft as the app uses it", () => {
     });
     assert.equal(solid.busy(), null);
     const told: string[] = [];
+    let begun: () => void = () => {};
+    const begins = new Promise<void>((resolve) => {
+      begun = resolve;
+    });
     const building = solid.build(boxDocument(), {
       ...project,
-      progress: (done, total, part) => told.push(`${done}/${total} ${part}`),
-      stage: (stage) => told.push(stage),
+      progress: (done, total, part) => {
+        told.push(`${done}/${total} ${part}`);
+        begun();
+      },
+      stage: (stage) => told.push(`${stage}, then ${solid.busy()?.stage}`),
     });
     // A reading back waits behind it.
     const reading = solid.readBack(boxDocument(), { file: null, library: [] });
-    while (told.length === 0) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    // A build that fails before its first part ends the test, rather than hang it.
+    await Promise.race([begins, building]);
     const busy = solid.busy();
     assert.deepEqual(
       { ...busy, started: typeof busy?.started },
@@ -1601,7 +1656,12 @@ describe("SolidCraft as the app uses it", () => {
     });
     release();
     await building;
-    assert.deepEqual(told, ["1/3 Bottom", "2/3 Lid", "3/3 Front", "check"]);
+    assert.deepEqual(told, [
+      "1/3 Bottom",
+      "2/3 Lid",
+      "3/3 Front",
+      "check, then check",
+    ]);
     await reading.catch(() => undefined);
     await done;
     assert.equal(idle, true);
@@ -1645,8 +1705,8 @@ describe("SolidCraft as the app uses it", () => {
 
   it("shows the tab of its build, not an earlier one of the file that the user changed, and keeps it saved", async () => {
     const file = path.join(FOLDER, "Box.sc");
-    // An earlier build that the user changed stays open before the new one; the new one
-    // is in front once built, and changed by each view until saved again.
+    // An earlier build that the user changed stays open, listed after the new one; the
+    // new one is in front once built, and changed by each view until saved again.
     let tabs: {
       document_id: string;
       path: string;
@@ -1668,8 +1728,8 @@ describe("SolidCraft as the app uses it", () => {
       "file.new": () => {
         if (opens) {
           tabs = [
-            ...tabs.map((each) => ({ ...each, active: false })),
             { document_id: "new", path: file, dirty: false, active: true },
+            ...tabs.map((each) => ({ ...each, active: false })),
           ];
         }
         return {};
@@ -1772,6 +1832,61 @@ describe("SolidCraft as the app uses it", () => {
     assert.equal(builds(), 2);
   });
 
+  it("measures the model anew for a view once the user changed it in SolidCraft, saved there or not", async () => {
+    /** What SolidCraft was busy with at each measurement. */
+    const works: unknown[] = [];
+    let saves = 0;
+    let disk = designZip();
+    const fake = tabbedLink({
+      ...WINDOW,
+      "file.save": () => {
+        saves += 1;
+        disk = designZip([{ name: `camera ${saves}` }]);
+        return {};
+      },
+      "inspect.measure": () => {
+        works.push(solid.busy()?.kind);
+        return {
+          bodies: ["Bottom", "Lid", "Front"].map((name, at) => ({
+            name,
+            bbox: { min: [0, 0, at * 10], max: [100, 60, at * 10 + 3] },
+          })),
+        };
+      },
+    });
+    const solid = solidcraftHost(fake.link, FOLDER, {
+      write: () => {},
+      read: () => disk,
+      codec: fakeCodec,
+    });
+    const document = boxDocument();
+    await solid.build(document, project);
+    /** How often a view of a step of a guide measured the model. */
+    const measured = async () => {
+      const before = fake.asked.length;
+      const { built } = await solid.view(document, project, {
+        ...still,
+        focus: [1],
+      });
+      assert.equal(built, null);
+      return fake.asked
+        .slice(before)
+        .filter((each) => each.tool === "inspect.measure").length;
+    };
+    assert.equal(await measured(), 1);
+    // The next view takes what the one before measured.
+    assert.equal(await measured(), 0);
+    // The user moves a part in SolidCraft, and doesn't save it.
+    (fake.tabs[0] as FakeTab).dirty = true;
+    assert.equal(await measured(), 1);
+    // Or saves it there.
+    (fake.tabs[0] as FakeTab).dirty = false;
+    disk = designZip([{ name: "The user's" }]);
+    assert.equal(await measured(), 1);
+    await solid.readBack(document, project);
+    assert.deepEqual(works, ["build", "view", "view", "view", "read"]);
+  });
+
   it("fails where SolidCraft is closed in the middle of a build, and saves nothing of it", async () => {
     // Each window that starts is empty; the first closes while it takes the second part.
     const windows: { steps: string[] }[] = [];
@@ -1818,6 +1933,114 @@ describe("SolidCraft as the app uses it", () => {
     assert.equal(built.parts, 3);
     assert.equal(windows.length, 2);
     assert.equal(windows[1]?.steps.includes("file.save"), true);
+  });
+
+  /**
+   * SolidCraft whose first window the user closes at a step, told by its name and how
+   * often it was asked before, of all steps since `closing` was set; each window that
+   * starts after it is empty, without the tabs of the one before.
+   */
+  function closable() {
+    const windows: ReturnType<typeof tabbedLink>[] = [];
+    let closes: string | null = null;
+    const link = new Solidcraft({
+      programs: () => ({ app: "solidcraft", cli: "solidcraft-cli" }),
+      listening: async () => true,
+      launch: () => {},
+      wait: async () => {},
+      open: async () => {
+        const window = tabbedLink({ ...WINDOW });
+        let open = true;
+        windows.push(window);
+        return {
+          call: (tool, args) => {
+            const step = tool === "call_command" ? String(args.id) : tool;
+            if (step === closes) {
+              closes = null;
+              open = false;
+            }
+            if (!open) {
+              return Promise.reject(new Error("Connection closed"));
+            }
+            return tool === "call_command"
+              ? window.link.command(
+                  step,
+                  args.params as Readonly<Record<string, unknown>>,
+                )
+              : window.link.call(tool, args);
+          },
+          close: async () => {},
+        };
+      },
+    });
+    const solid = solidcraftHost(link, FOLDER, {
+      write: () => {},
+      read: () => designZip(),
+      codec: fakeCodec,
+    });
+    return {
+      solid,
+      windows,
+      /** The window closes as soon as it is asked for this step. */
+      closeAt: (step: string) => {
+        closes = step;
+      },
+    };
+  }
+
+  const closed = { name: "SolidcraftError", problem: "closed" };
+
+  it("fails where SolidCraft is closed while it changes the last build in place, rather than build in a new window", async () => {
+    const { solid, windows, closeAt } = closable();
+    const document = boxDocument();
+    await solid.build(document, project);
+    closeAt("selection.delete");
+    await assert.rejects(solid.build(deeperLid(document), project), closed);
+    assert.equal(windows.length, 1);
+    // Asked again, all of it is built in the window that starts then.
+    const built = await solid.build(deeperLid(document), project);
+    assert.equal(windows.length, 2);
+    assert.equal(built.incremental, false);
+    assert.equal(built.rebuilt, 3);
+  });
+
+  it("fails where SolidCraft is closed while it takes a view, and builds again for the next one", async () => {
+    const { solid, windows, closeAt } = closable();
+    const document = boxDocument();
+    await solid.build(document, project);
+    closeAt("screenshot");
+    await assert.rejects(solid.view(document, project, still), closed);
+    // Nothing of the view went on in a new window.
+    assert.equal(windows.length, 1);
+    assert.equal(solid.busy(), null);
+    const again = await solid.view(document, project, still);
+    assert.equal(windows.length, 2);
+    assert.equal(again.built?.parts, 3);
+    assert.equal(again.view.kind, "picture");
+  });
+
+  it("fails where SolidCraft is closed while it reads the design back, rather than call each part gone", async () => {
+    const { solid, windows, closeAt } = closable();
+    const document = boxDocument();
+    await solid.build(document, project);
+    closeAt("inspect.measure");
+    await assert.rejects(solid.readBack(document, project), closed);
+    assert.equal(windows.length, 1);
+    // The new window has no tab of the build: a project without a file has none to open.
+    await assert.rejects(
+      solid.readBack(document, project),
+      /SolidCraft has no build of this design/,
+    );
+    assert.equal(windows.length, 2);
+    // Closed as it opens the design beside the project, it says so too.
+    closeAt("doc.open");
+    await assert.rejects(
+      solid.readBack(document, {
+        ...project,
+        file: path.resolve("projects", "Box.sc"),
+      }),
+      closed,
+    );
   });
 
   it("takes views asked for all at once one after another, as the steps of a guide", async () => {
