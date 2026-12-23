@@ -355,7 +355,6 @@ describe("the live video on the phones", () => {
     live.look();
     assert.equal(front.out.ended, true);
     assert.equal(live.stream("key1", fakeOut().out), null);
-    assert.match(String(live.playlist("key1")), /^$|#EXT-X-ENDLIST/);
     // The page hears why, once; then it starts anew.
     assert.deepEqual(live.ask("phone-1", { on: true, watcher: "key1" }), {
       watcher: null,
@@ -378,6 +377,39 @@ describe("the live video on the phones", () => {
     clock.time += ENDED_KEPT;
     live.look();
     assert.equal(live.phoneOf("key4"), undefined);
+  });
+
+  it("ends the playlist of a watch that ran its time, its last segments still there, also where nobody else watches", () => {
+    const { clock, fake, live, unit } = phoneLive();
+    live.ask("phone-1", { on: true, mode: "hls", pip: true });
+    const seconds = (count: number) => {
+      for (let index = 0; index <= count * 20; index += 1) {
+        unit("far", index % 20 === 0);
+      }
+    };
+    seconds(3);
+    // The phone in the drawer: its page sleeps, and only its player still asks.
+    clock.time += PIP_LIMIT;
+    live.look();
+    assert.deepEqual(fake.asked.at(-1), [false]);
+    const last = live.playlist("key1", "far") as string;
+    assert.match(last, /\n#EXT-X-ENDLIST\n$/);
+    const numbers = [...last.matchAll(/s-(\d+)\.m4s\?w=key1/g)].map((found) =>
+      Number(found[1]),
+    );
+    assert.deepEqual(numbers, [0, 1]);
+    assert.ok(numbers.every((n) => live.segment("key1", n)));
+    const video = Number(/init-(\d+)\.mp4/.exec(last)?.[1]);
+    assert.ok(live.init("key1", video));
+    // Another phone starts afresh, and nothing of its video goes to the one that ended.
+    live.ask("phone-2", { on: true, mode: "hls" });
+    assert.equal(live.playlist("key2"), "");
+    seconds(2);
+    assert.match(live.playlist("key2") as string, /s-3\.m4s/);
+    assert.equal(live.playlist("key1", "far"), last);
+    clock.time += ENDED_KEPT;
+    live.look();
+    assert.equal(live.playlist("key1"), null);
   });
 
   it("ends the watches of a phone taken off the list, and all of them as the server stops", () => {

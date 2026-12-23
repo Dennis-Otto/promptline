@@ -109,7 +109,19 @@ describe("the hinges and locks for the chat", () => {
     );
     const kept = space.history.document.groups?.[lock.group]?.mechanism;
     assert.equal(kept?.kind === "number-lock" && kept.code, "421");
-    call("update_mechanism", { group: hinge.group, knuckles: 5 });
+    // Five knuckles of the hinge in place of three, on one pin all the same.
+    const longer = call("update_mechanism", {
+      group: hinge.group,
+      knuckles: 5,
+    });
+    assert.equal((longer.parts as string[]).length, 6);
+    assert.deepEqual(
+      Object.values(space.history.document.objects)
+        .filter((object) => object.group === hinge.group)
+        .map((object) => object.id)
+        .sort(),
+      [...(longer.parts as string[])].sort(),
+    );
   });
 
   it("refuses webs too thin, a fit that won't move, a name taken and a group without a kit", () => {

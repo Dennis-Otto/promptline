@@ -460,7 +460,7 @@ export function jigPlace(
  * The step that fills a jig with a design: on the plate of the O1's board that the jig
  * is for, the one shown where it is made on that board, else the first, else a new
  * one; the jig's outline and pockets there as helpers, where the scan finds the jig or
- * the corner stop puts it, and the design in the middle of the blank in each pocket,
+ * the corner stop puts it, in place of those that showed it elsewhere, and the design in the middle of the blank in each pocket,
  * turned as the blank lies and never larger. A design on that plate goes into the
  * first pocket itself, one elsewhere stays.
  */
@@ -488,7 +488,9 @@ export function fillJigEdit(
   const { jig } = group;
   const objects = [...new Set(ids)].flatMap((id) => {
     const object = document.objects[id];
-    return object && object.group !== group.id ? [object] : [];
+    return object && object.group !== group.id && !object.helper
+      ? [object]
+      : [];
   });
   const { box, design } = designOf(objects);
   if (!box) {
@@ -507,14 +509,38 @@ export function fillJigEdit(
       matrix,
     ),
   );
-  // The jig and its blanks shown on the board, as helpers that nothing prints.
-  const onBoard = plateObjects(working, made.plate).some((id) => {
-    const own = working.objects[id]?.group;
-    return own ? working.groups?.[own]?.name === ON_BOARD : false;
-  });
+  // The jig and its blanks shown on the board, as helpers that nothing prints: once, where
+  // it lies now, as a scan may find it elsewhere than it was shown before.
+  const outlined = loopsData([outline]);
+  const groups = new Set(
+    plateObjects(working, made.plate).flatMap((id) => {
+      const own = working.objects[id]?.group;
+      return own && working.groups?.[own]?.name === ON_BOARD ? [own] : [];
+    }),
+  );
+  const shownBefore = Object.values(working.objects).filter(
+    (object) => object.helper && groups.has(object.group ?? ""),
+  );
   const layer = topOpenLayer(working);
-  if (!onBoard && layer) {
+  if (
+    layer &&
+    !shownBefore.some(
+      (object) => object.kind === "path" && object.d === outlined,
+    )
+  ) {
     const steps = running(working);
+    for (const object of shownBefore) {
+      steps.run({ type: "remove-object", id: object.id });
+    }
+    // A group that the user put more into stays, for what isn't the jig.
+    const left = new Set(
+      Object.values(steps.document().objects).map((object) => object.group),
+    );
+    for (const id of groups) {
+      if (!left.has(id)) {
+        steps.run({ type: "remove-group", id });
+      }
+    }
     const helpers = steps.newId("group");
     steps.run({
       type: "add-group",

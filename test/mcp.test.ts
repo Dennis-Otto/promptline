@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { get } from "node:http";
+import { get, request } from "node:http";
 import { after, before, describe, it, mock } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -601,8 +601,40 @@ describe("the MCP server", () => {
       headers: { authorization: "Bearer secret", accept: "text/event-stream" },
       signal: stop.signal,
     });
-    assert.ok(get.status < 500);
+    assert.equal(get.status, 200);
+    assert.equal(get.headers.get("content-type"), "text/event-stream");
     stop.abort();
+  });
+
+  it("refuses a request that names another host, as a web page sends it whose name points here", async () => {
+    const { port } = new URL(running.url);
+    const status = (host: string) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const asked = request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              host,
+              authorization: "Bearer secret",
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+            },
+          },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          },
+        );
+        asked.on("error", reject);
+        asked.end('{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+      });
+    assert.equal(await status(`127.0.0.1:${port}`), 200);
+    assert.equal(await status(`localhost:${port}`), 200);
+    assert.equal(await status(`page.example:${port}`), 403);
+    assert.equal(await status("127.0.0.1:1"), 403);
   });
 
   it("answers a path that is no URL, and ends the connection of a request that fails", async () => {
@@ -636,7 +668,7 @@ describe("the MCP server", () => {
     }
   });
 
-  it("passes on an error that is no refusal of the document", async () => {
+  it("answers an error of the app itself as one, so that the agent goes on", async () => {
     const failing = await startMcp({
       history: {
         get document(): Document {
@@ -653,13 +685,10 @@ describe("the MCP server", () => {
         requestInit: { headers: { authorization: "Bearer t" } },
       }),
     );
-    const result = await client
-      .callTool({ name: "get_document", arguments: {} })
-      .catch((error: unknown) => error);
-    assert.ok(
-      result instanceof Error || (result as { isError?: boolean }).isError,
+    assert.deepEqual(
+      await client.callTool({ name: "get_document", arguments: {} }),
+      { isError: true, content: [{ type: "text", text: "broken" }] },
     );
-    assert.ok(!(result instanceof DocumentError));
     await client.close();
     await failing.close();
   });

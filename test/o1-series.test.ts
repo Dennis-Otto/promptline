@@ -1036,6 +1036,80 @@ describe("the series with designs of several objects", () => {
     );
   });
 
+  it("shows the jig where a scan finds it from then on, its helpers of before gone and never printed", () => {
+    // A helper of the user's own, in no group, which stays as it is.
+    const rule: DrawObject = {
+      ...rectOf("rule", 500, 200, 5, 5),
+      helper: true,
+    };
+    const base = drawing([rectOf("logo", 400, 100, 10, 10), rule]);
+    const made = makeJigEdit(base, rectangle(0, 0, 30, 50), 0, { count: 2 });
+    const withJig = applyAll(base, made.operations).document;
+    const jig = withJig.groups?.[made.group]?.jig;
+    assert.ok(jig);
+    const board = scanned(withJig, [
+      laid([jigOutline(jig.width, jig.height)], 90, false, 200, 100),
+    ]);
+    const plate = boardScanned(board)?.plate as number;
+    const helpersOf = (document: Document) =>
+      Object.values(document.objects)
+        .filter((object) => object.helper && object.id !== "rule")
+        .map((object) => {
+          const box = boxOf(object);
+          return [object.name, Math.round(box?.width ?? 0)];
+        });
+    const byStop = fillJigEdit(board, ["logo"], plate, { by: "stop" });
+    const first = applyAll(board, byStop.operations).document;
+    assert.deepEqual(helpersOf(first), [
+      [ON_BOARD, Math.round(jig.width)],
+      ["Blank 1", 30],
+      ["Blank 2", 30],
+    ]);
+    // Found lying across: its outline and its blanks lie across too, once each. The
+    // selection of all on the board holds helpers, which are no part of the design.
+    const byScan = fillJigEdit(
+      first,
+      [
+        "logo",
+        ...Object.keys(first.objects).filter((id) => first.objects[id]?.helper),
+      ],
+      plate,
+    );
+    assert.equal(byScan.by, "scan");
+    assert.equal(byScan.smaller, 0);
+    assert.ok(byScan.copies.every((copy) => copy.length === 1));
+    // What the user put beside them, on another plate even, stays in their group.
+    const [helper] = Object.values(first.objects).filter(
+      (object) => object.helper && object.group,
+    );
+    const joined = applyAll(first, [
+      {
+        type: "update-object",
+        id: "logo",
+        patch: { group: helper?.group as string },
+      },
+    ]).document;
+    const beside = applyAll(
+      joined,
+      fillJigEdit(joined, ["logo"], plate).operations,
+    ).document;
+    assert.equal(beside.objects.logo?.group, helper?.group);
+    assert.equal(helpersOf(beside).length, 3);
+    const second = applyAll(first, byScan.operations).document;
+    assert.equal(second.objects.rule, first.objects.rule);
+    assert.deepEqual(helpersOf(second), [
+      [ON_BOARD, Math.round(jig.height)],
+      ["Blank 1", 50],
+      ["Blank 2", 50],
+    ]);
+    assert.equal(
+      Object.values(second.groups ?? {}).filter(
+        (group) => group.name === ON_BOARD,
+      ).length,
+      1,
+    );
+  });
+
   it("finds the jig on a scan that shows two, the closer one", () => {
     const base = drawing([rectOf("logo", 400, 100, 10, 10)]);
     const made = makeJigEdit(base, rectangle(0, 0, 30, 50), 0, {
@@ -1046,12 +1120,22 @@ describe("the series with designs of several objects", () => {
     const jig = withJig.groups?.[made.group]?.jig;
     assert.ok(jig);
     const board = scanned(withJig, [
-      laid([jigOutline(jig.width, jig.height)], 0, false, 20, 20),
+      // Another jig, a mm wider than this one.
+      laid([jigOutline(jig.width + 1, jig.height)], 0, false, 20, 20),
       laid([jigOutline(jig.width, jig.height)], 0, false, 20, 200),
       // A board as large, which is no jig.
       [circle(220, 320, 50)],
     ]);
     const plate = boardScanned(board)?.plate as number;
-    assert.equal(fillJigEdit(board, ["logo"], plate).by, "scan");
+    const filled = fillJigEdit(board, ["logo"], plate);
+    assert.equal(filled.by, "scan");
+    const after = applyAll(board, filled.operations).document;
+    const [x, y] = jig.pockets[0] as [number, number];
+    assert.ok(
+      apart(middle(after, filled.copies[0]?.[0] as string), [
+        plateLeft(board, plate) + 20 + x,
+        200 + y,
+      ]) < 0.5,
+    );
   });
 });

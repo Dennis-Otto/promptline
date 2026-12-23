@@ -610,27 +610,26 @@ describe("the server of the phone, as fast as what changes", () => {
     }
   });
 
-  it("makes no canvas while no page is in front, and sends it as one is again or with a heartbeat", async () => {
+  /** A page of a paired phone, with the canvases that came to it, and drawings that say when they are read. */
+  async function paged(more: Parameters<typeof served>[0]) {
     let looks = 0;
-    const { running, pair, set } = await served(
-      { gather: 1, heartbeat: 1000 },
-      ["changed"],
-    );
-    try {
-      const cookie = await pair();
-      const other = await pair("Android Chrome");
-      const page = await listen(running.port, cookie);
-      await page.next(2);
-      const seen = (visible: boolean) =>
-        call(running.port, "POST", "/api/seen", {
+    const server = await served({ gather: 1, ...more }, ["changed"]);
+    const cookie = await server.pair();
+    const page = await listen(server.running.port, cookie);
+    await page.next(2);
+    return {
+      ...server,
+      page,
+      seen: (visible: boolean) =>
+        call(server.running.port, "POST", "/api/seen", {
           headers: { cookie },
           body: JSON.stringify({ visible }),
-        });
-      const canvases = () =>
+        }),
+      canvases: () =>
         page.parts.filter((part) =>
           /"canvas(Change)?":/.test(JSON.stringify(part)),
-        ).length;
-      const drawing = (count: number) => {
+        ).length,
+      drawing: (count: number) => {
         const drawn = withRects(count);
         // The canvas reads the objects of the drawing, which this counts.
         return {
@@ -640,10 +639,18 @@ describe("the server of the phone, as fast as what changes", () => {
             return drawn.objects;
           },
         };
-      };
+      },
+      looks: () => looks,
+    };
+  }
+
+  it("makes no canvas while no page is in front, and sends it as one is again or as another page comes", async () => {
+    // No heartbeat comes in the time of the test, which would bring the canvas as well.
+    const { running, pair, set, page, seen, canvases, drawing, looks } =
+      await paged({ heartbeat: 600_000 });
+    try {
       await seen(false);
       const before = canvases();
-      looks = 0;
       set.document(drawing(5));
       set.chat({
         log: { session: null, entries: [entry("The words still come")] },
@@ -651,24 +658,36 @@ describe("the server of the phone, as fast as what changes", () => {
       });
       await until(() => page.raw().includes("still come"), "the chat");
       assert.equal(canvases(), before);
-      assert.equal(looks, 0);
+      assert.equal(looks(), 0);
       // Back in front: at once.
       await seen(true);
       await until(() => canvases() === before + 1, "the canvas");
-      assert.ok(looks > 0);
-      // Behind again: with the next heartbeat, should the phone never say more.
+      assert.ok(looks() > 0);
+      // Another page that comes brings the pages behind up to it, as both go on from one.
       await seen(false);
+      set.document(drawing(7));
+      const second = await listen(running.port, await pair("Android Chrome"));
+      await second.next(2);
+      await until(() => canvases() === before + 2, "the canvas of the others");
+      second.close();
+      page.close();
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("sends the canvas to a page behind with a heartbeat, should the phone never say more", async () => {
+    const { running, set, page, seen, canvases, drawing } = await paged({
+      heartbeat: 50,
+    });
+    try {
+      await seen(false);
+      const before = canvases();
       set.document(drawing(6));
       await until(
-        () => canvases() === before + 2,
+        () => canvases() === before + 1,
         "the canvas with a heartbeat",
       );
-      // Another page that comes brings the pages behind up to it, as both go on from one.
-      set.document(drawing(7));
-      const second = await listen(running.port, other);
-      await second.next(2);
-      await until(() => canvases() === before + 3, "the canvas of the others");
-      second.close();
       page.close();
     } finally {
       await running.close();

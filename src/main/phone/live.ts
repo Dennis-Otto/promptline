@@ -164,6 +164,8 @@ interface Watcher {
   touched: number;
   ended: LiveWatchEnd | null;
   endedAt: number;
+  /** The segments as they stood when the watch ended, which its player still takes. */
+  last: HlsLive | null;
   readonly outs: Set<Out>;
 }
 
@@ -236,6 +238,7 @@ export class PhoneLive {
         touched: now,
         ended: null,
         endedAt: 0,
+        last: null,
         outs: new Set(),
       };
       this.#watchers.set(watcher.key, watcher);
@@ -299,17 +302,28 @@ export class PhoneLive {
       return null;
     }
     return (
-      this.#hls.playlist(`?w=${key}`, watcher.ended !== null, camera) ?? ""
+      this.#segments(watcher).playlist(
+        `?w=${key}`,
+        watcher.ended !== null,
+        camera,
+      ) ?? ""
     );
   }
 
   /** A segment of HLS by its number, or an init segment by its video; null where there is none. */
   segment(key: string, n: number): Uint8Array | null {
-    return this.#heard(key) ? this.#hls.segment(n) : null;
+    const watcher = this.#heard(key);
+    return watcher ? this.#segments(watcher).segment(n) : null;
   }
 
   init(key: string, stream: number): Uint8Array | null {
-    return this.#heard(key) ? this.#hls.init(stream) : null;
+    const watcher = this.#heard(key);
+    return watcher ? this.#segments(watcher).init(stream) : null;
+  }
+
+  /** The segments of HLS for a watch: those that come, or those that it ended with. */
+  #segments(watcher: Watcher): HlsLive {
+    return watcher.last ?? this.#hls;
   }
 
   /** A watch by its key, heard from now. */
@@ -365,6 +379,9 @@ export class PhoneLive {
       if (watcher.pip ? since >= PIP_LIMIT : since >= LIVE_IDLE) {
         watcher.ended = watcher.pip ? "pip" : "idle";
         watcher.endedAt = now;
+        // With the last watch the video stops and its segments go, but a player in
+        // picture-in-picture, whose page sleeps, stops only at the end of its playlist.
+        watcher.last = watcher.mode === "hls" ? this.#hls.copy() : null;
         this.#endOuts(watcher);
       } else if (
         !this.#counts(watcher, now) &&
