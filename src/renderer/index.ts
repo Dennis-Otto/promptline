@@ -279,6 +279,7 @@ import {
   canvasBed,
   isReserved,
   MAX_KERF,
+  openCutLayer,
   plateCornerOf,
   plateNameOf,
   plateSlot,
@@ -573,6 +574,7 @@ import {
   zoomTyped,
 } from "./canvas/zooming.ts";
 import { canvasFile } from "./canvas-file/index.ts";
+import { type NoteAction, showNote } from "./canvas-note/index.ts";
 import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
@@ -646,6 +648,7 @@ import {
   showLaterFailure,
 } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
+import { watchRefusals } from "./field-note/index.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
 import { FontCache } from "./font-cache.ts";
@@ -706,6 +709,7 @@ import {
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
+import { jobHtml } from "./job-view.ts";
 import { KeptLast } from "./kept-last.ts";
 import {
   canvasTakes,
@@ -797,6 +801,7 @@ import {
 } from "./live-view.ts";
 import { containBox, zoomed, zoomText } from "./live-zoom.ts";
 import { localize } from "./localize.ts";
+import { type Locked, lockedAt, openLayerEdit, unlockEdit } from "./locked.ts";
 import {
   type ConstraintMark,
   constraintMarks,
@@ -838,6 +843,7 @@ import { endsBadly, sendInTurn } from "./message-run.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
 import type { ModelProbe, ModelView } from "./model3d/index.ts";
 import type { MeshWorker } from "./model3d/mesher.ts";
+import { boxWords, shownName } from "./object-name.ts";
 // A project made on several devices: the bar of its steps and the sheet of the offset.
 import {
   type OffsetSheetState,
@@ -948,6 +954,7 @@ import {
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { languagesOf, readTextIn } from "./read-text.ts";
 import { redrawn, relisted, rewritten } from "./redraw-form.ts";
+import { refusedStep } from "./refused-step.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -974,7 +981,7 @@ import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { SliderHold } from "./slider-hold.ts";
 import { MOVED_TRIES, sliderSteps } from "./slider-steps.ts";
 import { type SmoothWorker, smoothOffPage, stillAsked } from "./smoother.ts";
-import { startPageHtml } from "./start-page.ts";
+import { startPageHtml, wordsToReplace } from "./start-page.ts";
 import {
   nextSheetDevice,
   type StepSaid,
@@ -1113,9 +1120,11 @@ import {
   type Handle,
   handleAt,
   rotateEdit,
+  SIDE_WITH_HANDLE,
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
+import { workEdit } from "./tools/work.ts";
 import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
@@ -1128,6 +1137,7 @@ import {
 } from "./vectorize-sheet.ts";
 import { type PicturePage, webpAs } from "./webp.ts";
 import { entryOf, nextPart, TABBABLE, WINDOW_PARTS } from "./window-parts.ts";
+import { processName } from "./work-row.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -3646,9 +3656,50 @@ function fitOnPage(job: NonNullable<typeof fitting>) {
   })();
 }
 
+watchRefusals();
+/** The tools that put something new onto a layer. */
+const DRAWS: ReadonlySet<string> = new Set([
+  "pen",
+  "rectangle",
+  "ellipse",
+  "text",
+]);
+/** Says at the lower edge of the canvas why something didn't happen, to a screen reader too. */
+function note(words: string, action?: NoteAction) {
+  showNote(words, action);
+  announcer.say(words);
+}
+/** Says that every layer is locked, so that nothing new has a place, with a button that opens one. */
+function noteLockedLayers() {
+  note(text("note.allLocked"), {
+    label: text("note.unlockLayer"),
+    run: () => {
+      if (current) {
+        void commit(openLayerEdit(current));
+      }
+    },
+  });
+}
+/** Says that what was clicked is locked, or its layer, with a button that unlocks it. */
+function noteLocked(locked: Locked) {
+  note(
+    locked.layer
+      ? text("note.layerLocked", { name: locked.layer.name })
+      : text("note.locked", { name: shownName(locked.object, text) }),
+    {
+      label: text("note.unlock"),
+      run: () => {
+        if (current) {
+          void commit(unlockEdit(current, locked));
+        }
+      },
+    },
+  );
+}
+
 /**
- * Commits a step by hand; a step that the document refuses leaves it as it was.
- * Whether the document took it.
+ * Commits a step by hand; a step that the document refuses leaves it as it was, and the
+ * window says why. Whether the document took it.
  */
 async function commit(edit: Edit | null): Promise<boolean> {
   if (!edit || edit.operations.length === 0) {
@@ -3664,6 +3715,7 @@ async function commit(edit: Edit | null): Promise<boolean> {
   );
   if (refused) {
     console.warn(`The document refused "${edit.label}":`, refused);
+    note(text(refusedStep(refused)));
     repaint();
   }
   return !refused;
@@ -4454,6 +4506,15 @@ const documents = new DocumentStream(
     ) {
       view = undefined;
     }
+    // What the user brought in is what the next step is about: its size, how a picture is
+    // engraved.
+    if (filesComing > 0 && current && !switched && !project) {
+      const { objects } = current;
+      const fresh = Object.keys(changed.objects).filter((id) => !objects[id]);
+      if (fresh.length > 0) {
+        selection = fresh;
+      }
+    }
     // The lists first, so that they show the document whether the canvas can draw or not.
     showLayers(changed, true);
     void showHistory();
@@ -4714,6 +4775,10 @@ function chooseTool(tool: Tool) {
   const edited = tool !== "select" && points !== null;
   if (tool !== "select") {
     points = null;
+    // Whoever takes a tool begins to draw: the start page would lie over the sheet.
+    if (!startPage.hidden) {
+      leaveStart();
+    }
   }
   for (const button of document.querySelectorAll<HTMLElement>(
     "button[data-tool]",
@@ -6075,6 +6140,10 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   const tool = canvas.dataset.activeTool;
+  if (tool && DRAWS.has(tool) && !topOpenLayer(current)) {
+    noteLockedLayers();
+    return;
+  }
   if (tool === "pen") {
     penDown(event);
     return;
@@ -6504,6 +6573,19 @@ const finish = async (event: PointerEvent) => {
   }
   if (done?.kind === "marquee") {
     repaint();
+    // A click that finds nothing to select says so where something lies there, locked.
+    const [x, y] = done.from;
+    if (current && view && done.to[0] === x && done.to[1] === y) {
+      const locked = lockedAt(
+        current,
+        done.from,
+        (4 * window.devicePixelRatio) / view.scale,
+        measure,
+      );
+      if (locked) {
+        noteLocked(locked);
+      }
+    }
     return;
   }
   if (done?.kind === "pan" || done?.kind === "measure" || !done) {
@@ -6526,6 +6608,19 @@ const finish = async (event: PointerEvent) => {
     await commit(done.edit);
   } else {
     repaint();
+    // Dragged or scaled, what is locked stays where it is, and says why.
+    const [first] = current ? stillThere(current, selection) : [];
+    const held = first && current?.objects[first];
+    if (
+      held &&
+      held.locked &&
+      event.type === "pointerup" &&
+      (done.kind === "scale" ||
+        done.kind === "rotate" ||
+        (done.kind === "move" && done.dragged.some((by) => by !== 0)))
+    ) {
+      noteLocked({ object: held, layer: null });
+    }
   }
 };
 canvas.addEventListener("pointerup", (event) => {
@@ -8650,12 +8745,23 @@ window.addEventListener("drop", (event) => {
   event.preventDefault();
   void takeFiles(files.map((file) => () => window.app.dropFile(file)));
 });
+/** How many files of the user are on their way into the drawing. */
+let filesComing = 0;
+/** Waits for a file of the user that comes into the drawing, whose objects are then selected. */
+async function comingIn<T>(file: () => Promise<T>): Promise<T> {
+  filesComing += 1;
+  try {
+    return await file();
+  } finally {
+    filesComing -= 1;
+  }
+}
 /** Takes files dropped onto the window or pasted into it, one after the other. */
 async function takeFiles(
   files: readonly (() => ReturnType<typeof window.app.dropFile>)[],
 ) {
   for (const take of files) {
-    const taken = await take();
+    const taken = await comingIn(take);
     // A model of 3D waits in its sheet for how it comes apart.
     if (typeof taken === "object") {
       await openFlatSheet(taken.model);
@@ -9964,6 +10070,16 @@ startPage.addEventListener("click", (event) => {
       fileInput.click();
       return;
     }
+    // The words of an example are the user's to write: they are chosen in the field, so
+    // that no paid answer draws a name that nobody has.
+    const words = wordsToReplace(prompt);
+    if (words) {
+      input.value = prompt;
+      input.dispatchEvent(new Event("input"));
+      input.focus();
+      input.setSelectionRange(words.from, words.to);
+      return;
+    }
     void send(prompt, []);
   } else if (part) {
     // A part that comes at once, as from the + menu.
@@ -10184,6 +10300,42 @@ addEventListener(
   true,
 );
 
+/** Has the machine cut, score or engrave the selection, on a layer that does so. */
+async function setWork(process: Process) {
+  if (current) {
+    await commit(
+      workEdit(
+        current,
+        stillThere(current, selection),
+        process,
+        freeName(current, processName(process, current, locale)),
+        valuesOfProcess(
+          current,
+          null,
+          process,
+          modulesHere(),
+          library.materials,
+        ),
+      ),
+    );
+  }
+}
+/** Shows where the power and speed of the selection come from: its layer, or the list of the materials. */
+function showWorkLayer(material: boolean) {
+  const layer = current && selectedLayer(current);
+  showPanel("layers");
+  const row = material
+    ? materialSelect
+    : [...layerList.querySelectorAll<HTMLElement>(".layer")].find(
+        (each) => each.dataset.layer === layer,
+      );
+  row?.scrollIntoView({ block: "nearest" });
+  (material
+    ? materialSelect
+    : row?.querySelector<HTMLElement>("select.process")
+  )?.focus();
+}
+
 // A value typed into the inspector: Enter or leaving the field commits it as a step,
 // and a value that the field doesn't take says why.
 inspector.addEventListener("change", (event) => {
@@ -10199,6 +10351,11 @@ inspector.addEventListener("change", (event) => {
   const passInput = input.closest<HTMLInputElement>("[data-pass-field]");
   if (passInput) {
     passChange(passInput);
+    return;
+  }
+  // What the machine does with the selection, which goes onto the layer that does it.
+  if (input.name === "work") {
+    void setWork(input.value as Process);
     return;
   }
   // The way of engraving a picture, chosen in its pop-up button.
@@ -10996,7 +11153,7 @@ async function run(command: MenuCommand) {
       void window.app.project("reopen-tab");
       return;
     case "import":
-      void window.app.project("import");
+      await comingIn(() => window.app.project("import"));
       return;
     case "shortcuts":
       openShortcuts();
@@ -11600,7 +11757,7 @@ function canvasMenuState(
         : undefined,
     texts: selected.some((id) => shown.objects[id]?.kind === "text"),
     peelable:
-      shown.artboard.machine === "c1" &&
+      machineOf(shown.artboard)?.id === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
     inlay: inlayShapes(shown, selected).length > 0,
     editable:
@@ -11907,7 +12064,9 @@ inspector.addEventListener("click", (event) => {
   );
   if (act && current) {
     const what = act.dataset.act as string;
-    if (what.startsWith("pass:")) {
+    if (what === "work:layer" || what === "work:material") {
+      showWorkLayer(what === "work:material");
+    } else if (what.startsWith("pass:")) {
       void passClick(what);
     } else if (what.startsWith("parameter:")) {
       changeParameter(what, act);
@@ -13777,6 +13936,7 @@ layerList.addEventListener("change", (event) => {
     );
     if (!patch) {
       select.setAttribute("aria-invalid", "true");
+      select.title = text("refused.c1");
       return;
     }
     void commit(layerPatchEdit(current, id, patch));
@@ -13836,6 +13996,9 @@ layerList.addEventListener("change", (event) => {
     const typed = select.value.trim() === "" ? 0 : parseMm(select.value);
     if (typed === null || typed < 0 || typed > MAX_KERF) {
       select.setAttribute("aria-invalid", "true");
+      select.title = text("refused.kerf", {
+        most: formatNumber(locale, String(MAX_KERF)),
+      });
       return;
     }
     void commit(
@@ -15283,10 +15446,14 @@ function frameOf(boxes: readonly Box[]): Box | null {
   if (boxes.length === 0) {
     return null;
   }
-  const x = Math.min(...boxes.map((box) => box.x));
-  const y = Math.min(...boxes.map((box) => box.y));
-  const right = Math.max(...boxes.map((box) => box.x + box.width));
-  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  // Not spread into Math.min, which throws from some 120,000 boxes on.
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const box of boxes) {
+    x = Math.min(x, box.x);
+    y = Math.min(y, box.y);
+    right = Math.max(right, box.x + box.width);
+    bottom = Math.max(bottom, box.y + box.height);
+  }
   return { x, y, width: right - x, height: bottom - y };
 }
 /** The frame of the selection as worked out last, for the document and the selection it is of. */
@@ -15324,6 +15491,7 @@ function handleOf(frame: Box, point: [number, number], shown: View) {
     point,
     (5 * ratio) / shown.scale,
     (ROTATE_GAP * ratio) / shown.scale,
+    (SIDE_WITH_HANDLE * ratio) / shown.scale,
   );
 }
 /** CanvasKit moves the points of a path, so that a scale goes into the path itself. */
@@ -15749,7 +15917,7 @@ function drawCheckList(shown: Document) {
     text,
     locale,
     checkState,
-  );
+  ).concat(jobHtml(shown, locale));
   if (held >= 0) {
     (
       buttons()
@@ -15812,6 +15980,11 @@ checkList.addEventListener("click", (event) => {
   // What stood shows again; a finding stands, which the check lists no more.
   if (target.closest("[data-restore]")) {
     void commit(restoreEdit(shown));
+    return;
+  }
+  if (target.closest("[data-material]")) {
+    closeCheck();
+    showWorkLayer(true);
     return;
   }
   const accept = target.closest<HTMLElement>("[data-accept]");
@@ -16063,7 +16236,8 @@ layerList.addEventListener("dblclick", (event) => {
   const field = document.createElement("input");
   field.type = "text";
   field.className = "rename";
-  field.value = name.textContent ?? "";
+  const was = name.textContent ?? "";
+  field.value = was;
   field.setAttribute("aria-label", text("tree.rename"));
   name.replaceWith(field);
   field.focus();
@@ -16076,11 +16250,13 @@ layerList.addEventListener("dblclick", (event) => {
     if (done || !current || currentTab !== tab) {
       return;
     }
-    const edit = keep
-      ? renameEdit(current, id, field.value, (taken) =>
-          text("tree.taken", { name: taken }),
-        )
-      : null;
+    // What the row shows of an object without a name of its own is no name yet.
+    const edit =
+      keep && field.value !== was
+        ? renameEdit(current, id, field.value, (taken) =>
+            text("tree.taken", { name: taken }),
+          )
+        : null;
     if (typeof edit === "string") {
       field.setAttribute("aria-invalid", "true");
       field.title = edit;
@@ -21728,7 +21904,7 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
       input.type === "checkbox" ? input.checked : input.value;
   }
   const size = readBoxSheet(values, locale);
-  const layer = topOpenLayer(current);
+  const layer = openCutLayer(current);
   let made: ReturnType<typeof boxEdit> | string;
   try {
     made =
@@ -21740,6 +21916,7 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
               x: boxAt[0],
               y: boxAt[1],
               layer: layer.id,
+              words: boxWords(locale),
             });
   } catch {
     // Only its numbers make no box.
@@ -21827,7 +22004,7 @@ async function topperMade(): Promise<
   if (!current) {
     return null;
   }
-  const layer = topOpenLayer(current);
+  const layer = openCutLayer(current);
   if (!layer) {
     return text("icons.locked");
   }
@@ -21884,10 +22061,10 @@ function sheetThickness(document: Document): number {
     3
   );
 }
-/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet draws on, else its material's. */
+/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet cuts on, else its material's. */
 function sheetKerf(document: Document): number | undefined {
   return (
-    topOpenLayer(document)?.kerf ??
+    openCutLayer(document)?.kerf ??
     chosenMaterial(document, library.materials)?.material?.kerf
   );
 }
@@ -21998,7 +22175,7 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
         group: changing,
       };
     }
-    const layer = topOpenLayer(current);
+    const layer = openCutLayer(current);
     if (!layer) {
       return text("icons.locked");
     }

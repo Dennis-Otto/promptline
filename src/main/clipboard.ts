@@ -8,7 +8,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pictureMm, pictureSize } from "../shared/document/image.ts";
+import { pictureSize, startMm } from "../shared/document/image.ts";
 import { isPdf } from "./pdf-read.ts";
 
 /** An entry of the clipboard, as Electron reads it: its types and their payloads. */
@@ -125,7 +125,8 @@ export async function readClipboard(
       png && size
         ? {
             src: `data:image/png;base64,${Buffer.from(png).toString("base64")}`,
-            ...pictureMm(size),
+            // As large as it engraves sharply: a screenshot knows no size of its own.
+            ...startMm(size, { width: Infinity, height: Infinity }),
           }
         : null,
   };

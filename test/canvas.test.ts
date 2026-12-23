@@ -2680,13 +2680,13 @@ describe("the selection on the canvas", () => {
   it("outlines each box, and frames them all with eight squares and a circle that turns them", () => {
     const fake = fakeKit();
     const view = { scale: 2, offsetX: 1, offsetY: 3 };
-    const box = { x: 10, y: 20, width: 30, height: 5 };
+    const box = { x: 10, y: 20, width: 40, height: 40 };
     drawSelection(fake.kit, fake.canvas, [box], view, "#0a84ff", 2, box);
     // One object: only the frame, its stem, its circle and its eight squares.
-    assert.equal(fake.calls[0], "rect [21,43,60,10] stroke:#0a84ff:2");
+    assert.equal(fake.calls[0], "rect [21,43,80,80] stroke:#0a84ff:2");
     assert.equal(
       fake.calls[1],
-      `line 51 43 51 ${43 - ROTATE_GAP * 2} stroke:#0a84ff:2`,
+      `line 61 43 61 ${43 - ROTATE_GAP * 2} stroke:#0a84ff:2`,
     );
     assert.equal(fake.calls.length, 2 + 2 + 8 * 2);
     assert.ok(
@@ -2704,11 +2704,22 @@ describe("the selection on the canvas", () => {
       width: 50,
       height: 10,
     });
-    assert.equal(two.calls.length, 2 + 1 + 1 + 2 + 8 * 2);
+    // As low as it is on the screen, 20 pixels, it has none in the middle of its sides at
+    // the left and the right.
+    assert.equal(two.calls.length, 2 + 1 + 1 + 2 + 6 * 2);
+    // A line of small text has those at its corners alone, which leave the words free.
+    const line = fakeKit();
+    drawSelection(line.kit, line.canvas, [box], view, "#0a84ff", 1, {
+      x: 10,
+      y: 20,
+      width: 50,
+      height: 5,
+    });
+    assert.equal(line.calls.length, 1 + 1 + 2 + 4 * 2);
     // Without a frame, as with another tool than the selection: outlines only.
     const bare = fakeKit();
     drawSelection(bare.kit, bare.canvas, [box], view, "#0a84ff");
-    assert.deepEqual(bare.calls, ["rect [21,43,60,10] stroke:#0a84ff:1"]);
+    assert.deepEqual(bare.calls, ["rect [21,43,80,80] stroke:#0a84ff:1"]);
     const none = fakeKit();
     drawSelection(
       none.kit,

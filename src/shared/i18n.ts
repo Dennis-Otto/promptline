@@ -919,6 +919,8 @@ const EN = {
   "layers.beam.vertical": "Straight down",
   "refused.laser":
     "Power 1 to 100 %, speed 0.1 to 1000 mm/s, 1 to 50 passes, 1 to 800 lines per cm, 1 to 1270 DPI, 40 to 3000 µs per dot.",
+  "refused.kerf": "A kerf is 0 to {most} mm wide.",
+  "refused.c1": "The C1 doesn't take that value.",
   "refused.material": "The material doesn't fit",
   "layers.add": "New layer",
   "layers.new": "Layer {number}",
@@ -1013,6 +1015,48 @@ const EN = {
   "inspector.cutOrder": "Order the Cuts",
   "inspector.cutOrderHint":
     "Cuts the holes of a part before the part, and goes from each to the nearest next",
+  "box.part.bottom": "bottom",
+  "box.part.lid": "lid",
+  "box.part.front": "front",
+  "box.part.back": "back",
+  "box.part.left": "left",
+  "box.part.right": "right",
+  "layers.ownProcess":
+    "The machine does this with the object, whatever its layer does",
+  "note.close": "Close the note",
+  "note.unlock": "Unlock",
+  "note.unlockLayer": "Unlock a Layer",
+  "note.allLocked": "Every layer is locked, so there is nowhere to draw.",
+  "note.layerLocked": "The layer {name} is locked, and all that lies on it.",
+  "note.locked": "{name} is locked.",
+  "refusedStep.tab":
+    "Another tab came to the front before the step was done, so it wasn't made.",
+  "refusedStep.gone":
+    "The object is gone by now, so the drawing stays as it is.",
+  "refusedStep.formula":
+    "A formula or a parameter doesn't allow that value, so the drawing stays as it is.",
+  "refusedStep.constraint":
+    "A relation holds the shape as it is. The inspector lists it, and can take it away.",
+  "refusedStep.other":
+    "That doesn't work with this drawing, so it stays as it is.",
+  "job.title": "What the machine does",
+  "job.values": "{power} %, {speed} mm/s",
+  "job.noMaterial":
+    "No material is chosen, so xTool Studio starts with values of its own.",
+  "job.choose": "Choose a material",
+  "work.laser": "Laser",
+  "work.cutter": "Cutter",
+  "work.printer": "Printer",
+  "work.machine": "Machine",
+  "work.nothing": "Nothing",
+  "work.hint":
+    "What the machine does with the selection, which goes onto the layer that does it",
+  "work.values": "{layer}: {power} %, {speed} mm/s",
+  "work.layer": "Layer {layer}",
+  "work.layerHint": "Shows the layer that has the power and the speed",
+  "work.noMaterial": "No power and speed yet: choose a material",
+  "work.materialHint":
+    "Shows the materials: the one that you choose sets the power and speed of each layer",
   "process.cut": "Cut",
   "process.score": "Score",
   "process.engrave-vector": "Engrave",
@@ -3770,6 +3814,8 @@ const EN = {
   "command.along": "Text Along a Curve",
   "command.arcFrom": "Take a Radius for the Text",
   "command.textAlign": "Lines of Text: {name}",
+  "command.work": "What the Machine Does: {name}",
+  "command.workLayer": "Show the Layer of the Selection",
   "command.engraveAs": "Engrave as {name}",
   "command.rasterReset": "Reset the Adjustments",
   "command.tool": "Tool: {name}",
@@ -3835,6 +3881,8 @@ const EN = {
   "words.background": "cut out, transparent",
   "words.depth": "depth map, relief, 3d",
   "words.crop": "trim, cut",
+  "words.work": "process, cut out, laser, operation",
+  "words.workValues": "power, speed, material, settings",
   "words.helper": "construction line, guide",
   "words.reserved": "keep free, clamp, avoid",
   "words.cut-order": "sequence, optimise",
@@ -3920,7 +3968,7 @@ const EN = {
   "start.idea.plate": "Name plate",
   "start.idea.plate.hint": "Engraved, with an ornament",
   "start.idea.plate.prompt":
-    "Draw a name plate of 200 × 80 mm with rounded corners, a frame of leaves and the name “Familie Muster” in the middle, to engrave, with the outline to cut.",
+    "Draw a name plate of 200 × 80 mm with rounded corners, a frame of leaves and the name “The Miller Family” in the middle, to engrave, with the outline to cut.",
   "start.idea.coaster": "Coasters",
   "start.idea.coaster.hint": "A set of four, patterned",
   "start.idea.coaster.prompt":
@@ -5695,6 +5743,8 @@ const DE: Record<MessageKey, string> = {
   "layers.beam.vertical": "Vertikal",
   "refused.laser":
     "Leistung 1 bis 100 %, Geschwindigkeit 0,1 bis 1000 mm/s, 1 bis 50 Durchgänge, 1 bis 800 Linien pro cm, 1 bis 1270 DPI, 40 bis 3000 µs Punktdauer.",
+  "refused.kerf": "Eine Fuge ist 0 bis {most} mm breit.",
+  "refused.c1": "Diesen Wert nimmt der C1 nicht.",
   "refused.material": "Das Material passt nicht",
   "layers.add": "Neue Ebene",
   "layers.new": "Ebene {number}",
@@ -5788,6 +5838,50 @@ const DE: Record<MessageKey, string> = {
   "inspector.cutOrder": "Schnittreihenfolge optimieren",
   "inspector.cutOrderHint":
     "Schneidet die Löcher eines Teils vor dem Teil und fährt von jedem zum nächstgelegenen",
+  "box.part.bottom": "Boden",
+  "box.part.lid": "Deckel",
+  "box.part.front": "vorne",
+  "box.part.back": "hinten",
+  "box.part.left": "links",
+  "box.part.right": "rechts",
+  "layers.ownProcess":
+    "Das macht die Maschine mit dem Objekt, was auch immer seine Ebene macht",
+  "note.close": "Hinweis schließen",
+  "note.unlock": "Entsperren",
+  "note.unlockLayer": "Ebene entsperren",
+  "note.allLocked":
+    "Alle Ebenen sind gesperrt, deshalb lässt sich nirgends zeichnen.",
+  "note.layerLocked":
+    "Die Ebene {name} ist gesperrt, mit allem, was darauf liegt.",
+  "note.locked": "{name} ist gesperrt.",
+  "refusedStep.tab":
+    "Ein anderer Tab kam nach vorn, bevor der Schritt fertig war; er wurde nicht gemacht.",
+  "refusedStep.gone":
+    "Das Objekt gibt es nicht mehr, die Zeichnung bleibt, wie sie ist.",
+  "refusedStep.formula":
+    "Eine Formel oder ein Parameter lässt den Wert nicht zu, die Zeichnung bleibt, wie sie ist.",
+  "refusedStep.constraint":
+    "Eine Beziehung hält die Form, wie sie ist. Der Inspektor zeigt sie und kann sie lösen.",
+  "refusedStep.other":
+    "Das geht mit dieser Zeichnung nicht, sie bleibt, wie sie ist.",
+  "job.title": "Das macht die Maschine",
+  "job.values": "{power} %, {speed} mm/s",
+  "job.noMaterial":
+    "Es ist kein Material gewählt, also beginnt xTool Studio mit eigenen Werten.",
+  "job.choose": "Material wählen",
+  "work.laser": "Laser",
+  "work.cutter": "Plotter",
+  "work.printer": "Drucker",
+  "work.machine": "Maschine",
+  "work.nothing": "Nichts",
+  "work.hint":
+    "Was die Maschine mit der Auswahl macht; sie kommt dafür auf die passende Ebene",
+  "work.values": "{layer}: {power} %, {speed} mm/s",
+  "work.layer": "Ebene {layer}",
+  "work.layerHint": "Zeigt die Ebene, die Leistung und Tempo vorgibt",
+  "work.noMaterial": "Noch ohne Leistung und Tempo: Material wählen",
+  "work.materialHint":
+    "Zeigt die Materialien: Das gewählte setzt Leistung und Tempo jeder Ebene",
   "process.cut": "Schneiden",
   "process.score": "Ritzen",
   "process.engrave-vector": "Gravieren",
@@ -8590,6 +8684,8 @@ const DE: Record<MessageKey, string> = {
   "command.along": "Text an Kurve",
   "command.arcFrom": "Radius für Text übernehmen",
   "command.textAlign": "Textzeilen: {name}",
+  "command.work": "Das macht die Maschine: {name}",
+  "command.workLayer": "Ebene der Auswahl zeigen",
   "command.engraveAs": "Gravieren als {name}",
   "command.rasterReset": "Anpassungen zurücksetzen",
   "command.tool": "Werkzeug: {name}",
@@ -8656,6 +8752,8 @@ const DE: Record<MessageKey, string> = {
   "words.background": "freistellen, transparent",
   "words.depth": "Tiefenkarte, Relief, 3D",
   "words.crop": "beschneiden, zuschneiden",
+  "words.work": "Prozess, ausschneiden, Laser, Bearbeitung",
+  "words.workValues": "Leistung, Tempo, Geschwindigkeit, Material",
   "words.helper": "Hilfslinie, Konstruktion",
   "words.reserved": "freihalten, Klemme, aussparen",
   "words.cut-order": "Reihenfolge, optimieren",

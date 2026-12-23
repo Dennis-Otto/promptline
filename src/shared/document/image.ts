@@ -123,6 +123,34 @@ export function pictureMm(size: PictureSize): {
   };
 }
 
+/** Up to so many pixels per inch, a file says the density of a screen, or that of none: 72, 96 or 144. */
+const SCREEN_DPI = 150;
+/** The pixels per inch that an engraving is sharp with, as sharpness.ts asks for. */
+const SHARP_DPI = 254;
+
+/**
+ * The size in mm that a picture of the user comes in at: that of its file where it was
+ * scanned or saved for print, else as large as it engraves sharply, since a photo of a
+ * phone says 72 or 96 dpi and would be over a metre wide and coarse; and in either case
+ * no larger than the artboard.
+ */
+export function startMm(
+  size: PictureSize,
+  room: { readonly width: number; readonly height: number },
+): { width: number; height: number } {
+  const natural = pictureMm(size);
+  const scale = Math.min(
+    size.dpi[0] < SCREEN_DPI ? size.dpi[0] / SHARP_DPI : 1,
+    room.width / natural.width,
+    room.height / natural.height,
+  );
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return {
+    width: round(natural.width * scale),
+    height: round(natural.height * scale),
+  };
+}
+
 /**
  * What the header of a WebP says: its size in pixels, and what it becomes, as the
  * document keeps PNG and JPEG alone: a JPEG where it is lossy and opaque already, else

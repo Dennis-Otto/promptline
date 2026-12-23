@@ -59,15 +59,41 @@ export function handlePoints(
   };
 }
 
+/** How long a side is, in pixels of the screen, that has a handle in its middle too. */
+export const SIDE_WITH_HANDLE = 36;
+
+/**
+ * The handles that a box of a size has. A side has one in its middle where it is long
+ * enough for it, and where the box is at least half as deep: on a line of small text, a
+ * handle in the middle would only cover the words. `shortest` is the least length of such
+ * a side, in the unit of the sizes.
+ */
+export function handlesOf(
+  width: number,
+  height: number,
+  shortest: number,
+): readonly Handle[] {
+  const across = width >= shortest && height >= shortest / 2;
+  const down = height >= shortest && width >= shortest / 2;
+  return HANDLES.filter((handle) =>
+    handle === "n" || handle === "s"
+      ? across
+      : handle === "e" || handle === "w"
+        ? down
+        : true,
+  );
+}
+
 /** The handle within the tolerance of the point, in mm, or null where there is none. */
 export function handleAt(
   box: Box,
   point: readonly [number, number],
   tolerance: number,
   gap: number,
+  shortest = 0,
 ): Handle | null {
   const points = handlePoints(box, gap);
-  for (const handle of HANDLES) {
+  for (const handle of handlesOf(box.width, box.height, shortest)) {
     const [x, y] = points[handle];
     if (
       Math.abs(point[0] - x) <= tolerance &&

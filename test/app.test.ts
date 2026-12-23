@@ -4098,11 +4098,19 @@ describe("the chat of the app", () => {
     fake.handlers.get("set-settings")?.(
       ...([{}, { startMachine: "c1" }] as never[]),
     );
-    assert.deepEqual(document().artboard, { width: 304.8, height: 304.8 });
+    assert.deepEqual(document().artboard, {
+      width: 304.8,
+      height: 304.8,
+      machine: "c1",
+    });
     fake.handlers.get("set-settings")?.(
       ...([{}, { startMachine: "x1" }] as never[]),
     );
-    assert.deepEqual(document().artboard, { width: 615, height: 320 });
+    assert.deepEqual(document().artboard, {
+      width: 615,
+      height: 320,
+      machine: "x1",
+    });
     // Without a way to start them, neither is there.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);
@@ -7155,6 +7163,13 @@ describe("the project of the app", () => {
     for (const item of items) {
       item.click?.();
     }
+    // The page asks for the file of an import itself, and selects what came in.
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "import",
+      ),
+    );
     // The sheet of the devices, the settings and the shortcuts open in the window of the
     // button; the updates in every window.
     assert.ok(

@@ -10630,3 +10630,186 @@ body.device-testing #step-bar {
     forced-color-adjust: none;
   }
 }
+
+/* What the machine does with the selection: the first row of the inspector, its word in
+   the colour of the process, and under it the layer that has its power and speed. */
+#panel-inspector .work-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 8px 0 10px;
+}
+
+#panel-inspector .work-row .field {
+  width: 100%;
+}
+
+#panel-inspector select[name="work"],
+#panel-inspector .work-only {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: end;
+  outline: none;
+}
+
+#panel-inspector select[name="work"] option {
+  color: var(--text);
+  font-weight: 400;
+}
+
+#panel-inspector .work-values {
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  text-align: start;
+}
+
+#panel-inspector .work-values:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+/* No material gives the values yet: a call to choose one, not a fault. */
+#panel-inspector .work-values.missing {
+  color: var(--accent-text, var(--accent));
+}
+
+/* An object that the machine treats otherwise than its layer, in the tree. */
+.node .own-process {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* What the machine will do, under the findings of the check. */
+#check-list .job {
+  margin-top: 6px;
+  padding: 6px 6px 2px;
+  border-top: 0.5px solid var(--separator);
+}
+
+#check-list .job h3 {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+#check-list .job ul {
+  display: grid;
+  grid-template-columns: max-content max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#check-list .job li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+#check-list .job-name {
+  font-weight: 600;
+}
+
+#check-list .job-count,
+#check-list .job-values {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+#check-list .job-missing {
+  margin: 6px 0 2px;
+}
+
+#check-list .job-material {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--accent-text);
+  font: inherit;
+}
+
+/* Why something didn't happen, at the lower edge of the canvas, over the status bar. */
+#canvas-note {
+  position: fixed;
+  bottom: calc(var(--gap) + 42px);
+  left: calc(var(--ruler) + (100vw - var(--ruler) - var(--sidebar-room)) / 2);
+  z-index: 21;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: max-content;
+  max-width: min(
+    520px,
+    calc(100vw - var(--ruler) - var(--sidebar-room) - 24px)
+  );
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+#canvas-note[hidden] {
+  display: none;
+}
+
+#canvas-note button {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+#canvas-note .canvas-note-action {
+  padding: 4px 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+
+#canvas-note .canvas-note-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-secondary);
+}
+
+#canvas-note .canvas-note-close:hover {
+  background: var(--fill);
+}
+
+#canvas-note .canvas-note-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Why a field refused its value, beside its panel or sheet. */
+#field-note {
+  position: fixed;
+  margin: 0;
+  width: max-content;
+  max-width: 240px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--danger);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}

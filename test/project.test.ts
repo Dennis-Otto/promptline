@@ -987,7 +987,7 @@ describe("the project of the window", () => {
     assert.deepEqual(asked, ["import"]);
   });
 
-  it("imports a picture onto a layer for raster engraving, at its size from its density", async () => {
+  it("imports a picture onto a layer for raster engraving, in the middle of the plate and as large as it is sharp", async () => {
     // A PNG of one pixel, as small as one is.
     const pixel = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -1003,8 +1003,17 @@ describe("the project of the window", () => {
     const photo = history.document.objects[top?.objects[0] as string];
     assert.equal(photo?.kind, "image");
     assert.ok(photo?.kind === "image");
-    // One pixel at 96 dpi is a 96th of an inch.
-    assert.deepEqual([photo.width, photo.height], [0.26, 0.26]);
+    // One pixel of a file that knows no size of its own is one of the 254 of an inch.
+    assert.deepEqual([photo.width, photo.height], [0.1, 0.1]);
+    const { width, height } = history.document.artboard;
+    assert.deepEqual(photo.transform, [
+      1,
+      0,
+      0,
+      1,
+      Math.round((width - 0.1) * 50) / 100,
+      Math.round((height - 0.1) * 50) / 100,
+    ]);
     assert.equal(
       photo.src,
       `data:image/png;base64,${pixel.toString("base64")}`,

@@ -48,6 +48,11 @@ import { variantShift, variantsOf } from "../../shared/document/variants.ts";
 import type { Pixels } from "../../shared/png.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
+import {
+  handlePoints,
+  handlesOf,
+  SIDE_WITH_HANDLE,
+} from "../tools/transform.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
 import type { Canvas, ColorFilter, Kit, KitImage, Paint, Path } from "./kit.ts";
 import { levelOf, levelSize, PictureCache } from "./picture-cache.ts";
@@ -1489,7 +1494,8 @@ export const ROTATE_GAP = 24;
 /**
  * Draws the selection in the accent colour, in pixels of the screen so that it keeps
  * its size at every zoom: the outline of each box, and around them all the frame with
- * a square at each corner and edge, and a circle above it on a stem that turns it.
+ * a square at each corner and at each edge that is long enough, and a circle above it on
+ * a stem that turns it.
  */
 export function drawSelection(
   kit: Kit,
@@ -1534,16 +1540,12 @@ export function drawSelection(
     );
     canvas.drawOval(turn, handleFill);
     canvas.drawOval(turn, line);
-    for (const [x, y] of [
-      [left, top],
-      [middle, top],
-      [left + width, top],
-      [left + width, top + height / 2],
-      [left + width, top + height],
-      [middle, top + height],
-      [left, top + height],
-      [left, top + height / 2],
-    ] as const) {
+    const places = handlePoints({ x: left, y: top, width, height }, gap);
+    for (const name of handlesOf(width, height, SIDE_WITH_HANDLE * ratio)) {
+      if (name === "rotate") {
+        continue;
+      }
+      const [x, y] = places[name];
       const handle = kit.XYWHRect(x - size / 2, y - size / 2, size, size);
       canvas.drawRect(handle, handleFill);
       canvas.drawRect(handle, line);

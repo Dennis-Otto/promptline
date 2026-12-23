@@ -24,8 +24,8 @@ import {
   isWebp,
   needsWindow,
   type PictureSize,
-  pictureMm,
   pictureSize,
+  startMm,
 } from "../shared/document/image.ts";
 import { isO1 } from "../shared/document/machines.ts";
 import {
@@ -53,8 +53,10 @@ import {
 } from "../shared/document/pdf-import.ts";
 import {
   plateDocument,
+  plateLeft,
   plateObjects,
   platesOf,
+  plateTop,
   takeAhead,
 } from "../shared/document/plates.ts";
 import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
@@ -491,13 +493,19 @@ export class Project {
 
   /**
    * Imports a picture onto a new layer on top, named after the file, for raster
-   * engraving, at its size in mm from its density, from the corner of the artboard.
+   * engraving, in the middle of the plate that shows, no larger than it and as sharp as
+   * an engraving has to be.
    */
   #importPicture(name: string, data: Uint8Array, size: PictureSize): boolean {
     const document = this.#history.document;
     const layer = newId(document, "layer");
     const id = newId(document, "image");
-    const { width, height } = pictureMm(size);
+    const artboard = plateArtboard(document, this.plate);
+    const { width, height } = startMm(size, artboard);
+    const middle = (room: number, taken: number) =>
+      Math.round((room - taken) * 50) / 100;
+    const x = plateLeft(document, this.plate) + middle(artboard.width, width);
+    const y = plateTop(document, this.plate) + middle(artboard.height, height);
     this.#history.commit({
       label: `Import ${name}`,
       author: { kind: "user" },
@@ -522,7 +530,7 @@ export class Project {
             id,
             kind: "image",
             name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
-            transform: [1, 0, 0, 1, 0, 0],
+            transform: [1, 0, 0, 1, x, y],
             style: { fill: null, stroke: null, strokeWidth: 0 },
             process: null,
             width,

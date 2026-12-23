@@ -203,13 +203,14 @@ describe("the clipboard of the system", () => {
     });
   });
 
-  it("gives a picture as PNG in its size in mm, unless it is too large", async () => {
+  it("gives a picture as PNG, as large as it engraves sharply, unless it is too large", async () => {
     const picture = await readClipboard(
       fakeClipboard({ "image/png": new Blob([PNG], { type: "image/png" }) })
         .clipboard,
     );
     assert.match(String(picture.picture?.src), /^data:image\/png;base64,iVBOR/);
-    assert.equal(picture.picture?.width, 0.26);
+    // One pixel of the 254 of an inch.
+    assert.equal(picture.picture?.width, 0.1);
     const huge = await readClipboard(
       fakeClipboard({
         "image/png": new Blob([new Uint8Array(MAX_CLIPBOARD + 1)]),

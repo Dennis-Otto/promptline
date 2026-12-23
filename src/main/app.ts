@@ -5572,7 +5572,15 @@ export function startApp(
       }
       return opened.run(command as ProjectCommand);
     };
-    const run = (command: AppCommand) => void runCommand(command);
+    const run = (command: AppCommand) => {
+      // The page asks for an import itself, so that it selects what came in.
+      const window = command === "import" ? appWindow() : null;
+      if (window) {
+        window.webContents.send("menu-command", "import");
+        return;
+      }
+      void runCommand(command);
+    };
     // The projects opened or saved last, for the menu Open Recent; one that is gone
     // leaves it when it can't be opened.
     const remember = (files: string[]) => {

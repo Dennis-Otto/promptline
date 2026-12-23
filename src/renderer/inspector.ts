@@ -221,6 +221,7 @@ import { formulaRefusal } from "./formula-refusals.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { boxWords, shownName } from "./object-name.ts";
 import { type PassStack, passStackHtml, passStackOf } from "./pass-stack.ts";
 import { priceHtml } from "./price-view.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
@@ -238,6 +239,8 @@ import {
   type TransformPath,
   transformEdit,
 } from "./tools/transform.ts";
+import { workOf } from "./tools/work.ts";
+import { type WorkRow, workRow, workRowHtml } from "./work-row.ts";
 
 /** The fields of the inspector, by what they change. */
 export const FIELD_KEYS = [
@@ -500,6 +503,8 @@ export interface Inspection {
   };
   readonly title: string;
   readonly detail: string;
+  /** What the machine does with the selection, the first row, which changes it. */
+  readonly work?: WorkRow;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
   /**
@@ -1324,9 +1329,12 @@ export function inspect(
     ? { ...plain, corners, ...(joinable(document, ids) ? { join: true } : {}) }
     : plain;
   const placed = thicknessField(document, ids, locale);
-  const inspection = placed
-    ? { ...pathed, fields: [...pathed.fields, placed] }
-    : pathed;
+  const work = workOf(document, ids);
+  const inspection = {
+    ...pathed,
+    ...(work ? { work: workRow(document, work, locale) } : {}),
+    ...(placed ? { fields: [...pathed.fields, placed] } : {}),
+  };
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a
   // better order: not while the inspector is hidden, which reckons them as it shows.
   // The lengths it reckons all the same: they keep the length of each path, which a
@@ -1354,7 +1362,8 @@ export function inspect(
       ? { ...inspection, cutOrder: true }
       : inspection;
   const cutting =
-    document.artboard.machine === "c1" && inspection.contour !== undefined
+    machineOf(document.artboard)?.id === "c1" &&
+    inspection.contour !== undefined
       ? { ...ordered, cutter: true }
       : ordered;
   // Shapes that make the pockets of a base plate and the inserts that fill them.
@@ -2268,7 +2277,7 @@ function inspectPlain(
       : [];
     return {
       kind: "image",
-      title: object.name,
+      title: shownName(object, text),
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation, ...engraving],
       ...(raster ? { adjust: adjustOf(raster) } : {}),
@@ -2381,7 +2390,7 @@ function inspectPlain(
   }
   return {
     kind: object.kind === "text" ? "text" : "shape",
-    title: object.name,
+    title: shownName(object, text),
     detail: text(generator ? `kind.${generator.type}` : `kind.${object.kind}`),
     fields: [
       ...shapeFields,
@@ -2846,6 +2855,7 @@ export function inspectorHtml(
   return (
     `<header class="inspect-head"><strong>${escapeHtml(inspection.title)}</strong>` +
     `<span>${escapeHtml(inspection.detail)}</span></header>` +
+    (inspection.work ? workRowHtml(inspection.work, locale) : "") +
     (inspection.font === undefined
       ? ""
       : `<div class="font-choice"><button type="button" data-font aria-haspopup="listbox" aria-expanded="false">` +
@@ -3294,7 +3304,7 @@ export function boxActionEdit(
   if (boxRefusal(changed)) {
     return textOf(locale)("refused.box");
   }
-  return boxRebuild(document, group, changed);
+  return boxRebuild(document, group, changed, boxWords(locale));
 }
 
 /** The step of a button of the inspector, by what it does; null where nothing changes. */
@@ -3617,7 +3627,7 @@ export function fieldEdit(
     if (!changed || boxRefusal(changed)) {
       return text("refused.box");
     }
-    return boxRebuild(document, group, changed);
+    return boxRebuild(document, group, changed, boxWords(locale));
   }
   // The numbers of a folding box, card or envelope, whose outline and folds they draw again.
   if (Object.hasOwn(FOLDING_KEYS, key)) {

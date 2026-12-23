@@ -31,12 +31,16 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 
 - **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches: a shape by its line, or by its area where it is filled, so that a drag inside a frame takes what lies in it and leaves the frame. A group is selected as a whole. With the canvas in focus, Tab goes from object to object, and F6 past all of them to the next part of the window: the sidebar, the status bar, the title bar, the tools and back, Shift+F6 the other way round.
 - **Move** with a drag. Lines show what an object lines up with, the edges and the middle of its plate among them, and the distance shows beside it, to the next object or the edge of the plate. Type a number while you drag, and Enter moves it exactly that far.
-- **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
+- **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle. Something small on the screen has handles at its corners alone, which leave it in sight: zoom in for the others.
 - **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. A number can be a sum, such as `90/2 + 5`, and a length one of cm or inches, such as `9 cm` or `3/8 in`. The place, the size, the corners and the stroke of an object, and the numbers of a [parametric shape](parametric.md#parametric-shapes-and-parts), also take a [formula](parametric.md) that starts with `=` and follows its parameters. A value that a field can't take stays there in red, and the line below it says why. Of several objects, the inspector changes the fill, the stroke and its width at once, and says *Mixed* where they differ.
+- **What the machine does with it** is the first row of the inspector: *Laser: Engrave*, *Score* or *Cut*. Another choice moves the selection onto the layer that does it, or onto a new one, and turns a bare outline red where it is cut. The line below says the power and the speed of that layer and leads to it, or asks for a material where none gives them yet.
+- **Locked.** A click on something locked says so, with a button that unlocks it.
 - **Nudge** with the arrow keys, 1 mm a press and 10 mm with Shift, unless you change it in the settings.
 - **Alike.** *Select Same Colours* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
 
 ## Draw
+
+A tool puts what you draw onto the top layer that isn't locked. Where all are locked, a note at the lower edge of the canvas says so and unlocks one. The same note says why the drawing didn't take a step.
 
 - **Rectangle and ellipse:** drag. Shift makes a square or a circle, Alt starts from the middle.
 - **Pen:** a click sets a corner, a drag a smooth point with its handles. A click on the first point closes the path; Enter, Escape or a double click ends an open one. Shift keeps a line at 0, 45 or 90°, and Backspace takes the last point away.
@@ -58,11 +62,13 @@ The **+** of the tools opens a menu with a search field. A click puts the part o
 | Tests | [material test and kerf test](xtool-devices.md#material-tests), registration marks, alignment marks |
 | Insert | icon, my templates, import a picture |
 
+What is there to be cut out, such as a coaster, a gear or the panels of a box, comes onto the layer that cuts, so that its power and speed hold for it.
+
 Most of them keep the numbers they are drawn from: the inspector changes them, and the outline follows ([Parametric design](parametric.md#parametric-shapes-and-parts)).
 
 - **Icons** are those of Lucide, free under the ISC licence. A word in English or German, such as *Herz*, finds them.
 - **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
-- **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). [The concept](concept.md#fabrication) says what comes in how.
+- **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). What came in is selected. A photo or a screenshot, whose file knows no size on paper, comes in the middle of the plate and as large as it engraves sharply, 254 pixels to the inch, but no larger than the plate; a scan keeps the size of its sheet. [The concept](concept.md#fabrication) says what comes in how.
 
 ## Arrange
 
@@ -96,7 +102,7 @@ A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, 
 - **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own. The previews show your own as its name says, such as *Slate round*, *Oak 4 mm* or *Black acrylic*: stones, metals, plastics, leather, card and common woods, in English and German.
 - **Presets.** A layer has a menu of presets, such as *Standard* and your own *Dark*. *Save as Preset…* keeps the values that work.
 - **Handle a layer.** The eye hides it, the lock keeps it from changes, a double click on its name renames it, and a drag moves it. A hidden layer stays out of the export. A right click has *Select Its Objects*, *Duplicate Layer* and *Merge Down*.
-- **Objects in the panel.** A click selects one, a drag moves it above another, into a group or onto another layer.
+- **Objects in the panel.** Whoever has no name of its own shows its words or what it is, such as *Rectangle 2*. One that the machine treats otherwise than its layer says so beside its name. A click selects one, a drag moves it above another, into a group or onto another layer.
 - **Order the cuts.** With nothing selected, the inspector has *Order the Cuts*: the holes of a part before the part, and from each to the nearest next.
 - **Helpers.** *Helper* under *More… → Laser* makes an object a line to draw by, which nothing exports, cuts or checks. *Keep area free* makes it a place where nesting lays no part ([areas kept free](check-and-chat.md#areas-kept-free)).
 

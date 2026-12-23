@@ -36,6 +36,7 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
+import { byHandSteps } from "./e2e-by-hand.mjs";
 import { deviceTestSteps } from "./e2e-device-test.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
@@ -6525,6 +6526,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await o1SeriesSteps(page, app);
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
+  await byHandSteps(page, { expect, pointOnPage, viewRests });
   await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await deviceTestSteps(page, app, { expect, mcpClient, callTool });
   await standByPlaceSteps(page);

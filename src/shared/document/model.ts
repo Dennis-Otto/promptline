@@ -1416,6 +1416,21 @@ export function topOpenLayer(document: Document): Layer | null {
 }
 
 /**
+ * The layer that a part to cut goes onto, such as the panels of a box: the top one that
+ * cuts and is neither locked nor hidden, whose power and speed then hold for it, else
+ * where any new object goes.
+ */
+export function openCutLayer(document: Document): Layer | null {
+  return (
+    [...document.layers]
+      .reverse()
+      .find(
+        (layer) => layer.process === "cut" && layer.visible && !layer.locked,
+      ) ?? topOpenLayer(document)
+  );
+}
+
+/**
  * The top layer of a process that is neither locked nor hidden, or a new one of that
  * process under a name, which goes on top of the others; `added` says which. What goes
  * onto a hidden layer nobody sees, and no export or job takes it.
