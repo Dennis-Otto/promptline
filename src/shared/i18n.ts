@@ -3462,7 +3462,8 @@ const EN = {
   "settings.bigNudge": "With Shift, by",
   "settings.copyOffset": "Copies lie beside by",
   "settings.uiScale": "Size of words and buttons",
-  "settings.uiScale.hint": "The drawing keeps its own zoom.",
+  "settings.uiScale.hint":
+    "The drawing keeps its own zoom. A small window takes them only as large as everything has its place.",
   "takes.uiScale": "Takes a size of the list, from 90 to 150 %.",
   "settings.sidebarWidth": "Width of the sidebar",
   "settings.copyOffset.hint":
@@ -8344,7 +8345,8 @@ const DE: Record<MessageKey, string> = {
   "settings.bigNudge": "Mit Umschalt um",
   "settings.copyOffset": "Kopien liegen versetzt um",
   "settings.uiScale": "Größe von Schrift und Knöpfen",
-  "settings.uiScale.hint": "Die Zeichnung behält ihren eigenen Zoom.",
+  "settings.uiScale.hint":
+    "Die Zeichnung behält ihren eigenen Zoom. Ein kleines Fenster macht sie nur so groß, dass alles Platz hat.",
   "takes.uiScale": "Erlaubt ist eine Größe der Liste, von 90 bis 150 %.",
   "settings.sidebarWidth": "Breite der Seitenleiste",
   "settings.copyOffset.hint":

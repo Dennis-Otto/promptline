@@ -228,8 +228,9 @@ function fakeElectron(
     getNormalBounds() {
       return { x: 10, y: 20, width: 1000, height: 700 };
     }
+    bounds = { x: 10, y: 20, width: 1000, height: 700 };
     getBounds() {
-      return { x: 10, y: 20, width: 1000, height: 700 };
+      return this.bounds;
     }
     getParentWindow() {
       return null;
@@ -4127,10 +4128,15 @@ describe("the chat of the app", () => {
     const [window] = fake.windows;
     (window?.contentsListeners.get("dom-ready") as () => void)();
     assert.deepEqual(window?.scaled.slice(-2), [1, { height: 52 }]);
+    // A small window takes only as much as leaves its page the room of the smallest one.
     fake.handlers.get("set-settings")?.(
       ...([{}, { uiScale: "125" }] as never[]),
     );
-    assert.deepEqual(window?.scaled.slice(-2), [1.25, { height: 65 }]);
+    assert.deepEqual(window?.scaled.slice(-2), [1000 / 900, { height: 58 }]);
+    assert.ok(window);
+    window.bounds = { x: 10, y: 20, width: 1600, height: 1000 };
+    (window.listeners.get("resize") as () => void)();
+    assert.deepEqual(window.scaled.slice(-2), [1.25, { height: 65 }]);
     fake.handlers.get("file-menu")?.(...([{}, 12, 8] as never[]));
     const { x, y } = fake.menus.at(-1)?.popups[0] as { x: number; y: number };
     assert.deepEqual([x, y], [15, 10]);
@@ -7131,7 +7137,14 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Prepare an Order…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
-    // On macOS the buttons of the window keep their place in a larger title bar.
+    // On macOS the buttons of the window keep their place in a larger title bar; words of
+    // their own size stay as they are, however the window goes.
+    const own = mac.windows[0];
+    assert.ok(own);
+    const told = own.scaled.length;
+    (own.listeners.get("resize") as () => void)();
+    assert.equal(own.scaled.length, told);
+    own.bounds = { x: 0, y: 0, width: 1920, height: 1200 };
     mac.handlers.get("set-settings")?.(...([{}, { uiScale: 150 }] as never[]));
     assert.deepEqual(mac.windows[0]?.scaled.slice(-2), [1.5, { x: 27, y: 27 }]);
     // Phone… opens the sheet of the phone.

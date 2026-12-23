@@ -1145,7 +1145,21 @@ export function startApp(
   const appWindow = () => appWindows()[0] ?? null;
   /** How large the words and the buttons of the window are, in percent, by the settings. */
   let uiScale = DEFAULT_SETTINGS.uiScale;
-  const scaleNow = () => uiScale / 100;
+  /**
+   * How large they are now, 1 for their own size: no larger than leaves the page the room
+   * of the smallest window, as everything else would lie on top of each other.
+   */
+  const scaleNow = () => {
+    const window = appWindow();
+    const { width, height } = window?.getBounds() ?? {
+      width: MIN_WIDTH,
+      height: MIN_HEIGHT,
+    };
+    return Math.min(
+      uiScale / 100,
+      Math.max(1, Math.min(width / MIN_WIDTH, height / MIN_HEIGHT)),
+    );
+  };
   /** Shows a window at the size of the settings, its title bar with the buttons of the system too. */
   const scaleWindow = (window: Electron.BrowserWindow) => {
     const scale = scaleNow();
@@ -1354,6 +1368,11 @@ export function startApp(
     window.webContents.once("did-finish-load", () => pageShows());
     // Each time the page loads, as it does again after it went away.
     window.webContents.on("dom-ready", () => scaleWindow(window));
+    window.on("resize", () => {
+      if (uiScale > 100) {
+        scaleWindow(window);
+      }
+    });
     void window.loadURL(START_URL);
   };
 

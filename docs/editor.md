@@ -14,7 +14,8 @@ New here? [Your first project](first-project.md) goes through it once, from an e
 - **The tools** float at the left: select, pen, rectangle, ellipse, text, measure, hand, and the **+**.
 - **The sidebar** at the right has five panels, each with its name under its icon: *Chat*, *Layers*, *Inspector*, *History* and *Features*. Drag its edge to make it wider.
 - **The status bar** at the bottom shows where the pointer is in mm, the zoom, the grid, the views, [the check for the machine](check-and-chat.md), which says *Ready* or how much there is to check, and the plates of the drawing.
-- **The artboard** in the middle is the working area of your machine, in millimetres. The rulers count from its top left corner.
+- **The artboard** in the middle is the working area of your machine, in millimetres. The rulers count from its top left corner. With nothing selected, the inspector lists its machine and its material, its size, how long the laser runs and what the job costs, in the currency of the settings.
+- **The settings** (Ctrl+, or ⌘,) list their groups at the left, and the field above them finds a setting by its words. *Size of words and buttons* makes the window larger, up to 150 %, or a little smaller; the drawing keeps its own zoom.
 
 ## Find any command
 
