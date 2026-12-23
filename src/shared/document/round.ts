@@ -7,6 +7,7 @@
  * the chat alike.
  */
 import { followedAnew } from "./follow.ts";
+import { worldStyle } from "./join.ts";
 import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import {
@@ -134,7 +135,12 @@ export function roundEdit(
       {
         type: "update-object",
         id,
-        patch: { ...changed, generator: undefined, constraints: undefined },
+        patch: {
+          ...changed,
+          ...worldStyle(object),
+          generator: undefined,
+          constraints: undefined,
+        },
       },
       ...followedAnew(document, id, changed, radius),
     ];

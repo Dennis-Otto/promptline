@@ -17,3 +17,9 @@
 - A product video comes as an MP4 wherever the window records one.
 - A project on a stick or a server that isn't there now stays in *Open Recent*.
 - An emptied price in the settings is refused with a word. It counted as 0, and every quote after it left the material or the ink out.
+- An imported path that is scaled or sheared keeps the width of its line as its corners are rounded, or as it is cleaned up, joined or smoothed. A printed line came out thinner or thicker.
+- The top sheet of a layered picture has no number, which stayed in sight on the finished picture.
+- A template whose text names one of its parameters, such as *{width} mm*, has one field for both, and the text says the value.
+- The time of a picture engraved by dots, as the diode and the fiber laser do it, comes from its dots rather than from a speed that doesn't count there.
+- An assembly guide no longer lists a kerf comb or a material test as a part.
+- Iron-on templates in pure blue are called blue, not purple.

@@ -254,6 +254,26 @@ function pathsOf(document: Document, ids: readonly Id[]) {
 }
 
 /**
+ * The style of a path whose points take its transform in (worldParts): its stroke as wide
+ * as the transform drew it, which an imported path that is scaled or sheared lost, so
+ * that a printed line came out a third as wide. Nothing to change where it stays.
+ */
+export function worldStyle({ style, transform }: DrawObject): {
+  readonly style?: DrawObject["style"];
+} {
+  const [a, b, c, d] = transform;
+  const scale = Math.sqrt(Math.abs(a * d - b * c));
+  return Math.abs(scale - 1) < 1e-6
+    ? {}
+    : {
+        style: {
+          ...style,
+          strokeWidth: Math.round(style.strokeWidth * scale * 1e4) / 1e4,
+        },
+      };
+}
+
+/**
  * Whether path data is closed in each of its parts, as its letters tell without reading
  * its numbers: each part begins with its only move and ends with a close.
  */
@@ -339,6 +359,7 @@ export function joinEdit(
       name: lowest.name,
       transform: [1, 0, 0, 1, 0, 0],
       style: lowest.style,
+      ...worldStyle(lowest),
       process: lowest.process,
       ...(lowest.group ? { group: lowest.group } : {}),
       // Lines that only help to draw stay helpers, which no laser follows, and those of

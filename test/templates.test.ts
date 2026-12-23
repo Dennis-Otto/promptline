@@ -987,3 +987,28 @@ describe("the sheet of templates", () => {
     );
   });
 });
+
+describe("a template whose text names one of its parameters", () => {
+  const document = applyAll(sign(), [
+    {
+      type: "update-object",
+      id: "title",
+      patch: { text: "{Name}: {Breite} mm" },
+    },
+  ]).document;
+
+  it("has one field for both, and the text says the value of the parameter", () => {
+    const { texts, parameters } = templateFields(document);
+    assert.deepEqual(texts, ["Name"]);
+    assert.ok(parameters.some(({ name }) => name === "Breite"));
+    const words = (values: Record<string, string>) => {
+      const target = createDocument();
+      const { operations } = inserted(target, document, values);
+      return Object.values(applyAll(target, operations).document.objects)
+        .filter((object) => object.kind === "text")
+        .map((object) => object.text);
+    };
+    assert.ok(words({ Name: "Ada" }).includes("Ada: 80 mm"));
+    assert.ok(words({ Name: "Ada", Breite: "=95" }).includes("Ada: 95 mm"));
+  });
+});

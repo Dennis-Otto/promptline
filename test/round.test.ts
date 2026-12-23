@@ -5,13 +5,18 @@ import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
+import { joinEdit } from "../src/shared/document/join.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
 } from "../src/shared/document/model.ts";
-import { apply, applyAll } from "../src/shared/document/operations.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../src/shared/document/operations.ts";
 import { type Draft, parsePath } from "../src/shared/document/path-data.ts";
 import { roundCorners, roundEdit } from "../src/shared/document/round.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -227,5 +232,41 @@ describe("rounding corners", () => {
       () => tool.run(space, { ids: ["frame"], radius: 1 } as never),
       /Nothing would change/,
     );
+  });
+});
+
+describe("a path whose transform scales it", () => {
+  it("keeps its stroke as wide as it was drawn once its points are placed", () => {
+    const start = welcomeDocument();
+    const line = (id: string, d: string, transform: number[]) => ({
+      type: "add-object",
+      layer: start.layers[0]?.id,
+      index: 0,
+      object: {
+        id,
+        kind: "path",
+        name: id,
+        transform,
+        style: { fill: null, stroke: "#000000", strokeWidth: 1 },
+        process: null,
+        d,
+      },
+    });
+    const document = applyAll(start, [
+      line("corner", "M0 0 L10 0 L10 10", [3, 0, 0, 3, 0, 0]),
+      line("one", "M0 0 L10 0", [2, 0, 0, 2, 0, 100]),
+      line("two", "M10 0 L20 0", [2, 0, 0, 2, 0, 100]),
+      line("turned", "M0 0 L10 0 L10 10", [0, 1, -1, 0, 0, 0]),
+    ] as never).document;
+    const width = (made: { operations: readonly Operation[] } | null) => {
+      assert.ok(made);
+      const after = applyAll(document, made.operations).document;
+      return (id: string) => after.objects[id]?.style.strokeWidth;
+    };
+    assert.equal(width(roundEdit(document, ["corner"], 2))("corner"), 3);
+    // One that only turns keeps the number that it has.
+    assert.equal(width(roundEdit(document, ["turned"], 2))("turned"), 1);
+    const joined = joinEdit(document, ["one", "two"]);
+    assert.equal(width(joined?.edit ?? null)(joined?.id ?? ""), 2);
   });
 });

@@ -1019,6 +1019,19 @@ export const COLOR_NAMES = {
 
 export type ColorName = keyof typeof COLOR_NAMES;
 
+/**
+ * The colours of every colour picker, at the ends of their numbers, which lie nearer to
+ * another of the names than to their own: pure blue was called purple.
+ */
+const PURE_COLORS: readonly (readonly [ColorName, string])[] = [
+  ["red", "#ff0000"],
+  ["yellow", "#ffff00"],
+  ["green", "#00ff00"],
+  ["turquoise", "#00ffff"],
+  ["blue", "#0000ff"],
+  ["pink", "#ff00ff"],
+];
+
 /** The name of the colour nearest to one as #rrggbb. */
 export function colorName(color: string): ColorName {
   const rgb = (hex: string) =>
@@ -1026,7 +1039,7 @@ export function colorName(color: string): ColorName {
   const [r, g, b] = rgb(/^#[0-9a-f]{6}$/i.test(color) ? color : "#000000");
   let best: ColorName = "black";
   let distance = Number.POSITIVE_INFINITY;
-  for (const [name, hex] of Object.entries(COLOR_NAMES)) {
+  for (const [name, hex] of [...Object.entries(COLOR_NAMES), ...PURE_COLORS]) {
     const [r2, g2, b2] = rgb(hex);
     const own =
       2 * ((r as number) - (r2 as number)) ** 2 +

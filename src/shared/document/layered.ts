@@ -187,7 +187,7 @@ export interface LayeredNames {
  * The step that lays the sheets of a picture side by side below it, in rows across
  * the artboard: each sheet a group of its outline, on the top layer that cuts, and of
  * its number in the corner of its frame, on the top layer that engraves, a new layer
- * of each where there is none. The picture stays. A DocumentError where the picture is
+ * of each where there is none; the top sheet has no number. The picture stays. A DocumentError where the picture is
  * none; also the ids of the groups.
  */
 export function layeredEdit(
@@ -291,9 +291,12 @@ export function layeredEdit(
       fontSize: size,
       d: textOutline(font, String(number), size) as string,
     };
+    // The next sheet covers the number of each; the top one has none, as it would stay
+    // in sight on the finished picture.
+    const covered = at < outlines.length - 1;
     for (const [object, layer] of [
       [sheet, cutting],
-      [label, engraving],
+      ...(covered ? ([[label, engraving]] as const) : []),
     ] as const) {
       const placed = operations.filter(
         (operation) =>
