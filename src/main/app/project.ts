@@ -125,6 +125,7 @@ export function startProject(
     work,
   );
   current.project.modules = () => modulesOf(current.settings);
+  current.project.library = () => materials.list();
   // A layer that a step adds for the laser takes the power of the drawing's material.
   history.completed = (document, operations) =>
     withMaterialValues(

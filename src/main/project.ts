@@ -36,8 +36,11 @@ import {
   type ColorName,
 } from "../shared/document/iron-template.ts";
 import { isO1 } from "../shared/document/machines.ts";
+import { type OwnWork, ownWork } from "../shared/document/material-library.ts";
 import {
   DEFAULT_MODULES,
+  MATERIALS,
+  type Material,
   type ProcessModules,
 } from "../shared/document/materials.ts";
 import {
@@ -72,6 +75,7 @@ import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import type { SvgImport } from "../shared/document/svg-import.ts";
 import { withVouched } from "../shared/document/vouched.ts";
+import { modulesOn } from "../shared/document/x1-rotary.ts";
 import { XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
 import {
@@ -342,6 +346,8 @@ export class Project {
   readonly #work: Work;
   /** The module of the X1 for each kind of work, as the settings choose them, which the files for xTool Studio take. */
   modules: () => ProcessModules = () => DEFAULT_MODULES;
+  /** The user's library of materials, whose values objects with a process of their own take. */
+  library: () => readonly Material[] = () => MATERIALS;
   /** The files that Promptline wrote for xTool Studio beside its projects, with their designs. */
   written: WrittenFiles = memoryWritten();
   /** The earlier versions of the projects, which a save adds to; none without a folder of data. */
@@ -1194,6 +1200,15 @@ export class Project {
     return went && marks ? { ...went, marks } : went;
   }
 
+  /** What the laser does on the objects of a job that have a process of their own. */
+  #ownWork(document: Document): OwnWork {
+    return ownWork(
+      document,
+      modulesOn(document.artboard, this.modules()),
+      this.library(),
+    );
+  }
+
   /**
    * Writes a job for xTool Studio into the folder of the project under its name and
    * opens it there: the file sent before of the same design again, where it still is,
@@ -1222,6 +1237,7 @@ export class Project {
         now,
         modules: this.modules(),
         inks,
+        own: this.#ownWork(document),
       });
     } catch (error) {
       return this.#notOpened(this.#why(error));
@@ -1356,6 +1372,7 @@ export class Project {
         now,
         modules: this.modules(),
         inks,
+        own: this.#ownWork(document),
       });
       const zipped = job.then(({ files }) => zipFiles(files, now, this.#work));
       // A plate that wasn't made says so where it is awaited, not here as well.

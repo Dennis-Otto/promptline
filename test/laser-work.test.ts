@@ -13,6 +13,14 @@ import { workRow, workRowHtml } from "../src/renderer/work-row.ts";
 import { boxEdit, boxRebuild } from "../src/shared/document/box.ts";
 import { MACHINES, type Machine } from "../src/shared/document/machines.ts";
 import {
+  ownWork,
+  ownWorkKey,
+} from "../src/shared/document/material-library.ts";
+import {
+  DEFAULT_MODULES,
+  MATERIALS,
+} from "../src/shared/document/materials.ts";
+import {
   type Document,
   type DrawObject,
   layerHolding,
@@ -333,6 +341,39 @@ describe("what the machine will do, under the findings of the check", () => {
     assert.match(html, /Gravieren<\/span><span class="job-count">1 Objekt</);
     // The layer that engraves has no values, as no material is chosen.
     assert.match(html, /data-material>Material wählen/);
+  });
+
+  it("has the values of the material for an object that does other work than its layer", () => {
+    const document = with_(
+      drawn(rect("rect-1", cut, { process: "engrave-vector" }), rect("rect-2")),
+      {
+        type: "update-layer",
+        id: cut,
+        patch: { laser: { power: 60, speed: 12, passes: 1 } },
+      },
+      {
+        type: "update-layer",
+        id: engrave,
+        patch: { laser: { power: 22, speed: 200, passes: 1 } },
+      },
+      { type: "set-material", material: { id: "plywood-3", name: "Birch" } },
+    );
+    const own = ownWork(document, DEFAULT_MODULES, MATERIALS);
+    assert.deepEqual(Object.keys(own), [ownWorkKey(cut, "engrave-vector")]);
+    assert.match(
+      jobHtml(document, "en", own),
+      /2 objects<\/span><span class="job-values">20 %, 300 mm\/s · 22 %, 200 mm\/s</,
+    );
+    // The library lacks the material, or has no values for that work.
+    assert.deepEqual(ownWork(document, DEFAULT_MODULES, []), {});
+    assert.deepEqual(
+      ownWork(
+        document,
+        DEFAULT_MODULES,
+        MATERIALS.map((each) => ({ ...each, laser: {} })),
+      ),
+      {},
+    );
   });
 
   it("says nothing of an empty drawing, of a hidden layer, or of values that a printer has none of", () => {
