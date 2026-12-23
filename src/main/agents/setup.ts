@@ -6,6 +6,7 @@
  * ready. Plain functions, which src/main/index.ts runs.
  */
 import type { MessageKey, Text } from "../../shared/i18n.ts";
+import { throughCmd } from "./command-line.ts";
 import type { AgentState } from "./readiness.ts";
 
 /** What the setup may do: install the agent and sign in, bring it up to date, or sign in. */
@@ -135,10 +136,11 @@ const TERMINALS: readonly (readonly [program: string, ...string[]])[] = [
   ["xterm", "-e"],
 ];
 
-/** A program with its arguments; `verbatim` where Windows gets them as they are. */
+/** A program with its arguments; `verbatim` where Windows gets them as they are, with `env` beside its environment. */
 export interface TerminalStart {
   readonly program: string;
   readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
   readonly verbatim?: true;
 }
 
@@ -151,13 +153,10 @@ export function terminalStart(
   if (platform === "win32") {
     // "start" opens a window of its own, whose keys and words are the script's.
     return {
-      program: "cmd.exe",
-      args: [
-        "/d",
-        "/s",
-        "/c",
-        `"start "Promptline" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}""`,
-      ],
+      ...throughCmd(
+        (word) =>
+          `start "Promptline" powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${word(script)}`,
+      ),
       verbatim: true,
     };
   }

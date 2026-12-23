@@ -256,6 +256,14 @@ export function sessionOf(log: ChatLog, agent: ChatAgent): string | null {
   return agent === "claude" ? log.session : (log.codexSession ?? null);
 }
 
+/** What the id of a session looks like, as Claude Code and Codex give it. */
+const SESSION = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
+
+/** The session that a value names, or null for one that hasn't the form of an id. */
+export function sessionId(value: unknown): string | null {
+  return typeof value === "string" && SESSION.test(value) ? value : null;
+}
+
 /** The chat with the session of an agent set, or taken away with null. */
 export function withSession(
   log: ChatLog,
@@ -263,8 +271,8 @@ export function withSession(
   session: string | null,
 ): ChatLog {
   return agent === "claude"
-    ? { ...log, session }
-    : { ...log, codexSession: session };
+    ? { ...log, session: sessionId(session) }
+    : { ...log, codexSession: sessionId(session) };
 }
 
 /** The most characters of the chat that an agent is told of when it takes over. */
@@ -519,9 +527,9 @@ export function chatLogFrom(raw: unknown): ChatLog {
         return entry ? [entry] : [];
       })
     : [];
-  const codex = text(log.codexSession);
+  const codex = sessionId(log.codexSession);
   return {
-    session: text(log.session),
+    session: sessionId(log.session),
     ...(codex ? { codexSession: codex } : {}),
     entries: entries.slice(-MAX_CHAT_ENTRIES),
   };

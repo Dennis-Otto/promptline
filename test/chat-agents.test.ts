@@ -108,6 +108,11 @@ describe("the chat with two agents", () => {
       missedTurns(withSession(log, "codex", null), "codex"),
       /^The chat so far[\s\S]*User: Draw a circle\nAssistant: A circle of 40 mm\.\nUser: Make it red\nAssistant: It is red now\./,
     );
+    // So it does where a project names what isn't one.
+    assert.match(
+      missedTurns(chatLogFrom({ ...log, session: "c 1" }), "claude"),
+      /^The chat so far[\s\S]*User: Draw a circle\n[\s\S]*User: Make it red\n/,
+    );
     // A session without a message of its own, as of a file of before: all of the chat.
     assert.match(
       missedTurns(withSession(log, "codex", "x-2"), "claude"),
@@ -226,6 +231,12 @@ describe("Codex as the agent of the chat", () => {
     assert.deepEqual(resumed.slice(0, 3), ["exec", "resume", "--json"]);
     assert.deepEqual(resumed.slice(-2), ["thread-1", "-"]);
     assert.ok(!resumed.includes("--model"));
+    // What isn't the id of a session begins one of its own.
+    const other = { url: "http://127.0.0.1:1/mcp", model: "", images: [] };
+    assert.deepEqual(
+      codexChatArgs({ ...other, session: "thread 1" }),
+      codexChatArgs({ ...other, session: null }),
+    );
     assert.ok(!resumed.some((arg) => arg.startsWith("model_reasoning_effort")));
     // The pace of the chat sets how long Codex reasons.
     const quick = codexChatArgs({

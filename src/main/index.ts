@@ -30,6 +30,7 @@ import {
   systemPreferences,
 } from "electron";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
+import { notStarted, throughCmd } from "./agents/command-line.ts";
 import {
   claudeProgram,
   type ProgramSystem,
@@ -147,9 +148,9 @@ const system: ProgramSystem = {
 
 /**
  * Starts Claude Code by the command that the settings name, `claude` unless the user
- * changed it, which is looked for beyond the PATH too. On Windows it is a .cmd that only cmd.exe runs; its arguments are
- * flags, a path and a session id, and the prompt goes in on stdin, so no text of the
- * user reaches the command line.
+ * changed it, which is looked for beyond the PATH too. On Windows it may be a .cmd, which
+ * only cmd.exe runs: throughCmd() holds each argument together there, or the start fails
+ * as that of a program that isn't there. The prompt goes in on stdin.
  */
 function spawnClaude(
   args: readonly string[],
@@ -161,7 +162,16 @@ function spawnClaude(
   // view of a large model in SolidCraft, which sends nothing until it is done: Claude
   // Code would give up on a tool that is quiet for 5 minutes. Codex in the chat gets the
   // token of the server here, not on the command line.
-  const options = {
+  let start: { program: string; args: readonly string[]; env?: object };
+  try {
+    start =
+      process.platform === "win32"
+        ? throughCmd((word) => [command, ...args].map(word).join(" "))
+        : { program: command, args };
+  } catch (error) {
+    return notStarted(error as Error);
+  }
+  const child = spawn(start.program, [...start.args], {
     cwd: agentFolder(),
     stdio: "pipe" as const,
     env: {
@@ -170,25 +180,11 @@ function spawnClaude(
       MCP_TOOL_TIMEOUT: "900000",
       CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "900000",
       ...environment,
+      ...start.env,
     },
-  };
-  const child =
-    process.platform === "win32"
-      ? spawn(
-          "cmd.exe",
-          [
-            "/d",
-            "/s",
-            "/c",
-            // /s takes the outer pair of quotes away, which keeps those of each argument.
-            `"${[command, ...args].map((arg) => `"${arg}"`).join(" ")}"`,
-          ],
-          {
-            ...options,
-            windowsVerbatimArguments: true,
-          },
-        )
-      : spawn(command, [...args], options);
+    // On Windows, cmd.exe gets its line as it is.
+    windowsVerbatimArguments: true,
+  });
   // A line written to a process that has just ended fails there, not in the app.
   child.stdin.on("error", () => {});
   // The process of the chat that waits for the next message ends as its input ends,
@@ -241,6 +237,7 @@ function setUp(
       // On Windows, only the window of the terminal shows, not that of the command that opens it.
       windowsHide: true,
       windowsVerbatimArguments: start.verbatim === true,
+      env: { ...process.env, ...start.env },
       detached: process.platform !== "win32",
       stdio: "ignore",
     });

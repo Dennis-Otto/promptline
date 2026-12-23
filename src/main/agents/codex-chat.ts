@@ -8,6 +8,7 @@
  * command line.
  */
 import { randomUUID } from "node:crypto";
+import { sessionId } from "../../shared/chat-log.ts";
 import type { Text } from "../../shared/i18n.ts";
 import { limitHitIn } from "../../shared/limit-stop.ts";
 import {
@@ -69,9 +70,10 @@ export interface CodexTurn {
  */
 export function codexChatArgs(turn: CodexTurn): string[] {
   const server = `mcp_servers.${SERVER}`;
+  const session = sessionId(turn.session);
   return [
     "exec",
-    ...(turn.session ? ["resume"] : []),
+    ...(session ? ["resume"] : []),
     // The pictures first: --image takes each value up to the next flag.
     ...turn.images.flatMap((file) => ["--image", file]),
     "--json",
@@ -101,7 +103,7 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     `project_doc_max_bytes=${CODEX_RULES_BYTES}`,
     ...(turn.model ? ["--model", turn.model] : []),
     ...(turn.effort ? ["-c", `model_reasoning_effort=${turn.effort}`] : []),
-    ...(turn.session ? [turn.session] : ["--sandbox", "read-only"]),
+    ...(session ? [session] : ["--sandbox", "read-only"]),
     "-",
   ];
 }

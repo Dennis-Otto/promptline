@@ -425,6 +425,11 @@ describe("the arguments of Claude Code", () => {
       ENABLE_TOOL_SEARCH: "true",
       CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
     });
+    // What isn't the id of a session is none to go on with.
+    assert.deepEqual(
+      claudeArgs("config.json", "s 1"),
+      claudeArgs("config.json", null),
+    );
     assert.deepEqual(claudeArgs("config.json", "s-1").slice(-2), [
       "--resume",
       "s-1",

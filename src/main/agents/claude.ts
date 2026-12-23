@@ -14,6 +14,7 @@ import {
   type TokenCount,
   WEEK,
 } from "../../shared/agent-usage.ts";
+import { sessionId } from "../../shared/chat-log.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
 import { limitHitIn } from "../../shared/limit-stop.ts";
 import {
@@ -488,6 +489,7 @@ export function claudeArgs(
   folder = "",
 ): string[] {
   const search = web ? ["WebSearch"] : [];
+  const resumed = sessionId(session);
   return [
     "-p",
     ...(lasting ? ["--input-format", "stream-json"] : []),
@@ -510,7 +512,7 @@ export function claudeArgs(
     [`mcp__${SERVER}`, ...search].join(),
     ...(model ? ["--model", model] : []),
     ...(effort ? ["--effort", effort] : []),
-    ...(session ? ["--resume", session] : []),
+    ...(resumed ? ["--resume", resumed] : []),
   ];
 }
 
