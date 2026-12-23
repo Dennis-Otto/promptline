@@ -704,9 +704,9 @@ export async function projectPictureSteps(page) {
     tracedColors.startsWith("Trace ") && tracedColors.endsWith(" in colours"),
     `Tracing in colours made "${tracedColors}".`,
   );
-  // A layered picture: the sheet shows the sheets stacked, and makes two of them, each
-  // a cut outline with its number, side by side below the picture, as one step that
-  // undo takes back.
+  // A layered picture: the sheet shows the sheets stacked, and makes two of them, each a
+  // cut outline, the lower one with its number, which the top one would show, side by
+  // side below the picture, as one step that undo takes back.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -727,7 +727,7 @@ export async function projectPictureSteps(page) {
   await page.waitForFunction(
     (n) =>
       document.querySelector("#canvas").dataset.objects ===
-      String(Number(n) + 4),
+      String(Number(n) + 3),
     pictured,
     { timeout: 10_000 },
   );

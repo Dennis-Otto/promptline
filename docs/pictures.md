@@ -62,7 +62,7 @@ The menu writes each line that it is sure of as a text in its place, right above
 ## Depth maps and layers
 
 - **Depth map.** *Make Depth Map* makes a picture in grey of how near each point is, near white and far black, for relief engraving, where the laser burns the far parts deepest. It lies right above the picture, which stays but is no longer engraved. Where the result isn't good enough, *Remake with Picture Model* has the picture model of the chat draw it instead, for the price that its button shows where your own key pays, and *Remake on This Computer* goes back.
-- **Layered picture.** *Layered Picture…* makes a picture into 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones. The lowest is a full plate, each higher one has more of the dark cut away, and all share one frame with the number of the sheet engraved in a corner. The sheet shows them stacked, in the colours of the material, before it makes them.
+- **Layered picture.** *Layered Picture…* makes a picture into 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones. The lowest is a full plate, each higher one has more of the dark cut away, and all share one frame with the number of the sheet engraved in a corner, which the next one covers; the top one has none. The sheet shows them stacked, in the colours of the material, before it makes them.
 
 ## Raster engraving
 

@@ -2483,7 +2483,7 @@ const EN = {
     "Makes the picture into sheets of plywood to cut and stack, its dark parts deep and its light ones high.",
   "layered.title": "Layered Picture",
   "layered.hint":
-    "The picture as sheets of plywood to cut and stack: the lowest a full plate, each higher one cutting away more of what is dark. Each sheet has its number engraved in a corner of its frame.",
+    "The picture as sheets of plywood to cut and stack: the lowest a full plate, each higher one cutting away more of what is dark. Each sheet but the top one has its number engraved in a corner of its frame.",
   "layered.count": "Layers",
   "layered.mode": "Layers from",
   "layered.modeLevels": "Brightness levels",
@@ -7486,7 +7486,7 @@ const DE: Record<MessageKey, string> = {
     "Macht aus dem Bild Sperrholzplatten zum Schneiden und Stapeln, dunkle Stellen tief, helle hoch.",
   "layered.title": "Schichtbild",
   "layered.hint":
-    "Das Bild als Sperrholzplatten zum Schneiden und Stapeln: die unterste eine volle Platte, jede höhere schneidet mehr vom Dunklen weg. Jede Platte trägt ihre Nummer graviert in einer Ecke ihres Rahmens.",
+    "Das Bild als Sperrholzplatten zum Schneiden und Stapeln: die unterste eine volle Platte, jede höhere schneidet mehr vom Dunklen weg. Jede Platte außer der obersten trägt ihre Nummer graviert in einer Ecke ihres Rahmens.",
   "layered.count": "Schichten",
   "layered.mode": "Schichten aus",
   "layered.modeLevels": "Helligkeitsstufen",
