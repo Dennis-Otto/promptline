@@ -1718,7 +1718,9 @@ body.thinking .working {
 }
 
 :is(.field-mm, .field-deg):where(:not(:has(> .ratio))) > input {
-  min-width: calc(3.5ch + var(--unit) + 2px);
+  /* Room for two digits on both sides of the comma, such as 18,19, which lost its last
+     digit without a sign that there was more. */
+  min-width: calc(5ch + var(--unit) + 2px);
   padding-right: calc(var(--unit) + 2px);
 }
 
