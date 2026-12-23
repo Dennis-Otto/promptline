@@ -80,3 +80,11 @@ Measured on synthetic scans of 10 pixels per mm that imitate the O1's (`test/bla
 - Where a scan shows nothing, as round a picture with transparent margins, its edge counts as the scan's edge, so that the board inside it isn't taken for a clear blank.
 - A blank laid against the board's own print may take some of it in; the search says when it isn't sure.
 - Nothing of this has run on the O1 itself, and nothing has been printed onto a traced outline yet: the window and the docs mark it *Experimental*.
+
+## Update 2026-12-23: full boards, holes and corners
+
+Harder synthetic scans showed three faults of the search, which a test each now holds:
+
+- **Blanks that cover most of the board** came out as one blank of the whole board, such as three coasters of slate or clear acrylic in a row on the small board. The stripes of the scanner are now measured only on squares of 2 mm that are bare board, as the middle of a row across slate jumps between the board and the slate; and a region that shows the bare board at the scan's edges is the board, however much of it is material. The slab of slate above no longer shifts the stripes.
+- **Holes** in clear acrylic, glass, mirror acrylic and brushed metal were filled, and the search was sure of it. A patch of the board's look that a rim closes round is a hole where material lies round it on every side, or where the gaps of its rim close only wider than those of the outline; in clear acrylic, faint edges round it are enough. A square hole in glass and a hole under a protective film can still be missed.
+- **Corners.** A straight side that took a few points of a rounded corner fitted a circle of some metres better than a line, and its corner came out sharp, up to 2 mm off. Sides that bow no more than 0.1 mm are lines, a bit of curve left over at a corner goes to its sides, and where a shape leaves some of its rim, the rim is followed anew from that shape. Over 90 rounded rectangles of 15 materials, nine in ten outlines now lie within 0.4 mm of the true one at their farthest point, where it was 1.2 mm, and 2 instead of 11 are farther off than 0.5 mm though the search is sure.

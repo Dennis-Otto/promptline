@@ -23,6 +23,8 @@ export const EDGE_STEP = 0.2;
  * rough outline lies within a cell of the rim, or beyond it by a shadow's width.
  */
 export const EDGE_REACH = 2.5;
+/** How far across a shape fitted to the rim it is followed anew, in mm, where the shape leaves some of it. */
+export const ANEW_REACH = 1.5;
 /** How far across the rim found first it is looked for again, in mm. */
 export const FINE_REACH = 0.6;
 /** How far across a fitted shape the rim is looked for, the last time, in mm. */
@@ -502,7 +504,7 @@ function placesAlong(loop: readonly Point[], spread: number): Point[] {
  * EDGE_STEP mm and smoothed, the edges across it read in the colour of `way`,
  * chosen whole, each to a fraction of a pixel; then once more across the rim so found,
  * smoothed a little, nearer, so that no notch of the rough outline stays in it. Places
- * without an edge are left out.
+ * without an edge are left out. The rim is looked for within `reach` mm of the outline.
  */
 export function rimAlong(
   photo: Rgba,
@@ -510,13 +512,14 @@ export function rimAlong(
   outline: readonly Point[],
   way: Way,
   stripes: Stripes,
+  reach = EDGE_REACH,
 ): Rim {
   const read = reader(photo, scale, way, stripes);
   const first = rimAcross(
     read,
     scale,
     placesAlong(outline, ROUGH_SMOOTH),
-    EDGE_REACH,
+    reach,
   );
   if (first.points.length < 12) {
     return first;

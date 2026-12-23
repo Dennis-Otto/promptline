@@ -11,6 +11,7 @@
 
 import { loopsOf, turning } from "../document/trace.ts";
 import {
+  ANEW_REACH,
   colourOf,
   type Rim,
   rimAlong,
@@ -26,7 +27,7 @@ import {
   type RoughBlank,
   roughBlanks,
 } from "./blank-find.ts";
-import { fitLoop, type Primitive } from "./blank-fit.ts";
+import { type FittedLoop, fitLoop, type Primitive } from "./blank-fit.ts";
 import type { Rgba } from "./lens.ts";
 import { partAround } from "./material.ts";
 
@@ -100,6 +101,14 @@ const SURE_SUPPORT = 0.85;
 /** …and its shape lies this near its rim, in mm. */
 const SURE_RMS = 0.15;
 const SURE_MAX = 1.2;
+/** How many times as far from its rim as the first fit the second leaves a point, for the first to stay. */
+const WORSE = 2;
+/** A shape this near all of its rim, in mm, … */
+const CLOSE_MAX = 0.2;
+/** …which showed along this share of it, needs no other try. */
+const CLOSE_SUPPORT = 0.97;
+/** How many times nearer its rim the shape of another try lies, to take the place of the first. */
+const NEARER = 1.5;
 /** A colour this far from the board's, in steps of RGB, is read along its own way; nearer, as grey. */
 const OWN_COLOUR = 20;
 
@@ -239,6 +248,92 @@ export function rimsOf(
   );
 }
 
+/** How much larger one outline of a blank is at most than another, for both to be of it. */
+const LARGER = 1.5;
+
+/** Whether two loops are about as large: a rim that folds onto one side of its blank fits a line well, and is none. */
+function alikeLarge(one: readonly Point[], two: readonly Point[]): boolean {
+  const [a, b] = [areaOf(one), areaOf(two)];
+  return Math.max(a, b) <= LARGER * Math.min(a, b);
+}
+
+/** How many points of a rim make a shape at least. */
+const LEAST_POINTS = 12;
+
+/** A rim read again, or the one read before where the new one shows too little of it. */
+function enough(again: Rim, before: Rim): Rim {
+  return [again, before].find(
+    (rim) => rim.points.length >= LEAST_POINTS,
+  ) as Rim;
+}
+
+/** A rim's shape: how it was fitted, and of how many of the rim's points, which showed along what share of it. */
+interface Shaped {
+  readonly fit: FittedLoop;
+  readonly count: number;
+  readonly support: number;
+}
+
+/**
+ * The shape of a rim, fitted, then read once more along the shape so found and fitted
+ * again: the second, unless it leaves the rim farther by far, as where it lost a corner
+ * that the first had.
+ */
+function readTwice(
+  photo: Rgba,
+  scale: number,
+  rim: Rim,
+  way: Way,
+  stripes: Stripes,
+): Shaped {
+  const shaped = ({ points, support }: Rim): Shaped => ({
+    fit: fitLoop(points),
+    count: points.length,
+    support,
+  });
+  const first = shaped(rim);
+  const second = shaped(
+    enough(rimNear(photo, scale, first.fit.polygon, way, stripes), rim),
+  );
+  return second.fit.rms > first.fit.rms &&
+    second.fit.max > WORSE * first.fit.max
+    ? first
+    : second;
+}
+
+/**
+ * The shape of a rim. Where it leaves some of the rim, or the rim has gaps, the rim is
+ * followed anew from that shape, which is smoother than the cells that it was first
+ * followed from: a speck of dust beside a blank draws these out farther than the rim is
+ * looked for. That shape takes the place of the first where it lies clearly nearer its rim.
+ */
+function shapeOf(
+  photo: Rgba,
+  scale: number,
+  rim: Rim,
+  way: Way,
+  stripes: Stripes,
+): Shaped {
+  const shaped = readTwice(photo, scale, rim, way, stripes);
+  if (shaped.fit.max <= CLOSE_MAX && shaped.support >= CLOSE_SUPPORT) {
+    return shaped;
+  }
+  const anew = rimAlong(
+    photo,
+    scale,
+    shaped.fit.polygon,
+    way,
+    stripes,
+    ANEW_REACH,
+  );
+  const other = readTwice(photo, scale, enough(anew, rim), way, stripes);
+  return other.fit.max * NEARER < shaped.fit.max &&
+    other.support >= SURE_SUPPORT &&
+    alikeLarge(other.fit.polygon, shaped.fit.polygon)
+    ? other
+    : shaped;
+}
+
 /**
  * A blank from its rims, the outline's first, its shape fitted; null where the scan shows
  * too little of its outline, as a hole that shows is no outline.
@@ -246,28 +341,18 @@ export function rimsOf(
 export function blankOf(
   photo: Rgba,
   scale: number,
-  { way, grey, clear }: RoughTrace,
+  { loops: found, way, grey, clear }: RoughTrace,
   rims: readonly Rim[],
   stripes: Stripes,
 ): Blank | null {
-  const loops = rims.filter((rim) => rim.points.length >= 12);
+  const loops = rims.filter((rim) => rim.points.length >= LEAST_POINTS);
   if (loops.length === 0 || loops[0] !== rims[0]) {
     return null;
   }
-  // Fitted, then read once more along the shape so found, and fitted again.
-  const finals = loops.map((rim) => {
-    const first = fitLoop(rim.points);
-    const again = rimNear(photo, scale, first.polygon, way, stripes);
-    // The rim read again, unless it shows too little of it there.
-    const read = [again, rim].find((each) => each.points.length >= 12) as Rim;
-    return {
-      fit: fitLoop(read.points),
-      count: read.points.length,
-      support: read.support,
-    };
-  });
+  const finals = loops.map((rim) => shapeOf(photo, scale, rim, way, stripes));
   const fitted = finals.map((each) => each.fit);
   const outline = fitted[0]?.polygon as Point[];
+  const rough = found[0] as Point[];
   const count = finals.reduce((sum, each) => sum + each.count, 0);
   const rms = Math.sqrt(
     finals.reduce(
@@ -300,7 +385,11 @@ export function blankOf(
     },
     grey,
     clear,
-    sure: support >= SURE_SUPPORT && rms <= SURE_RMS && max <= SURE_MAX,
+    sure:
+      support >= SURE_SUPPORT &&
+      rms <= SURE_RMS &&
+      max <= SURE_MAX &&
+      alikeLarge(outline, rough),
   };
 }
 

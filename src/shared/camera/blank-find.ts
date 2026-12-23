@@ -21,6 +21,7 @@ import type { Rgba } from "./lens.ts";
 import {
   grownMask,
   holesOf,
+  insideDistance,
   type Mask,
   partAround,
   piecesOf,
@@ -121,8 +122,53 @@ function boardMiddle(
   return total < least ? null : histogramMiddle(counts, from, bins, total);
 }
 
+/** The side in mm of the squares that are bare board or not, each longer than many stripes are wide. */
+const BARE_SQUARE = 2;
+/**
+ * How far the mean grey of a square of the bare board lies from the board's at most, in
+ * steps: clear acrylic lies some 10 steps from it, slate 15 and more.
+ */
+const BARE_NEAR = 5;
+
+/**
+ * For each square of BARE_SQUARE on a scan of some greys, by rows, 1 where it and those
+ * round it are bare board by their mean grey, else 0: a square that takes in the edge of
+ * a blank may have the board's grey on average.
+ */
+function bareSquares(
+  grey: Float32Array,
+  width: number,
+  height: number,
+  side: number,
+  board: number,
+): { readonly bare: Uint8Array; readonly across: number } {
+  const across = Math.ceil(width / side);
+  const sums = new Float64Array(across * Math.ceil(height / side));
+  const counts = new Uint32Array(sums.length);
+  for (let y = 0, at = 0; y < height; y += 1) {
+    const row = Math.floor(y / side) * across;
+    for (let x = 0; x < width; x += 1, at += 1) {
+      const square = row + Math.floor(x / side);
+      sums[square] = (sums[square] as number) + (grey[at] as number);
+      counts[square] = (counts[square] as number) + 1;
+    }
+  }
+  const near = Uint8Array.from(sums, (sum, square) =>
+    Number(Math.abs(sum / (counts[square] as number) - board) <= BARE_NEAR),
+  );
+  const { cells: bare } = shrunk(
+    { cells: near, width: across, height: near.length / across },
+    // The chamfer counts 1.5 to a square's neighbour across its corner.
+    1.5,
+  );
+  return { bare, across };
+}
+
 /** The ring along the edges of the scan where the board is measured, in mm from them. */
 const RING = [3, 13] as const;
+
+/** How many cells of the ring are bare board at least to tell how it looks. */
+const LEAST_RING = 100;
 
 /** The middle of some values. */
 function median(values: Float32Array | number[]): number {
@@ -130,6 +176,8 @@ function median(values: Float32Array | number[]): number {
   return sorted.length === 0 ? 0 : (sorted[sorted.length >> 1] as number);
 }
 
+/** The share of a row or a column that is bare board at least to tell its stripe. */
+const LINE_BARE = 0.05;
 /** How many rows or columns on either side the running middle of the stripes takes. */
 const STRIPE_REACH = 10;
 
@@ -155,7 +203,7 @@ function stripesOnly(offsets: Float32Array): void {
   );
   for (let at = 0; at < offsets.length; at += 1) {
     const stripe = (offsets[at] as number) - (slow[at] as number);
-    offsets[at] = Math.abs(stripe) <= MOST_STRIPE ? stripe : 0;
+    offsets[at] = stripe * Number(Math.abs(stripe) <= MOST_STRIPE);
   }
 }
 
@@ -177,24 +225,39 @@ export function cellsOf(
   const { width, height, data } = photo;
   const count = width * height;
   const board = (colour[0] + colour[1] + colour[2]) / 3;
-  // The grey of each pixel, and how the rows and columns near the board's grey lie.
   const grey = new Float32Array(count);
+  for (let at = 0, from = 0; at < count; at += 1, from += 4) {
+    grey[at] =
+      ((data[from] as number) +
+        (data[from + 1] as number) +
+        (data[from + 2] as number)) /
+      3;
+  }
+  // How the rows and columns lie where the board is bare: what lies on it has greys near
+  // the board's as well, as slate and clear acrylic do, and across three coasters the
+  // middle of a row would be theirs in one row and the board's in the next, which taken
+  // for stripes draws lines of material over the bare board and makes one blank of all.
+  const side = Math.max(1, Math.round(BARE_SQUARE * scale));
+  const { bare, across: squares } = bareSquares(
+    grey,
+    width,
+    height,
+    side,
+    board,
+  );
   const bins = 2 * BOARD_NEAR + 1;
   // Each with one more count at its end, which takes those of the pixels far from the
   // board's grey and is read by none.
   const rowCounts = new Uint32Array(height * bins + 1);
   const columnCounts = new Uint32Array(width * bins + 1);
   for (let y = 0, at = 0; y < height; y += 1) {
+    const row = Math.floor(y / side) * squares;
     for (let x = 0; x < width; x += 1, at += 1) {
-      const from = at * 4;
-      const value =
-        ((data[from] as number) +
-          (data[from + 1] as number) +
-          (data[from + 2] as number)) /
-        3;
-      grey[at] = value;
-      const bin = Math.round(value - board) + BOARD_NEAR;
-      const near = Number(bin >= 0) * Number(bin < bins);
+      const bin = Math.round((grey[at] as number) - board) + BOARD_NEAR;
+      const near =
+        Number(bin >= 0) *
+        Number(bin < bins) *
+        (bare[row + Math.floor(x / side)] as number);
       const toRow = near * (y * bins + bin) + (1 - near) * height * bins;
       const toColumn = near * (x * bins + bin) + (1 - near) * width * bins;
       rowCounts[toRow] = (rowCounts[toRow] as number) + 1;
@@ -203,12 +266,17 @@ export function cellsOf(
   }
   const rows = new Float32Array(height);
   for (let y = 0; y < height; y += 1) {
-    const middle = boardMiddle(rowCounts, y * bins, bins, width / 10);
+    const middle = boardMiddle(rowCounts, y * bins, bins, LINE_BARE * width);
     rows[y] = middle === null ? 0 : middle - BOARD_NEAR;
   }
   const columns = new Float32Array(width);
   for (let x = 0; x < width; x += 1) {
-    const middle = boardMiddle(columnCounts, x * bins, bins, height / 10);
+    const middle = boardMiddle(
+      columnCounts,
+      x * bins,
+      bins,
+      LINE_BARE * height,
+    );
     columns[x] = middle === null ? 0 : middle - BOARD_NEAR;
   }
   // A blank across a row shifts its middle too, slowly along the rows and with steps at
@@ -338,17 +406,27 @@ export function cellsOf(
   // A scan as smooth as JPEG leaves the bare board still has some noise of the sensor.
   const steep = Math.max(0.35, middleBin / 20 / 1.1774);
   const edge = Math.max(EDGE_LEAST, EDGE_STEEP * steep);
-  // The board's colour and texture as its cells in the ring show them, and their spreads.
+  // The board's colour and texture as its cells in the ring show them, and their spreads:
+  // all, with its print and its dust, or the bare ones alone where blanks lie on most.
   const [near, far] = RING.map((mm) => (mm * scale) / step) as [number, number];
-  const ring: number[] = [];
+  const inRing: number[] = [];
   for (let y = 0; y < down; y += 1) {
     for (let x = 0; x < across; x += 1) {
       const distance = Math.min(x, y, across - 1 - x, down - 1 - y);
       if (distance >= near && distance <= far && seen[y * across + x]) {
-        ring.push(y * across + x);
+        inRing.push(y * across + x);
       }
     }
   }
+  const bareRing = inRing.filter((cell) => {
+    const x = Math.floor(((cell % across) * step) / side);
+    const y = Math.floor((Math.floor(cell / across) * step) / side);
+    return bare[y * squares + x] === 1;
+  });
+  const ring =
+    bareRing.length >= LEAST_RING && bareRing.length * 2 < inRing.length
+      ? bareRing
+      : inRing;
   const middleOf = (values: number[]) => median(values);
   const spreadOf = (values: number[], centre: number) =>
     1.4826 * median(values.map((value) => Math.abs(value - centre)));
@@ -644,6 +722,8 @@ export interface Region {
   readonly cells: number;
   readonly material: number;
   readonly border: boolean;
+  /** The share of its cells near the scan's edges that are material by their look; 0 for none there. */
+  readonly borderMaterial: number;
   /** The share of the cells along its rim that are edges themselves, not edges grown over a gap. */
   readonly support: number;
 }
@@ -664,7 +744,8 @@ function regionFacts(
   const shares = new Float64Array(count);
   const rims = new Float64Array(count);
   const supported = new Float64Array(count);
-  const border = new Uint8Array(count);
+  const border = new Uint32Array(count);
+  const borderMaterial = new Uint32Array(count);
   const { width, height } = cells;
   const near = Math.ceil(5 * FIND_SCALE);
   // The edge of the picture, where a scan shows nothing, is as far as the board goes.
@@ -698,19 +779,29 @@ function regionFacts(
       y >= height - near ||
       offPicture[at] === 1
     ) {
-      border[label] = 1;
+      border[label] = (border[label] as number) + 1;
+      borderMaterial[label] =
+        (borderMaterial[label] as number) + (material[at] as number);
     }
   }
   return Array.from({ length: count }, (_, label) => ({
     cells: sizes[label] as number,
     material: (shares[label] as number) / Math.max(1, sizes[label] as number),
-    border: border[label] === 1,
+    border: (border[label] as number) > 0,
+    borderMaterial:
+      (borderMaterial[label] as number) / Math.max(1, border[label] as number),
     support: (supported[label] as number) / Math.max(1, rims[label] as number),
   }));
 }
 
 /** A region with this share of material by its look is material wherever it lies. */
 const MATERIAL_SHARE = 0.5;
+/**
+ * …unless it comes near the scan's edges and less than this share of it there is material:
+ * then it is the board with all that no edge parts from it, as coasters of slate that
+ * cover more than half of the board and whose rims have gaps.
+ */
+const BORDER_SHARE = 0.75;
 /** A clear blank covers this share of the scan at most; a larger region of the board's look is the board. */
 const LARGEST_CLEAR = 0.4;
 /** A clear blank's rim lies on edges along this share of it at least; the rest are gaps closed. */
@@ -738,7 +829,11 @@ export function insideRegions(
     (neighbours[one] as number[]).push(two);
     (neighbours[two] as number[]).push(one);
   }
-  const material = regions.map((region) => region.material >= MATERIAL_SHARE);
+  const material = regions.map(
+    (region) =>
+      region.material >= MATERIAL_SHARE &&
+      !(region.border && region.borderMaterial < BORDER_SHARE),
+  );
   const inside = new Uint8Array(count);
   const reached = new Uint8Array(count);
   const queue: number[] = [];
@@ -787,6 +882,8 @@ export interface RoughBlank {
 
 /** A hole's rim lies on edges along this share of it at least, as a hole cut through a blank's does all round. */
 const HOLE_SUPPORT = 0.6;
+/** How steep a faint edge is at least, as a share of an edge. */
+const FAINT_EDGE = 0.5;
 
 /**
  * The mask opened by a distance in cells, so that what is thinner goes, and its holes
@@ -798,7 +895,8 @@ function cleaned(
   mask: Mask,
   by: number,
   edges: Uint8Array,
-  showsBoard: (hole: readonly number[]) => boolean,
+  faint: Uint8Array,
+  showsBoard: (hole: readonly number[], faintly: boolean) => boolean,
 ): Mask {
   const opened = grownMask(shrunk(mask, by), by);
   const cells = Uint8Array.from(
@@ -809,19 +907,21 @@ function cleaned(
   const smallest = MIN_BLANK_HOLE * FIND_SCALE * FIND_SCALE;
   const { width, height } = mask;
   for (const hole of piecesOf({ ...mask, cells: holes })) {
-    let [rim, supported] = [0, 0];
+    let [rim, supported, faintly] = [0, 0, 0];
     for (const at of hole) {
       // The cells of the blank beside the hole, and the hole's own along its rim.
       for (const there of besideOf(at, width, height)) {
         if (cells[there]) {
           rim += 1;
           supported += (edges[there] as number) | (edges[at] as number);
+          faintly += (faint[there] as number) | (faint[at] as number);
         }
       }
     }
     if (
       hole.length < smallest ||
-      (supported < HOLE_SUPPORT * rim && !showsBoard(hole))
+      (supported < HOLE_SUPPORT * rim &&
+        !showsBoard(hole, faintly >= HOLE_SUPPORT * rim))
     ) {
       for (const at of hole) {
         cells[at] = 1;
@@ -1017,6 +1117,37 @@ function isBlank(
 }
 
 /**
+ * The rim of a blank whose colour lies near the board's is on faint edges along this
+ * share of it at least, as nine tenths of a clear blank's are: a patch with less is a part
+ * of a blank that shows hardly at all, whose outline would run through its middle; a
+ * click finds it whole.
+ */
+const RIM_SHOWN = 0.45;
+
+/** The share of the rim of a piece of cells that lies on edges. */
+function rimShown(
+  piece: readonly number[],
+  edges: Uint8Array,
+  width: number,
+  height: number,
+): number {
+  const own = new Uint8Array(width * height);
+  for (const at of piece) {
+    own[at] = 1;
+  }
+  let [rim, shown] = [0, 0];
+  for (const at of piece) {
+    for (const there of besideOf(at, width, height)) {
+      if (own[there] === 0) {
+        rim += 1;
+        shown += (edges[at] as number) | (edges[there] as number);
+      }
+    }
+  }
+  return shown / Math.max(1, rim);
+}
+
+/**
  * How wide the gaps of a rim are closed, in cells, one after the other: a clear blank's
  * rim fades where the light falls on it at a slant, so that its bright band inside turns
  * into its dark one, and the gap there is closed by edges grown wider.
@@ -1084,9 +1215,61 @@ function ringRound(
 }
 
 /**
+ * How far beyond its rim a hole shows material on every side, in cells: past the rim's
+ * own lines and its shadow.
+ */
+const ROUND_HOLE = [4, 8] as const;
+/** The share of what lies there that is material by its look, for a closed patch of the board's look to be a hole in it. */
+const ROUND_SHARE = 0.75;
+
+/**
+ * The share of the cells round some cells that a mask holds, as far beyond a rim as
+ * ROUND_HOLE says, whose middle lies a number of cells from them.
+ */
+function shareRound(
+  piece: readonly number[],
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  rim: number,
+): number {
+  const [near, far] = ROUND_HOLE.map((cells) => rim + cells) as [
+    number,
+    number,
+  ];
+  const part = partAround(piece, width, height, far + 1);
+  const away = insideDistance({
+    ...part,
+    cells: part.cells.map((on) => 1 - on),
+  });
+  let [round, held] = [0, 0];
+  for (let at = 0; at < away.length; at += 1) {
+    const distance = away[at] as number;
+    if (distance >= near && distance <= far) {
+      round += 1;
+      held += mask[
+        (Math.floor(at / part.width) + part.top) * width +
+          (at % part.width) +
+          part.left
+      ] as number;
+    }
+  }
+  return held / Math.max(1, round);
+}
+
+/** What rims close round: the cells inside blanks, and those of the holes in them, each to the middle of its rim. */
+interface Enclosed {
+  readonly inside: Uint8Array;
+  readonly holes: Uint8Array;
+}
+
+/**
  * The cells that rims close round, with their edges grown by a number of cells: each
  * region of the board's look that the parity of the rims crossed from the bare board
- * puts inside, with its share of the edges round it.
+ * puts inside, with its share of the edges round it; and the holes, the regions of the
+ * board's look closed by a rim that the parity puts outside again, or that material
+ * lies round on every side: brushed metal is all edges, so that a hole in it meets the
+ * board outside as if one rim alone lay between them.
  */
 function enclosedCells(
   cells: Cells,
@@ -1094,8 +1277,8 @@ function enclosedCells(
   material: Uint8Array,
   edges: Uint8Array,
   grow: number,
-): Uint8Array {
-  const { width } = cells;
+): Enclosed {
+  const { width, height } = cells;
   const blocked = edgeCells(cells, look.edge, grow);
   for (let at = 0; at < blocked.length; at += 1) {
     blocked[at] = (blocked[at] as number) | (1 - (cells.seen[at] as number));
@@ -1108,46 +1291,87 @@ function enclosedCells(
     meets,
     MIN_BLANK * FIND_SCALE * FIND_SCALE,
   );
-  // The open cells of the regions inside, then as far into their rims as the rims grew
-  // and one cell more, so that a speck of edge beside a rim stays out.
-  const enclosed = new Uint8Array(blocked.length);
-  let front: number[] = [];
-  for (let at = 0; at < enclosed.length; at += 1) {
-    const own = owner[at] as number;
-    if (blocked[at] === 0 && own >= 0 && inside[own] === 1) {
-      enclosed[at] = 1;
-      front.push(at);
+  const pieces: number[][] = regions.map(() => []);
+  labels.forEach((label, at) => {
+    if (label >= 0) {
+      (pieces[label] as number[]).push(at);
+    }
+  });
+  const closed = regions.map(
+    (region) =>
+      region.material < MATERIAL_SHARE &&
+      !region.border &&
+      region.cells >= MIN_BLANK_HOLE * FIND_SCALE * FIND_SCALE &&
+      region.support >= CLEAR_SUPPORT,
+  );
+  const holes = new Uint8Array(count);
+  regions.forEach((_, label) => {
+    if (
+      closed[label] &&
+      shareRound(pieces[label] as number[], material, width, height, grow) >=
+        ROUND_SHARE
+    ) {
+      inside[label] = 0;
+      holes[label] = 1;
+    }
+  });
+  for (const pair of meets) {
+    const [one, two] = pair.split(" ").map(Number) as [number, number];
+    for (const [hole, round] of [
+      [one, two],
+      [two, one],
+    ] as const) {
+      if (closed[hole] && inside[hole] === 0 && inside[round] === 1) {
+        holes[hole] = 1;
+      }
     }
   }
-  const { height } = cells;
-  for (let round = 0; round <= grow; round += 1) {
-    const next: number[] = [];
-    for (const at of front) {
-      const [x, y] = [at % width, Math.floor(at / width)];
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const [nx, ny] = [x + dx, y + dy];
-          const near = ny * width + nx;
-          if (
-            nx >= 0 &&
-            ny >= 0 &&
-            nx < width &&
-            ny < height &&
-            enclosed[near] === 0 &&
-            inside[owner[near] as number] === 1
-          ) {
-            enclosed[near] = 1;
-            next.push(near);
+  // The open cells of the regions, then as far into their rims as the rims grew: of
+  // those inside one cell more, so that a speck of edge beside a rim stays out.
+  const cellsOfRegions = (taken: Uint8Array, rounds: number) => {
+    const mask = new Uint8Array(blocked.length);
+    let front: number[] = [];
+    pieces.forEach((piece, label) => {
+      if (taken[label] === 1) {
+        for (const at of piece) {
+          mask[at] = 1;
+          front.push(at);
+        }
+      }
+    });
+    for (let round = 0; round < rounds; round += 1) {
+      const next: number[] = [];
+      for (const at of front) {
+        const [x, y] = [at % width, Math.floor(at / width)];
+        for (let dy = -1; dy <= 1; dy += 1) {
+          for (let dx = -1; dx <= 1; dx += 1) {
+            const [nx, ny] = [x + dx, y + dy];
+            const near = ny * width + nx;
+            if (
+              nx >= 0 &&
+              ny >= 0 &&
+              nx < width &&
+              ny < height &&
+              mask[near] === 0 &&
+              taken[owner[near] as number] === 1
+            ) {
+              mask[near] = 1;
+              next.push(near);
+            }
           }
         }
       }
+      front = next;
     }
-    front = next;
-  }
-  for (let at = 0; at < enclosed.length; at += 1) {
-    enclosed[at] = (enclosed[at] as number) & (cells.seen[at] as number);
-  }
-  return enclosed;
+    for (let at = 0; at < mask.length; at += 1) {
+      mask[at] = (mask[at] as number) & (cells.seen[at] as number);
+    }
+    return mask;
+  };
+  return {
+    inside: cellsOfRegions(inside, grow + 1),
+    holes: cellsOfRegions(holes, grow),
+  };
 }
 
 /**
@@ -1162,34 +1386,52 @@ export function roughBlanks(cells: Cells, look: BoardLook): RoughBlank[] {
     (on, at) => on & (cells.seen[at] as number),
   );
   const edges = edgeCells(cells, look.edge, 1);
+  // A hole whose rim closes only once its gaps are closed wider was inside before.
+  const holes = new Uint8Array(all.length);
   for (const grow of CLOSE_GROWS) {
     const enclosed = enclosedCells(cells, look, material, edges, grow);
     for (let at = 0; at < all.length; at += 1) {
-      all[at] = (all[at] as number) | (enclosed[at] as number);
+      all[at] = (all[at] as number) | (enclosed.inside[at] as number);
+      holes[at] = (holes[at] as number) | (enclosed.holes[at] as number);
     }
   }
-  // A hole shows the board where it looks like the board and the blank round it doesn't,
-  // even where its rim is no edge of grey, as in red card.
+  for (let at = 0; at < all.length; at += 1) {
+    all[at] = (all[at] as number) & (1 - (holes[at] as number));
+  }
+  // A hole shows the board where a rim closes round it, or where it looks like the board
+  // and the blank round it doesn't, even where its rim is no edge of grey, as in red card.
   const board = look.colour;
-  const showsBoard = (hole: readonly number[]) => {
+  const showsBoard = (hole: readonly number[], faintly: boolean) => {
+    if (hole.filter((at) => holes[at] === 1).length * 2 > hole.length) {
+      return true;
+    }
     const [inside, around] = [
       meanOf(cells, hole),
       meanOf(cells, ringRound(hole, all, width, height)),
     ];
     const contrast = colourDistance(around, board);
+    // Clear acrylic is only some 10 steps from the board, and the light leaves half of
+    // a round hole's rim faint: with edges round it all the same, that is enough.
+    const least = faintly ? MATERIAL_SEED * look.cellSpread : GAP_CONTRAST;
     return (
-      contrast >= GAP_CONTRAST &&
-      colourDistance(inside, board) <= GAP_NEAR * contrast
+      contrast >= least && colourDistance(inside, board) <= GAP_NEAR * contrast
     );
   };
+  const faint = edgeCells(cells, look.edge * FAINT_EDGE, 1);
   const mask = cleaned(
     { cells: all, width, height },
     (MIN_THICK / 2) * FIND_SCALE,
     edges,
+    faint,
     showsBoard,
   );
   return apart(mask, cells, look)
-    .filter((piece) => isBlank(piece, width, height, MIN_CORE))
+    .filter(
+      (piece) =>
+        isBlank(piece, width, height, MIN_CORE) &&
+        (colourDistance(meanOf(cells, piece), board) >= GAP_CONTRAST ||
+          rimShown(piece, faint, width, height) >= RIM_SHOWN),
+    )
     .map((piece) => {
       const share =
         piece.filter((at) => material[at] === 1).length / piece.length;

@@ -21,6 +21,7 @@ import {
   CLAMP,
   disc,
   FRAME,
+  fallingOff,
   hexagon,
   inShadow,
   PHOTO_SCALE,
@@ -254,6 +255,46 @@ describe("the grain of the material", () => {
       ).pieces[0]?.loops.length;
     assert.equal(loopsWith(3), 2);
     assert.equal(loopsWith(0.5), 1);
+  });
+});
+
+describe("the light on the material", () => {
+  it("keeps a large sheet whole where the light falls off across it, but for its burns", () => {
+    // Burnt at its light end and at its dark one, where the wood is as dark as a burn at
+    // the light end: a third of the light is left there.
+    const photo = bedPhoto(320, 120, [
+      { shape: rectangle(10, 10, 300, 100), colour: POPLAR },
+      { shape: disc(50, 60, 10), colour: [60, 48, 36] },
+      { shape: disc(270, 60, 10), colour: [60, 48, 36] },
+    ]);
+    for (const least of [1, 0.6, 0.3]) {
+      const { pieces, mask } = materialOf(
+        fallingOff(photo, least),
+        PHOTO_SCALE,
+      );
+      assert.deepEqual(pieces.map(boxOf), [[10, 10, 300, 100]], `${least}`);
+      const [sheet] = pieces as [Piece];
+      assert.equal(sheet.loops.length, 3, `${least}`);
+      assert.ok(Math.abs(sheet.area - 29_372) < 150, `${sheet.area}`);
+      // One zone with the two burns out of it.
+      const zone = zoneOf(mask);
+      assert.equal(zone.length, 3, `${least}`);
+      assert.ok(inZone(zone, [300, 100]));
+      assert.ok(!inZone(zone, [270, 60]) && !inZone(zone, [50, 60]));
+    }
+  });
+
+  it("finds a blank as large as a coin out to its edges, and nothing smaller", () => {
+    const found = (side: number) =>
+      materialOf(
+        bedPhoto(80, 80, [
+          { shape: rectangle(25, 25, side, side), colour: POPLAR },
+        ]),
+        PHOTO_SCALE,
+      ).pieces.map(boxOf);
+    assert.deepEqual(found(25), [[25, 25, 25, 25]]);
+    assert.deepEqual(found(22), [[25, 25, 22, 22]]);
+    assert.deepEqual(found(18), []);
   });
 });
 
