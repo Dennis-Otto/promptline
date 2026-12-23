@@ -5070,11 +5070,7 @@ describe("the chat of the app", () => {
     while (said("stalled").length === 0) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    assert.deepEqual(said("stalled")[0]?.[1], {
-      type: "stalled",
-      seconds: 0,
-      agent: "claude",
-    });
+    assert.deepEqual(said("stalled")[0]?.[1], { type: "stalled", seconds: 0 });
     retry?.();
     while (spawned < 2) {
       await new Promise((resolve) => setTimeout(resolve, 5));

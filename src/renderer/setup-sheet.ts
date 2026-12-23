@@ -29,12 +29,6 @@ const STEP: Readonly<Partial<Record<AgentState, AgentSetupStep>>> = {
   outdated: "update",
 };
 
-/** Whether the agents of the chat are ready; null while it is asked. */
-export type AgentReadiness = {
-  readonly claude: AgentState;
-  readonly codex: AgentState;
-} | null;
-
 /**
  * How the steps that the user began stand: `waiting` for the terminal to be done with
  * it, or `refused` where no terminal opened, and the row says the command instead.
@@ -43,10 +37,13 @@ export type AgentSetups = {
   readonly [agent in "claude" | "codex"]?: "waiting" | "refused";
 };
 
-/**
- * The sheet as HTML, with the choices of the settings, the state of the agents and what
- * the user began to set up.
- */
+/** Whether the agents of the chat are ready; null while it is asked. */
+export type AgentReadiness = {
+  readonly claude: AgentState;
+  readonly codex: AgentState;
+} | null;
+
+/** The sheet as HTML, with the choices of the settings and the state of the agents. */
 export function setupSheetHtml(
   settings: Pick<Settings, "language" | "startMachine">,
   agents: AgentReadiness,

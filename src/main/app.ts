@@ -4183,8 +4183,8 @@ export function startApp(
           )) {
             // That it says nothing goes to the window alone, as what a try that the
             // user ended says as it ends.
-            if (chat.type === "stalled" || chat.type === "status") {
-              tell({ ...chat, agent });
+            if (chat.type === "stalled") {
+              tell(chat);
               continue;
             }
             // What a turn cost counts for the task, that of a try ended too.
@@ -4225,6 +4225,14 @@ export function startApp(
               continue;
             }
             if (tried.retry) {
+              continue;
+            }
+            // What it waits for goes to the window alone, and not once the user stopped
+            // it, as nothing of the turn would take it away again.
+            if (chat.type === "status") {
+              if (!stopping.signal.aborted) {
+                tell({ ...chat, agent });
+              }
               continue;
             }
             if (chat.type === "steered") {
