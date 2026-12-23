@@ -1715,6 +1715,8 @@ const EN = {
   "mechanism.refused.thickness":
     "The material of a kit is {least} to {most} mm thick.",
   "mechanism.refused.kerf": "The kerf is 0 to 1 mm.",
+  "mechanism.refused.wideKerf":
+    "The kerf is as wide as the holes of {most} mm: give the width of the cut, such as 0.15 mm.",
   "mechanism.refused.clearance": "The play is 0 to {most} mm.",
   "mechanism.refused.knuckles": "A pin hinge has 2 to 15 knuckles.",
   "mechanism.refused.radius":
@@ -1747,7 +1749,7 @@ const EN = {
   "living.radius": "Radius of the bend",
   "living.angle": "Angle of the bend",
   "living.hint":
-    "The slits go where the part bends: as long as the middle of the {thickness} mm material round the bend, across the whole part but a margin at each edge.",
+    "The slits go where the part bends: as long as the middle of the {thickness} mm material round the bend, and out over both edges. From a radius of about {free} mm on they leave room for the bend; a tighter one strains the material, so try it on a scrap first.",
   "living.make": "Make",
   "living.refused": "{field} takes a number, more than 0.",
   "living.refusedAngle":
@@ -6409,6 +6411,8 @@ const DE: Record<MessageKey, string> = {
   "mechanism.refused.thickness":
     "Das Material eines Bausatzes ist {least} bis {most} mm stark.",
   "mechanism.refused.kerf": "Die Schnittbreite ist 0 bis 1 mm.",
+  "mechanism.refused.wideKerf":
+    "Die Schnittbreite ist so breit wie die Löcher von {most} mm: Gib die Breite des Schnitts an, etwa 0,15 mm.",
   "mechanism.refused.clearance": "Das Spiel ist 0 bis {most} mm.",
   "mechanism.refused.knuckles": "Ein Stiftscharnier hat 2 bis 15 Glieder.",
   "mechanism.refused.radius":
@@ -6442,7 +6446,7 @@ const DE: Record<MessageKey, string> = {
   "living.radius": "Radius der Biegung",
   "living.angle": "Winkel der Biegung",
   "living.hint":
-    "Die Schlitze liegen, wo das Teil sich biegt: so lang wie die Mitte des {thickness} mm starken Materials um die Biegung, über das ganze Teil bis auf einen Rand an jeder Kante.",
+    "Die Schlitze liegen, wo das Teil sich biegt: so lang wie die Mitte des {thickness} mm starken Materials um die Biegung und über beide Kanten hinaus. Ab einem Radius von etwa {free} mm lassen sie der Biegung Platz; eine engere spannt das Material, probiere sie also erst an einem Reststück.",
   "living.make": "Erstellen",
   "living.refused": "{field} nimmt eine Zahl, mehr als 0.",
   "living.refusedAngle":

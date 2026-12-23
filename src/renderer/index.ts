@@ -14644,7 +14644,14 @@ presetForm.addEventListener("submit", (event) => {
   try {
     kept = asked.renamed
       ? renamedPreset(material, process, asked.renamed, field.value)
-      : withPreset(material, process, field.value, laser, layer.kerf).material;
+      : withPreset(
+          material,
+          process,
+          field.value,
+          laser,
+          layer.kerf,
+          moduleOf(layer, modulesHere()),
+        ).material;
   } catch (error) {
     refusal.textContent = refusalWords(error, locale);
     refusal.hidden = false;
@@ -20149,7 +20156,13 @@ function ironTemplateMade():
   try {
     return typeof template === "string"
       ? template
-      : ironTemplateEdit(current, template, ironTemplateNamesOf(locale));
+      : ironTemplateEdit(
+          current,
+          template,
+          ironTemplateNamesOf(locale),
+          library.materials,
+          modulesHere(),
+        );
   } catch (error) {
     return refusalWords(error, locale);
   }
@@ -21493,9 +21506,15 @@ const boxForm = document.querySelector("#box-form") as HTMLFormElement;
 /** Where the panels start, on the artboard: where the pointer was, or its corner. */
 let boxAt: [number, number] = [10, 10];
 async function openBoxSheet() {
-  await sheetsLoaded();
+  await Promise.all([sheetsLoaded(), generatorsLoaded()]);
+  if (!current) {
+    return;
+  }
   boxAt = pointer ? [Math.round(pointer[0]), Math.round(pointer[1])] : [10, 10];
-  boxForm.innerHTML = boxSheetHtml(locale);
+  boxForm.innerHTML = boxSheetHtml(locale, {
+    thickness: sheetThickness(current),
+    kerf: sheetKerf(current),
+  });
   boxSheet.showModal();
   boxForm.querySelector<HTMLInputElement>('input[name="width"]')?.focus();
   showBoxPreview();
@@ -21672,6 +21691,13 @@ function sheetThickness(document: Document): number {
     3
   );
 }
+/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet draws on, else its material's. */
+function sheetKerf(document: Document): number | undefined {
+  return (
+    topOpenLayer(document)?.kerf ??
+    chosenMaterial(document, library.materials)?.material?.kerf
+  );
+}
 /** The ids of the members of a group as a document has them. */
 function membersOfGroup(document: Document, group: string): string[] {
   return Object.values(document.objects)
@@ -21730,7 +21756,7 @@ function showMechanismForm(
   }
   mechanismForm.innerHTML = generators.mechanismSheetHtml(locale, kind, {
     thickness: sheetThickness(current),
-    kerf: topOpenLayer(current)?.kerf,
+    kerf: sheetKerf(current),
     mechanism: kit,
     typed,
   });
@@ -21822,6 +21848,8 @@ async function openLivingSheet() {
   livingPart = part;
   livingForm.innerHTML = generators.livingSheetHtml(locale, {
     thickness: sheetThickness(current),
+    kerf: sheetKerf(current),
+    length: generators.boxOfIds(current, [part])?.width,
   });
   livingSheet.showModal();
   livingForm.querySelector<HTMLInputElement>('input[name="radius"]')?.focus();

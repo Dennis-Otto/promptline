@@ -13,6 +13,7 @@ import type { Surface } from "../camera/recognise.ts";
 import {
   type Document,
   DocumentError,
+  type Id,
   type Layer,
   type Process,
 } from "./model.ts";
@@ -242,6 +243,12 @@ export interface Preset {
   readonly id: string;
   readonly name: string;
   readonly laser: Laser;
+  /**
+   * The module of the X1 whose values they are, as a cut of the diode of 20 W at full
+   * power would burn with the CO2 of 55 W; none for one of an older Promptline, which
+   * didn't keep it.
+   */
+  readonly module?: LaserModule;
   readonly kerf?: number;
 }
 
@@ -529,6 +536,33 @@ export function materialLaser(
     : material.modules?.[module]?.[process];
 }
 
+/** What a layer is of that keeps values of its own: a grid of values, a kerf test, or an inlay. */
+type Own = "grid" | "kerf" | "inlay";
+
+/**
+ * The layers that keep values of their own, whatever the drawing is made of: those of a
+ * grid, each cell of which tries another power and speed; of a kerf test, whose comb
+ * tells the kerf only where nothing makes up for one; and of an inlay, of two materials.
+ */
+export function ownLayers(document: Document): ReadonlyMap<Id, Own> {
+  const own = new Map<Id, Own>();
+  for (const layer of document.layers) {
+    for (const id of layer.objects) {
+      const group = document.groups?.[document.objects[id]?.group ?? ""];
+      if (group?.test || group?.inlay) {
+        own.set(layer.id, group.test?.kind ?? "inlay");
+        break;
+      }
+    }
+  }
+  return own;
+}
+
+/** Whether a layer keeps its power and its speed as the drawing's material or a module is chosen. */
+export function keepsLaser(own: Own | undefined, layer: Layer): boolean {
+  return own === "inlay" || (own === "grid" && layer.laser !== undefined);
+}
+
 /**
  * The step that sets the laser of each layer for a material, by the process of the
  * layer and the module that runs it, and the kerf of each layer to cut; a layer whose
@@ -554,6 +588,8 @@ export function materialEdit(
  * The step that makes a material the drawing's, as every picker of the window and the
  * chat's set_material choose it: the laser and the kerf of each layer whose process it
  * has values for, as materialEdit sets them, and the material that the drawing keeps.
+ * The layers of a grid and of an inlay keep theirs (ownLayers), or every cell of the grid
+ * would be lasered alike, and those of a kerf test take no kerf, which they measure.
  * Where no layer has such a process, the material alone, so that the drawing still
  * names what lies on the bed and every picker shows it. Also the layers that it sets.
  */
@@ -565,8 +601,10 @@ export function chooseMaterialEdit(
 ): { label: string; operations: Operation[]; layers: string[] } {
   const valuesOf = (layer: Layer) =>
     materialLaser(material, layer.process, moduleOf(layer, modules));
+  const own = ownLayers(document);
   const layers = document.layers.filter(
-    (layer) => valuesOf(layer) !== undefined,
+    (layer) =>
+      valuesOf(layer) !== undefined && !keepsLaser(own.get(layer.id), layer),
   );
   return {
     label: `Set the material ${material.name.en}`,
@@ -580,6 +618,7 @@ export function chooseMaterialEdit(
             // None as well where the material has none: that of the material before
             // would make up for a cut that this one doesn't have.
             ...(layer.process === "cut" &&
+            !own.has(layer.id) &&
             (material.kerf !== undefined || layer.kerf !== undefined)
               ? { kerf: material.kerf }
               : {}),

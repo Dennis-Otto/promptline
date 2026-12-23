@@ -1,14 +1,15 @@
 /**
  * A living hinge cut into a part where it bends, by its bend, as decision 0481 says:
  * the slits of the "hinge" generator, as long as the middle of the material round the
- * bend and across the whole part but a margin at each edge, laid over the part on its
- * layer. The numbers come from livingHinge, which refuses a bend tighter than the
+ * bend and across the whole part, out over both of its edges, laid over the part on its
+ * layer. A part narrower where it bends, as at its neck, takes slits as long as it is
+ * there. The numbers come from livingHinge, which refuses a bend tighter than the
  * material and webs thinner than it keeps. Plain functions, so that the window and the
  * chat cut the same slits.
  */
 import { generatorPath } from "./generator.ts";
-import { boxOfIds } from "./measure.ts";
-import { type LivingHinge, livingHinge } from "./mechanism.ts";
+import { boxOfIds, outlinesOfObject } from "./measure.ts";
+import { type LivingHinge, livingHinge, livingLength } from "./mechanism.ts";
 import {
   type Document,
   DocumentError,
@@ -19,7 +20,7 @@ import {
   newId,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
-import type { Bounds } from "./region.ts";
+import { segmentsOf } from "./region.ts";
 
 /** Which way the line of the bend runs on the part: down it, the part bending side to side, or across it. */
 export const BEND_LINES = ["down", "across"] as const;
@@ -71,17 +72,23 @@ export function livingHingeEdit(
   }
   const line = bend.line ?? "down";
   const down = line === "down";
-  // How wide the part is along the line of the bend, and where along the bend it lies.
-  const across = down ? box.height : box.width;
+  // Where the part lies along the bend, and how wide it is along its line there.
   const [start, length] = down ? [box.x, box.width] : [box.y, box.height];
   const middle = bend.at ?? start + length / 2;
+  const reach = livingLength(bend) / 2;
+  const [low, high] = widthWithin(
+    object,
+    down,
+    middle - reach,
+    middle + reach,
+  ) ?? [down ? box.y : box.x, down ? box.y + box.height : box.x + box.width];
   let hinge: LivingHinge;
   try {
     hinge = livingHinge({
       thickness: bend.thickness,
       radius: bend.radius,
       angle: bend.angle,
-      across,
+      across: high - low,
       spacing: bend.spacing,
       bridge: bend.bridge,
     });
@@ -104,7 +111,10 @@ export function livingHingeEdit(
       },
     );
   }
-  const transform = placeOf(box, down, from, hinge.margin);
+  // The columns run down the generator: turned a quarter for a line across the part.
+  const transform: Matrix = down
+    ? [1, 0, 0, 1, from, low]
+    : [0, 1, -1, 0, high, from];
   const slits = newId(document, "path");
   const cut: DrawObject = {
     id: slits,
@@ -134,15 +144,41 @@ export function livingHingeEdit(
 
 const round = (value: number) => Math.round(value * 10) / 10 + 0;
 
-/** Where the slits lie: from the start of the bend, inside the margin; turned a quarter for a line across. */
-function placeOf(
-  box: Bounds,
+/**
+ * Between where and where a part reaches along the line of a bend, from one place along
+ * the bend to another: the least and the greatest place of its outlines there; null where
+ * it has none there.
+ */
+function widthWithin(
+  object: DrawObject,
   down: boolean,
   from: number,
-  margin: number,
-): Matrix {
-  return down
-    ? [1, 0, 0, 1, from, box.y + margin]
-    : // The columns run down the generator: turned, they run across the part.
-      [0, 1, -1, 0, box.x + box.width - margin, from];
+  to: number,
+): [number, number] | null {
+  const [along, across] = down ? ([0, 1] as const) : ([1, 0] as const);
+  let [low, high] = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  for (const [one, two] of segmentsOf(outlinesOfObject(object))) {
+    const run = two[along] - one[along];
+    // The shares of the segment at which it enters the bend and leaves it.
+    const [enters, leaves] =
+      run === 0
+        ? one[along] >= from && one[along] <= to
+          ? [0, 1]
+          : [1, 0]
+        : [(from - one[along]) / run, (to - one[along]) / run].sort(
+            (a, b) => a - b,
+          );
+    const [first, last] = [
+      Math.max(0, enters as number),
+      Math.min(1, leaves as number),
+    ];
+    if (first <= last) {
+      for (const share of [first, last]) {
+        const at = one[across] + (two[across] - one[across]) * share;
+        low = Math.min(low, at);
+        high = Math.max(high, at);
+      }
+    }
+  }
+  return low < high ? [low, high] : null;
 }

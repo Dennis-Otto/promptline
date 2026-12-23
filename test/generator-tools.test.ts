@@ -167,7 +167,9 @@ describe("the hinges and locks for the chat", () => {
       angle: 90,
       thickness: 3,
     });
-    assert.equal(made.margin, 3);
+    assert.equal((made.slits as { height: number }).height, 60);
+    // Tighter than the slits leave room for, which the agent then says.
+    assert.equal(made.freeRadius, 23);
     assert.equal((made.slits as { type: string }).type, "hinge");
     assert.throws(
       () => call("add_living_hinge", { id: "lid", radius: 10, angle: 90 }),

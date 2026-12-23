@@ -306,6 +306,7 @@ describe("the sheet of the materials", () => {
         id: "preset-1",
         name: "Preset 1",
         laser: PLYWOOD.laser["engrave-vector"],
+        module: "55@co2",
       },
     ]);
     const second = presetAdded(first, "engrave-vector", "de");
@@ -330,6 +331,79 @@ describe("the sheet of the materials", () => {
       "en",
     );
     assert.deepEqual(again.presets?.cut?.[1]?.laser, DARK.laser);
+    assert.equal(again.presets?.cut?.[1]?.module, "55@co2");
+    // The values of a preset of the diode stay for the diode.
+    const diode = presetAdded(
+      { ...bare, presets: { cut: [{ ...DARK, module: "20@blue" }] } },
+      "cut",
+      "en",
+    );
+    assert.equal(diode.presets?.cut?.[1]?.module, "20@blue");
+  });
+
+  it("names the module of a preset that isn't for the CO2, and lets two modules share a name", () => {
+    const both: Material = {
+      ...PLYWOOD,
+      presets: {
+        "engrave-vector": [
+          { ...DARK, module: "55@co2" },
+          { ...DARK, id: "preset-2", module: "20@blue" },
+        ],
+      },
+    };
+    const html = materialDetailHtml(listed(both), "en", false);
+    assert.deepEqual(
+      [...html.matchAll(/material-preset-module">([^<]+)</g)].map(
+        ([, name]) => name,
+      ),
+      ["Diode 20 W"],
+    );
+    const values = (names: [string, string]) =>
+      Object.fromEntries([
+        ["name", PLYWOOD.name.en],
+        ["thickness", "3"],
+        ["kerf", "0.15"],
+        ...["preset-1", "preset-2"].flatMap((id, at) => [
+          [`engrave-vector:${id}:name`, names[at]],
+          [`engrave-vector:${id}:power`, "35"],
+          [`engrave-vector:${id}:speed`, "300"],
+          [`engrave-vector:${id}:passes`, "1"],
+        ]),
+      ]) as Record<string, string>;
+    const read = sheetMaterial(both, values(["Dark", "Dark"]), "en");
+    assert.ok("material" in read);
+    assert.deepEqual(
+      read.material.presets?.["engrave-vector"]?.map((each) => each.module),
+      ["55@co2", "20@blue"],
+    );
+    assert.ok(
+      "refused" in sheetMaterial(both, values(["Dark", "standard"]), "en"),
+    );
+    // Two of one module don't.
+    const one: Material = {
+      ...both,
+      presets: {
+        "engrave-vector": (both.presets?.["engrave-vector"] ?? []).map(
+          (preset) => ({ ...preset, module: "55@co2" as const }),
+        ),
+      },
+    };
+    assert.deepEqual(sheetMaterial(one, values(["Dark", "dark"]), "en"), {
+      refused: "materials.refused.presetName",
+      field: "engrave-vector:preset-2:name",
+    });
+    // A layer of the diode offers its own alone.
+    const select = presetSelectHtml(
+      layer({ laser: DARK.laser, module: "20@blue" }),
+      both,
+      textOf("en"),
+    );
+    assert.ok(select.includes('value="preset-2" selected'));
+    assert.ok(!select.includes('value="preset-1"'));
+    assert.equal(
+      presetNameFree(both, "engrave-vector", "dark", "preset-2"),
+      true,
+    );
   });
 
   it("has a small sheet that names a preset", () => {

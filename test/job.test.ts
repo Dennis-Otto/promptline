@@ -276,6 +276,16 @@ describe("the job of the laser", () => {
       seconds(engraving(photo({ mode: "grey", linesPerMm: 13 }))),
       22 * 130,
     );
+    // The lines per cm of the layer come first, as xTool Studio engraves at them.
+    const fine = engraving(photo({ mode: "grey", linesPerMm: 13 }));
+    const dense = {
+      ...fine,
+      layers: fine.layers.map((layer) => ({
+        ...layer,
+        laser: { power: 55, speed: 350, passes: 1, lines: 140 },
+      })),
+    };
+    assert.equal(Math.round(seconds(dense)), 22 * 140);
     // The lines of the user's own machine where the picture names none, for a filled shape too.
     const own = [
       {

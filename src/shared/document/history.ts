@@ -182,6 +182,17 @@ export class History {
    */
   relink: ((document: Document) => Operation[]) | null = null;
   /**
+   * What a step does, completed before it is made by what holds for each, such as the
+   * power that the drawing's material gives a layer that the step adds without one: the
+   * main process sets it, with the user's library of materials.
+   */
+  completed:
+    | ((
+        document: Document,
+        operations: readonly Operation[],
+      ) => readonly Operation[])
+    | null = null;
+  /**
    * Hears of each step committed, by the step as the history keeps it, but of no undo,
    * redo or reset: the main process sets it, to bring the pictures that a step made
    * another size to 500 pixels per inch again.
@@ -337,7 +348,9 @@ export class History {
     // few rounds for those that follow one that moved; a ring of them stops there.
     // One that the step moves itself slides along its side to where it was put first.
     // Each round applies only what it adds, onto the document that the step made so far.
-    let operations = transaction.operations;
+    let operations = this.completed
+      ? this.completed(this.#document, transaction.operations)
+      : transaction.operations;
     let applied = applyAll(this.#document, operations);
     const more = (added: readonly Operation[]) => {
       const next = applyAll(applied.document, added);

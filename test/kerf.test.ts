@@ -10,6 +10,7 @@ import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
 import type { Geometry } from "../src/renderer/tools/boolean.ts";
 import { kerfEdit, kerfOutline } from "../src/renderer/tools/kerf.ts";
 import { History } from "../src/shared/document/history.ts";
+import type { MaterialTest } from "../src/shared/document/material-test.ts";
 import { MECHANISM_DEFAULTS } from "../src/shared/document/mechanism.ts";
 import {
   createDocument,
@@ -235,6 +236,24 @@ describe("the kerf of a layer that cuts", () => {
           .document.objects.square as { d?: string }
       ).d,
       "M0.1 0.1 L1 0 L1 1 Z",
+    );
+    // Nor is the comb of a kerf test, whose slots tell the kerf only as they are drawn,
+    // though a material chosen after it gave its layer one; the cells of a grid are.
+    const tested = (test: MaterialTest): Document => ({
+      ...document,
+      groups: { g: { id: "g", name: "Panels", test } },
+    });
+    const comb = tested({ kind: "kerf", kerfs: [0.1, 0.2] });
+    assert.deepEqual(
+      applyAll(comb, (await kerfEdit(comb, here))?.operations ?? []).document
+        .objects.square,
+      comb.objects.square,
+    );
+    const grid = tested({ kind: "grid" });
+    assert.notDeepEqual(
+      applyAll(grid, (await kerfEdit(grid, here))?.operations ?? []).document
+        .objects.square,
+      grid.objects.square,
     );
   });
 

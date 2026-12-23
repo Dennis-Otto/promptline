@@ -65,6 +65,19 @@ describe("joining paths", () => {
     });
   });
 
+  it("closes a ring where a third line begins at its seam, as the stem of a leaf does", () => {
+    assert.deepEqual(joined("M0 0 L5 5 L0 10 M0 10 L-5 5 L0 0 M0 10 L0 20"), {
+      d: "M 0 0 L 5 5 L 0 10 L -5 5 Z M 0 10 L 0 20",
+      joins: 2,
+    });
+    // The same with the leaf drawn as one line that ends where it began.
+    assert.deepEqual(joined("M0 10 L0 20 M0 10 L5 5 L-5 5 L0 10").joins, 1);
+    assert.deepEqual(joined("M0 10 L5 5 L-5 5 L0 10 M0 10 L0 20"), {
+      d: "M 0 10 L 5 5 L -5 5 Z M 0 10 L 0 20",
+      joins: 1,
+    });
+  });
+
   it("keeps the handles of curves, turned with a part that runs the other way", () => {
     assert.deepEqual(
       joinParts(parts("M0 0 C1 1 2 1 3 0 M6 0 C5 -1 4 -1 3 0")).parts,

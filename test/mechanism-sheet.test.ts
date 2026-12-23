@@ -360,7 +360,7 @@ describe("the sheet of a living hinge", () => {
     assert.ok(
       html.startsWith(
         '<div class="settings-group"><label class="setting"><span>Line of the bend</span><select name="line"><option value="down">Down the part</option><option value="across">Across the part</option></select></label>' +
-          '<label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="10" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
+          '<label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="23" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
           '<label class="setting"><span>Angle of the bend</span><span class="with-unit"><input name="angle" value="90" inputmode="decimal" autocomplete="off"><span class="unit">°</span></span></label>' +
           '<input type="hidden" name="thickness" value="3"></div>',
       ),
@@ -375,7 +375,16 @@ describe("the sheet of a living hinge", () => {
           '<button type="submit" class="default">Make</button></div>',
       ),
     );
-    const de = livingSheetHtml("de", { thickness: 12.5 });
+    assert.match(html, /From a radius of about 23 mm on they leave room/);
+    // As much of a radius as the part takes for a quarter bend, at least the thickness.
+    const short = livingSheetHtml("en", {
+      thickness: 3,
+      kerf: 0.2,
+      length: 26,
+    });
+    assert.ok(short.includes('<input name="radius" value="15"'));
+    assert.match(short, /From a radius of about 17 mm on/);
+    const de = livingSheetHtml("de", { thickness: 12.5, length: 20 });
     assert.ok(de.includes('<input name="radius" value="12,5"'));
     assert.ok(
       de.includes('<input type="hidden" name="thickness" value="12.5">'),

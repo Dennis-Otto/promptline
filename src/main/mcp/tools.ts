@@ -352,6 +352,8 @@ import {
   materialLabel,
   materialPriceFrom,
   modulesEdit,
+  ownPresetNamed,
+  type ProcessPreset,
   presetEdit,
   presetNamed,
   presetsOf,
@@ -371,6 +373,7 @@ import {
   type Material,
   type MaterialPrice,
   MODULE_KINDS,
+  MODULE_NAMES,
   materialOf,
   moduleOf,
   type ProcessModules,
@@ -383,6 +386,7 @@ import {
 } from "../../shared/document/measure.ts";
 import {
   CLEARANCE,
+  freeRadius,
   keptMechanism,
   MECHANISM_DEFAULTS,
   MECHANISM_KINDS,
@@ -1986,16 +1990,21 @@ function materialEntry(material: Material) {
     ...(material.kerfMeasured ? { kerfMeasured: true } : {}),
     processes: Object.fromEntries(
       MATERIAL_PROCESSES.flatMap((process) => {
-        const presets = presetsOf(material, process);
+        // The standard values, then every preset of the user's, whichever module it is for.
+        const presets: ProcessPreset[] = [
+          ...presetsOf(material, process).filter(({ name }) => name === null),
+          ...(material.presets?.[process] ?? []),
+        ];
         return presets.length === 0
           ? []
           : [
               [
                 process,
-                presets.map(({ id, name, laser, kerf }) => ({
+                presets.map(({ id, name, laser, module, kerf }) => ({
                   preset: name ?? "standard",
                   id,
                   ...laser,
+                  ...(module ? { module } : {}),
                   ...(kerf ? { kerf } : {}),
                 })),
               ],
@@ -7153,7 +7162,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -7191,7 +7200,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. The cells of a material test and the layers of an inlay keep theirs, and the comb of a kerf test takes no kerf. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
     input: {
       material: z
         .string()
@@ -7341,7 +7350,7 @@ export const TOOLS: readonly Tool[] = [
     name: "save_preset",
     title: "Save a layer's values as a preset",
     description:
-      "Keeps what the laser does on a layer, or on a cell of a material test, its power, speed and passes, for an engraving its lines, dots and beam too, and for a cut its kerf, as a preset of the process under a name, such as Dark, in place of a preset of the same name: of the material named, else the one that the cell's test tests, else the drawing's. The layers panel then offers it for every layer of that process.",
+      "Keeps what the laser does on a layer, or on a cell of a material test, its power, speed and passes, for an engraving its lines, dots and beam too, and for a cut its kerf, as a preset of the process under a name, such as Dark, for the module of the X1 that runs the layer, in place of a preset of the same name for that module: of the material named, else the one that the cell's test tests, else the drawing's. The layers panel then offers it for every layer of that process on that module.",
     input: {
       layer: z
         .string()
@@ -7386,17 +7395,20 @@ export const TOOLS: readonly Tool[] = [
           `The layer ${layer.name} has no values of the laser to keep: set them first.`,
         );
       }
+      const module = moduleOf(layer, modulesHere(workspace));
       const made = withPreset(
         material,
         layer.process,
         name,
         layer.laser,
         layer.kerf,
+        module,
       );
       library.save(made.material);
       return {
         material: material.id,
         process: layer.process,
+        module,
         preset: { id: made.preset.id, name: made.preset.name },
       };
     },
@@ -7405,7 +7417,7 @@ export const TOOLS: readonly Tool[] = [
     name: "apply_preset",
     title: "Apply a preset to layers",
     description:
-      "Sets layers to a preset of their process, by its name, such as Dark, or standard for the material's own values, of the drawing's material unless another is named: all that the laser does on them, in place of their values, and for a cut the kerf where the preset has one; as one step.",
+      "Sets layers to a preset of their process, by its name, such as Dark, or standard for the material's own values, of the drawing's material unless another is named, and only one for the module that runs the layer: all that the laser does on them, in place of their values, and for a cut the kerf where the preset has one; as one step.",
     input: {
       layers: z
         .array(z.string())
@@ -7423,12 +7435,14 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const operations = layers.flatMap((ref) => {
         const layer = layerNamed(document, ref);
-        const preset = presetNamed(
-          material,
-          layer.process,
-          name,
-          moduleOf(layer, modulesHere(workspace)),
-        );
+        const module = moduleOf(layer, modulesHere(workspace));
+        const preset = presetNamed(material, layer.process, name, module);
+        const other = ownPresetNamed(material, layer.process, name)?.module;
+        if (!preset && other) {
+          throw new DocumentError(
+            `The preset ${name} of ${material.name.en} is for the ${MODULE_NAMES[other]}, and the ${MODULE_NAMES[module]} runs ${layer.name}, which its power doesn't suit: make_material_test finds the values for it.`,
+          );
+        }
         if (!preset) {
           throw new DocumentError(
             `${material.name.en} has no preset ${name} for ${layer.process}, the process of ${layer.name}: list_materials names its presets.`,
@@ -7477,8 +7491,8 @@ export const TOOLS: readonly Tool[] = [
     ) => {
       const library = changingLibrary(workspace);
       const material = materialFor(workspace, id);
-      const preset = presetNamed(material, chosen, ref);
-      if (!preset?.name) {
+      const preset = ownPresetNamed(material, chosen, ref);
+      if (!preset) {
         throw new DocumentError(
           `${material.name.en} has no preset ${ref} of the user's for ${chosen}.`,
         );
@@ -8315,7 +8329,13 @@ export const TOOLS: readonly Tool[] = [
       };
       const language = input.language ?? "en";
       const names = ironTemplateNamesOf(language);
-      const made = ironTemplateEdit(document, template, names);
+      const made = ironTemplateEdit(
+        document,
+        template,
+        names,
+        libraryOf(workspace),
+        modulesHere(workspace),
+      );
       step(workspace, made.label, made.operations);
       const materials = [
         ...new Set(made.plan.sheets.map((sheet) => sheet.layer.material)),
@@ -17740,7 +17760,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_living_hinge",
     title: "Cut a living hinge into a part by its bend",
     description:
-      "Cuts the slits of a living hinge into a part where it bends, from how it bends: the inside radius of the bend and its angle, for the thickness of the material. The slits reach as far along the part as the middle of the material runs round the bend, (radius + thickness / 2) × angle, across the whole part but a margin at each edge, in columns at least as far apart and with bridges at least as long as the material keeps whole. The line of the bend runs down the part (the part bends side to side) unless across; it lies in the middle of the part unless at gives where, in mm on the artboard. Refuses a bend tighter than the material bends, slits that run over the edge of the part, and webs thinner than the material keeps, with the least value that works. The slits come as a path of the hinge generator on the layer of the part, in its group, after it; update_shape changes their numbers. One step that undo takes back. Returns the id and the numbers of the slits.",
+      "Cuts the slits of a living hinge into a part where it bends, from how it bends: the inside radius of the bend and its angle, for the thickness of the material. The slits reach as far along the part as the middle of the material runs round the bend, (radius + thickness / 2) × angle, across the whole part where it bends and out over both of its edges, in columns at least as far apart and with bridges at least as long as the material keeps whole. The line of the bend runs down the part (the part bends side to side) unless across; it lies in the middle of the part unless at gives where, in mm on the artboard. Refuses a bend tighter than the material bends, slits that run over the edge of the part, and webs thinner than the material keeps, with the least value that works. The slits come as a path of the hinge generator on the layer of the part, in its group, after it; update_shape changes their numbers. One step that undo takes back. Returns the id, the numbers of the slits, and freeRadius, the inside radius in mm from which on the slits leave room for the bend: below it, tell the user to try the bend on a scrap first.",
     input: {
       id: z.string().describe("The id or the name of the part"),
       radius: mm("The inside radius of the bend").positive(),
@@ -17789,7 +17809,11 @@ export const TOOLS: readonly Tool[] = [
         id: made.id,
         slits: made.hinge.generator,
         length: made.hinge.flex,
-        margin: made.hinge.margin,
+        freeRadius: freeRadius(
+          t,
+          made.hinge.generator.spacing,
+          layerHolding(document, id as string).kerf,
+        ),
       };
     },
   }),

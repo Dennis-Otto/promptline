@@ -9225,6 +9225,17 @@ body.sidebar-hidden #statusbar {
   font-size: 12px;
 }
 
+.material-preset-name {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.material-preset-module {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
 .material-input.small {
   height: 22px;
   font-size: 12px;
