@@ -93,6 +93,8 @@ Git runs the hook only when its file is executable. Windows has no such mode and
 
 The workflow *Performance*, `.github/workflows/performance.yml`, runs the guard of the speed on every pull request: it opens a large project in the build of the pull request, and its check *performance (M)* fails where an operation that the user waits for most takes about three times as long as before. It writes each number against its budget into the summary of its job and into the comment of the PR coach. On your machine, `npm run build` and `npm run bench:guard` run the same guard; [the guard](docs/performance.md#the-guard) says how its budgets are measured.
 
+The end-to-end test, `test/e2e.mjs`, walks through the app in named steps, which takes some seven minutes. While you work on one, `PROMPTLINE_E2E_ONLY=plates,order node scripts/e2e-app.mjs` walks those alone, after `npm run build`; a name that no step has lists them all.
+
 <!-- The text of this project about its checks ends above this line. -->
 
 The dev container in `.devcontainer/` has all of this set up, ShellCheck for the step *Shell scripts* as well, for VS Code and for GitHub Codespaces: open the repository in it, and `bash scripts/check.sh` runs.
