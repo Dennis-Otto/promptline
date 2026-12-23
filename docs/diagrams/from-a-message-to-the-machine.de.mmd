@@ -1,0 +1,25 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart TB
+    accTitle: Von der Nachricht zur Maschine
+    accDescr: Du beschreibst das Teil im Chat, mit Worten, einem Foto oder einer Skizze, am Computer oder auf dem Handy. Claude Code oder Codex zeichnet es über dein eigenes Abo mit den Werkzeugen von Promptline auf die Zeichenfläche, parametrisch und in Millimetern, und du arbeitest von Hand weiter. Die Prüfung für die Maschine findet, was schiefgehen würde, und der Agent behebt es. Das Stück zeigt sich in 3D, bevor es geschnitten wird, in Promptline zusammengesetzt oder in SolidCraft gebaut. „In xTool Studio öffnen“ übergibt jede Platte mit dem Prozess und den Einstellungen jeder Ebene, und xTool Studio führt den Auftrag auf dem X1, dem O1 oder dem C1 aus.
+
+    you["`**Du** beschreibst das Teil<br>mit Worten, Foto oder Skizze,<br>am Computer oder auf dem Handy`"]
+    agent["`**Claude Code oder Codex**<br>über dein eigenes Abo<br>zeichnet mit den Werkzeugen von Promptline`"]
+    canvas["`**Die Zeichenfläche**<br>parametrisch, in Millimetern,<br>und du arbeitest von Hand weiter`"]
+    check["`**Die Prüfung für die Maschine**<br>findet, was schiefgehen würde,<br>und der Agent behebt es`"]
+    solid["`**In 3D**<br>das Stück, bevor es geschnitten wird,<br>in Promptline oder in SolidCraft`"]
+    handover["`**In xTool Studio öffnen**<br>jede Platte mit dem Prozess<br>und den Einstellungen jeder Ebene`"]
+    machine["`**xTool Studio** führt den Auftrag aus<br>auf dem X1, dem O1 oder dem C1`"]
+
+    you --> agent --> canvas --> check --> solid --> handover --> machine
+
+    classDef you fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
+    classDef app fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
+    classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
+    class you you
+    class agent,canvas,check,solid app
+    class handover,machine done

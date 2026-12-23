@@ -92,6 +92,29 @@ docs = "docs/performance.md#the-guard"
 autofix = """No command can make the app faster: a person finds the operation that got
 slower and fixes its cause."""
 
+# scripts/check-project.sh: README.md and README.de.md side by side (scripts/readmes.ts).
+[step."Checks of this project"]
+title = "The English and the German README"
+problem = """`README.md` and `README.de.md` no longer have the same at the same places: one of
+them has a section, a paragraph, an item of a list, a picture, a link, a command or a
+number that the other lacks, or the German one calls something in the window by another
+name than the German window does. Each line above names the page, the line and what is
+missing there."""
+why = """The two pages say the same in two languages, and who reads the German one should
+get the same minimum versions, steps and prices. Nobody has to remember that there are
+two: this check does."""
+fix = """Make the same change in the other README, at the place that the line above names, and
+translate its words. The name of a menu, a button or a function comes from
+`src/shared/i18n.ts`, which has each text in both languages. A picture of the German window
+is `<name>.de.png` beside `<name>.png`, and the German diagram
+`docs/diagrams/<name>.de.mmd`. You don't write German? Let a translator draft it and say so
+in the pull request. The check compares no wording: a sentence without a number or a link
+that only one page has is yours to notice. Then run it again:"""
+commands = ["bash scripts/check-project.sh"]
+docs = "CONTRIBUTING.md#requirements-for-changes"
+autofix = """No command can translate a change; a person writes it in the other language."""
+rerun = false
+
 [report.performance]
 title = "The speed with a large project"
 about = """The guard of `.github/workflows/performance.yml` with the project of size M:

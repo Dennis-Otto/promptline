@@ -40,6 +40,8 @@
 #     unsure-edge (a board in a shadow on the bed of the X1), variants, live, phone (three
 #     pages of a paired phone), phone-live (its live video with the time left), guide (two
 #     pages of an assembly guide) and guide-update (its editor once the design changed);
+#   - for README.de.md, in a German window, the GIF clock.de, without a film, and the
+#     pictures start.de, look.de and compare.de;
 #   - product, the picture that the chat renders of a lantern: product.jpg on light grey,
 #     and product.dark.png on a clear background, so that it stands on a dark page;
 #

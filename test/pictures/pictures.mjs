@@ -8,6 +8,10 @@
 // which GitHub shows, lie <name>.mp4, the same film for the website at a tenth of the
 // size, and <name>.webp, its first frame, which shows there until it plays.
 //
+// README.de.md shows some of them in a German window, as <name>.de.png or <name>.de.gif:
+// those whose scene has its German words too, `<scene>.de` in scenes.mjs. The website is
+// in English, so these GIFs have no film.
+//
 // A GIF has a frame for each step that the chat shows, each as long as one needs to
 // see it, and never the time that a step took: the agent waits for the photo of each
 // step, so that the same code makes the same frames, which the screenshot bot keeps.
@@ -89,14 +93,14 @@ chmodSync(agent, 0o755);
 async function launch(
   theme,
   sync,
-  { env = {}, size = SIZE, sample = false, settings = {} },
+  { env = {}, size = SIZE, sample = false, settings = {}, language = "en" },
 ) {
   const data = mkdtempSync(path.join(tmpdir(), "promptline-data-"));
   writeFileSync(
     path.join(data, "settings.json"),
     JSON.stringify({
       theme,
-      language: "en",
+      language,
       checkForUpdates: false,
       selfCheck: false,
       claudeCommand: agent,
@@ -229,7 +233,7 @@ function film(stem, concat, width, first) {
  * GIF shows before it moves.
  */
 async function gif(
-  { page, suffix },
+  { page, suffix, language },
   name,
   { clip, width = GIF_WIDTH, poster, dither = "sierra2_4a" },
   shoot,
@@ -287,7 +291,9 @@ async function gif(
     ],
     { stdio: "inherit" },
   );
-  film(`${OUT}/${name}${suffix}`, concat, width, frames[0].file);
+  if (language === "en") {
+    film(`${OUT}/${name}${suffix}`, concat, width, frames[0].file);
+  }
   rmSync(folder, { recursive: true, force: true });
   const lasts = frames.reduce((sum, each) => sum + each.seconds, 0);
   console.log(
@@ -381,6 +387,10 @@ async function chatFrames({ page, sync }, frame, act, turns = 1) {
   await page.waitForTimeout(400);
 }
 
+/** What the user writes in a scene, in the language of the window. */
+const promptOf = ({ language }, scene) =>
+  SCENES[language === "en" ? scene : `${scene}.${language}`].prompt;
+
 const chatField = (page) => page.locator('textarea[name="prompt"]');
 
 /** The chat's field, as the button of the start page shows it where that is open. */
@@ -393,11 +403,12 @@ async function openChat(page) {
 }
 
 /** Types the message of a scene, a frame every few words, and sends it. */
-async function type({ page }, frame, scene) {
+async function type(stage, frame, scene) {
+  const { page } = stage;
   const field = await openChat(page);
   await field.click();
   await field.fill("");
-  const words = SCENES[scene].prompt.split(" ");
+  const words = promptOf(stage, scene).split(" ");
   for (let i = 0; i < words.length; i += 4) {
     await field.pressSequentially(
       `${i === 0 ? "" : " "}${words.slice(i, i + 4).join(" ")}`,
@@ -420,14 +431,15 @@ const attach = (page, files) =>
   );
 
 /** Lets the agent draw a scene without a frame of its steps, and waits for its end. */
-async function draw({ page, sync }, scene, files = {}) {
+async function draw(stage, scene, files = {}) {
+  const { page, sync } = stage;
   rmSync(sync, { recursive: true, force: true });
   mkdirSync(sync);
   writeFileSync(path.join(sync, "fast"), "");
   const field = await openChat(page);
   await field.click();
   await attach(page, files);
-  await field.fill(SCENES[scene].prompt);
+  await field.fill(promptOf(stage, scene));
   // A turn that only looks at the drawing, such as for a product picture, has no row. The
   // wait begins before the message goes, as a short turn may end before one begun after it.
   await Promise.all([
@@ -444,15 +456,19 @@ let sessions = 0;
  * Runs `scene` in an app of its own, in each theme, where one of its pictures is wanted
  * and it falls to this share of the scenes, which go round them: each chat is the first
  * one of its app, on its first tab. (In the virtual screen, a chat on a tab opened later
- * stops the pictures of the window.)
+ * stops the pictures of the window.) The names of a session with a `language` are without
+ * its ending, `.de`, which each of its pictures gets; `wants` says which of them to take.
  */
 async function session(names, scene, options = {}) {
   sessions += 1;
-  if (!names.some(want) || (sessions - 1) % SHARDS !== SHARD - 1) {
+  const { language = "en" } = options;
+  const ending = language === "en" ? "" : `.${language}`;
+  const wants = (name) => names.includes(name) && want(`${name}${ending}`);
+  if (!names.some(wants) || (sessions - 1) % SHARDS !== SHARD - 1) {
     return;
   }
   for (const theme of THEMES) {
-    const suffix = theme === "dark" ? ".dark" : "";
+    const suffix = `${ending}${theme === "dark" ? ".dark" : ""}`;
     const sync = mkdtempSync(path.join(tmpdir(), "sync-"));
     const { app, page } = await launch(theme, sync, options);
     // A first picture before the first frame of a recording, as the window settles.
@@ -460,7 +476,7 @@ async function session(names, scene, options = {}) {
     await settled(page);
     await page.screenshot(shot);
     try {
-      await scene({ app, page, sync, suffix, theme });
+      await scene({ app, page, sync, suffix, theme, language, wants });
     } finally {
       // At once, without the question whether to save the drawings of the chat.
       await app
@@ -473,14 +489,14 @@ async function session(names, scene, options = {}) {
 
 /** The chat draws the kit of a clock, then the pictures of the sample project. */
 async function clockAndSample(stage) {
-  const { page } = stage;
+  const { page, language, wants } = stage;
   // The start page of a new tab.
-  if (want("start")) {
+  if (wants("start")) {
     await still(stage, "start");
   }
   // The chat draws the kit of a clock on the empty tab, from the start page, and the
   // material preview shows it as the laser makes it, which the GIF begins with too.
-  if (want("clock")) {
+  if (wants("clock")) {
     await gif(stage, "clock", { poster: 1.5 }, async (frame) => {
       await chatFrames(stage, frame, () => type(stage, frame, "clock"));
       await frame(LASTS.end);
@@ -488,7 +504,9 @@ async function clockAndSample(stage) {
       await page.waitForTimeout(600);
       await frame(LASTS.after);
     });
-    await still(stage, "clock-look");
+    if (language === "en") {
+      await still(stage, "clock-look");
+    }
     await page.locator("#toggle-look").click();
   }
   // The sample project, as the laser makes it: the material preview, with the layers
@@ -497,25 +515,25 @@ async function clockAndSample(stage) {
   await page.waitForFunction(
     () => Number(document.querySelector("#canvas").dataset.objects) > 20,
   );
-  if (want("look")) {
+  if (wants("look")) {
     await page.click('[data-panel="layers"]');
     await page.locator("#toggle-look").click();
     await still(stage, "look");
     await page.locator("#toggle-look").click();
   }
   // Its features: the parameters and what follows them.
-  if (want("features")) {
+  if (wants("features")) {
     await page.click('[data-panel="features"]');
     await still(stage, "features");
   }
   // The inspector with nothing selected: how long the laser runs, and the price.
-  if (want("price")) {
+  if (wants("price")) {
     await page.click('[data-panel="inspector"]');
     await still(stage, "price");
   }
   // The search of the commands with one wheel selected: a word finds what it means in
   // each group of commands.
-  if (want("palette")) {
+  if (wants("palette")) {
     await page.mouse.click(556, 296);
     await page.keyboard.press("Control+K");
     await page.keyboard.type("material");
@@ -1247,7 +1265,9 @@ async function imported(stage) {
 async function compare(stage) {
   const { page } = stage;
   const photo = await mountains(page);
-  await draw(stage, "compare", { "mountains.png": photo });
+  // The sheet says the name of the photo.
+  const name = stage.language === "de" ? "Berge.png" : "mountains.png";
+  await draw(stage, "compare", { [name]: photo });
   await page.locator("#compare-sheet[open]").waitFor();
   await page.waitForFunction(
     () =>
@@ -1690,5 +1710,11 @@ await session(["unsure-edge"], unsureEdge, { size: CANVAS_SIZE });
 await session(["small-parts"], smallParts);
 await session(["trace-colours"], traceColours);
 await session(["import"], imported);
+// The pictures of README.de.md, in a German window.
+await session(["start", "clock", "look"], clockAndSample, {
+  sample: true,
+  language: "de",
+});
+await session(["compare"], compare, { language: "de" });
 // The connection to the app that was ended at once would keep Node waiting.
 process.exit(0);

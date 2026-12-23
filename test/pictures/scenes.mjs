@@ -102,50 +102,79 @@ function band(width, height, waves, lines) {
 }
 
 /**
+ * What the agent says between the steps of the clock, by the part that comes next, in
+ * the words of each language: short, as each stays as long as it takes to read.
+ */
+const CLOCK = {
+  en: {
+    first:
+      "On the whole working area of the X1: the parts cut, the rings engraved, the sky scored.",
+    before: {
+      Module: "First the parameters that the parts follow.",
+      Dial: "The dial, held by four tabs.",
+      Day: "Day, twilight and night in greys.",
+      "Circles of altitude": "An astrolabe for 50° north, scored.",
+      Horizon: "The horizon, and twice twelve hours.",
+      "Wheel 80": "The train: wheels whose teeth mesh, with curved spokes.",
+      "Escape wheel": "The escape wheel, then the pendulum.",
+      "Sun hand": "The hands of the sun and the moon.",
+      "Moon phase disc": "And the phases of the moon.",
+    },
+    last: "Done and checked: every outline is closed, the wheels mesh with play, and each layer has the values of 3 mm birch.",
+  },
+  de: {
+    first:
+      "Auf der ganzen Arbeitsfläche des X1: die Teile geschnitten, die Ringe graviert, der Himmel geritzt.",
+    before: {
+      Modul: "Zuerst die Parameter, denen die Teile folgen.",
+      Zifferblatt: "Das Zifferblatt, von vier Stegen gehalten.",
+      Tag: "Tag, Dämmerung und Nacht in Grautönen.",
+      Höhenkreise: "Ein Astrolabium für 50° Nord, geritzt.",
+      Horizont: "Der Horizont und zweimal zwölf Stunden.",
+      "Rad 80": "Das Räderwerk: Zähne, die greifen, und geschwungene Speichen.",
+      Hemmungsrad: "Das Hemmungsrad, dann das Pendel.",
+      Sonnenzeiger: "Die Zeiger der Sonne und des Mondes.",
+      Mondphasenscheibe: "Und die Mondphasen.",
+    },
+    last: "Fertig und geprüft: Jede Kontur ist geschlossen, die Räder greifen mit Spiel, und jede Ebene hat die Werte für 3 mm Birke.",
+  },
+};
+
+/**
  * The kit of an astronomical clock, the sample project, made step by step as
  * src/main/sample.ts makes it, with what the agent says between the steps.
  */
-async function clock({ call, say }) {
-  // Short, as each stays as long as it takes to read.
-  const notes = {
-    Module: "First the parameters that the parts follow.",
-    Dial: "The dial, held by four tabs.",
-    Day: "Day, twilight and night in greys.",
-    "Circles of altitude": "An astrolabe for 50° north, scored.",
-    Horizon: "The horizon, and twice twelve hours.",
-    "Wheel 80": "The train: wheels whose teeth mesh, with curved spokes.",
-    "Escape wheel": "The escape wheel, then the pendulum.",
-    "Sun hand": "The hands of the sun and the moon.",
-    "Moon phase disc": "And the phases of the moon.",
+const clock =
+  (language) =>
+  async ({ call, say }) => {
+    const { first, before, last } = CLOCK[language];
+    const notes = { ...before };
+    await say(first);
+    // The numerals come three to a frame: a text and its place on the ring for each.
+    let numerals = 0;
+    let numeral = false;
+    await drawSample(async (name, args) => {
+      // Not at the layers, which share some names with the parts.
+      const note = name.endsWith("_layer") ? undefined : notes[args.name];
+      if (note) {
+        delete notes[args.name];
+        await say(note);
+      }
+      const hour = /^(Hour|Stunde) \d+$/.test(args.name ?? "");
+      const placed = numeral && name === "centre_on";
+      numeral = hour;
+      if (hour) {
+        numerals += 1;
+      }
+      return call(name, args, {
+        quiet: hour || (placed && numerals % 3 !== 0),
+      });
+    }, language);
+    const unsaid = Object.keys(notes);
+    sure(unsaid.length === 0, `no part is called ${unsaid.join(", ")}`);
+    await call("check_document");
+    await say(last);
   };
-  await say(
-    "On the whole working area of the X1: the parts cut, the rings engraved, the sky scored.",
-  );
-  // The numerals come three to a frame: a text and its place on the ring for each.
-  let numerals = 0;
-  let numeral = false;
-  await drawSample(async (name, args) => {
-    // Not at the layers, which share some names with the parts.
-    const note = name.endsWith("_layer") ? undefined : notes[args.name];
-    if (note) {
-      delete notes[args.name];
-      await say(note);
-    }
-    const hour = /^Hour \d+$/.test(args.name ?? "");
-    const placed = numeral && name === "centre_on";
-    numeral = hour;
-    if (hour) {
-      numerals += 1;
-    }
-    return call(name, args, {
-      quiet: hour || (placed && numerals % 3 !== 0),
-    });
-  }, "en");
-  await call("check_document");
-  await say(
-    "Done and checked: every outline is closed, the wheels mesh with play, and each layer has the values of 3 mm birch.",
-  );
-}
 
 const CHEST = "Tool chest";
 /** The six panels of the chest, by their names. */
@@ -930,7 +959,7 @@ async function stickers({ call, say }) {
 async function compare({ call, say, sent }) {
   await call("set_material", { material: "plywood-3" });
   const { id } = await call("add_picture", {
-    file: sent("mountains.png"),
+    file: sent("mountains.png") ?? sent("Berge.png"),
     x: 40,
     y: 40,
     width: 110,
@@ -1771,7 +1800,12 @@ export const SCENES = {
   clock: {
     prompt:
       "The kit of an astronomical clock for the X1, from 3 mm birch plywood: a dial of 300 mm with the plate of an astrolabe for 50° north, day and night engraved in greys and twice twelve Roman hours, a train of involute wheels that mesh, whose module a parameter drives, a Graham escape wheel, the pendulum, the hands of the sun and the moon, a disc of the phases of the moon and a comb that tests the kerf.",
-    draw: clock,
+    draw: clock("en"),
+  },
+  "clock.de": {
+    prompt:
+      "Den Bausatz einer astronomischen Uhr für den X1, aus 3 mm Birkensperrholz: ein Zifferblatt von 300 mm mit der Platte eines Astrolabiums für 50° Nord, Tag und Nacht in Grautönen graviert und zweimal zwölf römischen Stunden, ein Räderwerk mit Evolventenzähnen, die ineinandergreifen, ihr Modul ein Parameter, ein Graham-Hemmungsrad, das Pendel, die Zeiger für Sonne und Mond, eine Mondphasenscheibe und einen Testkamm für die Schnittfuge.",
+    draw: clock("de"),
   },
   box: {
     prompt:
@@ -1805,6 +1839,12 @@ export const SCENES = {
   compare: {
     prompt:
       "Engrave this photo on 3 mm birch, 110 mm wide. Show me first how each method looks.",
+    draw: compare,
+  },
+  // Its picture shows the sheet alone, without the words of the agent.
+  "compare.de": {
+    prompt:
+      "Graviere dieses Foto auf 3 mm Birke, 110 mm breit. Zeig mir erst, wie jede Methode aussieht.",
     draw: compare,
   },
   guide: {

@@ -6,14 +6,14 @@
 
 **Describe a part in the chat. Claude Code or Codex draws it in millimetres, checks it for your xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio.**
 
-Free and open source · Windows, macOS and Linux · the chat runs on your own plan of Claude or ChatGPT; drawing by hand works without one
+Free and open source · Windows, macOS and Linux, in English and German · the chat runs on your own plan of Claude or ChatGPT; drawing by hand works without one
 
 [![Latest release](https://img.shields.io/github/v/release/Dennis-Otto/promptline?label=release)](https://github.com/Dennis-Otto/promptline/releases/latest)
 [![Documentation](https://img.shields.io/badge/docs-website-526cfe?logo=materialformkdocs&logoColor=white)](https://dennis-otto.github.io/promptline/)
 [![CI](https://github.com/Dennis-Otto/promptline/actions/workflows/ci.yml/badge.svg)](https://github.com/Dennis-Otto/promptline/actions/workflows/ci.yml)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 
-[**Download**](https://github.com/Dennis-Otto/promptline/releases/latest) · [**What you need**](#what-you-need-and-what-it-costs) · [**Your first project**](docs/first-project.md) · [Documentation](https://dennis-otto.github.io/promptline/) · [Changelog](CHANGELOG.md) · [💛 Sponsor](https://github.com/sponsors/Dennis-Otto)
+[**Download**](https://github.com/Dennis-Otto/promptline/releases/latest) · [**What you need**](#what-you-need-and-what-it-costs) · [**Your first project**](docs/first-project.md) · [Documentation](https://dennis-otto.github.io/promptline/) · [Changelog](CHANGELOG.md) · [💛 Sponsor](https://github.com/sponsors/Dennis-Otto) · [Deutsch](README.de.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/clock.dark.gif">
@@ -118,23 +118,23 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 
 A chest of 220 × 140 × 90 mm from 4 mm poplar, with a compass rose on its lid, a name plate on its front and hand holes in its sides. *Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid.
 
-### A model of 3D that becomes a kit
+### A 3D model that becomes a kit
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/flat-parts.dark.gif">
   <img src="docs/images/screenshots/flat-parts.gif" alt="A birdhouse sent as a 3D model to the chat, taken apart into seven boards with fingers on the plate of the X1, which then come together in the 3D view." width="1024">
 </picture>
 
-Send a 3MF, an STL or another file of 3D, such as one that Claude built in its app, and it comes apart into boards for the laser. The model had no joints: where two boards met, both got fingers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
+Send a 3MF, an STL or another 3D file, such as a model that Claude built in its app, and it comes apart into boards for the laser. The model had no joints: where two boards met, both got fingers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
 
-### A model of 3D that becomes paper
+### A 3D model that becomes paper
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/papercraft.dark.gif">
   <img src="docs/images/screenshots/papercraft.gif" alt="A lampshade sent as an OBJ file to the chat, unfolded into one piece with coloured faces, tabs, folds and numbered edges, on the mat of the C1." width="1024">
 </picture>
 
-Send an OBJ or another file of 3D to the chat, and it unfolds into as few pieces as the mat of the C1 takes: each face in its colour, tabs to glue, folds to press, and the same number on both sides of each edge ([papercraft from 3D](docs/xtool-devices.md#papercraft-from-3d)).
+Send an OBJ or another 3D file to the chat, and it unfolds into as few pieces as the mat of the C1 takes: each face in its colour, tabs to glue, folds to press, and the same number on both sides of each edge ([papercraft from 3D](docs/xtool-devices.md#papercraft-from-3d)).
 
 ### A series for a whole makerspace, and what it costs
 
@@ -212,12 +212,12 @@ npm start
 
 ## What's new
 
+- **[1.53](https://github.com/Dennis-Otto/promptline/releases/tag/v1.53.0):** a part larger than the machine in pieces that join, devices found again at a new address, and a damaged project that opens with what is left of it.
+- **[1.52](https://github.com/Dennis-Otto/promptline/releases/tag/v1.52.0):** an imported SVG or DXF that knows what to cut, score and engrave, a kit fitted to the thickness of your board, and the kerf of each laser module.
+- **[1.51](https://github.com/Dennis-Otto/promptline/releases/tag/v1.51.0):** Claude Code installed from the setup, a preview while a picture becomes lines for the laser, and buttons that say their names.
 - **[1.50](https://github.com/Dennis-Otto/promptline/releases/tag/v1.50.0):** earlier versions of a project, a check that fixes findings with a click, blocks of a DXF, sums and units in every length, and sizes measured on the phone.
 - **[1.49](https://github.com/Dennis-Otto/promptline/releases/tag/v1.49.0):** a kit of boards from a sentence, a 3D model that comes apart into flat parts, research on the web, round cups on the X1, and a guided test of your own devices.
 - **[1.48](https://github.com/Dennis-Otto/promptline/releases/tag/v1.48.0):** a page for each task on the website, a check for marks that the laser burns over a cut, and chapters in assembly guides.
-- **[1.47](https://github.com/Dennis-Otto/promptline/releases/tag/v1.47.0):** an assembly guide that checks each step, says what to hold, maps the plates and shows the finished piece on its cover.
-- **[1.46](https://github.com/Dennis-Otto/promptline/releases/tag/v1.46.0):** pictures through OpenRouter, signed in with a click, and the text of a picture read on your computer and written in its place.
-- **[1.45](https://github.com/Dennis-Otto/promptline/releases/tag/v1.45.0):** pictures by Nano Banana of Google, what each picture costs, and a budget of the month.
 
 [The roadmap](docs/roadmap.md) tells what each version brought and what comes next, and [CHANGELOG.md](CHANGELOG.md) lists every change.
 
