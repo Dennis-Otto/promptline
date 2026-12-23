@@ -29,11 +29,12 @@
 #     board-kit (a spice rack made of boards that the chat describes),
 #     material-test (its sheet, the grid, and a cell kept as a preset), and of the views
 #     in 3D apart (the chest taken apart), lock (a number lock and its lid) and crystal
-#     (an armillary sphere in its block, turning once);
+#     (an armillary sphere in its block, turning once), and next-blanks (the second round
+#     of a series on the board of the O1);
 #   - the pictures start, clock-look, look, features, price, palette, devices, quote,
 #     check, slots (a crate whose slots are too wide), kerf-test, compare, stickers, vinyl,
-#     blanks, variants, live, phone (three pages of a paired phone) and guide (two pages of
-#     an assembly guide);
+#     blanks, unsure-edge (a board in a shadow on the bed of the X1), variants, live, phone
+#     (three pages of a paired phone) and guide (two pages of an assembly guide);
 #   - product, the picture that the chat renders of a lantern: product.jpg on light grey,
 #     and product.dark.png on a clear background, so that it stands on a dark page;
 #

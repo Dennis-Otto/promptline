@@ -33,7 +33,7 @@ import {
 import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
 import { boardColour, type O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
-import type { OnBed } from "../../shared/camera/found.ts";
+import type { FoundPiece, OnBed } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
@@ -92,6 +92,7 @@ import {
   photographedBed,
   photoRemoval,
   SAME_BED_MM,
+  unsurePieces,
   zoneArea,
 } from "../../shared/document/bed.ts";
 import {
@@ -2338,7 +2339,27 @@ function foundText(capture: Capture): string {
     capture.pieces.length === 0
       ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
       : `Material found, ${capture.pieces.length} piece(s) in the order that a reader goes, which read_bed and outline_pieces number from 1: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
-  }${holdersText(capture.holders ?? [])} ${suggestionText(capture.material)}`;
+  }${unsureText(capture.pieces, capture.holders ?? [])}${holdersText(capture.holders ?? [])} ${suggestionText(capture.material)}`;
+}
+
+/** What of a photo the user should look at before anything is cut there, in sentences for the agent; none where it is sure of all. */
+function unsureText(
+  pieces: readonly FoundPiece[],
+  holders: readonly FoundPiece[],
+): string {
+  const numbers = (found: readonly FoundPiece[]) =>
+    found
+      .flatMap(({ sure }, at) => (sure === false ? [at + 1] : []))
+      .join(", ");
+  const [edges, gleams] = [numbers(pieces), numbers(holders)];
+  return (
+    (edges
+      ? ` The photo isn't sure of piece ${edges} (sure false, edge the share of its edge that shows clearly): a shadow across a board, or a dark sheet over the dark bed, looks like an edge there, and two pieces beside each other may be one. The canvas draws those stretches dashed: ask the user whether the material really ends there before you place parts near them, or have the lamp or the lid moved and take the photo again.`
+      : "") +
+    (gleams
+      ? ` Holder ${gleams} may be only a gleam of light on a shiny sheet: ask the user.`
+      : "")
+  );
 }
 
 /** What holds the material down on a photo, in a sentence for the agent; none without holders. */
@@ -2634,6 +2655,8 @@ function bedSummary(
     // Each piece also with the angle that it lies at, which place_on_material turns by.
     pieces: (bed?.pieces ?? []).map((piece, index) => ({
       ...shapeSummary(piece, index),
+      // Only where the photo guesses a stretch of its edge, as capture_bed said.
+      ...(bed && unsurePieces(bed).has(index) ? { sure: false } : {}),
       angle: tenth(leastBox(piece[0] as BedPoint[]).angle),
     })),
     holders: (bed?.holders ?? []).map((holder, index) => ({
@@ -5283,7 +5306,13 @@ async function materialFoundAgain(
       "The photo under the drawing changed while its material was looked for: try again.",
     );
   }
-  const { zone: _zone, pieces: _pieces, holders: _holders, ...bed } = now;
+  const {
+    zone: _zone,
+    pieces: _pieces,
+    holders: _holders,
+    unsure: _unsure,
+    ...bed
+  } = now;
   step(workspace, "Find the material on the photo", [
     {
       type: "set-bed",
@@ -5296,6 +5325,7 @@ async function materialFoundAgain(
         ...(again.outlines.holders.length > 0
           ? { holders: again.outlines.holders }
           : {}),
+        ...(again.outlines.unsure ? { unsure: again.outlines.unsure } : {}),
       },
     },
   ]);
@@ -12738,7 +12768,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near); makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece. A height that it measured before still holds, and nothing is measured, nobody asked and no head moved, while the material is the same, the document's and the thickness asked for, and the bed too: the photo, taken first at that height, shows as many pieces as the photo that it was measured with, each where it lay within 2 mm; measure true measures all the same. The answer says which, and why. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near); makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece. A height that it measured before still holds, and nothing is measured, while the material is the same, the document's and the thickness asked for, and the bed too: the photo, taken first at that height, shows as many pieces as the photo that it was measured with, each where it lay within 2 mm; measure true measures all the same. The answer says which, and why. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes, sure false where a shadow may look like its edge), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. Only a suggestion: look at the photo yourself, and ask the user before set_material takes it. Clear acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -13203,7 +13233,7 @@ export const TOOLS: readonly Tool[] = [
     name: "place_on_blanks",
     title: "Place a design onto loose blanks",
     description:
-      "Puts a design onto each blank that the scan of the O1's board under the drawing found, such as keychains, coasters or tags laid loose on the board, as one step: xTool Studio's batch fill. Where the design lies on one blank already, as the user placed and sized it there, every blank of the same outline takes it the same way, turned and moved as that blank lies, its holes and corners where they are; every other blank takes it in its middle, turned as the blank lies and made smaller where it doesn't fit, never larger, and the blanks of its outline after it alike. A design on the plate of the scan goes onto the first blank itself; one on another plate stays, and every blank takes a copy, each copy of several objects a group. The canvas shows the blanks outlined and each copy gliding onto its blank. With fetch, the newest scan of the board, from xTool Studio or Promptline, is put under the plate made on that board first, a new plate where none is, the artboard staying; without it, the scan must lie under the drawing already (fetch_o1_scan). Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how many blanks, the blank that the design lay on (from, counted from 1), how many copies were made smaller, and the ids on each blank.",
+      "Puts a design onto each blank that the scan of the O1's board under the drawing found, such as keychains, coasters or tags laid loose on the board, as one step: xTool Studio's batch fill. Where the design lies on one blank already, as the user placed and sized it there, every blank of the same outline takes it the same way, turned and moved as that blank lies, its holes and corners where they are; every other blank takes it in its middle, turned as the blank lies and made smaller where it doesn't fit, never larger, and the blanks of its outline after it alike. A design on the plate of the scan goes onto the first blank itself; one on another plate stays, and every blank takes a copy, each copy of several objects a group. For the next round of a series, once the user printed, laid new blanks and scanned them, call it again: the drawing keeps which objects are the design and which its prints, so without ids, or with the design or any of its prints, it takes the design, takes the prints of the round before away (removed) and lays it onto the new blanks as it lay on the one before; prints that somebody changed since stay (stayed) and print again unless they are deleted. The canvas shows the blanks outlined and each copy gliding onto its blank. With fetch, the newest scan of the board, from xTool Studio or Promptline, is put under the plate made on that board first, a new plate where none is, the artboard staying; without it, the scan must lie under the drawing already (fetch_o1_scan). Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how many blanks, the blank that the design lay on (from, counted from 1), how many copies were made smaller, and the ids on each blank.",
     input: {
       ids: z
         .array(z.string())
@@ -13237,7 +13267,7 @@ export const TOOLS: readonly Tool[] = [
     name: "print_onto_cut_parts",
     title: "Print onto the parts that the X1 cut",
     description:
-      "Cut first, then print: the X1 cut the parts of a design, the user laid them loose on the O1's board and scanned it. Tells each outline that the scan under the drawing found by its shape as the part of the design that it is, wherever it lies and however it lies turned, also turned over and touching another part, and lays that part's print exactly onto it, as one step: no marks, no burnt printed edges. The parts are the closed shapes that the X1 cuts (process cut) on the design's plate, the first plate other than the scan's that cuts unless plate says; a part's print is each object of the O1's processes (engrave or print-and-cut) whose middle lies on it, the smallest part it lies on. A part turned over takes no print unless mirrored is true, as its back lies up: tell the user to turn it over and scan again. The canvas shows the outlines found, blue those that took a print, orange the others, and each print gliding onto its part. Refuses without a scan of the O1's board under the drawing: fetch_o1_scan puts the newest under it (start: true scans anew), or pass fetch. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate of the scan counted from 1, how many parts the design has and how many took their print, the parts not found (missing), turned over (turned) and touching another, counted from 1 in the order that a reader goes, how many outlines found are no part (strangers, such as an offcut), and the ids of each print by its part.",
+      "Cut first, then print: the X1 cut the parts of a design, the user laid them loose on the O1's board and scanned it. Tells each outline that the scan under the drawing found by its shape as the part of the design that it is, wherever it lies and however it lies turned, also turned over and touching another part, and lays that part's print exactly onto it, as one step: no marks, no burnt printed edges. The parts are the closed shapes that the X1 cuts (process cut) on the design's plate, the first plate other than the scan's that cuts unless plate says; a part's print is each object of the O1's processes (engrave or print-and-cut) whose middle lies on it, the smallest part it lies on. A part turned over takes no print unless mirrored is true, as its back lies up: tell the user to turn it over and scan again. The canvas shows the outlines found, blue those that took a print, orange the others, and each print gliding onto its part. Refuses without a scan of the O1's board under the drawing: fetch_o1_scan puts the newest under it (start: true scans anew), or pass fetch. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate of the scan counted from 1, how many parts the design has and how many took their print, the parts not found (missing), turned over (turned) and touching another, counted from 1 in the order that a reader goes, how many outlines found are no part (strangers, such as an offcut), and the ids of each print by its part. Called again for the next parts of the same plate, once they are scanned, it takes the prints of the round before away (removed), but those that somebody changed since (stayed).",
     input: {
       plate: plateInput
         .optional()
@@ -13336,7 +13366,7 @@ export const TOOLS: readonly Tool[] = [
     name: "fill_jig",
     title: "Print into a jig",
     description:
-      "Puts a design into every pocket of a jig on the O1's board, as one step, so that the O1 prints them all in one job: on the plate made on the jig's board, the one shown where it is, else a new one; the jig's outline and blanks there as helpers, which nothing prints, where the scan of the board under the drawing finds the jig (by scan) or where its corner stop puts it (by stop), the scan first where it finds it unless by says; the design in the middle of the blank in each pocket, turned as the blank lies and made smaller where it doesn't fit, never larger. A design on that plate goes into the first pocket itself, one elsewhere stays. The canvas shows the jig outlined and each copy gliding into its pocket. The jig is that of make_jig or one that insert_template brought back, the newest unless jig names it. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how the jig was placed (by), the pockets, how many copies were made smaller, and the ids in each pocket.",
+      "Puts a design into every pocket of a jig on the O1's board, as one step, so that the O1 prints them all in one job: on the plate made on the jig's board, the one shown where it is, else a new one; the jig's outline and blanks there as helpers, which nothing prints, where the scan of the board under the drawing finds the jig (by scan) or where its corner stop puts it (by stop), the scan first where it finds it unless by says; the design in the middle of the blank in each pocket, turned as the blank lies and made smaller where it doesn't fit, never larger. A design on that plate goes into the first pocket itself, one elsewhere stays. Called again for the next blanks in the jig, with the design, one of its prints or without ids, it takes the design and takes the prints of the round before away (removed), but those that somebody changed since (stayed). The canvas shows the jig outlined and each copy gliding into its pocket. The jig is that of make_jig or one that insert_template brought back, the newest unless jig names it. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how the jig was placed (by), the pockets, how many copies were made smaller, and the ids in each pocket.",
     input: {
       ids: z
         .array(z.string())

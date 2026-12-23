@@ -2941,11 +2941,14 @@ const EN = {
   "laser.tipO1Blanks":
     "Fetch the last scan and put the design onto each blank on the board",
   "laser.o1BlanksHint":
-    "Lay blanks such as keychains or coasters loose on the board, apart from each other, and scan it. This fetches the last scan and puts the selected design onto each blank, turned as the blank lies and made smaller where it doesn't fit, never larger. Placed on one blank first, the design goes onto every blank of the same outline the same way. You print in xTool Studio.",
+    "Lay blanks such as keychains or coasters loose on the board, apart from each other, and scan it. This fetches the last scan and puts the selected design onto each blank, turned as the blank lies and made smaller where it doesn't fit, never larger. Placed on one blank first, the design goes onto every blank of the same outline the same way. For the next round, lay new blanks down, scan and press it again: the prints of the last round go, and the design lies on the new blanks as it did on those. You print in xTool Studio.",
   "laser.o1Blanking": "Fetching the scan and finding the blanks …",
   "laser.o1BlanksDone":
     "The design lies on {count} {count:blank|blanks}, on plate {plate}.",
   "laser.o1BlanksSmaller": "{count} of them made smaller to fit.",
+  "laser.o1RoundGone": "The prints of the round before are gone.",
+  "laser.o1RoundStays":
+    "{count} {count:object|objects} of the round before that you changed {count:stays and prints|stay and print} again: delete {count:it|them} if {count:it is|they are} printed.",
   "laser.o1Parts": "Print onto cut parts",
   "laser.tipO1Parts":
     "Fetch the last scan and lay each part's print exactly onto that part",
@@ -3124,6 +3127,10 @@ const EN = {
   "laser.capturing": "Taking the photo …",
   "laser.shot":
     "Found {count} {count:piece|pieces} of material: {area} cm² to place parts on.",
+  "laser.gleams":
+    "{count} of the holders {count:is perhaps|are perhaps} only a gleam of light.",
+  "laser.unsureEdges":
+    "{count} {count:edge|edges} of the material, dashed on the canvas, {count:is|are} only a guess: a shadow across a board looks like an edge. Check {count:it|them} before you cut there, or take the photo again without the shadow.",
   "laser.shotNone":
     "No material found. Clear acrylic shows the honeycomb: tell the chat where it lies.",
   "laser.holders":
@@ -7769,11 +7776,14 @@ const DE: Record<MessageKey, string> = {
   "laser.tipO1Blanks":
     "Letzten Scan holen und das Design auf jeden Rohling auf der Platte setzen",
   "laser.o1BlanksHint":
-    "Leg Rohlinge wie Schlüsselanhänger oder Untersetzer lose und mit Abstand auf die Platte und scanne sie. Das holt den letzten Scan und setzt das gewählte Design auf jeden Rohling, gedreht, wie er liegt, und kleiner, wo es nicht passt, nie größer. Liegt das Design schon auf einem Rohling, kommt es auf jeden Rohling derselben Form genauso. Gedruckt wird in xTool Studio.",
+    "Leg Rohlinge wie Schlüsselanhänger oder Untersetzer lose und mit Abstand auf die Platte und scanne sie. Das holt den letzten Scan und setzt das gewählte Design auf jeden Rohling, gedreht, wie er liegt, und kleiner, wo es nicht passt, nie größer. Liegt das Design schon auf einem Rohling, kommt es auf jeden Rohling derselben Form genauso. Für die nächste Runde leg neue Rohlinge auf, scanne sie und klick noch einmal: Die Drucke der letzten Runde verschwinden, und das Design liegt auf den neuen Rohlingen wie auf den alten. Gedruckt wird in xTool Studio.",
   "laser.o1Blanking": "Hole den Scan und suche die Rohlinge …",
   "laser.o1BlanksDone":
     "Das Design liegt auf {count} {count:Rohling|Rohlingen}, auf Platte {plate}.",
   "laser.o1BlanksSmaller": "{count} davon kleiner, damit es passt.",
+  "laser.o1RoundGone": "Die Drucke der letzten Runde sind weg.",
+  "laser.o1RoundStays":
+    "{count} {count:Objekt|Objekte} der letzten Runde, {count:das|die} du geändert hast, {count:bleibt und wird|bleiben und werden} noch einmal gedruckt: Lösch {count:es, wenn es|sie, wenn sie} schon gedruckt {count:ist|sind}.",
   "laser.o1Parts": "Auf geschnittene Teile drucken",
   "laser.tipO1Parts":
     "Letzten Scan holen und den Druck jedes Teils genau auf dieses Teil legen",
@@ -7955,6 +7965,10 @@ const DE: Record<MessageKey, string> = {
   "laser.capturing": "Nehme das Foto auf …",
   "laser.shot":
     "{count} {count:Materialstück|Materialstücke} gefunden: {area} cm² zum Platzieren.",
+  "laser.gleams":
+    "{count} der Halter {count:ist vielleicht|sind vielleicht} nur ein Lichtreflex.",
+  "laser.unsureEdges":
+    "{count} {count:Kante|Kanten} des Materials, auf der Zeichenfläche gestrichelt, {count:ist|sind} nur geraten: Ein Schatten auf einer Platte sieht wie eine Kante aus. Prüf sie, bevor du dort schneidest, oder mach das Foto ohne den Schatten noch einmal.",
   "laser.shotNone":
     "Kein Material gefunden. Klares Acryl zeigt die Wabe: Sag dem Chat, wo es liegt.",
   "laser.holders":

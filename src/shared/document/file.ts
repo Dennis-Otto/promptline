@@ -17,6 +17,7 @@ import type { Bed } from "./bed.ts";
 import { namesOf } from "./formula.ts";
 import { migrated, type RawDocument } from "./migrations.ts";
 import {
+  type BoardSeries,
   type CheckMarks,
   checkArtboard,
   type Document,
@@ -35,6 +36,7 @@ import {
   plateNamesProblem,
   type RulerGuide,
   type StyleReference,
+  seriesProblem,
   styleReferenceProblem,
   type Workflow,
   workflowProblem,
@@ -175,6 +177,10 @@ export function documentFrom(data: unknown): Document {
       type: "set-style-reference",
       reference: raw.styleReference as StyleReference,
     });
+  }
+  // The last series on the O1's board; one that is wrong only goes, as its prints stay.
+  if (raw.series !== undefined && !seriesProblem(raw.series)) {
+    operations.push({ type: "set-series", series: raw.series as BoardSeries });
   }
   // How a project on several devices goes from one to the next; one that is wrong only
   // goes, as it changes nothing that is made.

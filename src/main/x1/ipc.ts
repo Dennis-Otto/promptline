@@ -61,6 +61,14 @@ export interface Shot {
   readonly area: number;
   /** What the largest piece looks like it is made of, as a suggestion; null for nothing. */
   readonly material?: MaterialGuess | null;
+  /** How many of the holders found may be only a gleam of light; none where all are sure. */
+  readonly gleams?: number;
+}
+
+/** How many holders of a photo may be only a gleam of light, where any may. */
+export function gleamsOf(holders: readonly FoundPiece[]): { gleams?: number } {
+  const gleams = holders.filter(({ sure }) => sure === false).length;
+  return gleams > 0 ? { gleams } : {};
 }
 
 /** What a photo with the height of its material found, as the window shows it. */
@@ -407,6 +415,7 @@ export function laserHandlers(
       loops: capture.zone.length,
       area: Math.round(zoneArea(capture.zone)),
       material: capture.material ?? null,
+      ...gleamsOf(capture.holders ?? []),
     };
   };
   // Refuses a picture or a height of the flat bed where the artboard is round a cup.

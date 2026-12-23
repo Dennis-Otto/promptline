@@ -140,3 +140,19 @@ export function fallingOff(photo: Rgba, least: number): Rgba {
   }
   return { ...photo, data };
 }
+
+/**
+ * A photo with the shadow of the lid left of a line in mm, which takes half of the light
+ * and ends over so many mm: a hard one within 1 mm, a soft one over 10.
+ */
+export function shadowed(photo: Rgba, line: number, soft: number): Rgba {
+  const data = new Uint8ClampedArray(photo.data);
+  for (let at = 0; at < data.length; at += 4) {
+    const x = ((at / 4) % photo.width) / PHOTO_SCALE;
+    const share = 1 - 0.5 / (1 + Math.exp((x - line) / (soft / 4)));
+    for (let channel = 0; channel < 3; channel += 1) {
+      data[at + channel] = (data[at + channel] as number) * share;
+    }
+  }
+  return { ...photo, data };
+}
