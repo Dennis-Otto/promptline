@@ -1003,16 +1003,16 @@ describe("the project of the window", () => {
     const photo = history.document.objects[top?.objects[0] as string];
     assert.equal(photo?.kind, "image");
     assert.ok(photo?.kind === "image");
-    // One pixel of a file that knows no size of its own is one of the 254 of an inch.
-    assert.deepEqual([photo.width, photo.height], [0.1, 0.1]);
+    // One pixel at 96 dpi is a 96th of an inch.
+    assert.deepEqual([photo.width, photo.height], [0.26, 0.26]);
     const { width, height } = history.document.artboard;
     assert.deepEqual(photo.transform, [
       1,
       0,
       0,
       1,
-      Math.round((width - 0.1) * 50) / 100,
-      Math.round((height - 0.1) * 50) / 100,
+      Math.round((width - 0.26) * 50) / 100,
+      Math.round((height - 0.26) * 50) / 100,
     ]);
     assert.equal(
       photo.src,

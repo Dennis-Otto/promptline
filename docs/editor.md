@@ -68,7 +68,7 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 
 - **Icons** are those of Lucide, free under the ISC licence. A word in English or German, such as *Herz*, finds them.
 - **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
-- **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). What came in is selected. A photo or a screenshot, whose file knows no size on paper, comes in the middle of the plate and as large as it engraves sharply, 254 pixels to the inch, but no larger than the plate; a scan keeps the size of its sheet. [The concept](concept.md#fabrication) says what comes in how.
+- **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). What came in is selected. A photo or a screenshot, whose file knows no size on paper, comes in the middle of the plate and as large as it engraves sharply, 254 pixels to the inch, but no larger than the plate; a scan keeps the size of its sheet, and a small picture its own. [The concept](concept.md#fabrication) says what comes in how.
 
 ## Arrange
 

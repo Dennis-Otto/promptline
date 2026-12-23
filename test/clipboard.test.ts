@@ -209,8 +209,7 @@ describe("the clipboard of the system", () => {
         .clipboard,
     );
     assert.match(String(picture.picture?.src), /^data:image\/png;base64,iVBOR/);
-    // One pixel of the 254 of an inch.
-    assert.equal(picture.picture?.width, 0.1);
+    assert.equal(picture.picture?.width, 0.26);
     const huge = await readClipboard(
       fakeClipboard({
         "image/png": new Blob([new Uint8Array(MAX_CLIPBOARD + 1)]),

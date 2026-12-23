@@ -452,6 +452,16 @@ describe("a picture made larger and sharp", () => {
       startMm({ type: "jpeg", width: 8064, height: 6048, dpi: [72, 72] }, bed),
       { width: 426.67, height: 320 },
     );
+    // A small one keeps its size, or as much of it as a hand holds: a logo of 400 pixels
+    // would be 40 mm, one of 100 stays at its 26 mm.
+    assert.deepEqual(
+      startMm({ type: "png", width: 400, height: 200, dpi: [96, 96] }, bed),
+      { width: 100, height: 50 },
+    );
+    assert.deepEqual(
+      startMm({ type: "png", width: 100, height: 100, dpi: [96, 96] }, bed),
+      { width: 26.46, height: 26.46 },
+    );
     // A scan has the size of its sheet.
     assert.deepEqual(
       startMm({ type: "png", width: 1181, height: 591, dpi: [300, 300] }, bed),

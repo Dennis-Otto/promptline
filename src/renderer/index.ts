@@ -1704,6 +1704,8 @@ let currentTab: number | undefined;
 // Whose the next key is (keys.ts): the canvas's, or that of a control that the keyboard
 // brought the focus to, by Tab or by the arrows of its bar.
 const heldFocus = new HeldFocus();
+/** The options of the materials, as the layers and the artboard show them last. */
+let shownPicker = "";
 /** What a screen reader says of the chat and of the bars over the canvas, line by line. */
 const announcer = new Announcer<HTMLElement>(
   document.querySelector("#chat-status") as HTMLElement,
@@ -3485,7 +3487,15 @@ function showInspector(shown: Document, selected: readonly string[]) {
           : fits
             ? { fits }
             : {}),
-        ...(selected.length === 0 ? { materials: shownPicker } : {}),
+        ...(selected.length === 0
+          ? {
+              // Beside its name, the line without a material says to choose one.
+              materials: shownPicker.replace(
+                `>${escapeHtml(text("layers.material"))}<`,
+                `>${escapeHtml(text("inspector.chooseMaterial"))}<`,
+              ),
+            }
+          : {}),
       }),
       locale,
       selectedStop,
@@ -6619,10 +6629,9 @@ const finish = async (event: PointerEvent) => {
     repaint();
     // Dragged or scaled, what is locked stays where it is, and says why.
     const [first] = current ? stillThere(current, selection) : [];
-    const held = first && current?.objects[first];
+    const held = first ? current?.objects[first] : undefined;
     if (
-      held &&
-      held.locked &&
+      held?.locked &&
       event.type === "pointerup" &&
       (done.kind === "scale" ||
         done.kind === "rotate" ||
@@ -13709,10 +13718,9 @@ function showLayers(shown: Document, stepped = false) {
   }
 }
 /**
- * What the material picker and the list of the layers show, as written last; the rows
+ * What the list of the layers shows, as written last; the rows
  * null since a part of a tree opened or closed, until a step asks for them.
  */
-let shownPicker = "";
 let shownRows: string | null = "";
 /** The document whose rows the list of the layers shows. */
 let rowsDocument: Document | undefined;

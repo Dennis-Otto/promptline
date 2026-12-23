@@ -4781,7 +4781,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "320.5 × 320 mm",
+        ?.textContent === "320.5 × 320 mm · xTool X1",
   );
   // The arrows at the right of the field step it as the arrow keys do, as a step;
   // they are no buttons, so that no style of the buttons around them reaches them.
@@ -4813,7 +4813,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "321.5 × 320 mm",
+        ?.textContent === "321.5 × 320 mm · xTool X1",
   );
   // Only the working areas of the X1, the C1 and the O1's boards and cup, and the X1
   // round a cup and inside a crystal, stand in its list, no sizes of paper.
@@ -6275,8 +6275,20 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
-  // The models under the chat show their whole names.
+  // The one button under the chat says what is chosen behind it, whole; it opens the
+  // models, which show their whole names, and Escape brings the focus back to it.
   await page.click('[data-panel="chat"]');
+  const options = await page.$eval("#chat-options-open", (button) => ({
+    words: button.innerText,
+    cut: [...button.querySelectorAll("span")].some(
+      (each) => each.scrollWidth > each.clientWidth,
+    ),
+  }));
+  expect(
+    !options.cut && /Claude.*Balanced[\s\S]*Any style/.test(options.words),
+    `The button under the chat says ${JSON.stringify(options)}.`,
+  );
+  await openChatOptions(page);
   const cut = await page.$$eval(".chat-models select", (selects) => {
     const context = document.createElement("canvas").getContext("2d");
     return selects
@@ -6288,6 +6300,52 @@ async function steps(page, app) {
       .map((select) => select.selectedOptions[0]?.textContent);
   });
   expect(cut.length === 0, `The chat cuts off the names ${cut.join(", ")}.`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.id === "chat-options-open" &&
+      !document.querySelector("#chat-options").matches(":popover-open"),
+    null,
+    { timeout: 5_000 },
+  );
+  // The settings find one by its words, and list its group alone.
+  await page.click('#titlebar [data-command="settings"]');
+  await page.waitForSelector("#settings[open]");
+  await page.fill("#settings .settings-find", "vat");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#settings .settings-way").length === 1 &&
+      [...document.querySelectorAll("#settings .setting")].filter((row) =>
+        row.checkVisibility(),
+      ).length === 1,
+    null,
+    { timeout: 5_000 },
+  );
+  // Escape empties the field first; a group of the list brings its settings to the top.
+  await page.keyboard.press("Escape");
+  await page.locator("#settings .settings-way", { hasText: "Prices" }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#settings .settings-way[aria-current="true"]')
+        ?.textContent === "Prices",
+    null,
+    { timeout: 5_000 },
+  );
+  // Larger words and buttons, which the canvas draws as sharp as before.
+  const sharp = await page.evaluate(() => devicePixelRatio);
+  await page.selectOption("#setting-uiScale", "125");
+  await page.waitForFunction(
+    (before) => Math.abs(devicePixelRatio - before * 1.25) < 0.01,
+    sharp,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.setSettings({ uiScale: 100 }));
+  await page.waitForFunction(
+    (before) => Math.abs(devicePixelRatio - before) < 0.01,
+    sharp,
+    { timeout: 5_000 },
+  );
+  await page.click("#settings [data-close]");
 
   // Tab on the canvas selects the objects one by one and says which; past the last,
   // the focus goes on out of the canvas.
