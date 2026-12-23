@@ -70,6 +70,7 @@ import {
   thumbsHtml,
   tickedHere,
 } from "./guide.ts";
+import { phoneJobLine } from "./job/index.ts";
 import {
   ANSWER_WITHIN,
   AppLink,
@@ -281,6 +282,7 @@ function localize() {
   showInstall();
   showLink();
   liveView.localize();
+  jobLine.localize();
 }
 
 /** What the dot in the bar says by its colour, for a screen reader too. */
@@ -308,6 +310,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
     }
     document.body.dataset.shown = tab.dataset.tab;
     liveView.shown(tab.dataset.tab === "live");
+    jobLine.shown(tab.dataset.tab === "live");
     loadNewer();
     if (tab.dataset.tab === "canvas") {
       openCanvas();
@@ -437,6 +440,7 @@ function showChat() {
       {
         start: firstHeld(),
         older: olderWaiting(),
+        working: chat.working,
         ...(extras?.turns ? { turns: extras.turns } : {}),
         writing,
         sending: slow.map(({ prompt, files }) => ({
@@ -458,8 +462,13 @@ function showChat() {
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
   const again = anchor
-    ? messages.querySelector(`:scope > [data-entry="${anchor.dataset.entry}"]`)
-    : null;
+    ? // The row that holds it now, where the steps of the answer folded meanwhile.
+      [...messages.querySelectorAll<HTMLElement>(":scope > [data-entry]")]
+        .reverse()
+        .find(
+          (row) => Number(row.dataset.entry) <= Number(anchor.dataset.entry),
+        )
+    : undefined;
   if (atEnd) {
     toChatEnd();
   } else if (again) {
@@ -3363,6 +3372,8 @@ new ResizeObserver(() => placeCanvas()).observe(drawing);
 
 /** The X1's live video, in its own tab. */
 const liveView = phoneLiveView({ text: () => text, toast, post });
+/** How long the job on the laser takes, under the video. */
+const jobLine = phoneJobLine({ text: () => text, toast });
 
 document.body.dataset.shown = "chat";
 localize();

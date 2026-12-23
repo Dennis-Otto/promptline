@@ -110,16 +110,19 @@ import {
 } from "../../shared/document/fits.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
-import type { Machine } from "../../shared/document/machines.ts";
+import { isO1, type Machine } from "../../shared/document/machines.ts";
 import type {
   Material,
   ProcessModules,
 } from "../../shared/document/materials.ts";
-import type {
-  Document,
-  DrawObject,
-  Id,
-  ModelOf,
+import { moduleKind } from "../../shared/document/materials.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  type ModelOf,
+  plateNameOf,
+  platesOf,
 } from "../../shared/document/model.ts";
 import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
 import type { Operation } from "../../shared/document/operations.ts";
@@ -148,7 +151,11 @@ import {
   type PersonalRequest,
   personalPlan,
 } from "../../shared/document/personalize.ts";
-import { type OpenedAhead, workedAhead } from "../../shared/document/plates.ts";
+import {
+  type OpenedAhead,
+  plateDocument,
+  workedAhead,
+} from "../../shared/document/plates.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
 import type {
   Finish,
@@ -181,6 +188,7 @@ import {
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
+import type { PhoneJobTime } from "../../shared/phone.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import {
   type AssembleRequest,
@@ -277,6 +285,36 @@ export function timeOf(
       seconds: Math.round(seconds),
     })),
     travelMm: Math.round(time.travel),
+  };
+}
+
+/**
+ * How long the laser runs a plate, counted from 0, as the phone at the laser shows it; null
+ * for a plate that no laser runs. A layer without values counts with those that a material
+ * starts with, and the time is a rough one then.
+ */
+export function plateTime(
+  document: Document,
+  at: number,
+  machines: readonly Machine[],
+): PhoneJobTime | null {
+  const plate = plateDocument(document, at);
+  const { machine } = plate.artboard;
+  if (machine === "c1" || isO1(machine)) {
+    return null;
+  }
+  return {
+    plate: at + 1,
+    plates: platesOf(document),
+    name: plateNameOf(document, at),
+    seconds: Math.round(jobTime(plate, machines).seconds),
+    guessed: plate.layers.some(
+      (layer) =>
+        layer.visible &&
+        layer.objects.length > 0 &&
+        moduleKind(layer.process) !== null &&
+        !layer.laser,
+    ),
   };
 }
 
@@ -744,6 +782,16 @@ export const JOBS = {
       operations: withSource(document, made.operations, machines),
     };
   },
+  /** How long the laser runs a plate, for the phone at the laser, as plateTime. */
+  plateTime: ({
+    document,
+    at,
+    machines,
+  }: {
+    document: Document;
+    at: number;
+    machines: readonly Machine[];
+  }) => plateTime(document, at, machines),
   /** What marks the findings that the objects of a file bring, as withSource adds it to their step. */
   source: ({
     document,

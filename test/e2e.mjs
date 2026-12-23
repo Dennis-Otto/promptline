@@ -41,6 +41,7 @@ import { deviceTestSteps } from "./e2e-device-test.mjs";
 import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
+import { goneFileSteps } from "./e2e-gone-file.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
 import { importSteps } from "./e2e-import.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
@@ -6655,6 +6656,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await startScanSteps(page, app);
   await byHandSteps(page, { expect, pointOnPage, viewRests });
   await importSteps(page, app, { expect, folder: runTemp, menuCommand });
+  await goneFileSteps(page, { expect, folder: runTemp });
   await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await deviceTestSteps(page, app, { expect, mcpClient, callTool });
   await standByPlaceSteps(page);

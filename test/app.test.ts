@@ -9259,6 +9259,10 @@ describe("the phone in the home network", () => {
       assert.ok(
         Array.isArray(((await model.json()) as { parts: unknown[] }).parts),
       );
+      // How long the laser runs the plate, which here has nothing on a layer that cuts yet.
+      const time = await ask(port, "GET", "/api/time", { cookie });
+      assert.equal(time.status, 200);
+      assert.equal(((await time.json()) as { plate: number }).plate, 1);
       // A guide that the chat offers comes to the phone by its link, even without the
       // cookie; once its file is gone, no more.
       const guide =
