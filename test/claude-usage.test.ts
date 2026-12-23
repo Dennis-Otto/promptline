@@ -460,7 +460,7 @@ describe("what Claude Code tells of its cost and the limits", () => {
 
 describe("the chat with Claude Code, with the limits of the plan", () => {
   it("asks for the limits before each message and after its result, and counts the dollars of each turn", async () => {
-    const totals = [0.1, 0.25, 0.05];
+    const totals = [1.1, 1.25, 0.05];
     const { child, written } = liveProcess((row) => {
       const id = usageRequest(row);
       if (id) {
@@ -488,7 +488,7 @@ describe("the chat with Claude Code, with the limits of the plan", () => {
     const usd = (events: ChatEvent[]) =>
       events.flatMap((event) => (event.type === "usage" ? [event.usd] : []));
     // A session that the process started costs from nothing.
-    assert.deepEqual(usd(first), [0.1]);
+    assert.deepEqual(usd(first), [1.1]);
     const second = await collect(
       chat.turn("More", { ...TURN, session: "s-1" }),
     );
