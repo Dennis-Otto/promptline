@@ -16,6 +16,7 @@ import {
   type GuideSource,
   type GuideStepEdit,
   type GuideStepSource,
+  type GuideStepView,
   guideChanges,
   guideDesign,
   guideFileName,
@@ -28,7 +29,6 @@ import {
   holdNote,
   keptChapters,
   partLettersOf,
-  type StepCounts,
 } from "../../shared/assembly-guide.ts";
 import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
 import { boardColour, type O1Board } from "../../shared/camera/board.ts";
@@ -716,6 +716,17 @@ import { VIEWS } from "../../shared/flat/boards.ts";
 import { KIT_NAMES, kitObjects } from "../../shared/flat/edit.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
 import { noteText } from "../../shared/flat/notes.ts";
+import {
+  drawnView,
+  type GuideUpdate,
+  guideOrder,
+  keptView,
+  partsNow,
+  stepNow,
+  type ToldStep,
+  updateLeaves,
+  viewAgain,
+} from "../../shared/guide-update.ts";
 import { type Locale, textOf } from "../../shared/i18n.ts";
 import {
   MAX_PROGRESS_ITEM,
@@ -3696,8 +3707,14 @@ function plannedStills(
   bare: string | undefined,
   what: string,
   // For the steps of a guide: with a close look at small new parts, and, `turn`, from
-  // where they show best in place of a look that shows the parts by their edges alone.
-  guide: { readonly turn: boolean } | null = null,
+  // where they show best in place of a look that shows the parts by their edges alone;
+  // with `settle`, a new part that nothing lets in shows in place rather than refuse, and
+  // `follow` has the piece grow in another order than that of place_parts.
+  guide: {
+    readonly turn: boolean;
+    readonly settle?: boolean;
+    readonly follow?: readonly string[];
+  } | null = null,
 ): {
   readonly reasons: string[];
   /** The pictures, counted from 0, that show from another side than the look asked for. */
@@ -3711,7 +3728,11 @@ function plannedStills(
   const document = workspace.history.document;
   // The engravings and scores burnt into the wood, as the piece shows them once it is
   // made, never in the colours of their layers, as render_product shows it.
-  const { reasons, model, order } = modelForPictures(
+  const {
+    reasons,
+    model,
+    order: placed,
+  } = modelForPictures(
     workspace,
     Boolean(stills && keep),
     bare,
@@ -3733,6 +3754,7 @@ function plannedStills(
         : [];
     },
   );
+  const order = guide?.follow ?? placed;
   if (!model) {
     return { reasons, turned: [], planned: null, model, order };
   }
@@ -3756,11 +3778,16 @@ function plannedStills(
       });
     plans = pictures.map(({ still }, at) => {
       const plan = planOf(still, still.look ?? null);
-      if (!(guide?.turn && plan.edgeOn)) {
-        return plan;
+      const turns = guide?.turn === true && plan.edgeOn;
+      if (turns) {
+        turned.push(at);
       }
-      turned.push(at);
-      return planOf(still, null);
+      const look = turns ? null : (still.look ?? null);
+      return guide?.settle && plan.blocked.length > 0
+        ? planOf({ ...still, lift: false }, look)
+        : turns
+          ? planOf(still, look)
+          : plan;
     });
   });
   reasons.push(...blockedReasons(model, order, pictures, plans));
@@ -3962,11 +3989,7 @@ function guidePartsText(
 }
 
 /** A step of a guide as its view tells it: its parts where it names none, how many of each it puts on, and what to hold. */
-interface ViewedStep {
-  readonly parts?: readonly string[];
-  readonly counts?: StepCounts;
-  readonly hold?: string;
-}
+type ViewedStep = ToldStep;
 
 /** The steps each in its chapter: that which it begins, else that of the step before it. */
 function filledChapters(
@@ -4007,6 +4030,184 @@ async function pieceDrawn(
   } catch {
     return undefined;
   }
+}
+
+/** A guide brought to the design of now: what it is made of, its pictures, and what the update did. */
+interface UpdatedGuide extends GuideUpdate {
+  readonly source: GuideSource;
+  readonly pictures: ReadonlyMap<string, Uint8Array>;
+  readonly drawn: DrawnStills | null;
+  /** Whose picture each of `drawn` is: its step counted from 1, the cover or a chapter. */
+  readonly whose: readonly Readonly<
+    Record<string, number | boolean | string>
+  >[];
+}
+
+/**
+ * A guide brought to the design of now, its words, tips and pictures of the chat as they
+ * are: the list of its parts under their letters, its map of the plates, and the 3D
+ * picture of each step, of the chapters and of the finished piece drawn anew, by the parts
+ * that each showed, with how many each step puts on and what to hold. A DocumentError
+ * where the window draws none or the model isn't whole, by the checks of
+ * make_assembly_guide; what an update can't mend it tells: steps whose parts are gone, and
+ * parts that are new.
+ */
+export async function updatedGuide(
+  workspace: Workspace,
+  read: ReadGuide,
+): Promise<UpdatedGuide> {
+  const { document } = workspace.history;
+  const old = read.source;
+  const parts = partsNow(document, old.parts);
+  const letters = new Set(parts.map((part) => part.letter));
+  const letterOf = partLettersOf(document, parts);
+  const order = guideOrder(
+    old.steps,
+    stillOrder(
+      solidModel(productDocument(document), libraryOf(workspace)),
+      Object.keys(document.assembly?.parts ?? {}),
+    ),
+  );
+  const joints = new Set(Object.keys(document.assembly?.joints ?? {}));
+  const views = old.steps.flatMap((step, at) => {
+    const view = drawnView(step);
+    const still = view && viewAgain(view, order, joints);
+    return still ? [{ at, label: `step ${at + 1}`, still }] : [];
+  });
+  const stillAt = new Map(views.map(({ at, still }) => [at, still]));
+  // The piece as the last view of each chapter leaves it.
+  const chapters = chaptersOf(old.steps).flatMap(({ title, from, to }) => {
+    const last = views.findLast(({ at }) => at >= from && at <= to);
+    return last && old.chapters?.some((each) => each.title === title)
+      ? [
+          {
+            label: `the chapter ${title}`,
+            title,
+            still: { parts: last.still.parts },
+          },
+        ]
+      : [];
+  });
+  const cover = old.piece === undefined ? [] : [PIECE_VIEW];
+  const wanted = [...views, ...cover, ...chapters];
+  const pictures = new Map<string, Uint8Array>();
+  let drawn: DrawnStills | null = null;
+  let told: readonly ViewedStep[] = [];
+  if (wanted.length > 0) {
+    const stills = plannedStills(workspace, wanted, undefined, "The guide", {
+      turn: true,
+      settle: true,
+      follow: order,
+    });
+    if (!(stills.planned && stills.model)) {
+      throw refusedFor(stills.reasons, "The guide waits");
+    }
+    told = viewedSteps(
+      stills.model,
+      stills.order,
+      old.steps.map((_step, at) => ({ view: stillAt.get(at) })),
+      parts,
+      letterOf,
+      old.language,
+      "Step",
+    ).steps;
+    drawn = await drawnStills(stills.planned, STILL_PIXELS);
+  }
+  const names = (drawn?.pictures ?? []).map((bytes) => {
+    const name = guidePictureName(bytes, "jpeg");
+    pictures.set(name, bytes);
+    return name;
+  });
+  const nameAt = new Map(
+    views.map(({ at }, index) => [at, names[index] as string]),
+  );
+  const chapterNames = new Map(
+    chapters.map(({ title }, at) => [
+      title,
+      names[views.length + cover.length + at] as string,
+    ]),
+  );
+  // The step that turns a blank over shows its plate as it is now.
+  const turns = new Map(
+    (document.plateBacks ?? []).flatMap((back) => {
+      const bytes = turnPicture(document, back);
+      if (!bytes) {
+        return [];
+      }
+      const name = guidePictureName(bytes, "png");
+      pictures.set(name, bytes);
+      return [[turnStepText(back, old.language).text, name] as const];
+    }),
+  );
+  const steps = old.steps.map((step, at) => {
+    const still = stillAt.get(at);
+    const name = nameAt.get(at);
+    const now = stepNow(
+      step,
+      letters,
+      still && name !== undefined
+        ? {
+            view: keptView(still, order, name),
+            told: told[at] as ViewedStep,
+          }
+        : null,
+    );
+    const turn = turns.get(step.text);
+    return turn === undefined ? now : { ...now, pictures: [turn] };
+  });
+  const source: GuideSource = {
+    ...old,
+    ...(old.piece === undefined
+      ? {}
+      : { piece: names[views.length] as string }),
+    design: guideDesign(document, parts),
+    parts,
+    plates: guidePlates(document, parts),
+    ...(old.chapters
+      ? {
+          chapters: old.chapters.map(({ title, picture }) => ({
+            title,
+            picture: chapterNames.get(title) ?? picture,
+          })),
+        }
+      : {}),
+    steps,
+  };
+  return {
+    source,
+    pictures: keptPictures(source, pictures, read),
+    drawn,
+    whose: [
+      ...views.map(({ at }) => ({ step: at + 1 })),
+      ...cover.map(() => ({ cover: true })),
+      ...chapters.map(({ title }) => ({ chapter: title })),
+    ],
+    ...updateLeaves(old, new Set(stillAt.keys()), letters),
+    added: guideChanges(document, old).flatMap(({ letter, name }) =>
+      letter === undefined ? [name] : [],
+    ),
+  };
+}
+
+/** What the agent hears of an update of a guide, each only where there is some. */
+function updateText({ gone, kept, added }: GuideUpdate): string[] {
+  return [
+    ...(gone.length > 0
+      ? [
+          `The parts of step ${gone.join(", ")} are gone from the design, so ${gone.length === 1 ? "it keeps its" : "they keep their"} old picture: remove ${gone.length === 1 ? "it" : "them"}, or change the words, parts and view.`,
+        ]
+      : []),
+    ...(kept.length > 0
+      ? [
+          `Step ${kept.join(", ")} keeps the picture of before, as the guide was made before Promptline kept what each shows: give each a view with its new parts as focus.`,
+        ]
+      : []),
+    ...(added.length > 0
+      ? [
+          `New in the piece, without a letter and a step: ${added.join(", ")}. A guide has them once make_assembly_guide makes it anew.`,
+        ]
+      : []),
+  ];
 }
 
 /** How many parts the first step of a guide that counts them puts on; undefined where none counts. */
@@ -10743,6 +10944,7 @@ export const TOOLS: readonly Tool[] = [
       // The steps by their views only where the views show the whole piece, each its
       // focus among the parts that it shows, as the other reasons say otherwise.
       let viewsChecked = views.length === 0;
+      let order: readonly string[] = [];
       if (views.length > 0) {
         const stills = plannedStills(
           workspace,
@@ -10757,7 +10959,7 @@ export const TOOLS: readonly Tool[] = [
         });
         reasons.push(...stills.reasons);
         planned = stills.planned;
-        const order = stills.order;
+        order = stills.order;
         viewsChecked =
           stills.model !== null &&
           modelWhole(workspace) &&
@@ -10874,14 +11076,18 @@ export const TOOLS: readonly Tool[] = [
             const bytes = drawn.pictures[index] as Uint8Array;
             const name = guidePictureName(bytes, "jpeg");
             pictures.set(name, bytes);
-            return [view.at, name];
+            return [view.at, { name, still: view.still }];
           }),
         );
         steps = steps.map((step, at) => {
-          const name = drawnAt.get(at);
-          return name === undefined
+          const shows = drawnAt.get(at);
+          return shows === undefined
             ? step
-            : { ...step, pictures: [name, ...step.pictures.slice(1)] };
+            : {
+                ...step,
+                pictures: [shows.name, ...step.pictures.slice(1)],
+                view: keptView(shows.still, order, shows.name),
+              };
         });
       }
       // Each plate of two sides first turns its blank over, between its two jobs.
@@ -10954,7 +11160,7 @@ export const TOOLS: readonly Tool[] = [
     name: "edit_assembly_guide",
     title: "Edit an assembly guide",
     description:
-      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. A view draws the 3D picture of the step anew in this call, as make_assembly_guide draws it, with the same fields: in place of the step\'s first picture, which is the picture of its view where it had one, its other pictures staying; with pictures, those follow it in place of all the others. As make_assembly_guide, a view counts the parts that its step puts on, takes them into its parts unless given, and says what to hold until a later part holds them, and it waits while parts lie inside each other, below the floor or touching none. It keeps every rule of make_assembly_guide: each step has a picture of its own at least that no other step shows, and names only parts of the guide; of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under its title with its date, the older versions folded under it, and the phone step by step. Returns its file, the file it changed, how many steps it has, in outdated where the design changed since, and where changes have views a sheet of their pictures, numbered, to look at, with for each its change, its file of the chat and the parts that it shows new and see-through.',
+      'Changes an assembly guide of the chat without making it anew, made by make_assembly_guide or edited by the user in the window: its texts, language, time, difficulty, tools, cover and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move it, add one after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes. With update, the guide first comes to the design of now: its parts under the same letters, its map of the plates, its counts and its 3D pictures are drawn anew, its words, tips and pictures of the chat stay; do that where outdated says that the design changed, and correct in the same call the words that name old sizes. A view draws the 3D picture of its step anew, as make_assembly_guide does, in place of the step\'s first picture; pictures given follow it in place of all the others. It counts the parts that its step puts on, says what to hold, and waits while parts lie inside each other, below the floor or touching none. The rules of make_assembly_guide hold: each step has a picture that no other step shows, and names only parts of the guide; of the new pictures of a slideshow only those that the user chose go in, unless said gives the words that name them. Use it whenever the user asks to change a guide, such as "make step 3 clearer" or "swap steps 4 and 5". It makes a new version of the PDF, the older ones folded under it in the chat, and for the phone. Returns its file, the file it changed, how many steps it has, in outdated where the design changed since, in updated what an update left for you to mend, such as steps whose parts are gone, and a sheet of the pictures drawn, numbered, with for each its change, its file of the chat and the parts that it shows new and see-through.',
     input: {
       guide: z
         .string()
@@ -10962,6 +11168,12 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe(
           "The guide by its file, as make_assembly_guide returned it, or by its name, such as Box.pdf; the newest guide of the chat unless given",
+        ),
+      update: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the guide is brought to the design of now first: its parts, its map of the plates and its 3D pictures, its words staying",
         ),
       title: z.string().min(1).max(GUIDE_LIMITS.title).optional(),
       subtitle: z
@@ -11105,12 +11317,20 @@ export const TOOLS: readonly Tool[] = [
             : `The chat has no guide ${args.guide}; its guides are ${[...new Set(guides.map((guide) => guide.name))].join(", ")}.`,
         );
       }
-      const read = workspace.guides.read(chosen.file);
-      if (!read) {
+      const before = workspace.guides.read(chosen.file);
+      if (!before) {
         throw new DocumentError(
           `The guide ${chosen.name} is gone with its files, as after Promptline started again: make it anew with make_assembly_guide.`,
         );
       }
+      const update = args.update ? await updatedGuide(workspace, before) : null;
+      // The other changes come after the update, on the steps as it leaves them.
+      const read: ReadGuide = update
+        ? {
+            source: update.source,
+            picture: (name) => update.pictures.get(name) as Uint8Array,
+          }
+        : before;
       const old = read.source;
       const asked = args.steps ?? [];
       const given = [
@@ -11129,7 +11349,7 @@ export const TOOLS: readonly Tool[] = [
           : [{ at, label: `change ${at + 1}`, still: guideStill(edit.view) }],
       );
       let drawn: DrawnStills | null = null;
-      const drawnAt = new Map<number, string>();
+      const drawnAt = new Map<number, GuideStepView>();
       // What the views tell of their steps: how many of each part they put on, and what
       // to hold, by the letters of the parts as the guide took them.
       let told: ViewedStep[] = [];
@@ -11164,7 +11384,7 @@ export const TOOLS: readonly Tool[] = [
           const bytes = drawn.pictures[index] as Uint8Array;
           const name = guidePictureName(bytes, "jpeg");
           pictures.set(name, bytes);
-          drawnAt.set(view.at, name);
+          drawnAt.set(view.at, keptView(view.still, stills.order, name));
         }
       }
       const edits: GuideStepEdit[] = asked.map((edit, at) => {
@@ -11237,8 +11457,12 @@ export const TOOLS: readonly Tool[] = [
         file,
         from: chosen.file,
         steps: steps.length,
-        ...(outdated ? { outdated } : {}),
+        ...(outdated && !update ? { outdated } : {}),
+        ...(update ? { updated: updateText(update) } : {}),
       };
+      if (!drawn && update?.drawn) {
+        return viewsSheet(made, update.drawn, update.whose);
+      }
       return drawn
         ? viewsSheet(
             made,

@@ -469,7 +469,7 @@ describe("a guide whose design changed", () => {
     );
     assert.equal(
       changesText([...all, { name: "Peg", change: "new" }]),
-      "The design changed since this guide was made: Part a A has another shape, Part b B has another size, Part c C is gone, Peg is new and has no letter. The list of its parts, its map of the plates and its pictures still show it as it was: tell the user, and make it anew with make_assembly_guide where they build the design of now.",
+      "The design changed since this guide was made: Part a A has another shape, Part b B has another size, Part c C is gone, Peg is new and has no letter. The list of its parts, its map of the plates and its pictures still show it as it was: tell the user, and call edit_assembly_guide with update where they build the design of now.",
     );
     const many = Array.from({ length: 14 }, (_, at) => ({
       letter: String.fromCharCode(65 + at),

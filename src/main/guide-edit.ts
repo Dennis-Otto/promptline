@@ -255,11 +255,20 @@ export function savedGuide(
   ) {
     return { refused: [{ kind: "gone" }] };
   }
+  // What each 3D picture shows goes with it into whichever step has it now.
+  const views = new Map(
+    from.source.steps.flatMap(({ view }) =>
+      view ? [[view.picture, view] as const] : [],
+    ),
+  );
+  const viewOf = (names: readonly (string | null)[]) =>
+    names.flatMap((name) => views.get(name as string) ?? [])[0];
   const shown: GuideStepSource[] = steps.map((step) => ({
     text: step.text.trim(),
     parts: step.parts,
     ...(step.counts === undefined ? {} : { counts: step.counts }),
     pictures: step.pictures as string[],
+    ...(viewOf(step.pictures) ? { view: viewOf(step.pictures) } : {}),
     ...(step.tip.trim() ? { tip: step.tip.trim() } : {}),
     ...(step.warning.trim() ? { warning: step.warning.trim() } : {}),
     ...(step.hold === undefined ? {} : { hold: step.hold }),

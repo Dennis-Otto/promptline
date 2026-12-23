@@ -24,6 +24,7 @@ import {
   stepsHtml,
   typed,
   unpictured,
+  updatedText,
   withNewStep,
   withoutStep,
 } from "../guide-editor.ts";
@@ -54,6 +55,12 @@ const guideRefused = guideEditor.querySelector(
 const guideOutdated = guideEditor.querySelector(
   ".guide-edit-outdated",
 ) as HTMLElement;
+const guideUpdated = guideEditor.querySelector(
+  ".guide-edit-updated",
+) as HTMLElement;
+const guideUpdate = guideEditor.querySelector(
+  ".guide-edit-update",
+) as HTMLButtonElement;
 const guideSave = guideEditor.querySelector(
   ".guide-edit-save",
 ) as HTMLButtonElement;
@@ -81,31 +88,39 @@ function guideSaid(message: string | null) {
 export async function editGuide(file: string, button: HTMLButtonElement) {
   button.disabled = true;
   try {
-    const [read, choices] = await Promise.all([
-      window.app.guideRead(file),
-      window.app.guidePictures(),
-    ]);
-    if (!read) {
-      button.title = text("guide.gone");
-      button.dataset.done = "gone";
+    if (await openGuide(file)) {
+      guideUpdated.hidden = true;
+      guideEditor.showModal();
       return;
     }
-    guideOpened = editorOf(file, read.source);
-    guideEdited = guideOpened;
-    guideUrls = read.pictures;
-    guideChoices = choices;
-    guidePicking = null;
-    guideTitle.value = guideEdited.title;
-    guidePicker.hidden = true;
-    guideSaid(null);
-    const outdated = outdatedText(read.changed, text);
-    guideOutdated.hidden = outdated === null;
-    guideOutdated.textContent = outdated;
-    showGuideEditor();
-    guideEditor.showModal();
+    button.title = text("guide.gone");
+    button.dataset.done = "gone";
   } finally {
     button.disabled = false;
   }
+}
+/** Reads a guide into the editor; false where its files are gone. */
+async function openGuide(file: string): Promise<boolean> {
+  const [read, choices] = await Promise.all([
+    window.app.guideRead(file),
+    window.app.guidePictures(),
+  ]);
+  if (!read) {
+    return false;
+  }
+  guideOpened = editorOf(file, read.source);
+  guideEdited = guideOpened;
+  guideUrls = read.pictures;
+  guideChoices = choices;
+  guidePicking = null;
+  guideTitle.value = guideEdited.title;
+  guidePicker.hidden = true;
+  guideSaid(null);
+  const outdated = outdatedText(read.changed, text);
+  guideOutdated.hidden = outdated === null;
+  guideOutdated.textContent = outdated;
+  showGuideEditor();
+  return true;
 }
 /** The place of the step of an element of the list, from 0; -1 for none. */
 function guideStepOf(element: Element): number {
@@ -286,6 +301,34 @@ guideEditor.addEventListener("keydown", (event) => {
     guidePicker.hidden = true;
     guidePicking = null;
   }
+});
+// Brings the guide, with what was changed in the editor, to the design of now: a new
+// version of it, which the editor then shows with what is left to do.
+guideUpdate.addEventListener("click", () => {
+  if (!guideEdited) {
+    return;
+  }
+  guideUpdate.disabled = true;
+  guideSave.disabled = true;
+  guideUpdate.textContent = text("guide.updating");
+  void window.app
+    .guideUpdate(draftOf(guideEdited))
+    .then(
+      async (made) => {
+        if (!("file" in made)) {
+          guideSaid(editRefusalText(made.refused, text));
+        } else if (await openGuide(made.file)) {
+          guideUpdated.textContent = updatedText(made, text);
+          guideUpdated.hidden = false;
+        }
+      },
+      () => guideSaid(text("guide.refusedFailed")),
+    )
+    .finally(() => {
+      guideUpdate.disabled = false;
+      guideSave.disabled = false;
+      guideUpdate.textContent = text("guide.update");
+    });
 });
 guideForm.addEventListener("submit", (event) => {
   event.preventDefault();

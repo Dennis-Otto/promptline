@@ -4810,6 +4810,35 @@ describe("the chat of the app", () => {
       options?.guides?.read(saved.file)?.source.steps[0]?.text,
       "Lay it flat.",
     );
+    // Brought to the design of now, from which its parts are gone: another version.
+    for (const wrong of [{ nonsense: true }, { ...draft, from: plain }]) {
+      assert.deepEqual(await call("guide-update", wrong), {
+        refused: [{ kind: "gone" }],
+      });
+    }
+    assert.deepEqual(await call("guide-update", { ...draft, title: " " }), {
+      refused: [{ kind: "title" }],
+    });
+    const updated = (await call("guide-update", {
+      ...draft,
+      steps: [{ ...draft.steps[0], parts: ["A"] }],
+    })) as { file: string };
+    assert.deepEqual(updated, {
+      file: updated.file,
+      gone: [1],
+      kept: [],
+      added: [],
+    });
+    assert.deepEqual(options?.guides?.read(updated.file)?.source.parts, []);
+    // One with the finished piece on its cover needs the model, which this drawing lacks.
+    const pieced =
+      (await options?.offerGuide?.("<p>Box</p>", "Box.pdf", {
+        source: { ...source, piece: name },
+        pictures: new Map([[name, bytes]]),
+      })) ?? "";
+    assert.deepEqual(await call("guide-update", { ...draft, from: pieced }), {
+      refused: [{ kind: "model" }],
+    });
     // A paired phone shows it step by step by the key in its link.
     const phone = await pairedPhone(fake);
     try {

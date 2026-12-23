@@ -498,7 +498,20 @@ const EN = {
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
   "guide.outdated":
-    "The design changed since this guide was made (parts {parts}): its sizes, its plates and its pictures show the parts as they were. Ask the chat to make the guide anew.",
+    "The design changed since this guide was made (parts {parts}): its sizes, its plates and its pictures show the parts as they were. Update to the Design shows them as they are now; your words stay.",
+  "guide.update": "Update to the Design",
+  "guide.updateHint":
+    "Draws the 3D pictures, the list of parts and the map of the plates as the design is now, in a new version. Your words, tips and photos stay.",
+  "guide.updating": "Drawing…",
+  "guide.updated": "The guide shows the design of now, as a new version.",
+  "guide.updatedGone":
+    "Step {list} puts on parts that are gone: delete it, or change its words and its picture.",
+  "guide.updatedKept":
+    "Step {list} keeps its picture of before, which only the chat can draw anew.",
+  "guide.updatedAdded":
+    "New in the design, without a step yet: {list}. Ask the chat to make the guide anew with it.",
+  "guide.refusedModel":
+    "The pictures couldn't be drawn, mostly as parts of the design have no place in 3D yet. Ask the chat to place them, then update again.",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.tool.web_search": "Search the web",
   "chat.web.search": "Searching the web: {query}",
@@ -5408,7 +5421,21 @@ const DE: Record<MessageKey, string> = {
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "guide.outdated":
-    "Der Entwurf hat sich geändert, seit diese Anleitung entstand (Teile {parts}): Ihre Maße, Platten und Bilder zeigen die Teile, wie sie waren. Bitte den Chat, die Anleitung neu zu erstellen.",
+    "Der Entwurf hat sich geändert, seit diese Anleitung entstand (Teile {parts}): Ihre Maße, Platten und Bilder zeigen die Teile, wie sie waren. „An den Entwurf anpassen“ zeigt sie, wie sie jetzt sind; deine Texte bleiben.",
+  "guide.update": "An den Entwurf anpassen",
+  "guide.updateHint":
+    "Zeichnet die 3D-Bilder, die Teileliste und den Plan der Platten so, wie der Entwurf jetzt ist, in einer neuen Version. Deine Texte, Tipps und Fotos bleiben.",
+  "guide.updating": "Zeichnet …",
+  "guide.updated":
+    "Die Anleitung zeigt den Entwurf, wie er jetzt ist, in einer neuen Version.",
+  "guide.updatedGone":
+    "Schritt {list} setzt Teile ein, die es nicht mehr gibt: Lösche ihn, oder ändere Text und Bild.",
+  "guide.updatedKept":
+    "Schritt {list} behält sein Bild von vorher, das nur der Chat neu zeichnen kann.",
+  "guide.updatedAdded":
+    "Neu im Entwurf und noch ohne Schritt: {list}. Bitte den Chat, die Anleitung damit neu zu erstellen.",
+  "guide.refusedModel":
+    "Die Bilder ließen sich nicht zeichnen, meist weil Teile des Entwurfs noch keinen Platz in 3D haben. Bitte den Chat, sie zu platzieren, und versuche es dann noch einmal.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.tool.web_search": "Im Internet suchen",
   "chat.web.search": "Sucht im Internet: {query}",

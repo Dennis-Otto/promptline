@@ -7,6 +7,7 @@ import {
   STILL_PIXELS,
   TOOLS,
   type ToolImage,
+  updatedGuide,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
 import type { StillsRequest } from "../src/main/stills.ts";
@@ -61,7 +62,7 @@ function workspace(
   };
   const call = (args: Record<string, unknown>) =>
     run("render_3d", args) as Promise<ToolImage>;
-  return { call, run, asked, kept };
+  return { call, run, asked, kept, space };
 }
 
 /**
@@ -235,6 +236,45 @@ describe("the 3D pictures that Promptline renders itself, from the chat", () => 
       bareModel(model).parts.map((part) => part.name),
       model.parts.map((part) => part.name),
     );
+  });
+
+  it("shows such a part in place in a guide that is brought to the design of now", async () => {
+    const { space, asked } = workspace(closedBox());
+    const picture = `${"0a".repeat(12)}.jpg`;
+    const { source, gone } = await updatedGuide(space, {
+      source: {
+        title: "Box",
+        language: "en",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [
+          {
+            letter: "A",
+            name: "Card",
+            count: 1,
+            picture: '<svg viewBox="0 0 90 50"></svg>',
+            width: 90,
+            height: 50,
+            objects: ["card"],
+          },
+        ],
+        steps: [
+          {
+            text: "Slide the card in.",
+            parts: ["A"],
+            pictures: [picture],
+            view: { picture, focus: ["card"] },
+          },
+        ],
+      },
+      picture: () => null,
+    });
+    assert.deepEqual(gone, []);
+    const [plan] = asked[0]?.plans ?? [];
+    assert.deepEqual(plan?.focus, ["card"]);
+    assert.deepEqual(plan?.moves, {});
+    assert.notEqual(source.steps[0]?.pictures[0], picture);
   });
 
   it("refuses to lift a new part out through the parts placed before it, and draws it once it goes in before them", async () => {

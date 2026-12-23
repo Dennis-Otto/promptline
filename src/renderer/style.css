@@ -10587,6 +10587,15 @@ button.live-camera[aria-pressed="true"] {
   font-size: 12px;
 }
 
+/* What an update did, and what it left for the user. */
+.guide-edit-updated {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
 .guide-edit-refused {
   margin: 10px 0 0;
   padding: 8px 10px;

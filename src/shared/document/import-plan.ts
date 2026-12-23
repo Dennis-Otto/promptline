@@ -395,10 +395,7 @@ export function layerNames(
 ): string[] {
   const what = ({ kind, color }: PlannedLayer) =>
     kind === "line"
-      ? words.lines.replace(
-          "{color}",
-          words.colors[hueName(color ?? "#000000")],
-        )
+      ? words.lines.replace("{color}", words.colors[hueName(color as string)])
       : words[kind];
   const taken = new Set<string>();
   return planned.map((layer) => {
