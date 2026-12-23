@@ -122,7 +122,7 @@ Ask for drafts, such as *show me three*, and the agent lays two or three side by
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
-  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1160">
+  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1094">
 </picture>
 
 ## The steps of an answer

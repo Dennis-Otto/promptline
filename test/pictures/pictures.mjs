@@ -1219,12 +1219,37 @@ async function vinyl(stage) {
 async function variants(stage) {
   await draw(stage, "variants");
   await onlyCanvas(stage);
-  // The whole drawing is the first draft: out to all three, and across to the left.
-  await wheel(stage.page, [305, 104], 8);
-  await stage.page.mouse.move(700, 500);
-  await stage.page.mouse.wheel(175, -160);
-  await stage.page.mouse.move(2, 2);
-  await still(stage, "variants", { x: 106, y: 212, width: 1160, height: 376 });
+  // The whole drawing is the first draft: out to all three, then as large as they fit
+  // side by side, and the middle one into the middle, by the buttons that take them.
+  const { page } = stage;
+  const picks = () =>
+    page.$$eval(".variant-pick", (buttons) =>
+      buttons.map((button) => {
+        const { x, y, width } = button.getBoundingClientRect();
+        return { x: x + width / 2, y };
+      }),
+    );
+  await wheel(page, [305, 104], 8);
+  const apart = async () => {
+    const [one, two] = await picks();
+    return two.x - one.x;
+  };
+  for (let step = 0; step < 12 && (await apart()) < 330; step += 1) {
+    await wheel(page, [686, 330], -1);
+  }
+  const middle = (await picks())[1];
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(middle.x - 686, middle.y - 236);
+  await page.mouse.move(2, 2);
+  await settled(page);
+  const each = await apart();
+  const [first] = await picks();
+  await still(stage, "variants", {
+    x: Math.round(first.x - each * 0.55),
+    y: Math.round(first.y - 24),
+    width: Math.round(each * 3.1),
+    height: Math.round(each * 0.76 + 84),
+  });
 }
 
 /** Where the O1's scans lie, as xTool Studio keeps them. */

@@ -37,7 +37,7 @@ Claude Code or Codex runs with your own plan and with the tools of Promptline. T
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
-  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1160">
+  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1094">
 </picture>
 
 - **Send it anything that helps:** words, photos, PDFs, drawings, or a sketch by hand. The link of a project of Atomm, xTool's community, works too: the chat reads it with its pictures, settings and comments, and imports it with your own sign-in.
