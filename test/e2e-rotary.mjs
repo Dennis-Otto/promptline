@@ -1,9 +1,10 @@
 // A cup on the X1's rotary attachment, from the inspector to xTool Studio: test/e2e.mjs
 // runs these steps with its own helpers.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
+import { removeFolder } from "./remove-folder.mjs";
 
 /**
  * A tumbler for the X1, as the user goes: the X1 round a cup chosen in the inspector of
@@ -201,6 +202,6 @@ export async function rotarySteps(page, app, { expect }) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }

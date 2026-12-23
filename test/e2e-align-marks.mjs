@@ -1,16 +1,11 @@
 // The alignment marks round a print of the O1 that the X1 cuts: test/e2e.mjs runs these
 // steps with its own helpers.
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
 import { sayYes } from "./e2e-question.mjs";
+import { removeFolder } from "./remove-folder.mjs";
 
 /**
  * Alignment marks from the O1 to the X1 and the C1, on stand-ins of their photos
@@ -597,6 +592,6 @@ export async function alignMarksSteps(
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
