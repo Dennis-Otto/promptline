@@ -336,3 +336,17 @@ describe("an amount in the settings that is emptied", () => {
     );
   });
 });
+
+describe("the port of the tools of the agents", () => {
+  it("is none that browsers and fetch open nothing at, as the chat itself calls it by one", () => {
+    const { settings, refused } = checkSettings(DEFAULT_SETTINGS, {
+      mcpPort: "6667",
+    });
+    assert.deepEqual(refused, ["mcpPort"]);
+    assert.equal(settings.mcpPort, DEFAULT_SETTINGS.mcpPort);
+    assert.deepEqual(
+      checkSettings(DEFAULT_SETTINGS, { mcpPort: "6670" }).refused,
+      [],
+    );
+  });
+});

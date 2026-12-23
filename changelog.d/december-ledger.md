@@ -31,3 +31,4 @@
 - *Before* under an answer shows the drawing without it while you hold Space or Enter on it, too, and the arrows look at another part of the picture in *Compare…*. Both took the pointer alone.
 - As Windows signs you out, restarts or shuts down, the copy of what isn't saved is kept at once. The last one could be two minutes old.
 - A point pinned on the corner of another path stays where it lies as that path is rounded, smoothed or cleaned up. It jumped to another point of it at the next change.
+- The port of the tools takes none of the few numbers that no client opens, such as 6000 or 6667, with which the chat reached none of them.

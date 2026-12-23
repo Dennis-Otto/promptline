@@ -4211,7 +4211,8 @@ const EN = {
   "atomm.signIn": "Promptline – sign in at Atomm to download its projects",
   "pictures.off":
     "Pictures are off in the chat; choose a picture model under the chat.",
-  "takes.mcpPort": "Takes a port from 1024 to 65535.",
+  "takes.mcpPort":
+    "Takes a port from 1024 to 65535, but none of the few that no client opens, such as 6000.",
   "takes.checkForUpdates": "Takes on or off.",
   "settings.startMachine": "Machine of new documents",
   "settings.welcomed": "Setup of the first start done",
@@ -9246,7 +9247,8 @@ const DE: Record<MessageKey, string> = {
     "Promptline – bei Atomm anmelden, um seine Projekte herunterzuladen",
   "pictures.off":
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
-  "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
+  "takes.mcpPort":
+    "Erlaubt ist ein Port von 1024 bis 65535, außer den wenigen, die kein Programm öffnet, etwa 6000.",
   "takes.checkForUpdates": "Erlaubt ist an oder aus.",
   "settings.startMachine": "Maschine neuer Dokumente",
   "settings.welcomed": "Einrichtung des ersten Starts erledigt",
