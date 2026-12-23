@@ -874,7 +874,12 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-parameter": ["set_parameter"],
   "click:data-choose": ["update_object"],
   ...same(
-    ["click:data-update", "click:data-setup", "click:data-problem"],
+    [
+      "click:data-update",
+      "click:data-setup",
+      "click:data-agent",
+      "click:data-problem",
+    ],
     "app",
   ),
   "click:data-notify": "hand",
