@@ -1,3 +1,9 @@
+### Features
+
+- **Your X1 and O1 stay paired when the router gives them another address:** Promptline finds them again by their serial number and goes on, without the button, as it did for the C1 alone. Before, they were unreachable until you paired them anew.
+- **Devices are found beside a VPN, WSL, Hyper-V or Docker:** the search goes out of every network adapter of the computer. It took only the one that the system chose, often not the Wi-Fi, so that you had to type the address.
+
+
 ### Bug fixes
 
 - *Compare…* of a picture opens at the first click after the start. It opened nothing until another of the rarely used sheets, such as that of a QR code, had been open once.

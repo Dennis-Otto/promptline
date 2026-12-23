@@ -30,7 +30,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 
 ## The machine
 
-- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, as your router lists it.
+- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, as your router lists it. The search goes out of every network adapter of the computer, so a VPN, WSL, Hyper-V or Docker beside the Wi-Fi doesn't hide the devices.
 - **Pairing ends without a link.** Press the button on the device while the window waits for it.
 - **The certificate of the device changed.** Remove the device with the bin in its row and pair it again.
 - **The camera of the X1 is busy.** Its live video goes to one program at a time. Close it in xTool Studio or Home Assistant, then *Try again*.
