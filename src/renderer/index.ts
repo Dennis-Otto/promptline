@@ -583,6 +583,7 @@ import {
   searchWords,
   withoutPictureData,
 } from "./chat-find.ts";
+import { foldRowHtml, foldsOf, type RowKind } from "./chat-fold.ts";
 import {
   chatEffortOptions,
   chatModelChanges,
@@ -6846,16 +6847,106 @@ function drawOlder(to?: number) {
     return;
   }
   const from = to ?? chatRows.blockStart(drawnFrom);
-  const anchor = messages.firstElementChild;
+  // A row that no fold takes, as the first of those drawn may join a run above it.
+  const anchor =
+    messages.querySelector(`:scope > ${UNFOLDABLE}`) ??
+    messages.lastElementChild;
   const top = anchor?.getBoundingClientRect().top ?? 0;
   messages.insertAdjacentHTML(
     "afterbegin",
     chatRows.html(from, drawnFrom, text),
   );
   drawnFrom = from;
+  foldRows();
   if (anchor) {
     messages.scrollTop += anchor.getBoundingClientRect().top - top;
   }
+}
+/** A row of the chat that the fold of the steps leaves as it is. */
+const UNFOLDABLE = ":not(.tool, .thought, .step-fold)";
+/** What a row of the chat is to the fold of the steps (chat-fold.ts). */
+function rowKind(row: Element): RowKind {
+  if (row.classList.contains("step-fold")) {
+    return "fold";
+  }
+  if (row.classList.contains("thought")) {
+    return row.hasAttribute("data-live") ? "other" : "thought";
+  }
+  return row.matches('.tool[data-call][data-ok="true"]') ? "step" : "other";
+}
+/** Shows the steps of a run or folds them, by the row that stands before them. */
+function openFold(fold: Element, open: boolean) {
+  fold.querySelector("button")?.setAttribute("aria-expanded", String(open));
+  for (
+    let row = fold.nextElementSibling;
+    row && ["step", "thought"].includes(rowKind(row));
+    row = row.nextElementSibling
+  ) {
+    row.classList.toggle("folded", !open);
+  }
+}
+/**
+ * Folds the runs of steps of the answers that ended, each behind one row; a run that the
+ * user opened stays open, and so does one that holds the focus. The rows stay in the
+ * page, as the search and the results of the tools look for them there.
+ */
+function foldRows() {
+  const rows = [...messages.children];
+  const kept = new Set<Element>();
+  // What the agent does now stays in sight until its answer ended.
+  const end = document.body.classList.contains("thinking")
+    ? rows.findLastIndex((row) => row.matches(".message.user"))
+    : rows.length;
+  for (const { from, to, steps } of foldsOf(rows.map(rowKind), end)) {
+    const run = rows.slice(from, to + 1);
+    const before = run.filter((row) => rowKind(row) === "fold");
+    const inside = run.filter((row) => rowKind(row) !== "fold");
+    const open =
+      before.some((row) => row.querySelector('[aria-expanded="true"]')) ||
+      inside.some((row) => row.contains(document.activeElement));
+    let fold = before.find(
+      (row) =>
+        row === run[0] && (row as HTMLElement).dataset.steps === String(steps),
+    );
+    if (!fold) {
+      const names = inside.flatMap((row) =>
+        row.matches(".tool") ? [row.textContent?.trim() ?? ""] : [],
+      );
+      run[0]?.insertAdjacentHTML(
+        "beforebegin",
+        foldRowHtml(steps, names, text),
+      );
+      fold = run[0]?.previousElementSibling as Element;
+    }
+    kept.add(fold);
+    for (const row of before) {
+      if (row !== fold) {
+        row.remove();
+      }
+    }
+    openFold(fold, open);
+  }
+  for (const row of rows) {
+    if (row.matches(".step-fold") && !kept.has(row)) {
+      openFold(row, true);
+      row.remove();
+    }
+  }
+}
+/** Folds the steps of the answers that ended, while what the user reads stays where it is. */
+function foldSteps() {
+  const frame = messages.getBoundingClientRect().top;
+  const anchor = pinned
+    ? undefined
+    : [...messages.querySelectorAll(`:scope > ${UNFOLDABLE}`)].find(
+        (row) => row.getBoundingClientRect().bottom > frame,
+      );
+  const top = anchor?.getBoundingClientRect().top ?? 0;
+  foldRows();
+  if (anchor) {
+    messages.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+  keepPinned();
 }
 /** What follows rows drawn: the views whole, the steps of each answer, and the search. */
 function drawn() {
@@ -7169,6 +7260,7 @@ function showFound(scroll = true) {
   if (now?.range) {
     CSS.highlights.set("chat-find-now", new Highlight(now.range));
     if (scroll) {
+      showFolded(now.range.startContainer);
       const box = now.range.getBoundingClientRect();
       const frame = messages.getBoundingClientRect();
       messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
@@ -7182,6 +7274,23 @@ function showFound(scroll = true) {
     : found.length === 0 && !chatIndexed()
       ? "…"
       : foundText(foundAt, found.length, text);
+}
+/** Opens the run of steps that a place of the chat is folded in. */
+function showFolded(place: Node) {
+  let row = place.parentElement;
+  while (row && row.parentElement !== messages) {
+    row = row.parentElement;
+  }
+  if (!row?.classList.contains("folded")) {
+    return;
+  }
+  let fold: Element | null = row;
+  while (fold && !fold.classList.contains("step-fold")) {
+    fold = fold.previousElementSibling;
+  }
+  if (fold) {
+    openFold(fold, true);
+  }
 }
 /** Goes to the place before, -1, or after, 1, round at the ends. */
 function stepFound(step: number) {
@@ -9253,6 +9362,7 @@ function showPendingChat() {
   undrawn = null;
   drawnFrom = chatRows.blockStart(chatRows.count);
   messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
+  foldRows();
   // A task that a limit stopped, which the chat ends with, goes on as its row says.
   awaitLimit(
     chatRows.limit >= 0 ? (log.entries[chatRows.limit] as LimitStop) : null,
@@ -9355,6 +9465,10 @@ window.app.onChatEvent((event) => {
   if (event.type === "done" || endsBadly(event)) {
     turnFailed = endsBadly(event);
   }
+  // The last events of an answer may come a moment after its end.
+  if (!document.body.classList.contains("thinking")) {
+    foldSteps();
+  }
   // A task that a limit stopped: no Try again, which the limit would stop again.
   if (event.type === "limit") {
     for (const row of messages.querySelectorAll(".retry-row")) {
@@ -9455,6 +9569,16 @@ messages.addEventListener("click", (event) => {
       copy.dataset.copied = String(copied);
       setTimeout(() => delete copy.dataset.copied, 1500);
     });
+    return;
+  }
+  // The steps of an answer, folded or shown, where they are.
+  const fold = target.closest(".step-fold button");
+  if (fold) {
+    openFold(
+      fold.closest(".step-fold") as Element,
+      fold.getAttribute("aria-expanded") !== "true",
+    );
+    pinned = false;
     return;
   }
   // The steps of an answer of the agent taken back as one, or brought back.
@@ -9603,6 +9727,7 @@ async function send(
   } finally {
     document.body.classList.remove("thinking");
     showWorking(false);
+    foldSteps();
     // What the agent didn't read, as the turn was stopped, goes back into the field:
     // those that the end of the turn names, as what the agent read just before may
     // reach the window only after it.

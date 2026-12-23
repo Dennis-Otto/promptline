@@ -94,6 +94,10 @@ Ask for drafts, such as *show me three*, and the agent lays two or three side by
   <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1160">
 </picture>
 
+## The steps of an answer
+
+While the agent works, the chat shows each step as it comes. Once the answer is there, four steps or more in a row that went well fold behind one row, such as **28 steps**, so that your question, the pictures and the answer stay in sight. A click on the row, or Enter on it, shows them again. A step that failed stays in sight, and so does everything that the agent wrote or made. The search of the chat finds the steps too, and opens the row that it finds one in.
+
 ## A turn that hangs
 
 Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **No answer for 60 s**, counting on, with **Try again** and **Stop**. Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does. While Claude Code writes the call of a tool, such as a whole drawing in one step, it says nothing until all of it is written: there the chat waits 5 minutes before it asks.

@@ -1086,6 +1086,51 @@ body.sidebar-hidden #sidebar {
   transform: rotate(45deg);
 }
 
+/* The steps of a finished answer, folded behind one row, which opens them below it. */
+.messages > .folded {
+  display: none;
+}
+
+.step-fold {
+  align-self: flex-start;
+  list-style: none;
+}
+
+.step-fold button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 24px;
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.step-fold button:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.step-fold button::after {
+  content: "›";
+  transition: transform 0.15s ease;
+}
+
+.step-fold button[aria-expanded="true"]::after {
+  transform: rotate(90deg);
+}
+
+.fold-state {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
 /* What a nesting that the tool runs tries now. */
 .tool .tool-detail {
   font-variant-numeric: tabular-nums;

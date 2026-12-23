@@ -2437,6 +2437,55 @@ async function steps(page, app) {
   // A screen reader says the whole message, from a status beside the list.
   const said = await page.$eval("#chat-status", (status) => status.textContent);
   expect(said === "A box of 3 mm", `The screen reader says "${said}".`);
+  // The steps of an answer that ended fold behind one row, but not the one that failed;
+  // the row shows them by the keyboard, and the search of the chat opens it.
+  const steps = ["get_document", "add_text", "align_objects", "nest_objects"];
+  await app.evaluate(({ BrowserWindow }, names) => {
+    for (const [at, name] of [...names, "check_document"].entries()) {
+      const id = `folded-${at}`;
+      const tell = (chat) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", chat);
+      tell({ type: "tool", id, name, input: {} });
+      tell({
+        type: "tool-result",
+        id,
+        ok: name !== "check_document",
+        text: "{}",
+      });
+    }
+  }, steps);
+  const foldButton =
+    "#messages .step-fold:has(+ [data-call='folded-0']) button";
+  const foldSeen = () =>
+    page.evaluate((button) => {
+      const fold = document.querySelector(button);
+      const shown = (at) =>
+        document
+          .querySelector(`#messages [data-call="folded-${at}"]`)
+          ?.checkVisibility() === true;
+      return `${fold?.textContent} ${fold?.getAttribute("aria-expanded")} ${[0, 3, 4].map(shown).join()}`;
+    }, foldButton);
+  await page.waitForSelector(foldButton, { timeout: 5_000 });
+  const closed = await foldSeen();
+  await page.focus(foldButton);
+  await page.keyboard.press("Enter");
+  const open = await foldSeen();
+  await page.keyboard.press("Enter");
+  await page.fill(".chat-find input", "Align objects");
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#messages [data-call="folded-2"]')
+        ?.checkVisibility(),
+    null,
+    { timeout: 5_000 },
+  );
+  await page.press(".chat-find input", "Escape");
+  expect(
+    closed === "4 steps false false,false,true" &&
+      open === "4 steps true true,true,true",
+    `The steps of the answer show as ${closed}, then ${open}.`,
+  );
   // A chat longer than its panel shows the newest reply whole, with the space below it,
   // apart from the dots of the agent at work.
   await page.evaluate(() => {
