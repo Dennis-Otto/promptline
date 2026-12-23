@@ -55,6 +55,7 @@ import {
   PHOTO_SCALE,
   POPLAR,
   rectangle,
+  shadowed,
 } from "./bed-photos.ts";
 
 /** A square from its top left corner in mm. */
@@ -860,6 +861,25 @@ describe("the tools of the chat", () => {
       stepLabel("Find the material on the photo", "de"),
       "Material auf dem Foto finden",
     );
+    // A board that a shadow parts: the edges that the photo guesses go with it.
+    const half = workspace(
+      photographed,
+      shadowed(
+        bedPhoto(400, 250, [
+          { shape: rectangle(100, 50, 200, 100), colour: POPLAR },
+        ]),
+        200,
+        4,
+      ),
+    );
+    const guessed = (await call(half, "set_material_zone", {
+      find: true,
+    })) as unknown as { pieces: { sure?: boolean }[] };
+    assert.deepEqual(
+      guessed.pieces.map(({ sure }) => sure),
+      [false, false],
+    );
+    assert.ok((half.history.document.bed?.unsure?.length ?? 0) > 0);
     // Another photo of the bed that comes meanwhile stays, with what was found on it.
     const later = workspace(photographed, CLAMPED);
     const finding = call(later, "set_material_zone", { find: true });

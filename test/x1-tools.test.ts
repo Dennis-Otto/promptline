@@ -272,6 +272,34 @@ describe("the tools of the X1's bed", () => {
       /Material found, 1 piece\(s\) in the order that a reader goes, which read_bed and outline_pieces number from 1: \[\{"box"/,
     );
     assert.match(result.text, /3000 mm² in 1 outline/);
+    assert.doesNotMatch(result.text, /isn't sure of piece/);
+    // Of a photo that only guesses an edge, or a holder, the agent hears what to ask.
+    const { laser: other } = fakeLaser();
+    const guessed = workspace({
+      ...other,
+      capture: async (...args) => {
+        const capture = await other.capture(...args);
+        const [piece] = capture.pieces;
+        assert.ok(piece);
+        return {
+          ...capture,
+          pieces: [
+            { ...piece, sure: true },
+            { ...piece, sure: false, edge: 0.7 },
+          ],
+          holders: [{ ...piece, sure: false }],
+        };
+      },
+    });
+    const unsure = (await guessed.call("capture_bed", {
+      thickness: 4,
+      measure: false,
+    })) as unknown as ToolImage;
+    assert.match(
+      unsure.text,
+      /The photo isn't sure of piece 2 \(sure false, .* ask the user whether the material really ends there/,
+    );
+    assert.match(unsure.text, /Holder 1 may be only a gleam of light/);
     // Without a guess at its material, the agent hears that none suits.
     assert.match(result.text, /looks like none that Promptline tells apart/);
     assert.deepEqual(calls, [["capture", "far", 4]]);

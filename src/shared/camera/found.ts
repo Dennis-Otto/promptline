@@ -16,6 +16,7 @@ import {
   readingOrder,
 } from "../document/bed.ts";
 import { boardColour } from "./board.ts";
+import { edgeSeen, gleams } from "./edge-sure.ts";
 import type { Rgba } from "./lens.ts";
 import {
   type Area,
@@ -34,6 +35,13 @@ export interface FoundPiece {
   readonly area: number;
   readonly grey: number;
   readonly holes: number;
+  /**
+   * Whether the photo of the X1's bed is sure of it: of a piece, that all of its edge
+   * shows clearly; of a holder, that it is no gleam of light. None for a scan.
+   */
+  readonly sure?: boolean;
+  /** The share of its edge that shows clearly, where that isn't all of it. */
+  readonly edge?: number;
 }
 
 /** What a photo of the bed shows on the artboard, and what was found on it. */
@@ -145,7 +153,8 @@ export function boundedPieces(pieces: readonly Piece[]): Piece[] {
 /**
  * What a straight photo at a scale of pixels per mm shows, whose corner lies at a point
  * of the artboard: the material within an area from its corner, if given, its zone,
- * its pieces and holders; options as materialOf takes them.
+ * its pieces and holders; options as materialOf takes them. On the bed of the X1, also how
+ * sure it is of each, and the stretches of their edges that it only guesses.
  */
 export function onBed(
   photo: Rgba,
@@ -162,14 +171,42 @@ export function onBed(
   );
   const pieces = readingOrder(boundedPieces(found.pieces), ({ box }) => box);
   const holders = readingOrder(boundedPieces(found.holders), ({ box }) => box);
+  const outlines: BedOutlines = {
+    pieces: pieces.map((piece) => shapeOf(piece, corner)),
+    holders: holders.map((holder) => shapeOf(holder, corner)),
+  };
+  if (options.bed === false) {
+    return {
+      zone,
+      pieces: summary(pieces, corner),
+      holders: summary(holders, corner),
+      outlines,
+      found,
+    };
+  }
+  const outlineOf = (piece: Piece) =>
+    [...piece.loops].sort(
+      (one, two) => areaOf(two) - areaOf(one),
+    )[0] as Point[];
+  const seen = pieces.map((piece) => edgeSeen(photo, scale, outlineOf(piece)));
+  const unsure = seen.flatMap((each) =>
+    each.unsure.map((line) =>
+      line.map(([x, y]): Point => [round(x + corner[0]), round(y + corner[1])]),
+    ),
+  );
   return {
     zone,
-    pieces: summary(pieces, corner),
-    holders: summary(holders, corner),
-    outlines: {
-      pieces: pieces.map((piece) => shapeOf(piece, corner)),
-      holders: holders.map((holder) => shapeOf(holder, corner)),
-    },
+    pieces: summary(pieces, corner).map((piece, at) => {
+      const { share, unsure } = seen[at] as (typeof seen)[number];
+      return unsure.length === 0
+        ? { ...piece, sure: true }
+        : { ...piece, sure: false, edge: round(share) };
+    }),
+    holders: summary(holders, corner).map((holder, at) => ({
+      ...holder,
+      sure: !gleams(photo, scale, outlineOf(holders[at] as Piece)),
+    })),
+    outlines: unsure.length > 0 ? { ...outlines, unsure } : outlines,
     found,
   };
 }

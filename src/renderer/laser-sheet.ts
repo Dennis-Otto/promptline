@@ -545,13 +545,31 @@ export function tracedText(
     .join(" ");
 }
 
+/** What a series on the O1's board says of the round before: how many of its objects went, and how many stay as somebody changed them. */
+interface RoundSaid {
+  readonly removed?: number;
+  readonly stayed?: number;
+}
+
+/** What became of the prints of the round before, where a series ran again for the next blanks. */
+function roundText(
+  { removed = 0, stayed = 0 }: RoundSaid,
+  locale: Locale,
+): string[] {
+  const text = textOf(locale);
+  return [
+    ...(removed > 0 ? [text("laser.o1RoundGone")] : []),
+    ...(stayed > 0 ? [text("laser.o1RoundStays", { count: stayed })] : []),
+  ];
+}
+
 /** What placing a design onto the blanks on the O1's board did, in a line. */
 export function blanksText(
   placed: {
     readonly plate: number;
     readonly blanks: number;
     readonly smaller: number;
-  },
+  } & RoundSaid,
   locale: Locale = "en",
 ): string {
   const text = textOf(locale);
@@ -563,6 +581,7 @@ export function blanksText(
     ...(placed.smaller > 0
       ? [text("laser.o1BlanksSmaller", { count: placed.smaller })]
       : []),
+    ...roundText(placed, locale),
   ].join(" ");
 }
 
@@ -578,7 +597,7 @@ export function partsText(
     readonly missing: readonly number[];
     readonly turned: readonly number[];
     readonly strangers: number;
-  },
+  } & RoundSaid,
   locale: Locale = "en",
 ): string {
   const text = textOf(locale);
@@ -598,6 +617,7 @@ export function partsText(
     ...(printed.strangers > 0
       ? [text("laser.o1PartsStrangers", { count: printed.strangers })]
       : []),
+    ...roundText(printed, locale),
   ].join(" ");
 }
 
@@ -625,13 +645,16 @@ export function jigFillText(
     readonly plate: number;
     readonly pockets: number;
     readonly by: string;
-  },
+  } & RoundSaid,
   locale: Locale = "en",
 ): string {
-  return textOf(locale)(
-    filled.by === "scan" ? "laser.o1JigFillScan" : "laser.o1JigFillStop",
-    { count: filled.pockets, plate: filled.plate + 1 },
-  );
+  return [
+    textOf(locale)(
+      filled.by === "scan" ? "laser.o1JigFillScan" : "laser.o1JigFillStop",
+      { count: filled.pockets, plate: filled.plate + 1 },
+    ),
+    ...roundText(filled, locale),
+  ].join(" ");
 }
 
 /** What the O1 said lies in it, in a line: the board, or none that Promptline knows. */
@@ -681,12 +704,16 @@ export function freedText(
 /** What a photo found, in a line. */
 export function shotText(shot: Shot, locale: Locale = "en"): string {
   const text = textOf(locale);
-  return shot.pieces.length === 0
-    ? text("laser.shotNone")
-    : text("laser.shot", {
-        count: shot.pieces.length,
-        area: formatNumber(locale, Math.round(shot.area / 10) / 10),
-      });
+  const found =
+    shot.pieces.length === 0
+      ? text("laser.shotNone")
+      : text("laser.shot", {
+          count: shot.pieces.length,
+          area: formatNumber(locale, Math.round(shot.area / 10) / 10),
+        });
+  return shot.gleams
+    ? `${found} ${text("laser.gleams", { count: shot.gleams })}`
+    : found;
 }
 
 /** What the test cross found, in a line. */
@@ -1255,6 +1282,7 @@ export function laserSheetHtml(
       locale,
     ) +
     heightHtml(bed, locale, busy) +
+    unsureHtml(bed, locale) +
     holdersHtml(bed, state.openHolders, locale, busy) +
     // What the photo cannot tell apart, for the cut around the print.
     (onPhoto
@@ -1285,6 +1313,14 @@ function heightHtml(
     `<span>${escapeHtml(text("laser.heightKept", { height: shownHeight(height, locale) }))}</span>` +
     `<button type="button" data-laser="forget-height" class="laser-step-button"${busy}>${escapeHtml(text("laser.forgetHeight"))}</button></div>`
   );
+}
+
+/** That the photo only guesses some of the edges of the material, which the canvas draws dashed; nothing where it is sure. */
+function unsureHtml(bed: Bed | undefined, locale: Locale): string {
+  const count = bed?.unsure?.length ?? 0;
+  return count === 0
+    ? ""
+    : `<div class="laser-height laser-unsure" role="note"><span>${escapeHtml(textOf(locale)("laser.unsureEdges", { count }))}</span></div>`;
 }
 
 /**

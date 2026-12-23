@@ -29,6 +29,8 @@ export interface Paint {
   setStyle(style: Value): void;
   setStrokeWidth(width: number): void;
   setColorFilter(filter: ColorFilter | null): void;
+  /** How the line of a stroke is broken, such as into dashes. */
+  setPathEffect(effect: Value | null): void;
   delete(): void;
 }
 
@@ -129,6 +131,10 @@ export interface Canvas {
 export interface Kit {
   Paint: new () => Paint;
   PaintStyle: { Fill: Value; Stroke: Value };
+  /** A line broken into dashes and the gaps between them, from a phase on. */
+  PathEffect: {
+    MakeDash(intervals: readonly number[], phase: number): ColorFilter;
+  };
   ColorFilter: {
     /**
      * The red, green, blue and alpha of a pixel, each from 0 to 1 and without its alpha

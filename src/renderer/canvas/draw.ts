@@ -632,6 +632,9 @@ export const ZONE_COLOR = "#34c759";
 /** The colour of the outlines of the holders on the photo, such as clamps, which are no material. */
 export const HOLDER_COLOR = "#ff9f0a";
 
+/** The colour of the stretches of an edge of the material that the photo only guesses, which are dashed. */
+export const UNSURE_COLOR = "#ff3b30";
+
 /** The path data of the outlines of a zone, each closed. */
 export function zonePath(
   zone: readonly (readonly (readonly [number, number])[])[],
@@ -691,6 +694,29 @@ function drawBed(
       line.delete();
     }
   }
+  drawUnsure(kit, canvas, bed.unsure ?? [], scale);
+}
+
+/** The stretches of the edges of the material that the photo only guesses, each a dashed line. */
+function drawUnsure(
+  kit: Kit,
+  canvas: Canvas,
+  lines: readonly (readonly (readonly [number, number])[])[],
+  scale: number,
+): void {
+  const data = lines
+    .map((line) => `M${line.map(([x, y]) => `${x} ${y}`).join(" L")}`)
+    .join(" ");
+  const path = data ? keptPath(kit, data) : null;
+  if (!path) {
+    return;
+  }
+  const line = paint(kit, UNSURE_COLOR, "stroke", 2 / scale);
+  const dash = kit.PathEffect.MakeDash([6 / scale, 4 / scale], 0);
+  line.setPathEffect(dash);
+  canvas.drawPath(path, line);
+  dash.delete();
+  line.delete();
 }
 
 /** A paint of a colour as red, green, blue and alpha, for the lines of the grid. */
