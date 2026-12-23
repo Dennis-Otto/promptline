@@ -151,7 +151,7 @@ describe("the search of commands", () => {
     const used = paletteEntries(offered, [], ["zoom-actual"], "de");
     assert.equal(searchPalette(used, "zoom", "de")[0]?.label, "Originalgröße");
     assert.deepEqual(searchPalette(entries, "zzzz", "de").length, 1);
-    assert.equal(folded("Größe"), "große");
+    assert.equal(folded("Größe"), "grosse");
   });
 
   it("shows its entries with their tasks and shortcuts", () => {
