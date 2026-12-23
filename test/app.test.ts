@@ -1127,6 +1127,7 @@ describe("startApp", () => {
           defaultId: 0,
           cancelId: 1,
           accent: "#ff2d55",
+          locale: "en",
         },
       );
       fake.ipcListeners.get("confirm-fit")?.(...([event, 180] as never[]));

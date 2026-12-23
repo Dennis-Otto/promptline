@@ -635,8 +635,6 @@ describe("the step of an inlay", () => {
     );
     const inside = (outer: DrawObject, inner: DrawObject) => {
       const box = boxOfData((outer as { d: string }).d);
-      const shown = applyAll(document, []).document;
-      void shown;
       const [x, y] = [inner.transform[4], inner.transform[5]];
       return (
         x > box.x + outer.transform[4] &&

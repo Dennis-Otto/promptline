@@ -108,7 +108,7 @@ export function vectorizeSheetHtml(
     `<label class="setting"><span title="${escapeHtml(text("vectorize.speckHint"))}">${escapeHtml(text("vectorize.speck"))}</span><input name="speck" value="0" inputmode="decimal" autocomplete="off" class="short"></label>` +
     check("keepPicture", "vectorize.keep") +
     check("svg", "vectorize.svg") +
-    `</div><p class="refusal" hidden></p>` +
+    `</div><p class="refusal" role="alert" hidden></p>` +
     `<div class="sheet-buttons"><button type="button" value="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="primary">${escapeHtml(text("vectorize.make"))}</button></div>`
   );

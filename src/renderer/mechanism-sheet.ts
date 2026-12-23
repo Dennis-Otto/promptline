@@ -176,7 +176,7 @@ export function mechanismSheetHtml(
     `<label class="setting"><span>${escapeHtml(text("mechanism.kind"))}</span><select name="kind" data-mechanism="kind">${kinds}</select></label>` +
     `${fields}</div>` +
     `<p class="hint">${escapeHtml(text(`mechanism.hint.${kind}`))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-mechanism="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("mechanism.make"))}</button></div>`
   );
@@ -267,7 +267,7 @@ export function livingSheetHtml(
     `${field("radius", radius, "mm")}${field("angle", 90, "°")}` +
     `<input type="hidden" name="thickness" value="${escapeHtml(formatMm(thickness))}"></div>` +
     `<p class="hint">${escapeHtml(text("living.hint", { thickness: formatNumber(locale, formatMm(thickness)), free: formatNumber(locale, formatMm(free)) }))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-living="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("living.make"))}</button></div>`
   );

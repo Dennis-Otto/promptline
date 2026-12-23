@@ -85,7 +85,7 @@ describe("the sheet of a hinge or a lock", () => {
     assert.match(html, /<p class="hint">Knuckles on the lid and on the back/);
     assert.ok(
       html.endsWith(
-        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-mechanism="cancel">Cancel</button>' +
+        '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-mechanism="cancel">Cancel</button>' +
           '<button type="submit" class="default">Make</button></div>',
       ),
     );
@@ -371,7 +371,7 @@ describe("the sheet of a living hinge", () => {
     );
     assert.ok(
       html.endsWith(
-        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-living="cancel">Cancel</button>' +
+        '<p class="refusal" role="alert" hidden></p><div class="alert-buttons"><button type="button" data-living="cancel">Cancel</button>' +
           '<button type="submit" class="default">Make</button></div>',
       ),
     );

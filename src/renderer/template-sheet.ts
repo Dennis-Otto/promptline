@@ -22,7 +22,7 @@ export function templateSheetHtml(locale: Locale, selected: number): string {
     `<button type="button" data-template-act="save">${escapeHtml(text(selected > 0 ? "templates.saveSelection" : "templates.saveAll"))}</button></div>` +
     `<div class="template-grid" role="listbox" aria-label="${escapeHtml(text("templates.title"))}"></div>` +
     '<div class="template-fields"></div>' +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-template-act="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="button" class="default" data-template-act="insert" disabled>${escapeHtml(text("templates.insert"))}</button></div>`
   );

@@ -3,7 +3,9 @@
  * costs nothing: the list of the models of OpenAI, the model of Google that makes the
  * pictures, what OpenRouter knows of the key. A key that the provider refuses isn't saved, so that the chat doesn't find
  * out only at the first picture; where the provider can't be reached or answers
- * otherwise, the key is saved all the same, as only the provider can tell.
+ * otherwise, the key is saved all the same, as only the provider can tell. So is one
+ * that the provider takes but not for this question, as a key of OpenAI that may make
+ * pictures and nothing else.
  */
 import type { KeyProvider } from "../shared/keys.ts";
 import { PICTURE_CATALOG } from "../shared/picture-models.ts";
@@ -58,8 +60,24 @@ function providerRequest(
 }
 
 /**
+ * What a provider says of a request that it refuses for another reason than the key:
+ * OpenAI of a key that may not list the models, which a key for pictures alone needn't,
+ * and Google of a country or an account that it doesn't serve.
+ */
+const NOT_THE_KEY =
+  /missing scopes|insufficient permissions|FAILED_PRECONDITION/i;
+
+/** Whether an answer refuses the key itself: 400, 401 or 403, unless its words name another reason. */
+async function refusesKey(response: Response): Promise<boolean> {
+  return (
+    [400, 401, 403].includes(response.status) &&
+    !NOT_THE_KEY.test(await response.text())
+  );
+}
+
+/**
  * Asks the provider whether it takes the key: refused where it answers that the key
- * isn't valid (400, 401 or 403), taken where it answers, else not known.
+ * isn't valid, taken where it answers, else not known.
  */
 export async function checkKey(
   fetcher: Fetcher,
@@ -80,7 +98,7 @@ export async function checkKey(
     if (response.ok) {
       return "valid";
     }
-    return [400, 401, 403].includes(response.status) ? "invalid" : "unknown";
+    return (await refusesKey(response)) ? "invalid" : "unknown";
   } catch {
     return "unknown";
   }

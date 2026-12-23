@@ -12,6 +12,8 @@ export type Locale = "en" | "de";
 const EN = {
   // The window and its title bar.
   "window.canvas": "Canvas",
+  "window.canvasHelp":
+    "Tab selects the next object, the arrow keys move it, F6 goes on to the next part of the window.",
   "window.edit": "Edit",
   "window.view": "View",
   "window.menu": "Menu",
@@ -79,6 +81,8 @@ const EN = {
   "shortcuts.cancelPick": "Give up choosing a side, a curve or an object",
   "shortcuts.zoom": "Zoom",
   "shortcuts.pan": "Pan",
+  "shortcuts.nextPart": "Go to the next part of the window",
+  "shortcuts.previousPart": "Go to the previous part of the window",
   "shortcuts.wheel": "Wheel",
   "shortcuts.middle": "Middle button",
   "shortcuts.spaceDrag": "Space + drag",
@@ -801,6 +805,10 @@ const EN = {
   "chat.thinkingNow": "Thinking",
   "chat.thought": "Thought",
   "chat.stopped": "The agent stopped before it was done.",
+  // What a screen reader says of what came into the chat (chat-said.ts).
+  "chat.saidDone": "The agent is done.",
+  "chat.saidPictures": "{count} {count:picture|pictures} in the chat.",
+  "chat.saidFile": "The file {name} is in the chat.",
   "chat.notStarted": "{agent} didn't start: {reason}.",
   "chat.ended": "{agent} ended with {code}.",
   "chat.noServer":
@@ -3991,6 +3999,7 @@ const EN = {
   "chat.pictureCredit": "{left} of credit is left at OpenRouter.",
   "chat.pictureJobEstimate": "≈ {cost}",
   "pictures.usd": "{sign}{whole}.{part}",
+  "pictures.charged": "charged to your key",
   "chat.pictureCost": "The pictures cost {cost}; {spent} this month so far.",
   "chat.pictureCostBudget":
     "The pictures cost {cost}; {spent} of the budget of {budget} this month so far.",
@@ -4753,6 +4762,8 @@ export type MessageKey = keyof typeof EN;
 
 const DE: Record<MessageKey, string> = {
   "window.canvas": "Zeichenfläche",
+  "window.canvasHelp":
+    "Tab wählt das nächste Objekt aus, die Pfeiltasten verschieben es, F6 geht weiter zum nächsten Teil des Fensters.",
   "window.edit": "Bearbeiten",
   "window.view": "Ansicht",
   "window.menu": "Menü",
@@ -4821,6 +4832,8 @@ const DE: Record<MessageKey, string> = {
     "Wahl einer Seite, Kurve oder eines Objekts abbrechen",
   "shortcuts.zoom": "Zoomen",
   "shortcuts.pan": "Ansicht verschieben",
+  "shortcuts.nextPart": "Zum nächsten Teil des Fensters",
+  "shortcuts.previousPart": "Zum vorigen Teil des Fensters",
   "shortcuts.wheel": "Mausrad",
   "shortcuts.middle": "Mittlere Maustaste",
   "shortcuts.spaceDrag": "Leertaste + Ziehen",
@@ -5547,6 +5560,9 @@ const DE: Record<MessageKey, string> = {
   "chat.thinkingNow": "Denkt nach",
   "chat.thought": "Gedanken",
   "chat.stopped": "Der Agent hat aufgehört, bevor er fertig war.",
+  "chat.saidDone": "Der Agent ist fertig.",
+  "chat.saidPictures": "{count} {count:Bild|Bilder} im Chat.",
+  "chat.saidFile": "Die Datei {name} liegt im Chat.",
   "chat.notStarted": "{agent} ist nicht gestartet: {reason}.",
   "chat.ended": "{agent} endete mit {code}.",
   "chat.noServer":
@@ -8791,6 +8807,7 @@ const DE: Record<MessageKey, string> = {
   "chat.pictureCredit": "Bei OpenRouter sind noch {left} Guthaben übrig.",
   "chat.pictureJobEstimate": "≈ {cost}",
   "pictures.usd": "{whole},{part} {sign}",
+  "pictures.charged": "kostet über deinen Schlüssel",
   "chat.pictureCost":
     "Die Bilder kosteten {cost}; diesen Monat bisher {spent}.",
   "chat.pictureCostBudget":

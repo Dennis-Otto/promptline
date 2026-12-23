@@ -10,7 +10,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readKept, writeWholeSync } from "../write-whole.ts";
 
 /** A client that the user allows, without its token. */
 export interface AllowedClient {
@@ -65,14 +65,22 @@ function isKept(raw: unknown): raw is Kept {
   );
 }
 
-/** The clients in the file; none for a file that is missing or broken, and each one that isn't a client left out. */
-function readKept(file: string): Kept[] {
-  try {
-    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(raw) ? raw.filter(isKept) : [];
-  } catch {
-    return [];
-  }
+/**
+ * The clients in the file, each one that isn't a client left out; none for a file that is
+ * missing, or for a broken one, which is put aside, as it may hold what can be saved.
+ */
+function readClients(file: string): Kept[] {
+  return readKept(
+    file,
+    (text) => {
+      const raw: unknown = JSON.parse(text);
+      if (!Array.isArray(raw)) {
+        throw new Error("The file holds no list of clients.");
+      }
+      return raw.filter(isKept);
+    },
+    [],
+  );
 }
 
 /** The clients that the user allows; without a file, they stay in memory. */
@@ -84,7 +92,7 @@ export class AllowedClients {
   constructor(file: string | null, now: () => Date = () => new Date()) {
     this.file = file;
     this.now = now;
-    this.kept = file ? readKept(file) : [];
+    this.kept = file ? readClients(file) : [];
   }
 
   /** The clients, in the order the user allowed them. */
@@ -115,11 +123,13 @@ export class AllowedClients {
       name: trimmed,
       created: this.now().toISOString(),
     };
-    this.kept = [
+    const kept = [
       ...this.kept,
       { ...client, hash: hashOf(token).toString("hex") },
     ];
-    this.save();
+    // Written first: a client whose token nobody saw, as the disk took no more, is none.
+    this.save(kept);
+    this.kept = kept;
     return { client, token };
   }
 
@@ -129,8 +139,9 @@ export class AllowedClients {
     if (left.length === this.kept.length) {
       return false;
     }
+    // Taken back at once, also where the file can't be written, which says so.
     this.kept = left;
-    this.save();
+    this.save(left);
     return true;
   }
 
@@ -153,17 +164,16 @@ export class AllowedClients {
       );
       // A file that can't be written leaves the call allowed; the use stays in memory.
       try {
-        this.save();
+        this.save(this.kept);
       } catch {}
     }
     return found.name;
   }
 
-  private save(): void {
+  /** Writes the file whole, so that a crash in between locks no client out. */
+  private save(kept: readonly Kept[]): void {
     if (this.file) {
-      writeFileSync(this.file, `${JSON.stringify(this.kept, null, 2)}\n`, {
-        mode: 0o600,
-      });
+      writeWholeSync(this.file, `${JSON.stringify(kept, null, 2)}\n`);
     }
   }
 }

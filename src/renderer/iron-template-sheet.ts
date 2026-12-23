@@ -110,7 +110,7 @@ export function ironTemplateSheetHtml(
         : chosen.clearance,
     ) +
     `</div><p class="hint">${escapeHtml(text("ironTemplate.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-iron-template="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("ironTemplate.make"))}</button></div>`
   );

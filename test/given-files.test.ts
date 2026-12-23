@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { GivenFiles, projectArgs } from "../src/main/given-files.ts";
 
 describe("the projects that a double click gives the app", () => {
@@ -30,6 +31,19 @@ describe("the projects that a double click gives the app", () => {
       ],
     );
     assert.deepEqual(projectArgs([], folder), []);
+    // Some desktops of Linux give the address of a file in place of its path.
+    const spaced = path.resolve("/Daten/Mein Schild.promptline");
+    assert.deepEqual(
+      projectArgs(
+        [
+          pathToFileURL(spaced).href,
+          pathToFileURL(path.resolve("/Daten/Bild.svg")).href,
+          "file:///%ZZ.promptline",
+        ],
+        folder,
+      ),
+      [spaced, path.resolve(folder, "file:///%ZZ.promptline")],
+    );
   });
 
   it("keeps the projects until the window can open them, then opens them in turn", async () => {

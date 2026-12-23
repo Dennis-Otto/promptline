@@ -96,7 +96,7 @@ export function inlaySheetHtml(
     `</div>` +
     `<p class="hint inlay-corners" hidden></p>` +
     `<p class="inlay-summary"></p>` +
-    `<p class="refusal" hidden></p>` +
+    `<p class="refusal" role="alert" hidden></p>` +
     `<div class="alert-buttons"><button type="button" data-inlay="cancel">${say("file.cancel")}</button>` +
     `<button type="submit" class="default">${say("inlay.make")}</button></div>`
   );

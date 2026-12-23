@@ -8181,7 +8181,7 @@ body.thinking .quick-actions {
 }
 
 #vector-sheet .vector-preview img,
-#vector-sheet .vector-preview svg {
+#vector-sheet .vector-drawing {
   position: absolute;
   inset: 0;
   width: 100%;

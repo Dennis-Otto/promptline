@@ -46,6 +46,7 @@ import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
+import { partsSteps } from "./e2e-parts.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { sayYes } from "./e2e-question.mjs";
@@ -2474,8 +2475,11 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
-  // A screen reader says the whole message, from a status beside the list.
-  const said = await page.$eval("#chat-status", (status) => status.textContent);
+  // A screen reader says the whole message, from a log beside the list.
+  const said = await page.$eval(
+    "#chat-status > :last-child",
+    (line) => line.textContent,
+  );
   expect(said === "A box of 3 mm", `The screen reader says "${said}".`);
   // The steps of an answer that ended fold behind one row, but not the one that failed;
   // the row shows them by the keyboard, and the search of the chat opens it.
@@ -6567,6 +6571,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await personalizeSteps(page, app);
   await commandSteps(page);
   await keysSteps(page, app, { expect, recordMenus });
+  await partsSteps(page, app, { expect });
   await crowdedTabsSteps(page, app, { expect });
   await oneAtATimeSteps(page, app, { expect });
   await pointerSteps(page, app);
@@ -17008,6 +17013,28 @@ async function crystalSteps(page) {
     await page.keyboard.press("ArrowLeft");
     await page.waitForTimeout(200);
     expect(!(await shot()).equals(first), "An arrow key turns the crystal.");
+    // A view chosen by the keyboard keeps it, also where a change draws the buttons anew.
+    const held = () =>
+      page.evaluate(() => [
+        document.activeElement?.dataset.crystalView,
+        document.activeElement?.getAttribute("aria-pressed"),
+      ]);
+    await page.focus('#crystal-sheet [data-crystal-view="side"]');
+    await page.keyboard.press("Enter");
+    const pressed = await held();
+    await call("set_crystal", { pitch: 0.5 });
+    await page.waitForFunction(
+      (was) =>
+        document.querySelector("#crystal-sheet .crystal3d-facts")
+          ?.textContent !== was,
+      facts,
+      { timeout: 30_000 },
+    );
+    const kept = await held();
+    expect(
+      pressed.join() === "side,true" && kept.join() === "side,true",
+      `The keyboard on the view of the side came to ${pressed}, and after a change to ${kept}.`,
+    );
     // The file for xTool Studio holds the points that the sheet shows.
     const file = await call("export_crystal", {});
     expect(

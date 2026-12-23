@@ -34,8 +34,8 @@ export function iconSheetHtml(
     `<input type="search" name="query" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("icons.search"))}" placeholder="${escapeHtml(text("icons.placeholder"))}">` +
     `<label class="icon-field"><span>${escapeHtml(text("icons.size"))}</span><span class="with-unit"><input name="size" value="${ICON_SIZE}" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>` +
     `<label class="icon-field"><span>${escapeHtml(text("icons.layer"))}</span><select name="layer">${options}</select></label></div>` +
-    `<div class="icon-grid" role="listbox" aria-label="${escapeHtml(text("icons.title"))}"><p class="icon-note">${escapeHtml(text("icons.loading"))}</p></div>` +
-    '<p class="refusal" hidden></p>' +
+    `<div class="icon-grid" role="group" aria-label="${escapeHtml(text("icons.title"))}"><p class="icon-note">${escapeHtml(text("icons.loading"))}</p></div>` +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><span class="icon-credit">${escapeHtml(text("icons.credit"))}</span>` +
     `<button type="button" data-icon-sheet="cancel">${escapeHtml(text("file.cancel"))}</button></div>`
   );
@@ -100,7 +100,7 @@ export function iconGridHtml(
   return icons
     .map(
       (icon) =>
-        `<button type="button" role="option" data-icon="${escapeHtml(icon.name)}" title="${escapeHtml(icon.name)}" aria-label="${escapeHtml(icon.name)}">${iconSvg(icon)}</button>`,
+        `<button type="button" data-icon="${escapeHtml(icon.name)}" title="${escapeHtml(icon.name)}" aria-label="${escapeHtml(icon.name)}">${iconSvg(icon)}</button>`,
     )
     .join("");
 }

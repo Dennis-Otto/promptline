@@ -29,7 +29,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 
 ## Select, move and size
 
-- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches: a shape by its line, or by its area where it is filled, so that a drag inside a frame takes what lies in it and leaves the frame. A group is selected as a whole. With the canvas in focus, Tab goes from object to object.
+- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches: a shape by its line, or by its area where it is filled, so that a drag inside a frame takes what lies in it and leaves the frame. A group is selected as a whole. With the canvas in focus, Tab goes from object to object, and F6 past all of them to the next part of the window: the sidebar, the status bar, the title bar, the tools and back, Shift+F6 the other way round.
 - **Move** with a drag. Lines show what an object lines up with, the edges and the middle of its plate among them, and the distance shows beside it, to the next object or the edge of the plate. Type a number while you drag, and Enter moves it exactly that far.
 - **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
 - **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. A number can be a sum, such as `90/2 + 5`, and a length one of cm or inches, such as `9 cm` or `3/8 in`. The place, the size, the corners and the stroke of an object, and the numbers of a [parametric shape](parametric.md#parametric-shapes-and-parts), also take a [formula](parametric.md) that starts with `=` and follows its parameters. A value that a field can't take stays there in red, and the line below it says why. Of several objects, the inspector changes the fill, the stroke and its width at once, and says *Mixed* where they differ.
@@ -208,6 +208,8 @@ A keyboard without a key for `[` and `]`, such as a German one, has Ctrl+Page Up
 | Pan | Middle button | Middle button |
 | Pan | Space + drag | Space + drag |
 | Find a command | Ctrl+K | ⌘K |
+| Go to the next part of the window | F6 | F6 |
+| Go to the previous part of the window | Shift+F6 | ⇧F6 |
 | Keyboard Shortcuts | F1 | F1 |
 
 ### Tabs and more

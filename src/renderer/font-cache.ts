@@ -8,7 +8,11 @@ export class FontCache<Font> {
   /** Reads a font, from what a document keeps of it where it does; null where there is none. */
   readonly #read: (family: string, own: string | null) => Promise<Font | null>;
   readonly #fonts = new Map<string, Font>();
-  readonly #reading = new Map<string, Promise<Font | null>>();
+  /** The fonts being read, each with what the document that asked first keeps of it. */
+  readonly #reading = new Map<
+    string,
+    { readonly own: string | null; readonly font: Promise<Font | null> }
+  >();
   /** The families that there was no font of, each with what the document kept of it then. */
   readonly #missing = new Map<string, string | null>();
 
@@ -45,10 +49,16 @@ export class FontCache<Font> {
     if (this.#missing.get(family) === own) {
       return null;
     }
+    const running = this.#reading.get(family);
+    if (running && running.own !== own) {
+      // Read for another document, which may lack the font that this one keeps.
+      await running.font.catch(() => null);
+      return this.read(family, own);
+    }
     const reading =
-      this.#reading.get(family) ??
+      running?.font ??
       this.#read(family, own).finally(() => this.#reading.delete(family));
-    this.#reading.set(family, reading);
+    this.#reading.set(family, { own, font: reading });
     const font = await reading;
     if (font === null) {
       this.#missing.set(family, own);

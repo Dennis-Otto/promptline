@@ -51,7 +51,7 @@ describe("the bar of a picture made sharp", () => {
       ),
       {
         title: "Downloading the model that makes pictures sharp, once",
-        detail: "1.0 of 0.0 MB",
+        detail: "1.0 MB",
         share: 0,
         busy: true,
       },

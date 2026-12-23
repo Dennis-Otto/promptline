@@ -725,9 +725,13 @@ export function addCommands(group: AddGroup): MenuCommand[] {
   );
 }
 
-/** A text as the search compares it: lower case, without accents. */
+/** A text as the search compares it: lower case, without accents, ß as ss, for keyboards without it. */
 export function folded(words: string): string {
-  return words.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return words
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/ß/g, "ss");
 }
 
 const OTHER: Record<Locale, Locale> = { en: "de", de: "en" };

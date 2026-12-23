@@ -46,7 +46,8 @@ export function stillOf(file: string): string {
  * those of the slideshows and of the views of the 3D model, an animation by its
  * still, and the pictures sent with a message while the app has their files, by
  * `sent`; each with the preview that the chat keeps, else the one that `small` makes,
- * which leaves out a picture that it can't make one of.
+ * which leaves out a picture that it can't make one of, as an animation that the user
+ * sent, which has no still beside it.
  */
 export function chatGuidePictures(
   log: ChatLog,
@@ -69,7 +70,7 @@ export function chatGuidePictures(
       for (const chip of entry.chips) {
         const file = chip.key === undefined ? undefined : sent(chip.key);
         if (file !== undefined) {
-          add(file, chip.thumb);
+          add(file, stillOf(file) === file ? chip.thumb : undefined);
         }
       }
     }

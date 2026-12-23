@@ -611,6 +611,63 @@ describe("the tool place_in_crystal", () => {
     assert.deepEqual(left.box, { x: 1, y: 3.5, width: 26, height: 13 });
   });
 
+  it("fits a model of 3D in its depth too, round the depth of its middle", async () => {
+    const mesh = bytesUrl(MESH_URL, writeModel(cuboid(10, 10, 10), "glb"));
+    const slab = crystalArtboard(60, 40, {
+      depth: 12,
+      margin: 2,
+      pitch: 0.5,
+      layer: 0.5,
+    });
+    const model = modelPicture({ src: mesh });
+    const { space } = workspaceOf(documentOf([model], slab));
+    const fit = (args: Record<string, unknown> = {}) =>
+      call<LookAnswer>(space, "place_in_crystal", {
+        ids: ["Kept"],
+        fit: true,
+        ...args,
+      });
+    // 8 mm of the 12 mm lie between the margins, so the cube is no larger than that.
+    const middle = await fit();
+    assert.deepEqual(middle.box, { x: 26, y: 16, width: 8, height: 8 });
+    assert.deepEqual(middle.objects[0]?.reaches, [2, 10]);
+    assert.equal(middle.objects[0]?.warning, undefined);
+    // Nearer to the front, less: 2 mm to each side of 4 mm.
+    assert.deepEqual((await fit({ z: 4 })).objects[0]?.reaches, [2, 6]);
+    // It keeps that depth, by which it fits again.
+    assert.deepEqual((await fit()).objects[0]?.reaches, [2, 6]);
+    // A depth of its own doesn't follow the size, so the front alone counts.
+    const deep = await fit({ z: 6, depth: 5 });
+    assert.deepEqual(deep.box, { x: 12, y: 2, width: 36, height: 36 });
+    assert.deepEqual(deep.objects[0]?.reaches, [3.5, 8.5]);
+    // A middle in the margin already, which no size takes out of it, and without its look.
+    assert.equal((await fit({ z: 1 })).box?.width, 36);
+    assert.deepEqual((await fit({ reset: true })).box, {
+      x: 26,
+      y: 16,
+      width: 8,
+      height: 8,
+    });
+  });
+
+  it("counts the layers of a flat object to what it reaches", async () => {
+    const { space } = workspaceOf(documentOf([square()]));
+    const thick = await call<LookAnswer>(space, "place_in_crystal", {
+      ids: ["Square"],
+      layers: 5,
+      gap: 1,
+      z: 4,
+    });
+    assert.equal(thick.objects[0]?.depth, 4);
+    assert.deepEqual(thick.objects[0]?.reaches, [2, 6]);
+    assert.equal(thick.objects[0]?.warning, undefined);
+    const near = await call<LookAnswer>(space, "place_in_crystal", {
+      ids: ["Square"],
+      z: 3,
+    });
+    assert.ok(near.objects[0]?.warning);
+  });
+
   it("places the objects of another plate from the corner of their plate", async () => {
     const plain = documentOf([], BLOCK, "engrave-raster", 2);
     const left = plateLeft(plain, 1);
@@ -1564,6 +1621,11 @@ describe("the tool render_crystal", () => {
     assert.equal(await counted({}, 2), 100);
     assert.equal(await counted({ shownPlate: () => 1 }), 100);
     assert.equal(await counted({ shownPlate: () => 1 }, 1), 0);
+    // One that the drawing hasn't is no empty crystal.
+    await assert.rejects(
+      counted({}, 3),
+      /^DocumentError: There is no plate 3: the drawing takes 2\.$/,
+    );
   });
 
   it("refuses an artboard that is no crystal", async () => {

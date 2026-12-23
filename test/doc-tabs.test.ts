@@ -49,11 +49,11 @@ describe("the tab bar of the documents", () => {
     );
     assert.match(
       html,
-      /<div class="doc-tab" role="tab" data-tab="1" aria-selected="false" tabindex="-1" title="Beispielprojekt"><span class="doc-name">Beispielprojekt<\/span><button type="button" class="doc-close" data-close-tab="1" tabindex="-1" aria-label="Beispielprojekt schließen"/,
+      /<div class="doc-tab" role="tab" data-tab="1" aria-selected="false" tabindex="-1" aria-label="Beispielprojekt" title="Beispielprojekt"><span class="doc-name">Beispielprojekt<\/span><button type="button" class="doc-close" data-close-tab="1" tabindex="-1" aria-label="Beispielprojekt schließen"/,
     );
     assert.match(
       html,
-      /data-tab="2" aria-selected="true" tabindex="0" title="Deckel &lt;A&gt; — Bearbeitet"><span class="doc-name">Deckel &lt;A&gt;<\/span><span class="doc-dirty" aria-hidden="true"><\/span>/,
+      /data-tab="2" aria-selected="true" tabindex="0" aria-label="Deckel &lt;A&gt;, Bearbeitet" title="Deckel &lt;A&gt; — Bearbeitet"><span class="doc-name">Deckel &lt;A&gt;<\/span><span class="doc-dirty" aria-hidden="true"><\/span>/,
     );
     assert.match(
       html,

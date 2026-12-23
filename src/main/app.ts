@@ -5290,6 +5290,7 @@ export function startApp(
         ? windowConfirms({
             ipc: ipcMain,
             accent: () => accentColor(systemPreferences),
+            locale: () => locale,
             open: (owner) =>
               new BrowserWindow({
                 ...confirmBounds(owner.getBounds()),

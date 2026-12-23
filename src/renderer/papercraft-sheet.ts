@@ -197,7 +197,7 @@ export function papercraftSheetHtml(
           )
     }${check("papercraft.tabs", "tabs", state.tabs)}${check("papercraft.numbers", "marks", state.marks)}</div>` +
     `<p class="hint">${escapeHtml(text("papercraft.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-papercraft="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("papercraft.make"))}</button></div>`
   );

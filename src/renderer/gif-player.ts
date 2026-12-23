@@ -47,15 +47,16 @@ export function frameDelay(hundredths: number): number {
 }
 
 /**
- * The most pixels of a GIF that plays here, 4096 × 4096: a larger one, whose canvas would
- * take hundreds of MB, stays the picture as the page shows it.
+ * The most pixels of a GIF that plays here, and of each frame of it, 4096 × 4096: a
+ * larger one, whose canvas would take hundreds of MB, stays the picture as the page shows
+ * it.
  */
 export const MAX_GIF_PIXELS = 4096 * 4096;
 
 /**
  * The GIF that bytes hold, each frame still packed; null for bytes of another kind, a
- * GIF without a frame or one larger than MAX_GIF_PIXELS. A GIF cut short keeps the
- * frames it has.
+ * GIF without a frame or one larger than MAX_GIF_PIXELS, or with a frame that is. A GIF
+ * cut short keeps the frames it has.
  */
 export function parseGif(bytes: Uint8Array): Gif | null {
   const byte = (at: number) => bytes[at] ?? 0;
@@ -149,7 +150,9 @@ export function parseGif(bytes: Uint8Array): Gif | null {
   return frames.length > 0 &&
     width > 0 &&
     height > 0 &&
-    width * height <= MAX_GIF_PIXELS
+    [{ width, height }, ...frames].every(
+      (each) => each.width * each.height <= MAX_GIF_PIXELS,
+    )
     ? { width, height, frames, plays }
     : null;
 }
@@ -323,7 +326,7 @@ export function tempoBarHtml(
   const label = escapeHtml(tempoLabel(factor, locale, text));
   const button = playButton(playing, text);
   const name = escapeHtml(button.label);
-  return `<div class="gif-tempo" role="group" aria-label="${tempo}"><button type="button" class="gif-play" aria-label="${name}" title="${name}">${button.icon}</button><input type="range" class="gif-speed" min="0" max="${TEMPO_STEPS.length - 1}" step="1" value="${tempoStep(factor)}" aria-label="${tempo}" aria-valuetext="${label}" title="${tempo}"><output class="gif-factor">${label}</output></div>`;
+  return `<div class="gif-tempo" role="group" aria-label="${tempo}"><button type="button" class="gif-play" aria-label="${name}" title="${name}">${button.icon}</button><input type="range" class="gif-speed" min="0" max="${TEMPO_STEPS.length - 1}" step="1" value="${tempoStep(factor)}" aria-label="${tempo}" aria-valuetext="${label}" title="${tempo}"><output class="gif-factor" aria-live="off">${label}</output></div>`;
 }
 
 /** The bytes of a GIF in a data URL, as the chat of the window holds a view; null for another picture. */
