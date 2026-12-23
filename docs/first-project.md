@@ -46,14 +46,14 @@ Under its answer, *Before* shows the drawing as it was while you hold it, and *U
 
 ## 4. Choose the material
 
-Open the panel *Layers* in the sidebar and choose your material at its top, such as poplar plywood of 4 mm. It sets the power, the speed and the passes of each layer.
+Open the panel *Layers* in the sidebar, or click *choose a material* in the inspector of anything selected, and choose your material at its top, such as poplar plywood of 4 mm. It sets the power, the speed and the passes of each layer.
 
 Is yours not in the list? *Edit Materials…* at its end adds it. *Material Test…* in the + menu finds its values on a rest ([Material tests](xtool-devices.md#material-tests)).
 
 ## 5. Put something on the lid
 
 - **With the chat:** *Engrave a compass rose in the middle of the lid.* Send a photo or a sketch along if you have one: the paperclip adds files, the pencil beside it opens a pad to draw on.
-- **By hand:** press T, click on the lid and type. In the layers panel, drag the text onto a layer that engraves. *Centre on an object* under *More… → Arrange* in the inspector, then a click on the lid, keeps it in the middle, wherever the lid goes.
+- **By hand:** press T, click on the lid and type. The first row of the inspector says what the laser does with it: *Engrave*. *Centre on an object* under *More… → Arrange* in the inspector, then a click on the lid, keeps it in the middle, wherever the lid goes.
 
 ## 6. Change your mind
 
@@ -65,7 +65,7 @@ Select everything with Ctrl+A, or ⌘A on a Mac, and choose *Nest on the artboar
 
 ## 8. Look before you burn
 
-- **The check.** The shield in the status bar says *Ready* where nothing is to fix. Otherwise it counts what there is to check; a click lists it, and a click on a finding shows its place.
+- **The check.** The shield in the status bar says *Ready* where nothing is to fix. Otherwise it counts what there is to check; a click lists it, and a click on a finding shows its place. Below it stands what the machine will do: how many objects it cuts, scores and engraves, with which power and speed, and whether a material is chosen at all.
 - **The material.** The palette in the status bar shows the design as it comes off the bed.
 - **In 3D.** *Assemble in 3D* in the search of the commands (Ctrl+K) puts the box together, to turn it and take it apart ([In 3D before you cut](3d.md)).
 

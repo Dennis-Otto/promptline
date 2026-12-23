@@ -36,6 +36,7 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
+import { byHandSteps } from "./e2e-by-hand.mjs";
 import { deviceTestSteps } from "./e2e-device-test.mjs";
 import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
@@ -94,6 +95,20 @@ function menuCommand(app, name) {
     ({ BrowserWindow }, name) =>
       BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", name),
     name,
+  );
+}
+
+/** Opens what is behind the one button under the field of the chat, unless it is open. */
+async function openChatOptions(page) {
+  if (!(await page.locator("#chat-options:popover-open").count())) {
+    await page.click("#chat-options-open");
+  }
+}
+
+/** Closes them again, as they lie over the end of the chat. */
+function closeChatOptions(page) {
+  return page.evaluate(() =>
+    document.querySelector("#chat-options").hidePopover(),
   );
 }
 
@@ -2430,6 +2445,7 @@ async function steps(page, app) {
     async () => (await window.app.settings()).chatEffort,
   );
   for (const chosen of ["low", pace]) {
+    await openChatOptions(page);
     await page.selectOption("#chat-effort", chosen);
     await page.waitForFunction(
       async (value) => (await window.app.settings()).chatEffort === value,
@@ -2437,6 +2453,7 @@ async function steps(page, app) {
       { timeout: 5_000 },
     );
   }
+  await closeChatOptions(page);
 
   // A message to an agent that doesn't start fails, and Send again sends it once more,
   // each time as a message of its own with one button to send it again; a command
@@ -4775,7 +4792,7 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "320.5 × 320 mm",
+        ?.textContent === "320.5 × 320 mm · xTool X1",
   );
   // The arrows at the right of the field step it as the arrow keys do, as a step;
   // they are no buttons, so that no style of the buttons around them reaches them.
@@ -4807,10 +4824,10 @@ async function steps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
-        ?.textContent === "321.5 × 320 mm",
+        ?.textContent === "321.5 × 320 mm · xTool X1",
   );
   // Only the working areas of the X1, the C1 and the O1's boards and cup, and the X1
-  // round a cup and inside a crystal, stand as buttons, no sizes of paper.
+  // round a cup and inside a crystal, stand in its list, no sizes of paper.
   const artboardActions = await page.evaluate(() =>
     [...document.querySelectorAll("#panel-inspector [data-act]")]
       .map((button) => button.dataset.act)
@@ -4823,13 +4840,19 @@ async function steps(page, app) {
   );
   // The working area of the xTool C1, then of the X1, which the artboard then names;
   // the artboard of the start has the X1's size, which counts as the X1 too.
-  await page.click('#panel-inspector [data-act="machine:c1"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "machine:c1",
+  );
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "304.8 × 304.8 mm · xTool C1",
   );
-  await page.click('#panel-inspector [data-act="machine:x1"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "machine:x1",
+  );
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector .inspect-head span")
@@ -6271,8 +6294,20 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
-  // The models under the chat show their whole names.
+  // The one button under the chat says what is chosen behind it, whole; it opens the
+  // models, which show their whole names, and Escape brings the focus back to it.
   await page.click('[data-panel="chat"]');
+  const options = await page.$eval("#chat-options-open", (button) => ({
+    words: button.textContent,
+    cut: [...button.querySelectorAll("span")].some(
+      (each) => each.scrollWidth > each.clientWidth,
+    ),
+  }));
+  expect(
+    !options.cut && /Claude.*Balanced[\s\S]*Any style/.test(options.words),
+    `The button under the chat says ${JSON.stringify(options)}.`,
+  );
+  await openChatOptions(page);
   const cut = await page.$$eval(".chat-models select", (selects) => {
     const context = document.createElement("canvas").getContext("2d");
     return selects
@@ -6284,6 +6319,52 @@ async function steps(page, app) {
       .map((select) => select.selectedOptions[0]?.textContent);
   });
   expect(cut.length === 0, `The chat cuts off the names ${cut.join(", ")}.`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () =>
+      document.activeElement?.id === "chat-options-open" &&
+      !document.querySelector("#chat-options").matches(":popover-open"),
+    null,
+    { timeout: 5_000 },
+  );
+  // The settings find one by its words, and list its group alone.
+  await page.click('#titlebar [data-command="settings"]');
+  await page.waitForSelector("#settings[open]");
+  await page.fill("#settings .settings-find", "vat");
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll("#settings .settings-way").length === 1 &&
+      [...document.querySelectorAll("#settings .setting")].filter((row) =>
+        row.checkVisibility(),
+      ).length === 1,
+    null,
+    { timeout: 5_000 },
+  );
+  // Escape empties the field first; a group of the list brings its settings to the top.
+  await page.keyboard.press("Escape");
+  await page.locator("#settings .settings-way", { hasText: "Prices" }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#settings .settings-way[aria-current="true"]')
+        ?.textContent === "Prices",
+    null,
+    { timeout: 5_000 },
+  );
+  // Larger words and buttons, which the canvas draws as sharp as before.
+  const sharp = await page.evaluate(() => devicePixelRatio);
+  await page.selectOption("#setting-uiScale", "125");
+  await page.waitForFunction(
+    (before) => Math.abs(devicePixelRatio - before * 1.25) < 0.01,
+    sharp,
+    { timeout: 5_000 },
+  );
+  await page.evaluate(() => window.app.setSettings({ uiScale: 100 }));
+  await page.waitForFunction(
+    (before) => Math.abs(devicePixelRatio - before) < 0.01,
+    sharp,
+    { timeout: 5_000 },
+  );
+  await page.click("#settings [data-close]");
 
   // Tab on the canvas selects the objects one by one and says which; past the last,
   // the focus goes on out of the canvas.
@@ -6539,6 +6620,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await surePhotoSteps(page, { expect });
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
+  await byHandSteps(page, { expect, pointOnPage, viewRests });
   await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await deviceTestSteps(page, app, { expect, mcpClient, callTool });
   await standByPlaceSteps(page);
@@ -11662,11 +11744,17 @@ async function plateMachinesSteps(page) {
     '#plate-bar [data-plate="1"][aria-pressed="true"]',
   );
   await page.click('[data-panel="inspector"]');
-  await page.waitForSelector(
-    '#panel-inspector [data-act="plate-machine:x1"][aria-pressed="true"]',
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#panel-inspector select[name="machine"]')
+        ?.value === "plate-machine:x1",
+    null,
     { timeout: 5_000 },
   );
-  await page.click('#panel-inspector [data-act="plate-machine:o1"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "plate-machine:o1",
+  );
   await waitFor(
     async () =>
       (await window.app.document()).plateMachines?.[1] === "o1" &&
@@ -11688,7 +11776,10 @@ async function plateMachinesSteps(page) {
     "The inspector doesn't show the O1's plate",
   );
   // Like Plate 1 again: the artboard's machine.
-  await page.click('#panel-inspector [data-act="plate-machine:"]');
+  await page.selectOption(
+    '#panel-inspector select[name="machine"]',
+    "plate-machine:",
+  );
   await waitFor(
     async () =>
       ((await window.app.document()).plateMachines ?? []).every(
@@ -21786,10 +21877,12 @@ async function pictureWorkSteps(page, app, client, home) {
     `Drafts side by side: the first showed after ${(first / 1000).toFixed(1)} s, all three after ${(all / 1000).toFixed(1)} s, the stand-in of Codex taking 0.1, 0.8 and 1.6 s for them.`,
   );
   // A style of the list under the chat, a place in landscape, and a clear background.
+  await openChatOptions(page);
   await page.selectOption("#picture-style", "woodcut");
   await page.waitForFunction(
     async () => (await window.app.settings()).pictureStyle === "woodcut",
   );
+  await closeChatOptions(page);
   const placed = await start([0], {
     prompt: "A probe badge",
     count: 1,
@@ -21827,7 +21920,9 @@ async function pictureWorkSteps(page, app, client, home) {
       /^data:image\/png/.test(filled),
     `The badge was asked ${JSON.stringify(placed)} with ${JSON.stringify(badge?.prompt)}, and came as ${JSON.stringify(clear)}.`,
   );
+  await openChatOptions(page);
   await page.selectOption("#picture-style", "");
+  await closeChatOptions(page);
   // A job cancelled by its button: the placeholder goes, and the chat says so.
   const notes = () =>
     page.evaluate(
@@ -21945,6 +22040,7 @@ async function pictureWorkSteps(page, app, client, home) {
     `Change Only This, off at first: ${idle}, made ${JSON.stringify(after)} of ${JSON.stringify(before)}, asking ${JSON.stringify(runs()[0]?.prompt.slice(-600))}.`,
   );
   // The style of the project turned off in its menu leaves the next request without it.
+  await openChatOptions(page);
   await page.click("#style-reference");
   await page.waitForSelector("#style-menu:popover-open [data-style-use]");
   await page.click("#style-menu [data-style-use]");
@@ -21961,6 +22057,7 @@ async function pictureWorkSteps(page, app, client, home) {
     async () => !(await window.app.document()).styleReference?.off,
   );
   await page.keyboard.press("Escape");
+  await closeChatOptions(page);
   expect(
     plain.styleReference === false &&
       !unstyled.includes("style reference of this project"),

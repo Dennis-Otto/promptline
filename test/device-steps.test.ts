@@ -276,7 +276,7 @@ describe("the steps of a project on several devices", () => {
     assert.equal(nextStep(steps), steps[0]);
     assert.deepEqual(
       steps.map((step) => stepTitle(text, step, document)),
-      ["1 · O1 drucken", "2 · X1 schneiden"],
+      ["1 · O1 druckt", "2 · X1 schneidet"],
     );
     assert.equal(printBefore(steps, steps[1] as DeviceStep), steps[0]);
     assert.equal(printBefore(steps, steps[0] as DeviceStep), null);
@@ -366,9 +366,9 @@ describe("the steps of a project on several devices", () => {
     assert.deepEqual(
       all.map((step) => stepTitle(text, step, plates)),
       [
-        "1 · O1 drucken (Platte 1)",
-        "2 · X1 schneiden (Platte 1)",
-        "3 · C1 schneiden (Deckel)",
+        "1 · O1 druckt (Platte 1)",
+        "2 · X1 schneidet (Platte 1)",
+        "3 · C1 schneidet (Deckel)",
       ],
     );
     assert.equal(all[2]?.after, undefined);
@@ -459,7 +459,7 @@ describe("the steps of a project on several devices", () => {
     ]).document;
     const step = projectSteps(plain)[0] as DeviceStep;
     assert.equal(step.key, "0:none");
-    assert.equal(stepTitle(text, step, plain), "1 · kein Gerät schneiden");
+    assert.equal(stepTitle(text, step, plain), "1 · kein Gerät schneidet");
     assert.equal(stepDevices([step]).length, 0);
   });
 });

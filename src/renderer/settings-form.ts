@@ -13,8 +13,9 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import type { Settings } from "../shared/settings.ts";
+import { type Settings, UI_SCALES } from "../shared/settings.ts";
 import { escapeHtml } from "./html.ts";
+import { currencySign } from "./price-view.ts";
 
 /** An option of a choice: its value, and its label, as a text of the dictionary or as it is. */
 type Option = readonly [
@@ -77,6 +78,16 @@ export const SETTINGS_GROUPS: readonly Group[] = [
             ["de", { as: LANGUAGE_NAMES.de }],
             ["en", { as: LANGUAGE_NAMES.en }],
           ],
+        },
+      },
+      {
+        key: "uiScale",
+        hint: "settings.uiScale.hint",
+        control: {
+          kind: "choice",
+          options: UI_SCALES.map(
+            (scale): Option => [String(scale), { as: `${scale} %` }],
+          ),
         },
       },
       { key: "sidebarWidth", control: { kind: "pixels" } },
@@ -183,33 +194,33 @@ export const SETTINGS_GROUPS: readonly Group[] = [
   {
     title: "settings.pricing",
     rows: [
-      { key: "hourlyRate", control: { kind: "amount", unit: "€/h" } },
-      { key: "setupCost", control: { kind: "amount", unit: "€" } },
+      { key: "hourlyRate", control: { kind: "amount", unit: "{currency}/h" } },
+      { key: "setupCost", control: { kind: "amount", unit: "{currency}" } },
       {
         key: "materialPrice",
         hint: "settings.materialPrice.hint",
-        control: { kind: "amount", unit: "€/m²" },
+        control: { kind: "amount", unit: "{currency}/m²" },
       },
       { key: "margin", control: { kind: "amount", unit: "%" } },
       {
         key: "colorInkPrice",
         hint: "settings.colorInkPrice.hint",
-        control: { kind: "amount", unit: "€" },
+        control: { kind: "amount", unit: "{currency}" },
       },
       {
         key: "whiteInkPrice",
         hint: "settings.whiteInkPrice.hint",
-        control: { kind: "amount", unit: "€" },
+        control: { kind: "amount", unit: "{currency}" },
       },
       {
         key: "flexibleWhiteInkPrice",
         hint: "settings.whiteInkPrice.hint",
-        control: { kind: "amount", unit: "€" },
+        control: { kind: "amount", unit: "{currency}" },
       },
       {
         key: "varnishInkPrice",
         hint: "settings.colorInkPrice.hint",
-        control: { kind: "amount", unit: "€" },
+        control: { kind: "amount", unit: "{currency}" },
       },
     ],
   },
@@ -263,17 +274,6 @@ function optionLabel(label: Option[1], text: Text, locale: Locale): string {
     : formatNumber(locale, label.as);
 }
 
-/** The sign of a currency of three letters, such as € for EUR, else its code, such as CHF. */
-export function currencySign(currency: string): string {
-  const parts = new Intl.NumberFormat("de-DE", {
-    style: "currency",
-    currency,
-  }).formatToParts(0);
-  return (
-    parts.find((part) => part.type === "currency") as Intl.NumberFormatPart
-  ).value;
-}
-
 function controlHtml(
   row: Row,
   value: unknown,
@@ -291,7 +291,7 @@ function controlHtml(
         row.control.options
           .map(
             ([option, label]) =>
-              `<option value="${option}"${option === value ? " selected" : ""}>${escapeHtml(optionLabel(label, text, locale))}</option>`,
+              `<option value="${option}"${option === String(value) ? " selected" : ""}>${escapeHtml(optionLabel(label, text, locale))}</option>`,
           )
           .join("") +
         "</select>"
@@ -301,7 +301,7 @@ function controlHtml(
     case "mm":
       return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">mm</span></span>`;
     case "amount":
-      return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">${escapeHtml(row.control.unit)}</span></span>`;
+      return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">${escapeHtml(row.control.unit.replace("{currency}", currencySign(settings.currency)))}</span></span>`;
     case "optional":
       return `<span class="with-unit"><input ${name} inputmode="decimal" placeholder="–" value="${value === null ? "" : escapeHtml(formatNumber(locale, value as number))}"><span class="unit">${escapeHtml(row.control.unit.replace("{currency}", currencySign(settings.currency)))}</span></span>`;
     case "port":

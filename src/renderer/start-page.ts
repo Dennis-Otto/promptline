@@ -36,6 +36,22 @@ export const START_PARTS = [
   "template",
 ] as const satisfies readonly MenuCommand[];
 
+/**
+ * Where the words in quotes of an idea stand, such as the name on a name plate: the user
+ * writes his own over them before the message goes. Null for an idea without any.
+ */
+export function wordsToReplace(
+  prompt: string,
+): { readonly from: number; readonly to: number } | null {
+  const quoted = /[“„]([^“”„]+)[“”]/.exec(prompt);
+  return quoted
+    ? {
+        from: quoted.index + 1,
+        to: quoted.index + 1 + (quoted[1] as string).length,
+      }
+    : null;
+}
+
 /** The start page as HTML: the question, the ideas, the parts, the recipes, the projects opened last. */
 export function startPageHtml(
   recent: readonly { readonly file: string; readonly name: string }[],

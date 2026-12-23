@@ -38,12 +38,17 @@ export const SHOW_WAIT = 1500;
 export const YES_WAIT = 600;
 
 /** Where the window of a question opens: across the middle of its owner, a third down. */
-export function confirmBounds(owner: Electron.Rectangle): Electron.Rectangle {
-  const height = 200;
+export function confirmBounds(
+  owner: Electron.Rectangle,
+  /** How large the words of the window are, 1 for their own size. */
+  scale = 1,
+): Electron.Rectangle {
+  const height = Math.round(200 * scale);
+  const width = Math.round(CONFIRM_WIDTH * scale);
   return {
-    x: Math.round(owner.x + (owner.width - CONFIRM_WIDTH) / 2),
+    x: Math.round(owner.x + (owner.width - width) / 2),
     y: Math.round(owner.y + Math.max(0, owner.height / 3 - height / 2)),
-    width: CONFIRM_WIDTH,
+    width,
     height,
   };
 }
@@ -62,6 +67,8 @@ export interface ConfirmDeps {
   readonly accent: () => string | null;
   /** The language of the app, in which a screen reader reads the question. */
   readonly locale: () => Locale;
+  /** How large the words of the window are, which its question takes over, 1 for their own size. */
+  readonly scale?: () => number;
   readonly wait?: (run: () => void, ms: number) => void;
   /** The time in ms, which only runs forward. */
   readonly now?: () => number;
@@ -131,13 +138,15 @@ export function windowConfirms(deps: ConfirmDeps): Alert {
         request: { ...request, accent: deps.accent(), locale: deps.locale() },
         fit: (height) => {
           if (typeof height === "number" && Number.isFinite(height)) {
+            const scale = deps.scale?.() ?? 1;
             window.setContentSize(
-              CONFIRM_WIDTH,
+              Math.round(CONFIRM_WIDTH * scale),
               Math.round(
-                Math.min(
-                  CONFIRM_MAX_HEIGHT,
-                  Math.max(CONFIRM_MIN_HEIGHT, height),
-                ),
+                scale *
+                  Math.min(
+                    CONFIRM_MAX_HEIGHT,
+                    Math.max(CONFIRM_MIN_HEIGHT, height),
+                  ),
               ),
             );
           }

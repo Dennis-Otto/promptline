@@ -162,9 +162,9 @@ describe("opening the steps in the app", () => {
       },
     };
     assert.deepEqual(await openStep(host, "0:x1"), {
-      tab: "Box – 2 · X1 schneiden",
+      tab: "Box – 2 · X1 schneidet",
     });
-    const file = path.join(folder, "Box – 2 · X1 schneiden.xs");
+    const file = path.join(folder, "Box – 2 · X1 schneidet.xs");
     assert.deepEqual(opened, [file]);
     assert.equal(deviceOf(file), "X1");
     assert.deepEqual(commits, ["Step 2 opened in xTool Studio"]);
@@ -177,7 +177,7 @@ describe("opening the steps in the app", () => {
     // The print of a plate whose cut the X1 makes after it gets its alignment marks
     // first (docs/decisions/0504-alignment-marks-lay-the-cut-of-the-x1-or-the-c1-onto-the-print-of-the-o1.md).
     assert.deepEqual(await openStep(host, "0:o1"), {
-      tab: "Box – 1 · O1 drucken",
+      tab: "Box – 1 · O1 druckt",
       marks: { result: "placed", again: false },
     });
     assert.equal(history.steps.at(-2)?.label, "Place the alignment marks");
@@ -221,7 +221,7 @@ describe("opening the steps in the app", () => {
         stepTitle(text, step, document, false),
       ),
       {
-        tab: "Box – plate 1 of 2 – Lid – 1 · O1 drucken",
+        tab: "Box – plate 1 of 2 – Lid – 1 · O1 druckt",
         marks: { result: "placed", again: false },
       },
     );

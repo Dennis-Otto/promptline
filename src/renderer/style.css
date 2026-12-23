@@ -742,15 +742,89 @@ body.sidebar-hidden #sidebar {
   background: var(--fill);
 }
 
-/* The models of the chat, small under the field: the one that chats, the one that draws
-   pictures. Each is as wide as its name: a row that is too narrow wraps, instead of
-   cutting them off. */
-.chat-models {
+/* One quiet button under the field: who chats and at which pace at its left, how new
+   pictures come at its right. */
+.chat-options-open {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  align-items: center;
+  width: 100%;
   min-width: 0;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.chat-options-open:hover,
+.chat-options-open[aria-expanded="true"] {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.chat-options-chat,
+.chat-options-pictures {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-options-open > .chat-options-chat {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: start;
+}
+
+.chat-options-open > .chat-options-pictures {
+  flex: 0 1 auto;
+}
+
+.chat-options-open .lucide {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* What it opens: a row for each choice, over the button and as wide as it. */
+.chat-models[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 0;
+  color: inherit;
+}
+
+.chat-options-title {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.chat-option + .chat-options-title {
+  margin-top: 12px;
+}
+
+.chat-models .chat-option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   margin-top: 6px;
+  font-size: 12px;
+}
+
+.chat-option-name {
+  flex: 0 0 64px;
+}
+
+.chat-models .chat-option-more {
+  padding-inline-start: 72px;
 }
 
 /* What is left of the limits of the plan, a quiet line under the models; short in the
@@ -772,7 +846,6 @@ body.sidebar-hidden #sidebar {
 
 .chat-models select {
   flex: 1 1 auto;
-  field-sizing: content;
   min-width: 0;
   max-width: 100%;
   height: 26px;
@@ -1031,6 +1104,9 @@ body.sidebar-hidden #sidebar {
 }
 
 .messages {
+  /* Whose words a message is, in the language of the window, comes from the page. */
+  --you: "";
+  --agent: "";
   margin: 0;
   padding: 0 0 10px;
   list-style: none;
@@ -2037,8 +2113,9 @@ body[data-guide-drag="x"] {
 /* The settings: a sheet above the window, its settings in groups of rows, a label on
    the left and its control on the right, as the settings of macOS are laid out. */
 #settings {
-  width: min(560px, calc(100vw - 48px));
-  max-height: calc(100vh - 96px);
+  width: min(760px, calc(100vw - 48px));
+  /* As high with one setting found as with all of them. */
+  height: min(680px, calc(100vh - 96px));
   padding: 0;
   color: inherit;
   overflow: hidden;
@@ -2062,8 +2139,66 @@ body[data-guide-drag="x"] {
 }
 
 #settings .settings-body {
+  display: flex;
+  min-height: 0;
+}
+
+/* The groups at the left, below the field that finds a setting. */
+#settings .settings-nav {
+  flex: 0 0 190px;
   overflow: auto;
-  padding: 0 20px 20px;
+  padding: 2px 8px 16px 16px;
+}
+
+#settings .settings-find {
+  width: 100%;
+  height: 28px;
+  margin: 2px 0 8px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 7px;
+  background: var(--material-solid);
+  color: var(--text);
+  font: inherit;
+}
+
+#settings .settings-nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#settings .settings-way {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+
+#settings .settings-way:hover {
+  background: var(--fill);
+}
+
+#settings .settings-way[aria-current="true"] {
+  background: var(--fill);
+  font-weight: 600;
+}
+
+#settings .settings-groups {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  padding: 0 20px 20px 12px;
+}
+
+#settings .settings-group[hidden],
+#settings .setting[data-sought-off] {
+  display: none;
 }
 
 .settings-group h3 {
@@ -3261,6 +3396,8 @@ body.resizing-sidebar {
 
 #layers .node:hover .lock,
 #layers .node:hover .refer,
+#layers .node:is(:focus-visible, :focus-within) .lock,
+#layers .node:is(:focus-visible, :focus-within) .refer,
 #layers .node .lock[aria-pressed="true"] {
   visibility: visible;
 }
@@ -7995,13 +8132,7 @@ svg.setup-step-icon {
   accent-color: var(--accent);
 }
 
-/* The pace of the chat takes only the width of its word, beside the two models. */
-.chat-models #chat-effort {
-  flex: 0 0 auto;
-  width: auto;
-}
-
-/* Without background, a switch as small as the lists beside it, in the accent while on. */
+/* Without background, a switch as small as the lists above it, in the accent while on. */
 .chat-models .chat-toggle {
   flex: 0 0 auto;
   height: 26px;
@@ -10687,4 +10818,212 @@ body.device-testing #step-bar {
   progress {
     forced-color-adjust: none;
   }
+}
+
+/* What the machine does with the selection: the first row of the inspector, its word in
+   the colour of the process, and under it the layer that has its power and speed. */
+#panel-inspector .work-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 8px 0 10px;
+}
+
+#panel-inspector .work-row .field {
+  width: 100%;
+}
+
+#panel-inspector select[name="work"],
+#panel-inspector .work-only {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: end;
+  outline: none;
+}
+
+#panel-inspector select[name="work"] option {
+  color: var(--text);
+  font-weight: 400;
+}
+
+#panel-inspector .work-values {
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  text-align: start;
+}
+
+#panel-inspector .work-values:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+/* No material gives the values yet: a call to choose one, not a fault. */
+#panel-inspector .work-values.missing {
+  color: var(--accent-text, var(--accent));
+}
+
+/* An object that the machine treats otherwise than its layer, in the tree. */
+.node .own-process {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* What the machine will do, under the findings of the check. */
+#check-list .job {
+  margin-top: 6px;
+  padding: 6px 6px 2px;
+  border-top: 0.5px solid var(--separator);
+}
+
+#check-list .job-title {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+#check-list .job-lines {
+  display: grid;
+  grid-template-columns: max-content max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#check-list .job-line {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+#check-list .job-name {
+  font-weight: 600;
+}
+
+#check-list .job-count,
+#check-list .job-values {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+#check-list .job-missing {
+  margin: 6px 0 2px;
+}
+
+#check-list .job-material {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--accent-text);
+  font: inherit;
+}
+
+/* Why something didn't happen, at the lower edge of the canvas, over the status bar. */
+#canvas-note {
+  position: fixed;
+  bottom: calc(var(--gap) + 42px);
+  left: calc(var(--ruler) + (100vw - var(--ruler) - var(--sidebar-room)) / 2);
+  z-index: 21;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: max-content;
+  max-width: min(
+    520px,
+    calc(100vw - var(--ruler) - var(--sidebar-room) - 24px)
+  );
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+#canvas-note[hidden] {
+  display: none;
+}
+
+#canvas-note .canvas-note-button {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+#canvas-note .canvas-note-action {
+  padding: 4px 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+
+#canvas-note .canvas-note-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-secondary);
+}
+
+#canvas-note .canvas-note-close:hover {
+  background: var(--fill);
+}
+
+/* Why a field refused its value, beside its panel or sheet. */
+#field-note {
+  position: fixed;
+  margin: 0;
+  width: max-content;
+  max-width: 240px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--danger);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+/* The machine and the material of the artboard, each a list as wide as the panel. */
+#panel-inspector .sheet-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+#panel-inspector .sheet-rows select {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+  outline: none;
+}
+
+/* Whose words a message is: a reader says it before the message, and nobody sees it. */
+.messages .message:is(.user, .agent)::before {
+  position: absolute;
+  content: "\200b" / var(--you);
+}
+
+.messages .message.agent::before {
+  content: "\200b" / var(--agent);
 }

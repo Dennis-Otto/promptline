@@ -22,7 +22,7 @@ import { MAX_SERIES, placeholders } from "../shared/document/series.ts";
 import { deviceName } from "../shared/document/steps.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
-import { euros } from "./price-view.ts";
+import { amount } from "./price-view.ts";
 
 /** The text of a file of orders, read as the chat reads it. */
 export { orderFileText } from "../shared/document/table.ts";
@@ -122,6 +122,7 @@ export function orderSummaryHtml(
   order: Order | string,
   document: Document,
   locale: Locale = "en",
+  currency = "EUR",
 ): string {
   if (typeof order === "string") {
     return `<p class="order-refused" role="alert">${escapeHtml(order)}</p>`;
@@ -148,8 +149,8 @@ export function orderSummaryHtml(
       order.total === null
         ? text("order.noPrice")
         : text("order.priceEach", {
-            total: euros(order.total, locale),
-            each: euros(order.each as number, locale),
+            total: amount(order.total, currency, locale),
+            each: amount(order.each as number, currency, locale),
           }),
     ],
   ];

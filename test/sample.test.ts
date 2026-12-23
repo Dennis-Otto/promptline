@@ -130,7 +130,11 @@ describe("the sample project", () => {
     // An astronomical clock on the working area of the X1: the name on the bob of
     // the pendulum, twice twelve hours, four processes and a hidden layer for the
     // helper circle that the year takes its radius from.
-    assert.deepEqual(made.artboard, { width: 615, height: 320 });
+    assert.deepEqual(made.artboard, {
+      width: 615,
+      height: 320,
+      machine: "x1",
+    });
     const objects = Object.values(made.objects);
     const texts = objects.flatMap((each) =>
       each.kind === "text" ? [each.text] : [],

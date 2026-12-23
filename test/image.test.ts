@@ -12,6 +12,7 @@ import {
   needsWindow,
   pictureMm,
   pictureSize,
+  startMm,
   turnedJpeg,
   upscaleEdit,
 } from "../src/shared/document/image.ts";
@@ -437,5 +438,34 @@ describe("a picture made larger and sharp", () => {
     assert.equal(document.objects.frame?.kind, "rect");
     assert.equal(upscaleEdit(document, "frame", LARGER, null), null);
     assert.equal(upscaleEdit(document, "gone", LARGER, ENGRAVED), null);
+  });
+
+  it("comes in as large as it engraves sharply, and no larger than the artboard", () => {
+    const bed = { width: 615, height: 320 };
+    // A small photo of a screen's density: 1,600 pixels at 254 to the inch.
+    assert.deepEqual(
+      startMm({ type: "jpeg", width: 1600, height: 1200, dpi: [96, 96] }, bed),
+      { width: 160, height: 120 },
+    );
+    // A photo of a phone, which would be 1.4 m wide by its 72 dpi.
+    assert.deepEqual(
+      startMm({ type: "jpeg", width: 8064, height: 6048, dpi: [72, 72] }, bed),
+      { width: 426.67, height: 320 },
+    );
+    // A small one keeps its size, or as much of it as a hand holds: a logo of 400 pixels
+    // would be 40 mm, one of 100 stays at its 26 mm.
+    assert.deepEqual(
+      startMm({ type: "png", width: 400, height: 200, dpi: [96, 96] }, bed),
+      { width: 100, height: 50 },
+    );
+    assert.deepEqual(
+      startMm({ type: "png", width: 100, height: 100, dpi: [96, 96] }, bed),
+      { width: 26.46, height: 26.46 },
+    );
+    // A scan has the size of its sheet.
+    assert.deepEqual(
+      startMm({ type: "png", width: 1181, height: 591, dpi: [300, 300] }, bed),
+      { width: 99.99, height: 50.04 },
+    );
   });
 });
