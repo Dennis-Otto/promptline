@@ -502,6 +502,7 @@ const EN = {
   "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
+  "chat.steps": "{count} {count:step|steps}",
   // What a task of the chat cost, and what is left of the limits of the plan.
   "usage.decimal": "{whole}.{tenth}",
   "usage.seconds": "{s} s",
@@ -5179,6 +5180,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
+  "chat.steps": "{count} {count:Schritt|Schritte}",
   // Was eine Aufgabe des Chats gekostet hat, und was von den Limits des Plans übrig ist.
   "usage.decimal": "{whole},{tenth}",
   "usage.seconds": "{s} s",
