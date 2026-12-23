@@ -649,6 +649,27 @@ describe("a point pinned on another object", () => {
     assert.match(after.d, /^M 35 5 L 30 0/);
     // Where all is where it belongs, nothing moves.
     assert.deepEqual(linkOperations(moved, solve), []);
+    // Moved only across, and then only down, the point goes along as well.
+    for (const [x, y] of [
+      [20, 0],
+      [20, 30],
+    ] as const) {
+      const next = history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "update-object",
+            id: "r",
+            patch: { transform: [1, 0, 0, 1, x, y] },
+          },
+        ],
+      });
+      assert.deepEqual((next.objects.p as Path).constraints?.[0]?.at, [
+        35 + x,
+        5 + y,
+      ]);
+    }
   });
 
   it("lands on the other's point however the path is turned, scaled and leant", () => {

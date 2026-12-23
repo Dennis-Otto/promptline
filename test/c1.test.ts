@@ -64,11 +64,15 @@ const textOf = (...entries: string[]): number[] =>
     return [bytes.length, ...bytes];
   });
 
-/** An answer of mDNS, its questions repeated, its records all answers. */
+/**
+ * An answer of mDNS, its questions repeated, its records all answers, or as many as
+ * `sections` says answers, of authorities and additional.
+ */
 function answerOf(
   questions: number[][],
   records: number[][],
   flags = 0x84,
+  sections: readonly [number, number, number] = [records.length, 0, 0],
 ): Uint8Array {
   return new Uint8Array([
     0,
@@ -77,12 +81,7 @@ function answerOf(
     0,
     0,
     questions.length,
-    0,
-    records.length,
-    0,
-    0,
-    0,
-    0,
+    ...sections.flatMap((count) => [0, count]),
     ...questions.flat(),
     ...records.flat(),
   ]);
@@ -114,7 +113,11 @@ describe("finding a C1 by mDNS", () => {
   it("asks for the services of Connect, the answer straight back", () => {
     const question = ucpQuestion();
     // One question, the name of the service, its pointer type, the internet with QU.
-    assert.deepEqual([...question.subarray(0, 6)], [0, 0, 0, 0, 0, 1]);
+    // It holds no records.
+    assert.deepEqual(
+      [...question.subarray(0, 12)],
+      [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
+    );
     assert.deepEqual([...question.subarray(12, -4)], nameOf(UCP_SERVICE));
     assert.deepEqual([...question.subarray(-4)], [0, 12, 0x80, 1]);
   });
@@ -129,6 +132,19 @@ describe("finding a C1 by mDNS", () => {
         code: C1_CODE,
       },
     ]);
+    // Its text along with the answer, as the standard has it, or among the authorities.
+    const pointer = recordOf(nameOf(UCP_SERVICE), 12, SERVICE);
+    const text = recordOf(SERVICE, 16, C1_TEXTS);
+    for (const sections of [
+      [1, 0, 1],
+      [1, 1, 0],
+    ] as const) {
+      assert.equal(
+        foundC1s(answerOf([], [pointer, text], 0x84, sections), "10.0.0.9")[0]
+          ?.serial,
+        "SERIAL1",
+      );
+    }
     // Without its address, name or serial number: where it came from, a name, sn.
     const bare = answerOf(
       [nameOf(UCP_SERVICE).concat([0, 12, 0, 1])],

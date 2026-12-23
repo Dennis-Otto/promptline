@@ -375,6 +375,13 @@ describe("the picture of the artboard", () => {
       "snapshot.delete",
       "surface.delete",
     ]);
+    // Its corner in the corner of the picture, at 10 pixels a mm.
+    const whole = rasterKit(true, png);
+    rasterize(whole.kit, document, 254);
+    assert.equal(
+      whole.calls.find((call) => call.startsWith("concat")),
+      "concat [10,0,0,0,10,0,0,0,1]",
+    );
   });
 
   it("draws a region of the artboard at full size, its outlines by process, over the bed", () => {
@@ -463,6 +470,47 @@ describe("the picture of the artboard", () => {
       ),
       /no surface/,
     );
+    // Each shape as its hairline alone, over the photo of the bed.
+    const drawn = rasterKit(true, png);
+    const photo = {
+      src: "data:image/jpeg;base64,AAAAAA==",
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+      taken: "2026-12-05T10:00:00.000Z",
+      camera: "far" as const,
+      thickness: 3,
+    };
+    const welcome = {
+      ...welcomeDocument(),
+      bed: { shown: true, kept: false, photo },
+    };
+    rasterizeView(drawn.kit, welcome, view, 320, 240);
+    const from = drawn.calls.indexOf("image [0,0,2,1] [0,0,300,200]");
+    assert.ok(from > 0);
+    const shapes = drawn.calls
+      .slice(from)
+      .filter((call) => /^(path|rect|rrect|oval) /.test(call))
+      // Not the veil over the photo and the edge of the artboard.
+      .filter(
+        (call) =>
+          !call.includes(`fill:${LIGHT.background}`) &&
+          !call.includes(`stroke:${LIGHT.edge}`),
+      );
+    assert.equal(shapes.length, Object.keys(welcome.objects).length);
+    for (const call of shapes) {
+      assert.match(call, /stroke:\S+:0$/);
+    }
+    // One artboard, unless there are more plates.
+    const artboards = (plates?: number) => {
+      const kit = rasterKit(true, png);
+      rasterizeView(kit.kit, document, view, 320, 240, plates);
+      return kit.calls.filter((call) => call.includes(`fill:${LIGHT.artboard}`))
+        .length;
+    };
+    assert.equal(artboards(), 1);
+    assert.equal(artboards(3), 3);
   });
 
   it("draws a preview for the chat with its pictures at the size that it shows them, decoded off the page first", async () => {

@@ -68,12 +68,13 @@ function result(total: number | null, input = 10): string {
 
 /**
  * A fake of a process of Claude Code that stays: each line on its stdin gets the lines
- * that `answer` gives for it, until it ends.
+ * that `answer` gives for it, until it ends, and `say` lets it write one by itself.
  */
 function liveProcess(answer: (row: Record<string, unknown>) => string[]): {
   child: AgentProcess;
   written: Record<string, unknown>[];
   end: () => void;
+  say: (row: string) => void;
 } {
   const written: Record<string, unknown>[] = [];
   const queue: string[] = [];
@@ -124,7 +125,11 @@ function liveProcess(answer: (row: Record<string, unknown>) => string[]): {
       return child;
     },
   };
-  return { child: child as unknown as AgentProcess, written, end };
+  const say = (row: string) => {
+    queue.push(`${row}\n`);
+    wake?.();
+  };
+  return { child: child as unknown as AgentProcess, written, end, say };
 }
 
 /** The id of a request for the usage that a row of the input is. */
@@ -524,6 +529,26 @@ describe("the chat with Claude Code, with the limits of the plan", () => {
       events.map((event) => (event.type === "usage" ? event.usd : event.type)),
       [null, "done"],
     );
+  });
+
+  it("waits a moment for the limits after the result, as Claude Code asks its server for them", async () => {
+    const made = liveProcess((row) => {
+      const id = usageRequest(row);
+      if (id === "usage-2") {
+        setTimeout(() => made.say(usageLine(id, 3)), 60);
+      }
+      return id
+        ? []
+        : [
+            line({ type: "system", subtype: "init", session_id: "s-1" }),
+            result(0.1),
+          ];
+    });
+    const chat = new ClaudeChat(() => made.child, 10_000, true);
+    const events = await collect(chat.turn("x", TURN));
+    const last = events.at(-1);
+    assert.ok(last?.type === "limits");
+    assert.equal(last.limits.windows[0]?.used, 3);
   });
 
   it("gives the next turn the limits that came too late, and the limits of the start that came after the result", async () => {

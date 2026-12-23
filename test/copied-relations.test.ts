@@ -266,6 +266,31 @@ describe("the relations of copies", () => {
     );
   });
 
+  it("keep the distance to the centre of the copy as the copies lie, turned over, scaled or leant", () => {
+    const pair = drawing(
+      rect("disc", 90, 40, 20, 20),
+      rect("dot", 127, 57, 6, 6, { centres: { id: "disc", dx: 30, dy: 10 } }),
+    );
+    for (const [matrix, dx, dy] of [
+      [[1, 0, 0, 1, 7, 9], 30, 10],
+      [[-1, 0, 0, 1, 7, 9], -30, 10],
+      [[1, 0, 0, -1, 7, 9], 30, -10],
+      [[2, 0, 0, 1, 7, 9], 60, 10],
+      [[1, 0, 0, 3, 7, 9], 30, 30],
+      [[1, 2, 0, 1, 7, 9], 30, 70],
+      [[1, 0, 3, 1, 7, 9], 60, 10],
+      [[0, 1, 1, 0, 7, 9], 10, 30],
+    ] as const) {
+      const made = copiesAt(pair, ["disc", "dot"], [matrix]);
+      const after = applyAll(pair, made.operations).document;
+      assert.deepEqual(
+        after.objects[made.ids[1] as Id]?.centres,
+        { id: made.ids[0], dx, dy },
+        `${matrix}`,
+      );
+    }
+  });
+
   it("hold a pinned point on the copy, or where it lies", () => {
     const document = drawing(
       rect("post", 50, 50, 10, 10),
@@ -278,7 +303,7 @@ describe("the relations of copies", () => {
             from: 1,
             at: [40, 40],
             on: { id: "post", point: 0 },
-            offset: [2, 1],
+            offset: [2, 3],
           },
         ],
       }),
@@ -295,7 +320,7 @@ describe("the relations of copies", () => {
       from: 1,
       at: [40, 40],
       on: { id: "rect-1", point: 0 },
-      offset: [-1, 2],
+      offset: [-3, 2],
     });
     assert.deepEqual(constraintsOf(["line"]), [
       { kind: "pin", from: 0, at: [0, 0] },
@@ -308,8 +333,8 @@ describe("the relations of copies", () => {
       { copyOf: () => "other", matrix: [3, 4, -8, 6, 0, 0], stays: false },
     ) as Path;
     assert.deepEqual(scaled.constraints?.[1]?.offset, [
-      3 * 2 - 8 * 1,
-      4 * 2 + 6 * 1,
+      3 * 2 - 8 * 3,
+      4 * 2 + 6 * 3,
     ]);
     // In place, it stays on the same post; and one without an offset gets none.
     const still = duplicated(document, ["line"], 0);
