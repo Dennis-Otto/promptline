@@ -6,7 +6,7 @@
  * takes only points, one of them, named in the language of the window.
  */
 import { CRYSTAL_DEFAULTS, crystalArtboard } from "./crystal.ts";
-import { isO1, MACHINES, type Machine } from "./machines.ts";
+import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
 import { createDocument, type Document } from "./model.ts";
 import { applyAll } from "./operations.ts";
 
@@ -81,4 +81,10 @@ export function startDocument(
       },
     ],
   ).document;
+}
+
+/** Whether a laser works on a drawing, so that its layers take their values from a material. */
+export function startsWithLaser(document: Document): boolean {
+  const machine = machineOf(document.artboard)?.id;
+  return machine !== "c1" && !isO1(machine);
 }

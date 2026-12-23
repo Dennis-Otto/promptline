@@ -591,6 +591,11 @@ export interface AppApi {
   plate(at?: number): Promise<number>;
   /** Calls the listener with a plate, counted from 0, that the agent shows, as a click on it does. */
   onPlateShown(listener: (at: number) => void): void;
+  /**
+   * Has the material lie in the laser for a drawing that nobody changed yet, which stays
+   * without changes; false for another, whose material is a step of it.
+   */
+  startMaterial(id: string): Promise<boolean>;
   /** Calls the listener with each SVG or DXF that came in, and the ids of the layers that it added. */
   onImported(listener: (file: ImportedFile) => void): void;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */

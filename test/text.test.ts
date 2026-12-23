@@ -9,6 +9,7 @@ import {
 } from "../src/renderer/inspector.ts";
 import {
   newTextEdit,
+  newTextSize,
   type Outline,
   textEdit,
 } from "../src/renderer/tools/text.ts";
@@ -58,6 +59,61 @@ describe("the outline of a text", () => {
     assert.equal(textOutline(font, "   ", 10), null);
     // The font is read once.
     assert.equal(mainFont(), font);
+  });
+});
+
+describe("the size of a new text", () => {
+  const empty = createDocument({ width: 600, height: 320 });
+  const shape = (
+    id: string,
+    [x, y, width, height]: readonly number[],
+    more: object = {},
+  ) => ({
+    type: "add-object" as const,
+    layer: "layer-1",
+    index: 0,
+    object: {
+      id,
+      kind: "rect",
+      name: id,
+      transform: [1, 0, 0, 1, x, y],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+      width,
+      height,
+      cornerRadius: 0,
+      ...more,
+    } as unknown as DrawObject,
+  });
+
+  it("reads on the screen, on the whole bed as on a tag seen from near", () => {
+    const at = (width: number, height: number) =>
+      newTextSize(empty, [10, 10], { width, height });
+    assert.equal(at(600, 320), 25);
+    assert.equal(at(100, 130), 8);
+    assert.equal(at(40, 30), 2);
+    assert.equal(at(8, 5), 2);
+    assert.equal(at(5000, 5000), 100);
+  });
+
+  it("fits the smallest shape that it is written into, not what lies on it or is hidden", () => {
+    const { document } = applyAll(empty, [
+      shape("board", [0, 0, 300, 200]),
+      shape("tag", [20, 20, 60, 25]),
+      shape("photo", [22, 22, 10, 10], {
+        kind: "image",
+        src: "data:image/png;base64,iVBORw0KGgo=",
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+      }),
+    ]);
+    const bed = { width: 600, height: 320 };
+    assert.equal(newTextSize(document, [25, 25], bed), 10);
+    // Beside the tag, the board has room for a large one.
+    assert.equal(newTextSize(document, [200, 100], bed), 25);
+    const { document: hidden } = applyAll(document, [
+      { type: "update-layer", id: "layer-1", patch: { visible: false } },
+    ]);
+    assert.equal(newTextSize(hidden, [25, 25], bed), 25);
   });
 });
 

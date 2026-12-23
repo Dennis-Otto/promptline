@@ -283,6 +283,7 @@ import {
   isReserved,
   MAX_KERF,
   openCutLayer,
+  plateArtboard,
   plateCornerOf,
   plateNameOf,
   plateSlot,
@@ -367,6 +368,7 @@ import {
   type Stamp,
   type StampNames,
 } from "../shared/document/stamp.ts";
+import { startsWithLaser } from "../shared/document/start.ts";
 import {
   cutterEdit,
   matEdit,
@@ -822,6 +824,7 @@ import {
 import {
   EDIT_MATERIALS,
   materialOptionsHtml,
+  materialPickerHtml,
   pickerChoiceOf,
 } from "./material-picker.ts";
 import {
@@ -1124,6 +1127,7 @@ import {
 import { snapPointAt } from "./tools/snap-points.ts";
 import {
   newTextEdit,
+  newTextSize,
   type TypedAhead,
   textEdit,
   typeAhead,
@@ -10105,10 +10109,56 @@ function showStartPage(shown: Document) {
   if (comes || (wanted && !startShown)) {
     startShown = true;
     void window.app.recentFiles().then((recent) => {
-      startPage.innerHTML = startPageHtml(recent, recipes, locale);
+      startPage.innerHTML = startPageHtml(
+        recent,
+        recipes,
+        locale,
+        startMaterialHtml(),
+      );
     });
+  } else if (wanted) {
+    showStartMaterial(shown);
   }
 }
+/** The list of the materials for the start page and the welcome; empty where no laser works. */
+function startMaterialHtml(): string {
+  return current && startsWithLaser(current)
+    ? materialPickerHtml("start-material", library.materials, locale, {
+        chosen: current.material?.id ?? null,
+        ...(current.material ? { missing: current.material.name } : {}),
+        none: text("start.materialNone"),
+      })
+    : "";
+}
+/** The list of the start page after a step, such as another machine, or a material chosen elsewhere. */
+function showStartMaterial(shown: Document) {
+  const row = startPage.querySelector<HTMLElement>(".start-material");
+  const list = row?.querySelector("select");
+  if (
+    row &&
+    (row.hidden === startsWithLaser(shown) ||
+      (list && list.value !== (shown.material?.id ?? "")))
+  ) {
+    list?.remove();
+    row.insertAdjacentHTML("beforeend", startMaterialHtml());
+    row.hidden = !startsWithLaser(shown);
+  }
+}
+/**
+ * The material of a drawing that begins: a part of the empty drawing, which stays without
+ * changes to save; a step like any other once something was drawn.
+ */
+async function chooseStartMaterial(id: string) {
+  if (id && !(await window.app.startMaterial(id))) {
+    chooseMaterial(id);
+  }
+}
+startPage.addEventListener("change", (event) => {
+  const list = event.target as HTMLSelectElement;
+  if (list.name === "start-material") {
+    void chooseStartMaterial(list.value);
+  }
+});
 function leaveStart() {
   if (shownTab !== null) {
     startDismissed.add(shownTab);
@@ -13449,7 +13499,13 @@ function showSetup() {
   );
   const step =
     document.activeElement?.closest<HTMLElement>("[data-agent]")?.dataset.agent;
-  form.innerHTML = setupSheetHtml(settings, setupAgents, locale, setups);
+  form.innerHTML = setupSheetHtml(
+    settings,
+    setupAgents,
+    locale,
+    setups,
+    startMaterialHtml(),
+  );
   // The field or the button that had the focus has it again; the one that starts where
   // an agent got ready meanwhile, whose button went.
   if (focused) {
@@ -13528,6 +13584,10 @@ function finishSetup() {
 }
 setupForm.addEventListener("change", (event) => {
   const field = event.target as HTMLSelectElement;
+  if (field.name === "start-material") {
+    void chooseStartMaterial(field.value);
+    return;
+  }
   void window.app.setSettings({ [field.name]: field.value });
 });
 setupForm.addEventListener("click", (event) => {
@@ -14872,7 +14932,7 @@ document.addEventListener(
  */
 function showMaterialPickers() {
   for (const picker of document.querySelectorAll<HTMLSelectElement>(
-    "dialog[open] select[data-picker]:not(#laser-form select)",
+    ":is(dialog[open], #start-page) select[data-picker]:not(#laser-form select)",
   )) {
     const before = picker.value;
     picker.innerHTML = materialOptionsHtml(
@@ -18020,12 +18080,45 @@ document.addEventListener(
   },
   true,
 );
+/** How much of the plate shown the canvas shows, in mm; the whole plate where it shows none of it. */
+function visibleSheet(shown: Document): { width: number; height: number } {
+  const [left, top] = plateShownCorner();
+  const { width, height } = plateArtboard(shown, plateShown);
+  if (!view) {
+    return { width, height };
+  }
+  const room = insets();
+  const along = (from: number, to: number, start: number, size: number) =>
+    Math.min(to, start + size) - Math.max(from, start);
+  const { scale, offsetX, offsetY } = view;
+  const across = along(
+    (room.left - offsetX) / scale,
+    (canvas.width - room.right - offsetX) / scale,
+    left,
+    width,
+  );
+  const down = along(
+    (room.top - offsetY) / scale,
+    (canvas.height - room.bottom - offsetY) / scale,
+    top,
+    height,
+  );
+  return across > 0 && down > 0
+    ? { width: across, height: down }
+    : { width, height };
+}
 /** Writes a text at a point and gives its words to the inspector, selected to type over. */
 async function placeText(at: [number, number]) {
   if (!current) {
     return;
   }
-  const edit = newTextEdit(current, at, text("textTool.default"), outline);
+  const edit = newTextEdit(
+    current,
+    at,
+    text("textTool.default"),
+    outline,
+    newTextSize(current, at, visibleSheet(current)),
+  );
   const added = edit?.operations[0];
   if (!(edit && added?.type === "add-object")) {
     return;

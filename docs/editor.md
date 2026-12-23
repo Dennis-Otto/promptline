@@ -69,6 +69,7 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 
 - **Icons** are those of Lucide, free under the ISC licence. A word in English or German, such as *Herz*, finds them.
 - **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
+- **Text.** Press `T` and click where it goes. A new text is as high as it reads at the zoom that you look from, 25 mm on the whole bed and a few on a tag seen from near, and fits the shape that you click into; the inspector changes its size.
 - **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). What came in is selected. A photo or a screenshot, whose file knows no size on paper, comes in the middle of the plate and as large as it engraves sharply, 254 pixels to the inch, but no larger than the plate; a scan keeps the size of its sheet, and a small picture its own. [The concept](concept.md#fabrication) says what comes in how.
 
 ### What is cut, scored and engraved
@@ -125,7 +126,7 @@ A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, 
   <img src="images/screenshots/look.png" alt="The panel Layers beside the material preview: the material at the top, and each layer with its process, its preset and its power, speed and passes." width="1280">
 </picture>
 
-- **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own. The previews show your own as its name says, such as *Slate round*, *Oak 4 mm* or *Black acrylic*: stones, metals, plastics, leather, card and common woods, in English and German.
+- **The material** at the top of the panel sets the power, the speed and the passes of every layer. The start page of each new drawing asks for it as well, *What lies in the laser?*, and so does the welcome of the first start. *Edit Materials…* opens the library, where you add your own. The previews show your own as its name says, such as *Slate round*, *Oak 4 mm* or *Black acrylic*: stones, metals, plastics, leather, card and common woods, in English and German.
 - **Presets.** A layer has a menu of presets, such as *Standard* and your own *Dark*. *Save as Preset…* keeps the values that work.
 - **Handle a layer.** The eye hides it, the lock keeps it from changes, a double click on its name renames it, and a drag moves it. A hidden layer stays out of the export. A right click has *Select Its Objects*, *Duplicate Layer* and *Merge Down*.
 - **Objects in the panel.** One without a name of its own shows its words or what it is, such as *Rectangle 2*. One that the machine treats otherwise than its layer says so beside its name. A click selects one, and so do the arrow keys, with Shift several; F2 names it, and Tab goes on to its buttons. A drag moves it above another, into a group or onto another layer.

@@ -1956,7 +1956,7 @@ export class Project {
    * Puts another document in place of one that is still as it began, unsaved, without
    * a file and without steps, such as the welcome document in another language.
    */
-  translate(from: Document, to: Document): void {
+  translate(from: Document, to: Document): boolean {
     if (
       this.#own.file === null &&
       this.#history.revision === this.#own.saved &&
@@ -1966,7 +1966,9 @@ export class Project {
       const { kept } = this.#own;
       this.#replace(to, null, this.#chat.get());
       this.#own.kept = kept;
+      return true;
     }
+    return false;
   }
 
   /** Starts an empty document, once the changes of this one are safe. */

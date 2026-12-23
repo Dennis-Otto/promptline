@@ -18,6 +18,7 @@ import {
   solidModel,
 } from "../src/shared/solid/model.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
+import { productDocument, withOpacity } from "../src/shared/solid/product.ts";
 import {
   BASE_D,
   BASE_PLACED,
@@ -34,6 +35,7 @@ import {
   WALL_D,
   WALL_PLACED,
 } from "./solid-geometry-fixtures.ts";
+import { assembledBox } from "./solidcraft-fakes.ts";
 
 /**
  * A box of a base and a wall, with a pin, a nut on the pin, a knob and a spare to cut,
@@ -137,6 +139,36 @@ function assembled(document: Document, assembly: Assembly): Document {
 }
 
 describe("the 3D model of a design", () => {
+  it("looks like its material once the user chose one, its engravings in the colour of the burn", () => {
+    const design = assembledBox();
+    const { material: _, ...without } = design;
+    assert.equal(solidModel(without as Document, []).look, undefined);
+    const slate = solidModel(
+      { ...design, material: { id: "slate", name: "Slate" } },
+      [],
+    );
+    assert.deepEqual(slate.look, {
+      sheet: "#3b4045",
+      edge: "#3b4045",
+      clear: false,
+    });
+    const front = (model: typeof slate) =>
+      JSON.stringify(model.parts.find((part) => part.id === "front")?.front);
+    assert.match(front(slate), /#c4c9ce/);
+    assert.doesNotMatch(front(solidModel(without as Document, [])), /#c4c9ce/);
+    const acrylic = {
+      ...design,
+      material: { id: "acrylic-3", name: "Acrylic" },
+    };
+    assert.equal(solidModel(acrylic, []).look?.clear, true);
+    // Burnt already, as for the pictures of a guide, it comes out the same.
+    assert.equal(
+      productDocument(productDocument(acrylic)),
+      productDocument(acrylic),
+    );
+    assert.equal(withOpacity("#10ff03", 0.5), "rgba(16, 255, 3, 0.5)");
+  });
+
   it("is as large as its parts, not as the boxes of turned ones", () => {
     const wheel = design([
       [layer("cut", "cut"), [circle("wheel", 50, 50, 30)]],

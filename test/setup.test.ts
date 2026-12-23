@@ -302,4 +302,20 @@ describe("the setup of the first start", () => {
       /data-agent="codex"[\s\S]*?data-step="install">How to Install</,
     );
   });
+
+  it("asks what lies in the laser, and nothing where no laser works", () => {
+    const sheet = (materials?: string) =>
+      setupSheetHtml(
+        { language: "en", startMachine: "x1" },
+        null,
+        "en",
+        {},
+        materials,
+      );
+    assert.match(
+      sheet('<select name="start-material"></select>'),
+      /name="startMachine">.*<\/select><\/label><label class="setting" title="Gives every layer[^"]+"><span>Material in it<\/span><select name="start-material">/,
+    );
+    assert.doesNotMatch(sheet(), /Material in it/);
+  });
 });

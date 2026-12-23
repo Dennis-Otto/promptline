@@ -683,6 +683,18 @@ async function open3d({ page }) {
   await page.waitForTimeout(500);
 }
 
+/** The chest of clear acrylic in the 3D view: one sees through its front into it. */
+async function acrylic(stage) {
+  const { page } = stage;
+  await draw(stage, "box");
+  await draw(stage, "assembled");
+  await page.locator('[data-panel="layers"]').click();
+  await page.selectOption("#material", "acrylic-3");
+  await page.locator('[data-panel="chat"]').click();
+  await open3d(stage);
+  await still(stage, "acrylic", await sheetBox(page, "#model-sheet"));
+}
+
 /**
  * A hand on the 3D view: `turn` drags the model so many pixels to the right and down
  * from where the hand took it, which moves it with the right button, and `letGo`
@@ -1564,6 +1576,7 @@ await session(["quote"], quote, {
   size: { width: 1280, height: 880 },
 });
 await session(["series"], series);
+await session(["acrylic"], acrylic);
 await session(["apart"], apart, { size: SHEET_SIZE });
 await session(["product"], product);
 await session(["lock"], lock);

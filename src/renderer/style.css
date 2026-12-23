@@ -5352,6 +5352,11 @@ body.device-testing #start-page {
   touch-action: none;
 }
 
+/* Behind what one sees through, darker, so that its edges and frosted marks stand out. */
+#model-sheet .model3d-stage[data-clear] {
+  background: light-dark(#8b949e, #3b3b40);
+}
+
 #model-sheet .model3d-canvas {
   display: block;
   width: 100%;
@@ -6426,6 +6431,29 @@ body:has(#setup-sheet[open]) #start-page {
 svg.start-go-icon {
   width: 17px;
   height: 17px;
+}
+
+.start-material {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.start-material[hidden] {
+  display: none;
+}
+
+#start-page .start-material select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
 }
 
 #start-page .start-heading {
