@@ -712,7 +712,7 @@ const WALK = [
   ],
   ["limit", limitSteps],
   ["material-test", materialTestSteps],
-  ["photo", photoSteps, ["plates"]],
+  ["photo", photoSteps, ["material-test"]],
   ["codes", codesSteps],
   ["stamp", stampSteps],
   ["inlay", inlaySteps],
