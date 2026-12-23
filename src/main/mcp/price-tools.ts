@@ -19,7 +19,7 @@ import {
   type QuoteTotals,
   quoteOf,
 } from "../../shared/document/quote.ts";
-import { deviceName } from "../../shared/document/steps.ts";
+import { deviceSaid } from "../../shared/document/steps.ts";
 import { textOf } from "../../shared/i18n.ts";
 import {
   needText,
@@ -222,7 +222,7 @@ export const PRICE_TOOLS: readonly Tool[] = [
         ...(price.devices
           ? {
               devices: price.devices.map((each) => ({
-                device: deviceName(each.device) || each.device,
+                device: deviceSaid(each.device),
                 seconds: Math.round(each.seconds),
                 costEach: cents(each.cost),
               })),

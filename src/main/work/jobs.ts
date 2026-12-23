@@ -173,7 +173,7 @@ import {
   drawingStairs,
   smoothEdit,
 } from "../../shared/document/smooth-path.ts";
-import { deviceName } from "../../shared/document/steps.ts";
+import { deviceSaid } from "../../shared/document/steps.ts";
 import {
   type SvgFile,
   type SvgFilesOptions,
@@ -299,7 +299,7 @@ export function timeOf(
     return {
       seconds: Math.round(devices.reduce((sum, each) => sum + each.seconds, 0)),
       devices: devices.map(({ device, seconds }) => ({
-        device: deviceName(device) || device,
+        device: deviceSaid(device),
         seconds: Math.round(seconds),
       })),
     };
