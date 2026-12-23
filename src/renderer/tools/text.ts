@@ -123,6 +123,31 @@ export function newTextEdit(
 }
 
 /**
+ * The step that gives each text of a selection the same size, as the labels of a set take
+ * it, each with the outline of its own words; why not where one can't, null where none
+ * changes.
+ */
+export function sizesEdit(
+  document: Document,
+  ids: readonly Id[],
+  fontSize: number,
+  outline: Outline,
+  refused: Parameters<typeof textEdit>[4],
+): Edit | string | null {
+  const operations: Edit["operations"][number][] = [];
+  for (const id of ids) {
+    const edit = textEdit(document, id, { fontSize }, outline, refused);
+    if (typeof edit === "string") {
+      return edit;
+    }
+    operations.push(...(edit?.operations ?? []));
+  }
+  return operations.length === 0
+    ? null
+    : { label: "Change the size of the texts", operations };
+}
+
+/**
  * The step that gives a text other words or another size, and the outline of them;
  * why not where the size isn't one or no glyph would draw; null where it stays.
  */

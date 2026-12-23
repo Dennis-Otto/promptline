@@ -997,6 +997,43 @@ function styleFields(
   ];
 }
 
+/**
+ * What several objects of one kind have beside their look: the size of the font of texts,
+ * and the corners of rectangles, empty and said so where they differ.
+ */
+function sharedFields(
+  document: Document,
+  ids: readonly Id[],
+  text: Text,
+  mm: (value: number) => string,
+): Field[] {
+  const objects = ids.map((id) => document.objects[id] as DrawObject);
+  const shared = (key: FieldKey, values: readonly (number | null)[]) => {
+    const [first] = values;
+    if (first === undefined || values.includes(null)) {
+      return [];
+    }
+    return values.every((value) => value === first)
+      ? [field(key, mm(first as number), "mm", text)]
+      : [
+          {
+            ...field(key, "", "mm", text),
+            placeholder: text("inspector.mixed"),
+          },
+        ];
+  };
+  return [
+    ...shared(
+      "fontSize",
+      objects.map((each) => (each.kind === "text" ? each.fontSize : null)),
+    ),
+    ...shared(
+      "cornerRadius",
+      objects.map((each) => (each.kind === "rect" ? each.cornerRadius : null)),
+    ),
+  ];
+}
+
 function field(
   key: FieldKey,
   value: string,
@@ -2173,6 +2210,7 @@ function inspectPlain(
         ...position,
         ...boxSize,
         ...diameter,
+        ...sharedFields(document, ids, text, mm),
         ...styleFields(document, ids, text, mm),
       ],
       iconsTitle: text("boolean.title"),
@@ -3999,12 +4037,25 @@ export function fieldEdit(
   if (key === "pointX" || key === "pointY") {
     return null;
   }
-  return sizeEdit(
-    document,
-    ids[0] as Id,
-    key as "width" | "height" | "cornerRadius",
-    value,
-    text,
+  const edits = (key === "cornerRadius" ? ids : ids.slice(0, 1)).map((id) =>
+    sizeEdit(
+      document,
+      id,
+      key as "width" | "height" | "cornerRadius",
+      value,
+      text,
+    ),
+  );
+  const refused = edits.find((edit) => typeof edit === "string");
+  const made = edits.filter((edit) => edit !== null) as Edit[];
+  return (
+    refused ??
+    (made.length < 2
+      ? (made[0] ?? null)
+      : {
+          label: "Change the corners",
+          operations: made.flatMap((edit) => edit.operations),
+        })
   );
 }
 

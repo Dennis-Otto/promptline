@@ -75,7 +75,7 @@ import {
 } from "../../tools/points.ts";
 import { boundsOf, nudgeRun, stillThere } from "../../tools/select.ts";
 import type { Edit } from "../../tools/shapes.ts";
-import { textEdit, wordsEdit } from "../../tools/text.ts";
+import { sizesEdit, textEdit, wordsEdit } from "../../tools/text.ts";
 import { traceJob } from "../answers/index.ts";
 import { openCodeSheet } from "../codes/index.ts";
 import { run } from "../commands/index.ts";
@@ -562,23 +562,27 @@ export function wireInspectorActions(): void {
       input.name === "lineHeight" ||
       input.name === "arc"
     ) {
-      const id = stillThere(current, selection)[0];
+      const ids = stillThere(current, selection);
+      const [id] = ids;
       const number = parseMm(input.value) ?? Number.NaN;
-      const edit = id
-        ? textEdit(
-            current,
-            id,
-            input.name === "capHeight"
-              ? { fontSize: sizeOfCaps(current.objects[id], number) }
-              : { [input.name]: number },
-            outline,
-            {
-              size: text("refused.size"),
-              empty: text("refused.text"),
-              layout: text("refused.lineHeight"),
-            },
-          )
-        : null;
+      const refused = {
+        size: text("refused.size"),
+        empty: text("refused.text"),
+        layout: text("refused.lineHeight"),
+      };
+      const edit = !id
+        ? null
+        : ids.length > 1
+          ? sizesEdit(current, ids, number, outline, refused)
+          : textEdit(
+              current,
+              id,
+              input.name === "capHeight"
+                ? { fontSize: sizeOfCaps(current.objects[id], number) }
+                : { [input.name]: number },
+              outline,
+              refused,
+            );
       if (typeof edit === "string") {
         input.setAttribute("aria-invalid", "true");
         input.title = edit;
