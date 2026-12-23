@@ -22,7 +22,7 @@ import {
   MOST_PICTURES,
   readAtomm,
 } from "../atomm-project.ts";
-import type { Tool, ToolImage, Workspace } from "./tools.ts";
+import type { Tool, ToolImage, Workspace } from "./workspace.ts";
 
 /** What every answer of the tools says of what came from Atomm. */
 export const OTHERS =

@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { updatedGuide } from "../src/main/mcp/guide-views.ts";
+import { bareModel, STILL_PIXELS } from "../src/main/mcp/model-stills.ts";
 import {
-  bareModel,
   MAX_STILL_PIXELS,
   MIN_STILL_PIXELS,
-  STILL_PIXELS,
-  TOOLS,
-  type ToolImage,
-  updatedGuide,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/solid-tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { ToolImage, Workspace } from "../src/main/mcp/workspace.ts";
 import type { StillsRequest } from "../src/main/stills.ts";
 import { History } from "../src/shared/document/history.ts";
 import { LOOKS } from "../src/shared/document/look.ts";

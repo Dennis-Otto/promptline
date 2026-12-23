@@ -5,12 +5,12 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TOOLS } from "../src/main/mcp/tools.ts";
 import {
   type BedPrinter,
   isToolImage,
-  TOOLS,
   type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/workspace.ts";
 import type { BoardScan } from "../src/main/o1/printer.ts";
 import type { BlanksFound } from "../src/shared/camera/blank.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { fieldEdit, inspect } from "../src/renderer/inspector.ts";
 import { parsePath, pointsEdit } from "../src/renderer/tools/points.ts";
 import { generatedEdit } from "../src/renderer/tools/shapes.ts";

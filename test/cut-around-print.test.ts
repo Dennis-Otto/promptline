@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { refusedWith } from "../src/main/mcp/run-tools.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { boardCutEdit, printerHandlers } from "../src/main/o1/ipc.ts";
 import type { BoardScan } from "../src/main/o1/printer.ts";
 import {

@@ -9,7 +9,8 @@ import {
   makeFlat,
 } from "../src/main/flat.ts";
 import { flatAskOf, flatIpc } from "../src/main/flat-ipc.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inProcessThread, Nesting } from "../src/main/nesting.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
 import { type ModelFormat, writeModel } from "../src/shared/crystal/mesh.ts";

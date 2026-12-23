@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { boxOf } from "../src/shared/document/check.ts";

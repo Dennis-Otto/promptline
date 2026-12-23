@@ -32,13 +32,13 @@ import type { AskGeometry, AskPicture } from "../geometry.ts";
 import { argumentsOf } from "./arguments.ts";
 import { askedNow } from "./asked.ts";
 import { AT_ONCE, CORE_TOOLS } from "./core.ts";
+import { TOOLS } from "./tools.ts";
 import {
   type FontSource,
   isToolImage,
-  TOOLS,
   type Tool,
   type Workspace,
-} from "./tools.ts";
+} from "./workspace.ts";
 
 export const PATH = "/mcp";
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
 import { OF_OTHERS } from "../src/main/mcp/web-tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import type { WebBrowser } from "../src/main/web/browser.ts";
 import { addressProblem, WebTrail } from "../src/main/web/guard.ts";
 import { MOST_FILE, PART_TEXT, readWeb } from "../src/main/web/reader.ts";

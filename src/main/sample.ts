@@ -22,7 +22,8 @@ import type { Document } from "../shared/document/model.ts";
 import { startDocument } from "../shared/document/start.ts";
 import type { Locale } from "../shared/i18n.ts";
 import { mainLayout } from "./font.ts";
-import { TOOLS, type Workspace } from "./mcp/tools.ts";
+import { TOOLS } from "./mcp/tools.ts";
+import type { Workspace } from "./mcp/workspace.ts";
 
 type Point = readonly [number, number];
 

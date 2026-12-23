@@ -3,13 +3,13 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { askedNow, stillAsked, whyEnded } from "../src/main/mcp/asked.ts";
-import { startMcp } from "../src/main/mcp/server.ts";
 import {
   fillPlaceholder,
   PLACEHOLDER_URL,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/picture-maker-tools.ts";
+import { startMcp } from "../src/main/mcp/server.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,

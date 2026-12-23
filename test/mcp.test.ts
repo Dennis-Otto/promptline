@@ -3,9 +3,11 @@ import { get, request } from "node:http";
 import { after, before, describe, it, mock } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { summary } from "../src/main/mcp/document-tools.ts";
 import { lateMcp } from "../src/main/mcp/later.ts";
 import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
-import { type summary, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   type Bounds,

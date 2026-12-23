@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { PANEL_IDS } from "../src/renderer/commands.ts";
 import { featuresHtml } from "../src/renderer/features-panel.ts";
 import { PANELS } from "../src/renderer/page.ts";

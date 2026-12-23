@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { REFUSED } from "../src/main/mcp/run-tools.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { NOTHING_LEFT, segmentedBy } from "../src/renderer/segment.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";

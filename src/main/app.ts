@@ -354,7 +354,7 @@ import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { lateMcp } from "./mcp/later.ts";
 import { livePause } from "./mcp/live-pause.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
-import type { BedLaser, Workspace } from "./mcp/tools.ts";
+import type { BedLaser, Workspace } from "./mcp/workspace.ts";
 import {
   inProcessThread,
   Nesting,
@@ -2599,7 +2599,7 @@ export function startApp(
         return { why: "there is no such picture" };
       }
       try {
-        const { readPictureText } = await import("./mcp/tools.ts");
+        const { readPictureText } = await import("./mcp/picture-tools.ts");
         const { texts, why } = await readPictureText(
           workHere(),
           { id, place: true },
@@ -3466,7 +3466,7 @@ export function startApp(
     // on a card of the chat, by the same checks.
     ipcMain.handle("product-picture", async (_event, asked: unknown) => {
       const { drawing } = history;
-      return (await import("./mcp/tools.ts")).productFromWindow(
+      return (await import("./mcp/product-pictures.ts")).productFromWindow(
         {
           history,
           client: "Promptline",
@@ -3635,7 +3635,7 @@ export function startApp(
       if ("refused" in saved) {
         return saved;
       }
-      const { updatedGuide } = await import("./mcp/tools.ts");
+      const { updatedGuide } = await import("./mcp/guide-views.ts");
       const updated = await updatedGuide(
         {
           ...workHere(),

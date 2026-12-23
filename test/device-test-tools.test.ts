@@ -2,7 +2,8 @@
 // the user found and gives no answer itself.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { DEVICE_TESTS } from "../src/shared/device-test-list.ts";
 import type { TestResults } from "../src/shared/device-tests.ts";
 import { History } from "../src/shared/document/history.ts";

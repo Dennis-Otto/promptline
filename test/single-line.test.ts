@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { knownFont, mainFont } from "../src/main/font.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { fontMenuHtml, fontPreviewSvg } from "../src/renderer/inspector.ts";
 import { type Outline, textEdit } from "../src/renderer/tools/text.ts";
 import { History } from "../src/shared/document/history.ts";
