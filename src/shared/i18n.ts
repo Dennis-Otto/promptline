@@ -2539,7 +2539,8 @@ const EN = {
   "vectorize.previewing": "Drawing…",
   "vectorize.noPreview":
     "With AI, the picture is prepared first, so the drawing shows once it is made.",
-  "vectorize.size": "{shapes} shapes, {points} points.",
+  "vectorize.size":
+    "{shapes} {shapes:shape|shapes}, {points} {points:point|points}.",
   "vectorize.manyShapes":
     "That is a lot for the laser: leave out more specks, smooth more, or engrave the picture as it is.",
   "vectorize.keep": "Keep the picture",
@@ -7457,7 +7458,8 @@ const DE: Record<MessageKey, string> = {
   "vectorize.previewing": "Wird gezeichnet …",
   "vectorize.noPreview":
     "Mit KI wird das Bild erst vorbereitet, darum zeigt sich die Zeichnung erst danach.",
-  "vectorize.size": "{shapes} Formen, {points} Punkte.",
+  "vectorize.size":
+    "{shapes} {shapes:Form|Formen}, {points} {points:Punkt|Punkte}.",
   "vectorize.manyShapes":
     "Das ist viel für den Laser: Lass mehr Krümel weg, glätte stärker oder graviere das Bild, wie es ist.",
   "vectorize.keep": "Bild behalten",

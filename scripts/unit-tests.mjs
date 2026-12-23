@@ -15,6 +15,9 @@
 // process of a file that something still holds open a minute after its last test, such
 // as the server of a test that failed before it closed it, and names what holds it.
 //
+// No test sends anything beyond this computer: test/no-network.ts, imported beside it,
+// drops it and fails the file, naming where it was to go.
+//
 //   node scripts/unit-tests.mjs --test "test/**/*.test.ts"
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -29,13 +32,14 @@ const concurrency = given.some((arg) => arg.startsWith("--test-concurrency"))
 const timeout = given.some((arg) => arg.startsWith("--test-timeout"))
   ? []
   : ["--test-timeout=600000"];
-const ends = pathToFileURL(
-  path.join(import.meta.dirname, "..", "test", "file-ends.ts"),
-).href;
+const imported = ["file-ends.ts", "no-network.ts"].flatMap((name) => [
+  "--import",
+  pathToFileURL(path.join(import.meta.dirname, "..", "test", name)).href,
+]);
 const folder = mkdtempSync(path.join(tmpdir(), "promptline-unit-tests-"));
 const run = spawnSync(
   process.execPath,
-  ["--import", ends, ...concurrency, ...timeout, ...given],
+  [...imported, ...concurrency, ...timeout, ...given],
   {
     stdio: "inherit",
     env: { ...process.env, TEMP: folder, TMP: folder, TMPDIR: folder },
