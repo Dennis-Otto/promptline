@@ -1,6 +1,6 @@
 # The phone shows the X1's live video, made once for every phone
 
-- Status: accepted
+- Status: accepted; what the app on the home screen of an iPhone does changed by [0350](0350-the-home-screen-app-hands-the-live-video-to-safari-by-a-link-that-holds-once.md)
 - Date: 2026-12-09
 
 ## Context

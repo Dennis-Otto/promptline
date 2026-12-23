@@ -11,7 +11,7 @@ hide:
 
 **Describe a part in the chat. Claude Code or Codex draws it in millimetres, checks it for your xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio.**
 
-Free and open source, for Windows, macOS and Linux. The chat runs on your own Claude or ChatGPT plan; drawing by hand works without one.
+Free and open source, for Windows, macOS and Linux. The chat runs on your own plan of Claude or ChatGPT; drawing by hand works without one. [What you need, and what it costs](#get-started).
 
 [:material-download: Download](https://github.com/Dennis-Otto/promptline/releases/latest){ .md-button .md-button--primary } [:material-rocket-launch-outline: Your first project](first-project.md){ .md-button } [:material-format-list-bulleted: What it does](features.md){ .md-button }
 
@@ -269,9 +269,17 @@ More pictures stand in the guides: [the number lock](3d.md#hinges-latches-and-lo
 
 ## Get started
 
+Promptline costs nothing and asks for no account. You need:
+
+- **A computer:** Windows 10 or newer, 64-bit, macOS 13 or newer, or Linux on an x86-64 processor.
+- **For the job, xTool Studio** and an X1, an O1 or a C1. xTool offers Studio [for Windows and macOS, not for Linux](https://support.xtool.com/article/2403). Designing, the check and the 3D view work without either.
+- **For the chat, one of two:** [Claude Code](https://code.claude.com/docs/en/setup) with a paid plan of Claude, from Pro on, or [Codex](https://github.com/openai/codex) signed in with your ChatGPT ([what each plan includes](https://learn.chatgpt.com/docs/pricing)). The chat uses the limits of that plan. Without either, you draw by hand.
+
+Then three steps:
+
 1. Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest); [Releases and installers](releases.md) says what each file is for and how to open it.
-2. For the chat, install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) and sign in with your own plan.
-3. Start Promptline and make [your first project](first-project.md), a box with an engraved lid, in ten steps.
+2. Start Promptline. Where Claude Code is missing, the first start installs it in a terminal that you see, and signs you in in your browser.
+3. Make [your first project](first-project.md), a box with an engraved lid, in ten steps.
 
 Something doesn't work? [When something goes wrong](troubleshooting.md) helps.
 

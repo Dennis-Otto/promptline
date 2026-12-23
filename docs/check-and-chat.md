@@ -4,7 +4,11 @@ description: "How Promptline checks a design before it goes to xTool Studio: fin
 
 # The check and the chat
 
-The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, what the chat does when the agent is done, hangs, or only has to do a small thing, what each task cost of the limits of your plan, and how a task goes on when a limit stops the agent.
+Promptline checks the design for your machine as you draw, and the chat works with what it finds.
+
+- **The check:** [what it finds, and where](#findings-with-their-places), [leaving a finding as it is](#leaving-a-finding-as-it-is), [keeping an area free](#areas-kept-free)
+- **The chat:** [looking things up on the web](#research-on-the-web), [drafts to choose from](#drafts-to-choose-from), [an agent that says nothing](#a-turn-that-hangs)
+- **Your plan:** [what a task costs](#what-a-task-costs), [what happens at a limit](#when-a-limit-stops-the-agent)
 
 ## Findings with their places
 

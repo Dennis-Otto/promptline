@@ -13,6 +13,8 @@ Promptline Lite, the page of Promptline for your phone, shows the chat and the c
 
 ## Set it up
 
+Phone and computer have to be in the same Wi-Fi, and Promptline has to run.
+
 1. Choose **File > Phone…**, or the phone button in the title bar.
 2. Turn on **Phones in the home network may reach Promptline**.
 3. Scan the QR code with the camera of your phone. Its browser opens the page of Promptline.
@@ -35,81 +37,92 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 Three tabs at the top switch what it shows:
 
-- **Chat** shows the messages with their pictures, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet. You write to the agent there, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, or stop it.
-- **Canvas** shows the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it, each with its number and its name. When the window or the agent shows another plate, the canvas glides to it. One finger moves it, two zoom it, a double tap fits it, and it stays where you left it while you write in the chat. Tap objects to point at them, see the drawing as lasered, take a photo of the bed, and undo or redo a step.
-- **Live** shows the live video of a camera of the X1, where an X1 is paired. You switch between the overview and the close-up camera, zoom in with two fingers, watch it full screen or in picture in picture over other apps, and stop it.
+- **Chat** shows the messages with their pictures, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet. You write to the agent there, tap an answer that it offers, or stop it.
+- **Canvas** shows the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it, each with its number and its name.
+- **Live** shows the live video of a camera of the X1, where an X1 is paired ([Live video of the X1](#live-video-of-the-x1)).
+
+Everything changes on the phone as it changes on the computer, within half a second. With more than one project open in tabs, a list at the top chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, or a device brings a photo or a scan for the project, it stays open.
 
 While the window shows a step of [the guided test of your devices](xtool-devices.md#a-checklist-for-the-first-tests), a card at the top of every tab shows it too: what to do, what to look at, and its answers, for when you stand at the machine. Its command runs on the computer.
 
-A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. Everything changes on the phone as it changes on the computer, within half a second.
+### Write to the agent
 
-A message that doesn't reach Promptline, as while the computer sleeps or the phone changes its network, comes back into the field with its photos, its sketches and its objects, and a line over the field says why. Tap **Send** again once Promptline is back. One that takes a while, as large photos in a poor Wi-Fi do, shows at the end of the chat with *Sending …* until it is there.
+A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent: it shows at the end of the chat at once, dashed and marked *Read at the next step*. Once the agent reads it, it stays in the chat, marked as written while the agent worked; **Stop** before that takes it from the phone and puts it back into the field of the window.
 
-A computer that goes to sleep, or a phone that leaves the Wi-Fi, says nothing of it. The page notices by itself: it says that Promptline can't be reached once it has heard nothing for about 50 seconds, and connects again as soon as it can. A tap that Promptline doesn't take within 10 seconds, such as **Undo** or **Stop**, is given up, and a line says *Not done*. So a computer that wakes up later doesn't do then what you tapped long before.
+- **Photos** from the camera or the gallery go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files that you add in the window. A picture that is clear somewhere, such as a logo with a transparent background, stays clear. A message takes six photos and sketches; the phone says which ones it left out.
+- **A sketch:** the pencil beside the camera opens a pad for a sketch by finger over the whole page, with a text and a dimension as in the window. The drawing lies faint behind it as it looks lasered. Its list chooses another plate, the photo of the bed, a picture of the chat or blank paper. **Add to Chat** adds the sketch to the message, and the agent learns where on the artboard it lies, or which picture it marks up ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)).
+- **Recipes and templates:** the book button beside the field lists your own. A recipe sends its messages one after another, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first.
+- **Answers to tap:** each answer of the agent ends with up to four buttons of what you'll likely say next. A tap sends one.
+- **New pictures:** under the field, *Picture style for the laser* and *Without background* choose how the next pictures come, and the style of the project shows there, with a switch that turns it off for new pictures.
 
-The chat comes first, as soon as the page connects, and the canvas right after it, so the chat shows within a moment even with a drawing of many large pictures. The canvas comes without the pictures in it: each picture comes by itself, as large as the phone shows it (256, 512, 1024 or at most 2048 pixels on its longer side, for the screen of the phone), as a JPEG where it is opaque and as a PNG where it is clear somewhere, and so does the photo of the bed or the scan.
+### Keep or take back
 
-The pictures in view come first, those further away once you move there, and a picture comes larger only as you zoom in on it. Promptline makes each of them once, and the phone keeps them, so opening the page again, or a change of the drawing, loads only the pictures that are new.
+- **After a turn** in which the agent changed the drawing, a bar at the top says how many steps it made. **Keep** closes the bar and keeps them, **Discard** takes them back in one step, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The bar closes too once the steps went back, in the window or on the phone.
+- **Under each answer** that changed the drawing, **Undo This Answer's Changes** takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back ([Taking an answer back](mcp.md#taking-an-answer-back)). Where steps came after the answer, the phone asks first, as the window does.
+- **On the canvas,** you undo or redo a step.
 
-Only what changed travels: a change of an object sends that object, a few hundred bytes, not the whole drawing again; a new message of the chat sends that message; and the words of the agent's answer appear on the phone as the agent writes them. A phone that wakes up, or that comes back into the Wi-Fi, listens again at once and gets the drawing again only when it changed meanwhile. While the page is behind another app or the phone sleeps, the drawing waits, so that it costs the computer nothing, and comes as soon as you go back to the page.
+### On the canvas
 
-- **Photos:** they go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. A picture that is clear somewhere, such as a logo with a transparent background, stays clear. A message takes six photos and sketches; the phone says which ones it left out.
-- **A sketch:** the pencil beside the camera opens a pad for a sketch by finger over the whole page, with a text and a dimension as in the window. The drawing lies faint behind it as it looks lasered, of several plates the one in the middle of the canvas; its list chooses any other plate, the photo of the bed, a picture of the chat or blank paper. **Add to Chat** adds the sketch to the photos of the message, and the agent learns where on the artboard it lies, or which picture it marks up, as for a sketch of the window ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)).
+- **Move and zoom.** One finger moves it, two zoom it, a double tap fits it, and it stays where you left it while you write in the chat. When the window or the agent shows another plate, the canvas glides to it.
+- **Measure what you tap.** A tap on an object frames it, and its size stands at the bottom, such as *60 × 40 mm*, so you can check a part in your hand beside the laser. Of two objects, the size of both together and how far apart they are show, such as *130 × 40 mm · 10 mm apart*. A second tap lets an object go.
+- **Point at it.** **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
+- **Photograph the bed.** Where an X1 is paired, the camera button asks it for a photo, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm. Where the toggle **Photo/Scan** in the status bar of the window hides the photo, the phone hides it too.
+- **As lasered.** The drop button shows the drawing in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change, and the button pulses until it is there; a second tap shows the plain drawing again, where you can tap objects. Where the picture doesn't come, as while no window of Promptline is open, the phone says so.
 
-The chat of the phone shows the pictures that the window shows: the photos and pictures sent with a message, the new pictures that the agent made, numbered, two a row, and a picture kept in the chat. Each comes small, a few hundred pixels on its longer side, so the chat stays quick in the Wi-Fi; a tap shows it whole, over the page, with the others of its set an arrow or a swipe away.
+### Pictures and the model in 3D
 
-The new pictures ask you to choose, as in the window: a tap shows one whole, and **Use This One** under it sends the choice to the agent, which goes on with that picture; the chat then names the picture chosen and shows the others paler. A picture comes whole while Promptline still has its file; in a project opened again, the new pictures of before show as the small preview that the project keeps.
+The chat of the phone shows the pictures that the window shows, small at first. A tap shows one whole, over the page, with the others of its set an arrow or a swipe away.
 
-The views of the 3D model come whole, so an animation plays in the chat. A slider under it sets how fast it plays, from ¼× to 4×, and the button beside it pauses it; a tap on the animation shows it large, at the same tempo, with a slider of its own.
+- **Zoom.** Two fingers spread it, up to eight times, a double tap takes it in close where you tapped and back whole, and one finger moves it around while it is large. The zoom stays while an animation plays. The next picture, an arrow or closing the viewer brings it back whole. On a computer, the wheel or a pinch of the trackpad zooms where the pointer is.
+- **Choose a new picture.** Under one shown whole, **Use This One** sends your choice to the agent, which goes on with it; the chat then names the picture chosen and shows the others paler. The row of a job that runs counts its drafts as they come and has **Cancel**.
+- **Change one spot.** **Change only this** shows the picture large: mark the spot with a finger, as a brush or a lasso, say what changes there, and only that spot is made anew. **As style of the project** makes the picture the style of later ones.
+- **Draw on it.** **Draw on It** opens the pad of a sketch over the picture; of an animation, over the frame that it showed. Mark what should change, then **Add to Chat**: the agent takes your marks as a change of that picture.
+- **Views of the 3D model** play in the chat. A slider under an animation sets how fast it plays, from ¼× to 4×, and the button beside it pauses it.
+- **Turn in 3D,** under the views or under the model that the agent offers, opens the model over the page: one finger turns it, two fingers zoom and move it, **Apart** takes the parts apart, and a slider for each joint moves its parts, such as a lid on its hinge. **Front**, **Side**, **Back** and **Top** look at it straight from there, **Reset view** brings the view back, and the cross closes it. It follows the design while it stays open ([In 3D before you cut](3d.md#turn-the-model-in-promptline)).
 
-**Turn in 3D** under the views, or under the model that the agent offers, opens the model over the page to turn with your fingers: one finger turns it, two fingers zoom and move it, **Apart** takes the parts apart, and a slider for each joint moves its parts, such as a lid on its hinge. **Front**, **Side**, **Back** and **Top** look at it straight from there, **Reset view** brings the view back, and the cross closes it. The phone loads the 3D view only then, and it follows the design while it stays open ([In 3D before you cut](3d.md#turn-the-model-in-promptline)).
+A picture comes whole while Promptline still has its file; in a project opened again, the new pictures of before show as the small preview that the project keeps.
 
-A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. Its size stands at the bottom, such as *60 × 40 mm*, as the window measures it, so you can check a part in your hand beside the laser; of two objects, the size of both together and how far apart they are, such as *130 × 40 mm · 10 mm apart*. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
+### Files, and all of them in one place
 
-After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** closes the bar and keeps them, **Discard** takes them back in one step, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The bar closes too once the steps went back, in the window or on the phone.
+A file that the agent made for you, such as an assembly guide as a PDF, shows as a card with its name and size. **Open** shows a PDF in the browser of the phone, and **Download** saves the file, from the app on the home screen too.
 
-Under each answer that changed the drawing, the chat of the phone has the row of the window ([Taking an answer back](mcp.md#taking-an-answer-back)): **Undo This Answer's Changes** takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back. Where steps came after the answer, the phone asks first, as the window does. The canvas of the window and of the phone follows at once.
+**Pictures and PDFs**, the button with the pictures at the top, beside the bell, shows everything that the chat made in one place, as the sheet of the window does:
 
-The chat of the phone holds the newest 200 entries of the chat. Scrolled to its top, it loads the 200 before them from Promptline, and so on back to the start of the chat, while the message you read stays where it is; **Load Older Messages** at the top does the same. A new message, such as the next answer of the agent, keeps the older entries loaded and the place you read.
+- the pictures as tiles, the newest first, and the PDFs and other files as cards with their size and when they were made;
+- the PDFs of one name, as an assembly guide that the chat made again, as one card, the newest; **2 older versions** under it unfolds the others;
+- the whole chat, also what lies further back than the chat of the phone holds.
 
-Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm. Where the toggle **Photo/Scan** in the status bar of the window hides the photo, the phone hides it too.
+A tap on a picture shows it whole. **Download** saves it. **Show in Chat** closes the sheet and shows the picture in the chat, marked for a moment.
 
-The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change, and the button pulses until it is there; a second tap shows the plain drawing again, where you can tap objects. Where the picture doesn't come, as while no window of Promptline is open, the phone says so and shows the plain drawing.
+### An assembly guide, step by step
 
-With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, or a device brings a photo or a scan for the project, it stays open.
+An assembly guide has **Step by Step** on its card. It shows the guide on the phone itself, not as a PDF, one step a screen:
 
-The book button beside the field of the chat lists your recipes and your own templates. A tap runs one: a recipe sends its messages one after another, as in the window, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first, with the values that the template has.
-
-Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
-
-A message that you write while the agent works, on the phone or in the window, shows at the end of the chat at once, dashed and marked *Read at the next step*, as it waits over the field of the window. Once the agent reads it, it stays in the chat, marked as written while the agent worked; **Stop** before that takes it from the phone and puts it back into the field of the window.
-
-Pictures from a prompt work as in the window. Under the field, *Picture style for the laser* and *Without background* choose how the next pictures come, and the style of the project shows there, with a switch that turns it off for new pictures. The row of a job that runs counts its drafts as they come and has **Cancel**. Under a picture of a slideshow, **Change only this** shows it large: mark the spot with a finger, as a brush or a lasso, say what changes there, and only that spot is made anew. **As style of the project** makes the picture the style of later ones.
-
-Scrolled further up in the chat, an arrow down shows over its end; a tap goes back to the newest message.
-
-A file that the agent made for you, such as an assembly guide as a PDF, shows as a card in the chat, as in the window, with its name and size. **Open** shows a PDF in the browser of the phone, and **Download** saves the file. Both work from the app on the home screen too: the link of the file holds a key of its own, which Promptline makes anew at each start, so a browser without the cookie of the page gets the file as well, while the window still offers it.
-
-An assembly guide has **Step by Step** on its card, in the chat and in Pictures and PDFs. It shows the guide on the phone itself, not as a PDF, one step a screen:
-
-- the step's pictures large, which zoom with two fingers and a double tap as the viewer does; small buttons under them switch between the pictures of a step;
+- the step's pictures large, which zoom with two fingers and a double tap; small buttons under them switch between the pictures of a step;
 - its chapter, its words, the parts that it takes with their letters and outlines, how many of each it puts on, those that lie there from before faint, what to hold until a later part holds it, and its tip or caution;
 - **Back** and **Next**, or a swipe on the picture or the words, and a tick per step; a line such as *Step 4 of 12* with a mark for each step, the ticked ones filled;
 - the parts and the tools one tap away, as the page *What you need* of the PDF lists them, with the note that each part carries its letter where `label_parts` scored them on.
 
-Where you are and the ticks stay on the phone for each version of the guide, so it opens again at that step. **Next** on the last step closes it. The screen goes off as your phone is set: browsers let only a page with HTTPS keep it on, and this one comes over plain HTTP. For a long guide, set a longer time on the phone, on an iPhone in *Settings > Display & Brightness > Auto-Lock*; the guide opens again at the same step. A guide made before Promptline started again shows only as its PDF.
+Where you are and the ticks stay on the phone for each version of the guide, so it opens again at that step. **Next** on the last step closes it. A guide made before Promptline started again shows only as its PDF.
 
-**Pictures and PDFs**, the button with the pictures at the top of the phone, beside the bell, shows everything that the chat made in one place, as the sheet of the window does:
+The screen goes off as your phone is set: browsers let only a page with HTTPS keep it on, and this one comes over plain HTTP. For a long guide, set a longer time on the phone, on an iPhone in *Settings > Display & Brightness > Auto-Lock*.
 
-- the pictures as tiles, the newest first, and the PDFs and other files as cards with their size and when they were made;
-- the PDFs of one name, as an assembly guide that the chat made again, as one card, the newest; **2 older versions** under it unfolds the others;
-- the whole chat, also what lies further back than the newest 200 entries that the chat of the phone holds; the sheet follows the chat while it is open.
+### A long chat
 
-A tap on a picture shows it whole, with the others an arrow or a swipe away. **Download** saves it. **Show in Chat** closes the sheet and shows the picture in the chat, marked for a moment; a picture further back than the chat of the phone holds loads the older entries back to it first. A PDF opens and downloads as from its card in the chat. A picture shown whole from the chat has **Download** too.
+The chat of the phone holds the newest 200 entries. Scrolled to its top, it loads the 200 before them, and so on back to the start, while the message you read stays where it is; **Load Older Messages** at the top does the same. Scrolled further up, an arrow down shows over its end; a tap goes back to the newest message.
 
-A picture shown whole zooms as in the photos of the phone: two fingers spread it, up to eight times, a double tap takes it in close where you tapped and back whole, and one finger moves it around while it is large. The zoom stays while an animation plays, so a view of the 3D model goes round under the place you look at; its tempo bar works as before. While a picture is zoomed, a swipe moves it, not to the next picture; whole, a swipe goes on as before. The next picture, an arrow or closing the viewer brings it back whole. On a computer, the wheel or a pinch of the trackpad zooms where the pointer is.
+### When the connection breaks off
 
-**Draw on It** under a picture shown whole, from the chat or from **Pictures and PDFs**, opens the pad of a sketch over that picture, whole; of an animation, over the frame that it showed. Mark what should change, with a stroke, a text or a dimension, and **Add to Chat**: the agent learns which picture you marked up and takes your marks as a change of it.
+- **A message that doesn't reach Promptline,** as while the computer sleeps or the phone changes its network, comes back into the field with its photos, its sketches and its objects, and a line over the field says why. Tap **Send** again once Promptline is back. One that takes a while, as large photos in a poor Wi-Fi do, shows at the end of the chat with *Sending …* until it is there.
+- **The page notices by itself:** it says that Promptline can't be reached once it has heard nothing for about 50 seconds, and connects again as soon as it can.
+- **No tap runs late.** One that Promptline doesn't take within 10 seconds, such as **Undo** or **Stop**, is given up, and a line says *Not done*. So a computer that wakes up later doesn't do then what you tapped long before.
+
+### What travels over the Wi-Fi
+
+- **The chat first,** as soon as the page connects, and the canvas right after it, so that the chat shows within a moment even with a drawing of many large pictures.
+- **Each picture by itself,** as large as the phone shows it, 256, 512, 1024 or at most 2048 pixels on its longer side. Those in view come first, and one comes larger only as you zoom in on it. The phone keeps them, so opening the page again loads only what is new.
+- **Only what changed:** a change of an object sends that object, a few hundred bytes, a new message that message, and the words of the agent's answer appear as the agent writes them.
+- **Nothing while you look elsewhere.** While the page is behind another app or the phone sleeps, the drawing waits, and comes as soon as you go back to the page.
 
 ## Live video of the X1
 

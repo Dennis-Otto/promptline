@@ -13,13 +13,16 @@ A box with finger joints and an engraved lid, from an empty tab to the job in xT
 
 ## Before you start
 
-- Install Promptline ([Releases and installers](releases.md) says which file is yours and how to open it).
-- For the chat, install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex) and sign in with your own plan of Claude or ChatGPT. One of them is enough. Without either, you draw by hand; steps 2 and 5 say how.
-- For the job itself, have [xTool Studio](https://www.xtool.com/pages/xtool-studio-software-download) installed.
+- **Promptline.** It costs nothing. [Releases and installers](releases.md) says which file is yours and how to open it.
+- **For the chat, one of two:** [Claude Code](https://code.claude.com/docs/en/setup) with a paid plan of Claude, from Pro on, which step 1 installs for you, or [Codex](https://github.com/openai/codex) signed in with your ChatGPT ([what each plan includes](https://learn.chatgpt.com/docs/pricing)). Without either, you draw by hand; steps 2 and 5 say how.
+- **For the job itself,** [xTool Studio](https://www.xtool.com/pages/xtool-studio-software-download), on Windows or macOS. There is none for Linux: *Save xTool Files…* in the menu *File* writes the project there, to open on another computer.
+- **For step 9,** a rest of your material, to cut a small comb from.
 
 ## 1. Set it up
 
-Start Promptline. At the first start, one sheet has everything chosen already: the language, your machine, and whether Claude Code and ChatGPT through Codex are ready. *Check again* looks once more after you signed in. *Get started* closes it.
+Start Promptline. At the first start, one sheet shows how you work here in three steps, describe, check and make, and has everything chosen already: the language, your machine, and whether Claude Code and ChatGPT through Codex are ready. *Check again* looks once more after you signed in. *Get started* closes it.
+
+Where Claude Code is missing or not signed in, *Install…* or *Sign In…* beside it opens a terminal that does it with the commands of Anthropic. Follow it and your browser; the sheet turns to *Ready* by itself. Codex has *Sign In…* too, and *How to Install* opens its page.
 
 *Pair a device…* links your X1, O1 or C1, so that a photo or a scan of the material lies under the drawing. It is optional, and you find it again under *xTool Devices…* in the menu ([xTool devices](xtool-devices.md)).
 

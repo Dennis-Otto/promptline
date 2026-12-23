@@ -1,6 +1,6 @@
 # Promptline complements xTool Studio instead of replacing it
 
-- Status: accepted
+- Status: accepted; that Promptline needs no settings of power and speed changed by [0342](0342-long-work-runs-beside-the-window-and-the-user-watches-it-happen.md), which gives the user a library of materials
 - Date: 2026-11-30
 
 ## Context
