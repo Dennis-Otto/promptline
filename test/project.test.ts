@@ -47,6 +47,7 @@ import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { MAX_XS } from "../src/shared/document/xs-import.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 import {
   clippedPdf,
   lockedPdf,
@@ -1105,6 +1106,29 @@ describe("the project of the window", () => {
       `data:image/png;base64,${pixel.toString("base64")}`,
     );
     assert.deepEqual(asked, ["import"]);
+  });
+
+  it("imports a picture without its clear rim, what it shows where the whole picture had it", async () => {
+    // 40 × 20 pixels, clear but for 12 × 6 of them.
+    const rgba = new Uint8Array(40 * 20 * 4);
+    for (let y = 4; y < 10; y += 1) {
+      rgba.fill(255, (y * 40 + 10) * 4, (y * 40 + 22) * 4);
+    }
+    const file = path.join(folder, "Logo.png");
+    writeFileSync(file, encodePng({ width: 40, height: 20, rgba }));
+    const { history, opened } = project({ importFrom: file });
+    assert.equal(await opened.import(), true);
+    const top = history.document.layers.at(-1);
+    const logo = history.document.objects[top?.objects[0] as string];
+    assert.ok(logo?.kind === "image");
+    // 96 dpi: 40 pixels are 10.58 mm.
+    const near = (value: number, aim: number) =>
+      assert.ok(Math.abs(value - aim) < 0.01, `${value} for ${aim}`);
+    near(logo.width, (12 / 40) * 10.58);
+    near(logo.height, (6 / 20) * 5.29);
+    const { width, height } = history.document.artboard;
+    near(logo.transform[4], (width - 10.58) / 2 + 10.58 / 4);
+    near(logo.transform[5], (height - 5.29) / 2 + 5.29 / 5);
   });
 
   it("imports a WebP as the PNG or the JPEG that the window makes of it, and says why where it can't", async () => {

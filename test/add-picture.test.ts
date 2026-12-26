@@ -47,7 +47,7 @@ function pngBytes(width: number, height: number): Uint8Array {
     0x0a,
     0x1a,
     0x0a,
-    ...chunk("IHDR", [...u32(width), ...u32(height), 8, 6, 0, 0, 0]),
+    ...chunk("IHDR", [...u32(width), ...u32(height), 8, 2, 0, 0, 0]),
     ...chunk("pHYs", [...u32(10_000), ...u32(10_000), 1]),
     ...chunk("IDAT", [0]),
     ...chunk("IEND", []),

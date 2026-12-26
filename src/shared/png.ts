@@ -108,6 +108,28 @@ function unfilter(
   }
 }
 
+/** Where the header of a PNG has its colour type, and where the header ends. */
+export const CHUNK_HEAD = { type: 25, end: 33 } as const;
+
+/** The chunks of a PNG, each by its name and where it lies, with its length and its checksum; none for anything else. */
+export function pngChunks(
+  bytes: Uint8Array,
+): { name: string; from: number; to: number }[] {
+  if (!SIGNATURE.every((byte, at) => bytes[at] === byte)) {
+    return [];
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const chunks = [];
+  let from = SIGNATURE.length;
+  while (from + 8 <= bytes.length) {
+    const name = String.fromCharCode(...bytes.subarray(from + 4, from + 8));
+    const to = from + 12 + view.getUint32(from);
+    chunks.push({ name, from, to });
+    from = to;
+  }
+  return chunks;
+}
+
 /** The pixels of a PNG, or null where it is none, is broken or of a kind that this doesn't read. */
 export function decodePng(bytes: Uint8Array): Pixels | null {
   if (bytes.length < 8 || !SIGNATURE.every((byte, at) => bytes[at] === byte)) {

@@ -491,6 +491,8 @@ describe("the tools of the pictures of the chat", () => {
       count: 2,
       place: { x: 0, y: 0, width: 60 },
     })) as { job: string; placeholder: string };
+    // Once its clear rim was looked for.
+    await new Promise((resolve) => setImmediate(resolve));
     // The first draft is there: the placeholder shows it, before the job ends.
     const shown = history.document.objects[placeholder];
     assert.ok(shown?.kind === "image");

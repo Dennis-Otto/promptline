@@ -52,6 +52,7 @@ import {
   toneTable,
 } from "../../shared/camera/stitch.ts";
 import type { ChatLog } from "../../shared/chat-log.ts";
+import { type Trimmed, trimmedPng } from "../../shared/clear-rim.ts";
 import type { Block } from "../../shared/crystal/columns.ts";
 import { fieldMesh } from "../../shared/crystal/field-mesh.ts";
 import {
@@ -677,6 +678,9 @@ export const JOBS = {
   },
   /** A picture as a PNG, such as one of a page of a PDF, on one of the threads side by side. */
   png: (pixels: Pixels): Uint8Array => encodePng(pixels),
+  /** A PNG without the clear rim round what it shows, as trimmedPng; null for one without. */
+  trimmed: ({ bytes }: { bytes: Uint8Array }): Trimmed | null =>
+    trimmedPng(bytes),
   /** What an edit of a region of a picture starts from, read from the PNGs of the picture and its mask, as regionEditOf. */
   regionEdit: ({ bytes, mask }: { bytes: Uint8Array; mask: Uint8Array }) =>
     regionEditOf(bytes, decodePng(mask)),

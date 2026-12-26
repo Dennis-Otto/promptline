@@ -34,6 +34,7 @@ import {
   VECTOR_WORKS,
   VECTORIZE_MODES,
 } from "../../shared/document/vectorize.ts";
+import { placedUrl, type ToPlace, withoutRim } from "../without-rim.ts";
 import { stillAsRead, whyEnded } from "./asked.ts";
 import {
   bleedInput,
@@ -58,6 +59,7 @@ import {
   mm,
   objectId,
   step,
+  then,
 } from "./tool-help.ts";
 import { type Tool, tool, type Workspace } from "./workspace.ts";
 
@@ -83,14 +85,16 @@ async function replacePicture(
     );
   }
   const next = chatPicture(workspace, file);
-  const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
+  // As wide as the old one is what the new one shows, without its clear rim.
+  const shown = await withoutRim(workspace.work, document, next.bytes, picture);
+  const natural = pictureMm(pictureSize(shown.bytes) as PictureSize);
   const height = (picture.width * natural.height) / natural.width;
   // The new picture as it came: the engraving of the old one would stay otherwise.
   const replace: Extract<Operation, { type: "update-object" }> = {
     type: "update-object",
     id: picture.id,
     patch: {
-      src: next.url,
+      src: placedUrl(shown, next.url),
       height,
       original: undefined,
       raster: undefined,
@@ -377,7 +381,7 @@ export const TRACE_TOOLS: readonly Tool[] = [
     name: "replace_picture",
     title: "Replace a picture",
     description:
-      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes in, unless the user named one in the chat, whose words said then gives; else the call is refused. Returns the size in mm, and engraved with the mode where it is engraved.",
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, without its clear rim, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes in, unless the user named one in the chat, whose words said then gives; else the call is refused. Returns the size in mm, and engraved with the mode where it is engraved.",
     input: {
       id: z.string().describe("The id or the name of the picture to replace"),
       file: z
@@ -639,7 +643,7 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
     name: "add_picture",
     title: "Place a picture",
     description:
-      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed, and of the new pictures of a slideshow only the one that the user chose with Use This One, unless the user named one in the chat, whose words said then gives; else the call is refused. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
+      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. The clear rim round what a PNG shows is cut off as it is placed, which rim then says, so that its place and its size are those of what one sees; keep_rim leaves it. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed, and of the new pictures of a slideshow only the one that the user chose with Use This One, unless the user named one in the chat, whose words said then gives; else the call is refused. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
     input: {
       file: z
         .string()
@@ -653,6 +657,12 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
       height: mm("The height").positive().optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
+      keep_rim: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the clear rim stays, false unless given: only where the frame of the picture means something, as of pictures that lie on each other by it",
+        ),
       said: saidPicture,
     },
     readOnly: false,
@@ -663,7 +673,6 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
         );
       }
       const picture = chatPicture(workspace, args.file);
-      const size = pictureSize(picture.bytes) as PictureSize;
       // A generated picture keeps its prompt and its provider.
       const generated = workspace.origin?.(args.file);
       if (generated?.frame) {
@@ -672,33 +681,57 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
         );
       }
       noUnchosenPicture(workspace, args.file, args.said);
-      const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g|webp)$/i,
         "",
       );
       const name = args.name ?? own;
-      checkFreeName(document, name, "");
-      // The size of its density, or the one given, in its proportions.
-      const natural = pictureMm(size);
-      const width =
-        args.width ??
-        (args.height === undefined
-          ? natural.width
-          : (args.height * natural.width) / natural.height);
-      const height = args.height ?? (width * natural.height) / natural.width;
-      const { id, layer, operations } = pictureOperations(workspace, document, {
-        name,
-        x: args.x,
-        y: args.y,
-        width,
-        height,
-        src: picture.url,
-        generated,
-        layer: args.layer,
-      });
-      step(workspace, `Place ${name}`, operations);
-      return { id, layer, width, height };
+      checkFreeName(workspace.history.document, name, "");
+      const place = (shown: ToPlace) => {
+        const document = workspace.history.document;
+        // The size of its density, or the one given, in its proportions.
+        const natural = pictureMm(pictureSize(shown.bytes) as PictureSize);
+        const width =
+          args.width ??
+          (args.height === undefined
+            ? natural.width
+            : (args.height * natural.width) / natural.height);
+        const height = args.height ?? (width * natural.height) / natural.width;
+        const { id, layer, operations } = pictureOperations(
+          workspace,
+          document,
+          {
+            name,
+            x: args.x,
+            y: args.y,
+            width,
+            height,
+            src: placedUrl(shown, picture.url),
+            generated,
+            layer: args.layer,
+          },
+        );
+        step(workspace, `Place ${name}`, operations);
+        return {
+          id,
+          layer,
+          width,
+          height,
+          ...(shown.cut ? { rim: "cut off" } : {}),
+        };
+      };
+      // What it shows takes the size and the place, not the clear rim round it.
+      return then(
+        args.keep_rim
+          ? { bytes: picture.bytes }
+          : withoutRim(
+              workspace.work,
+              workspace.history.document,
+              picture.bytes,
+              generated ? { generated } : {},
+            ),
+        place,
+      );
     },
   }),
 ];

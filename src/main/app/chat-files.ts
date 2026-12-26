@@ -10,6 +10,7 @@ import { packedModel } from "../../shared/solid/packed.ts";
 import { downloadChatFile, openChatFile } from "../chat-download.ts";
 import { crystalShown, exportCrystal } from "../crystal-window.ts";
 import { pickedPlace, pictureUrl } from "../pictures.ts";
+import { withoutRim } from "../without-rim.ts";
 import type { AsksPart } from "./asks.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { AppHost } from "./host.ts";
@@ -71,8 +72,14 @@ export function startChatFiles(
         }
         return true;
       }
+      // What it shows goes into the middle, as add_picture places it without its rim.
       const spot =
-        place === true ? pickedPlace(bytes, history.document.artboard) : null;
+        place === true
+          ? pickedPlace(
+              (await withoutRim(work, history.document, bytes, {})).bytes,
+              history.document.artboard,
+            )
+          : null;
       if (spot) {
         const { TOOLS } = await import("../mcp/tools.ts");
         const tool = TOOLS.find((each) => each.name === "add_picture");
@@ -81,6 +88,7 @@ export function startChatFiles(
             history,
             client: "Promptline",
             changed,
+            work,
             attachment: attached.read,
             origin: attached.origin,
           },

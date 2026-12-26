@@ -685,6 +685,7 @@ describe("a pool of threads", () => {
         "passPicture",
         "smooth",
         "png",
+        "trimmed",
         "finishedDraft",
         "tracedShare",
       ],

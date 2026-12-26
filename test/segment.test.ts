@@ -181,12 +181,14 @@ describe("an object cut out of a picture", () => {
     assert.match(tool.description, /here on the computer.*SAM.*\(40 MB\)/);
     const call = (input: object) =>
       tool.run(space, input as never) as Promise<unknown>;
+    const box = { x: 10, y: 30, width: 40, height: 20 };
     assert.deepEqual(await call({ id: "Tisch", x: 20, y: 35 }), {
       id: "photo",
+      box,
     });
     assert.deepEqual(
       await call({ id: "photo", x: 30, y: 40, part: "detail" }),
-      { id: "photo" },
+      { id: "photo", box },
     );
     assert.deepEqual(asked, [
       { kind: "object", ids: ["photo"], point: [0.25, 0.25], part: "whole" },

@@ -82,6 +82,7 @@ import { askedNow } from "../mcp/asked.ts";
 import type { Workspace } from "../mcp/workspace.ts";
 import { reviewPrompt } from "../review.ts";
 import { readableFiles } from "../webp.ts";
+import { withoutRim } from "../without-rim.ts";
 import type { AsksPart } from "./asks.ts";
 import type { ChatLogPart } from "./chat-log.ts";
 import type { DrawingPart } from "./drawing.ts";
@@ -218,12 +219,14 @@ export function startChat(
         // The picture sent or chosen lies on the drawing first: its id there.
         let placed: string | undefined;
         const place = async (file: string) => {
-          const spot = sentPlace(
+          // The size asked is that of what it shows, as add_picture places it.
+          const { bytes } = await withoutRim(
+            work,
             history.document,
-            file,
             attached.read(file),
-            local,
+            {},
           );
+          const spot = sentPlace(history.document, file, bytes, local);
           ({ id: placed } = (await run("add_picture", spot)) as { id: string });
           return placed;
         };

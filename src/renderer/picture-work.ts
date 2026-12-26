@@ -18,7 +18,7 @@ import {
 import type { Area } from "../shared/document/compare.ts";
 import type { MadeDepth } from "../shared/document/depth.ts";
 import type { Raster } from "../shared/document/dither.ts";
-import { pictureSize } from "../shared/document/image.ts";
+import { type CropArea, pictureSize } from "../shared/document/image.ts";
 import type { LayeredOptions } from "../shared/document/layered.ts";
 import type { Picture } from "../shared/document/model.ts";
 import type { ObjectPatch } from "../shared/document/operations.ts";
@@ -51,6 +51,7 @@ import {
   pictureOutline,
   pictureVectorized,
   pixelsUrl,
+  type Shown,
   subjectPicture,
   type Vectorized,
   type VectorizeOptions,
@@ -86,8 +87,8 @@ export type PictureJob =
   | {
       /**
        * Its plain background clear, or its subject alone by ISNet's mask, as one black
-       * silhouette on white where asked; made larger first where asked, engraved again
-       * where it is engraved.
+       * silhouette on white where asked; made larger first where asked, without the
+       * clear rim that it leaves with `trim`, engraved again where it is engraved.
        */
       readonly kind: "background";
       readonly picture: Picture;
@@ -96,16 +97,18 @@ export type PictureJob =
       readonly lines: number | undefined;
       readonly mask?: Float32Array | undefined;
       readonly silhouette?: boolean | undefined;
+      readonly trim?: boolean | undefined;
     }
   | {
       /**
        * Whether its background is clear already, as SAM, ISNet or a PNG left it, and
-       * where asked its silhouette of its own clear pixels, in its place, engraved again
-       * where it is engraved.
+       * where asked its silhouette of its own clear pixels, in its place, or without its
+       * clear rim with `trim`, engraved again where it is engraved.
        */
       readonly kind: "kept";
       readonly picture: Picture;
       readonly silhouette: boolean;
+      readonly trim?: boolean | undefined;
       readonly lines: number | undefined;
     }
   | {
@@ -193,10 +196,11 @@ export type PictureJob =
       readonly lines: number | undefined;
     };
 
-/** A picture made anew, and its engraving where it is engraved. */
+/** A picture made anew, its engraving where it is engraved, and the part of it that it is where its clear rim went. */
 export interface Remade {
   readonly src: string;
   readonly engraved: string | null;
+  readonly area?: CropArea;
 }
 
 /** What each piece of work gives; null where CanvasKit can't, or nothing comes of it. */
@@ -205,7 +209,7 @@ export interface PictureResults {
   readonly compare: CompareRead | null;
   readonly crop: Remade | null;
   readonly background: Remade | null;
-  /** "clear" where its background is clear already and no silhouette was asked. */
+  /** "clear" where its background is clear already, no silhouette was asked and no rim goes. */
   readonly kept: Remade | "clear" | null;
   readonly drawn: Remade | null;
   readonly clip: Remade | null;
@@ -287,6 +291,20 @@ function remade(
       : null,
   };
 }
+
+/** As remade, of a picture whose clear rim may have gone. */
+function shownRemade(
+  kit: Kit,
+  picture: Picture,
+  { src, area }: Shown,
+  lines: number | undefined,
+): Remade {
+  const made = remade(kit, picture, src, lines, area && sizeOf(area));
+  return area ? { ...made, area } : made;
+}
+
+/** The size alone of an area, as a picture takes it. */
+const sizeOf = ({ width, height }: Area) => ({ width, height });
 
 /** A picture brought to 500 PPI from what it came as, engraved again where it is engraved. */
 async function ppiMade(
@@ -390,10 +408,7 @@ async function workDone(
     case "crop": {
       const cropped = croppedPicture(kit, picture, job.area);
       return cropped
-        ? remade(kit, picture, cropped, job.lines, {
-            width: job.area.width,
-            height: job.area.height,
-          })
+        ? remade(kit, picture, cropped, job.lines, sizeOf(job.area))
         : null;
     }
     case "background": {
@@ -404,16 +419,17 @@ async function workDone(
             job.mask,
             job.upscale,
             job.silhouette ?? false,
+            job.trim,
           )
-        : clearedPicture(kit, picture, job.tolerance, job.upscale);
-      return cleared ? remade(kit, picture, cleared.src, job.lines) : null;
+        : clearedPicture(kit, picture, job.tolerance, job.upscale, job.trim);
+      return cleared ? shownRemade(kit, picture, cleared, job.lines) : null;
     }
     case "kept": {
-      const kept = keptPicture(kit, picture, job.silhouette);
+      const kept = keptPicture(kit, picture, job.silhouette, job.trim);
       if (kept === true) {
         return "clear";
       }
-      return kept ? remade(kit, picture, kept.src, job.lines) : null;
+      return kept ? shownRemade(kit, picture, kept, job.lines) : null;
     }
     case "drawn": {
       const src = pixelsUrl(kit, job.pixels);

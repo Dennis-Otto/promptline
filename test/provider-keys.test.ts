@@ -792,7 +792,7 @@ describe("pictures from the API of OpenAI", () => {
 });
 
 describe("a generated picture on the artboard", () => {
-  it("keeps its prompt and its provider, and a picture that the user sent none", () => {
+  it("keeps its prompt and its provider, and a picture that the user sent none", async () => {
     const attached = attachedFiles(() => new Uint8Array(PNG));
     attached.add("made.png", { prompt: "a fox", provider: "chatgpt" });
     attached.add("sent.png");
@@ -806,12 +806,10 @@ describe("a generated picture on the artboard", () => {
     };
     const tool = TOOLS.find((each) => each.name === "add_picture");
     assert.ok(tool);
-    const made = tool.run(space, { file: "made.png", x: 0, y: 0 } as never) as {
-      id: string;
-    };
-    const sent = tool.run(space, { file: "sent.png", x: 0, y: 0 } as never) as {
-      id: string;
-    };
+    const place = async (file: string) =>
+      (await tool.run(space, { file, x: 0, y: 0 } as never)) as { id: string };
+    const made = await place("made.png");
+    const sent = await place("sent.png");
     const document = space.history.document;
     assert.deepEqual((document.objects[made.id] as Picture).generated, {
       prompt: "a fox",
@@ -869,7 +867,7 @@ describe("a generated picture on the artboard", () => {
     );
   });
 
-  it("is checked as the document is read", () => {
+  it("is checked as the document is read", async () => {
     assert.equal(generatedProblem({ prompt: "a", provider: "openai" }), null);
     assert.equal(
       generatedProblem({ prompt: "a", provider: "openai", model: "m" }),
@@ -901,11 +899,11 @@ describe("a generated picture on the artboard", () => {
     };
     const add = TOOLS.find((each) => each.name === "add_picture");
     assert.ok(add);
-    const { id } = add.run(space, {
+    const { id } = (await add.run(space, {
       file: "a.png",
       x: 0,
       y: 0,
-    } as never) as { id: string };
+    } as never)) as { id: string };
     const placed = space.history.document.objects[id] as Picture;
     checkObject({ ...placed, generated: { prompt: "a", provider: "openai" } });
     assert.throws(

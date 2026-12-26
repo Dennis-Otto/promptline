@@ -209,11 +209,11 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `add_picture` | Places a picture of the chat on the drawing |
+| `add_picture` | Places a picture of the chat on the drawing, without the clear rim round what it shows; `keep_rim` leaves it |
 | `replace_picture` | Puts a picture of the chat in place of one of the drawing |
 | `put_picture_on_part` | Lays a picture onto a part and cuts it to the part's outline |
 | `crop_picture` | Cuts a picture to a part of it |
-| `remove_background` | Clears the background of a picture here on the computer, a plain one by its colour, any other by ISNet |
+| `remove_background` | Clears the background of a picture here on the computer, a plain one by its colour, any other by ISNet, and cuts its clear rim off |
 | `cut_out_object` | Cuts out the one object at a point of a picture, by SAM here on the computer |
 | `draw_as_lines` | Draws a picture again as clean black lines, here on the computer |
 | `read_text` | Reads the text of a picture by Tesseract here on the computer, and writes it in its place where asked |

@@ -10,6 +10,7 @@ import {
 } from "../../../shared/document/background.ts";
 import { bleedEdit, bleeds } from "../../../shared/document/bleed.ts";
 import { clipEdit } from "../../../shared/document/clip.ts";
+import { frameMatters } from "../../../shared/document/frame-matters.ts";
 import {
   backgroundEdit,
   type CropArea,
@@ -137,10 +138,19 @@ export async function backgroundStep(
     return null;
   }
   const lines = machineLines(shown);
+  // Where its frame means nothing, the picture is what it shows: the clear rim goes.
+  const trim = !frameMatters(shown, picture);
   const cleared = await clearedBy(silhouette ? "subject" : method, {
-    kept: () => pictureJobs({ kind: "kept", picture, silhouette, lines }),
+    kept: () => pictureJobs({ kind: "kept", picture, silhouette, lines, trim }),
     plain: () =>
-      pictureJobs({ kind: "background", picture, tolerance, upscale, lines }),
+      pictureJobs({
+        kind: "background",
+        picture,
+        tolerance,
+        upscale,
+        lines,
+        trim,
+      }),
     mask: () =>
       maskOf(picture.original ?? picture.src, {
         worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
@@ -156,6 +166,7 @@ export async function backgroundStep(
         lines,
         mask,
         silhouette,
+        trim,
       }),
     shown: showDepthLook,
   });
@@ -169,9 +180,11 @@ export async function backgroundStep(
       operations: [],
     };
   }
-  return cleared
-    ? backgroundEdit(shown, id, cleared.made.src, cleared.made.engraved)
-    : null;
+  if (!cleared) {
+    return null;
+  }
+  const { src, engraved, area } = cleared.made;
+  return backgroundEdit(shown, id, src, engraved, area);
 }
 
 /**
@@ -204,12 +217,15 @@ export async function objectStep(
         upscale: 1,
         lines,
         mask,
+        trim: !frameMatters(shown, picture),
       }),
     shown: showDepthLook,
   });
-  return "why" in cut
-    ? { unavailable: cut.why }
-    : objectEdit(shown, id, cut.made.src, cut.made.engraved);
+  if ("why" in cut) {
+    return { unavailable: cut.why };
+  }
+  const { src, engraved, area } = cut.made;
+  return objectEdit(shown, id, src, engraved, area);
 }
 
 /**

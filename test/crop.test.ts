@@ -3,7 +3,12 @@ import { describe, it } from "node:test";
 import { croppedPicture } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import { inspect } from "../src/renderer/inspector.ts";
-import { cropArea, cropEdit } from "../src/shared/document/image.ts";
+import {
+  backgroundEdit,
+  cropArea,
+  cropEdit,
+  objectEdit,
+} from "../src/shared/document/image.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -33,6 +38,26 @@ const withPicture = (object: Picture = picture): Document =>
     index: 0,
     object,
   }).document;
+
+describe("a picture cut out", () => {
+  it("stays where it was as its clear rim goes, turned too", () => {
+    const turned = { ...picture, transform: [0, 1, -1, 0, 30, 0] } as Picture;
+    const area = { x: 2, y: 3, width: 6, height: 4 };
+    const CUT = "data:image/png;base64,Q1VU";
+    for (const [edit, label] of [
+      [backgroundEdit, "Remove the background of Photo"],
+      [objectEdit, "Cut out an object of Photo"],
+    ] as const) {
+      const made = edit(withPicture(turned), "photo", CUT, null, area);
+      assert.equal(made?.label, label);
+      const after = applyAll(withPicture(turned), made?.operations ?? [])
+        .document.objects.photo as Picture;
+      assert.deepEqual([after.width, after.height, after.src], [6, 4, CUT]);
+      // The corner of the area in the picture, where the picture has it on the artboard.
+      assert.deepEqual(after.transform, [0, 1, -1, 0, 27, 2]);
+    }
+  });
+});
 
 describe("cropping a picture", () => {
   it("frames a part in the picture's own mm, kept within it", () => {

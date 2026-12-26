@@ -414,7 +414,10 @@ describe("removing a background from the menu and the chat", () => {
     assert.ok(tool);
     const call = (input: object) =>
       tool.run(space, input as never) as Promise<unknown>;
-    assert.deepEqual(await call({ id: "Muster" }), { id: "photo" });
+    assert.deepEqual(await call({ id: "Muster" }), {
+      id: "photo",
+      box: { x: 0, y: 0, width: 10, height: 10 },
+    });
     await call({ id: "photo", tolerance: 0.3, upscale: 2, method: "subject" });
     assert.deepEqual(asked, [
       {
@@ -443,7 +446,10 @@ describe("removing a background from the menu and the chat", () => {
     // Clear already, as SAM or ISNet left it: nothing changes, and no step.
     const steps = space.history.steps.length;
     answer = { label: "Remove the background of Muster", operations: [] };
-    assert.deepEqual(await call({ id: "photo" }), { id: "photo" });
+    assert.deepEqual(await call({ id: "photo" }), {
+      id: "photo",
+      box: { x: 0, y: 0, width: 10, height: 10 },
+    });
     assert.equal(space.history.steps.length, steps);
     answer = null;
     await assert.rejects(
