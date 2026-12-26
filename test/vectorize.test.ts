@@ -882,7 +882,7 @@ describe("the sheet of vectorizing", () => {
     assert.match(html, /<option value="line-art">Als Strichzeichnung/);
     assert.match(
       html,
-      /<option value="automatic" selected>Automatisch<\/option><option value="fine">/,
+      /<option value="auto" selected>Automatisch<\/option><option value="fine">/,
     );
     assert.match(html, /<option value="shape">Die ganze Form/);
     assert.match(html, /<option value="cut">Schneiden am Umriss/);
@@ -895,6 +895,8 @@ describe("the sheet of vectorizing", () => {
       html,
       /value="automatic" aria-pressed="false"[^>]*>Automatisch</,
     );
+    // The sheet finds its button of the threshold by this value, so nothing else has it.
+    assert.equal(html.split('value="automatic"').length, 2);
     assert.match(html, /name="speck" value="0"/);
     assert.match(html, /name="keepPicture"/);
     assert.match(html, /name="svg"/);

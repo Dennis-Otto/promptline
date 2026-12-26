@@ -178,9 +178,11 @@ export function vectorizeSheetHtml(
       "smoothness",
       "vectorize.smoothness",
       options(
-        ["automatic", ...(Object.keys(SMOOTHNESS) as Smoothness[])] as const,
-        (each) => text(`vectorize.${each}`),
-        "automatic",
+        // Not "automatic", the value by which the sheet finds the button of the threshold.
+        ["auto", ...(Object.keys(SMOOTHNESS) as Smoothness[])] as const,
+        (each) =>
+          text(`vectorize.${each === "auto" ? "automatic" : each}` as const),
+        "auto",
       ),
       "",
       only("drawing"),
