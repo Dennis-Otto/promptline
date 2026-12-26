@@ -19,6 +19,13 @@ export type DepthFailure =
   | "window"
   | "broke";
 
+/**
+ * Why nothing was written of what the user said: the system or the user keeps the
+ * microphone from Promptline, there is none, another program holds it, or whatever else
+ * broke it off, such as a model that didn't download.
+ */
+export type SpeechFailure = "denied" | "missing" | "busy" | "broke";
+
 export type DepthLook =
   /** The model downloads: how many bytes came of how many. */
   | {
@@ -77,7 +84,7 @@ export type DepthLook =
    */
   | {
       readonly kind: "model3d-download";
-      readonly model: "triposr" | "isnet" | "lines" | "sam" | "text";
+      readonly model: "triposr" | "isnet" | "lines" | "sam" | "text" | "speech";
       readonly received: number;
       readonly total: number;
     }
@@ -110,6 +117,16 @@ export type DepthLook =
   | { readonly kind: "text-done"; readonly lines: number }
   /** No text was read, and why, in the words that the agent reads. */
   | { readonly kind: "text-failed"; readonly why: string }
+  /** Whisper is there: the user can dictate. */
+  | { readonly kind: "speech-ready" }
+  /** Nobody spoke, as far as Whisper heard. */
+  | { readonly kind: "speech-nothing" }
+  /** Nothing was written of what the user said, and why, in the words of the system or of the model. */
+  | {
+      readonly kind: "speech-failed";
+      readonly reason: SpeechFailure;
+      readonly why: string;
+    }
   /** The model of line drawings draws a picture as lines; on the GPU or not. */
   | { readonly kind: "lines"; readonly gpu: boolean }
   /** The picture is drawn as lines. */

@@ -60,6 +60,12 @@ mac:
     - dmg
     - zip
   category: public.app-category.graphics-design
+  # The dictation of the chat hears the microphone: a signed app needs the entitlement,
+  # its helpers too, as one of them records, and macOS shows the words as it asks the user.
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Promptline writes down what you say to the chat, here on this Mac. Nothing that you say is kept or sent.
   # The type of document that the app owns, which Finder shows as its kind.
   fileAssociations:
     - ext: promptline

@@ -15,6 +15,7 @@ import {
   TRIPOSR_WORDS,
 } from "../src/main/image3d-model.ts";
 import { LATE, TOO_LONG } from "../src/main/page.ts";
+import { speechWords } from "../src/main/speech-model.ts";
 import { depthLookText } from "../src/renderer/depth-bar.ts";
 import {
   makeImage3d,
@@ -63,6 +64,7 @@ describe("why a picture became nothing, in German", () => {
       [SAM_WORDS, "SAM", "huggingface.co"],
       [TEXT_WORDS, "Tesseract", "cdn.jsdelivr.net"],
       [LINES_WORDS, "Das Modell für Strichzeichnungen", "huggingface.co"],
+      [speechWords("small"), "Whisper", "huggingface.co"],
     ] as const) {
       assert.equal(
         german(words.offline("fetch failed")),

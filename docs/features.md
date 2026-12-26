@@ -41,6 +41,7 @@ Claude Code or Codex runs with your own plan and with the tools of Promptline. T
 </picture>
 
 - **Send it anything that helps:** words, photos, PDFs, drawings, or a sketch by hand. The link of a project of Atomm, xTool's community, works too: the chat reads it with its pictures, settings and comments, and imports it with your own sign-in.
+- **Say it.** Click the microphone and speak: your words are written into the message here on your computer, to read before you send them ([dictate a message](check-and-chat.md#dictate-a-message)).
 - **It looks things up.** Send a link or ask: the chat searches, reads pages, and takes their pictures, plans and models into the drawing, with its source ([research on the web](check-and-chat.md#research-on-the-web)).
 - **Steer it.** Write in between while it works, and it reads that at its next step.
 - **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.

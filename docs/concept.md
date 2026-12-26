@@ -126,7 +126,7 @@ Professional, calm and technical, like an editor of the Mac with the precision o
 | PDF | pdf.js of Mozilla, under the Apache License 2.0, in the main process | the paths, colours, text outlines and pictures of a PDF or an Illustrator file, true to size |
 | Constraints | PlaneGCS, the solver of FreeCAD's sketches, in WebAssembly | points and sides that keep true while a path changes |
 | Tracing | code of its own: curves fitted by Schneider's method, middle lines by that of Zhang and Suen | clean paths from pictures, whose arcs and circles are true ones |
-| Models for pictures | ONNX Runtime and Tesseract.js in workers of the window, on the graphics card or the processor | cutting out, line drawings, depth, 3D and text without an upload |
+| Models for pictures and speech | ONNX Runtime and Tesseract.js in workers of the window, on the graphics card or the processor | cutting out, line drawings, depth, 3D, text and dictation without an upload |
 | 3D | three.js on WebGL, and SolidCraft beside it where it is installed | the piece turned and photographed before it is cut |
 | Agents | the command-line tools of Claude Code and Codex, as processes of their own | the plans of the user, and no library of an AI provider inside the app |
 | Tools for agents | one MCP server of the app | the same tools for the chat and for other clients |

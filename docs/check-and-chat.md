@@ -105,6 +105,27 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 - **Where:** the artboard, some objects or groups alone (`ids`), only their box (`zoom`), or a region in mm (`region`), up to 1600 pixels and 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How:** as the window draws it, as outlines in the colour of their process without fills (`outline`), so that the openings of letters show as the laser follows them, over the photo of the bed (`material`), or as it looks burnt into its material (`as-lasered`).
 
+## Dictate a message
+
+Say what you want instead of typing it. The microphone beside **Send**, *Dictate a Message* in the menu or **Ctrl+Shift+D** (**⇧⌘D** on macOS) starts it, and the field shows how loud you are and for how long you have spoken.
+
+- **Done:** a click on the microphone or **Enter**. The text goes where the cursor is in the message, and waits there: read it, correct it, and send it yourself. **Ctrl+Z** takes it back.
+- **Thrown away:** **Escape** or the cross.
+- **Long is fine.** Promptline writes while you speak, in parts that it cuts in your pauses. After ten minutes it ends by itself.
+- **The words of the trade** come out as they are written, such as *acrylic*, *kerf* or *xTool Studio*, and so do the names that stand in your drawing. A size comes in digits, such as *3 mm*.
+- **The language** is that of the window, German or English. Where you clearly speak another, it is written in that one.
+
+**Nothing you say leaves your computer.** [Whisper](https://github.com/openai/whisper), the free speech recognition of OpenAI, runs in Promptline itself, and the recording is never kept. Promptline asks before it downloads it, once, and takes the one that your computer runs well:
+
+| Your computer | Model | Download | A sentence takes |
+| --- | --- | ---: | --- |
+| A graphics card that calculates in 16 bits, as most of the last years do | Whisper large v3 turbo | 565 MB | a second or two |
+| Any other | Whisper small | 250 MB | ten seconds or more, a minute of speech about as long again |
+
+The smaller one makes a mistake now and then, such as the German *Leser* for *Laser*. The agent mostly understands what you meant.
+
+On the phone, the microphone of its own keyboard does the same ([Promptline on your phone](phone.md#write-to-the-agent)).
+
 ## Research on the web
 
 Send a link, or ask the chat to look something up: *How large is the hole of a nest box for blue tits?*, *What does a Raspberry Pi 5 measure, and where are its holes?*, *Look at this page and build me the box.* It searches the web, reads what it finds, and names the page that it took something from.

@@ -7,7 +7,7 @@ What Promptline protects, what it trusts and which risks remain. [SECURITY.md](h
 ## What you can expect
 
 - Every page runs in the sandbox of Chromium, [but on some Linux systems](#residual-risks), with context isolation and without Node: it reaches the system only through the calls of `window.app` that the preload script gives it, which the step *App* of `scripts/check.sh` checks.
-- The pages come from `app://bundle/` only, which serves the files of `dist/renderer` and nothing else, under a Content Security Policy without inline script; a page can't navigate elsewhere, open a window or get a permission other than full screen.
+- The pages come from `app://bundle/` only, which serves the files of `dist/renderer` and nothing else, under a Content Security Policy without inline script; a page can't navigate elsewhere, open a window or get a permission other than full screen and, for the dictation of the chat, the microphone.
 - The main process checks every value of a call of the page before it acts on it.
 - An installed app updates only from the releases of this repository, to an installer whose sha512 the release names.
 - The earlier versions of a project stay on your computer, in the folder `versions` of the data of Promptline, which only your user reads. They hold the drawing, its pictures and its chats, also once you deleted the project itself, and go a month after its last save. Delete the folder to be rid of them at once.
@@ -28,7 +28,8 @@ Each threat in bold, and how the app counters it.
 
 - **A flaw of a page reaches the files of its user.** Every page runs sandboxed, isolated and without Node; the step *App* fails when a page reaches `require` or `process`.
 - **A page navigates to a site of an attacker or opens one.** `src/main/app.ts` blocks every navigation away from `app://bundle/` and every new window. The only exception is the [window of the sign-in at Atomm](#services-and-sign-ins), which isn't a page of the app and gets none of its calls.
-- **A page reaches the camera, the microphone or the location.** The app grants no permission but full screen, which the live video asks for.
+- **A page reaches the camera, the microphone or the location.** The app grants full screen, which the live video asks for, and the microphone alone, without a camera, to the page of its own window (`src/main/microphone.ts`); no other page and no frame gets either. macOS asks the user as well.
+- **The chat listens when the user doesn't expect it, or what they say leaves the computer.** The microphone starts only with a click, its shortcut or its menu item, shows in the field for as long as it hears, and ends after ten minutes at most. Whisper writes the words down in the window's worker. The recording stays in the memory of the window and goes with the dictation: it reaches no file, no main process and no network, and the text waits in the field until the user sends it.
 
 ### The xTool devices
 
@@ -59,7 +60,7 @@ Promptline has no call that starts a job, a cut, a print or a shot of the laser.
 ### What the app downloads and installs
 
 - **A tampered update reaches the installed app.** It updates only to an installer that `latest*.yml` of the latest release names by its sha512.
-- **A model that isn't the one runs in the app.** Promptline downloads each model of its own only at its first use, from a pinned revision, writes each file beside its place until it is whole, and keeps it only where its SHA-256 is the one that the code names (`src/main/depth-model.ts`, `src/main/image3d-model.ts`, `src/main/upscale-model.ts`). The page's worker gets only files that were checked, and runs them sandboxed.
+- **A model that isn't the one runs in the app.** Promptline downloads each model of its own only at its first use, from a pinned revision, writes each file beside its place until it is whole, and keeps it only where its SHA-256 is the one that the code names (`src/main/depth-model.ts`, `src/main/image3d-model.ts`, `src/main/upscale-model.ts`, `src/main/speech-model.ts`). The page's worker gets only files that were checked, and runs them sandboxed.
 - **The setup installs something other than Claude Code.** Only a click on *Install…* starts it, in a terminal where the user sees each command: the installer that Anthropic documents, from claude.ai over HTTPS, which checks the program that it downloads by its SHA-256. Promptline downloads and runs nothing of it itself, asks for no rights of an administrator, and sees nothing of the sign-in (`src/main/agents/setup.ts`).
 - **A package that it depends on runs code as it installs.** Every install is `npm ci --ignore-scripts`; only the install script of Electron runs, on purpose, and checks its binary against the locked checksums.
 
@@ -74,12 +75,13 @@ Where each model comes from, and what makes Promptline download it:
 | SlimSAM | huggingface.co | object cut out by a click |
 | Real-ESRGAN | huggingface.co | picture made larger |
 | Language data of Tesseract | cdn.jsdelivr.net, from npm | text read in a picture |
+| Whisper large v3 turbo or Whisper small | huggingface.co | dictation, after the user says yes to its size |
 
 The worker and the core of Tesseract.js come with the app, never from a CDN.
 
 ## Design principles
 
-- **Least privilege:** a page reaches only the calls of `window.app`, not Node; the agents of the chat get only Promptline's tools, their own search of the web and, with a message that brings files, *Read* for the files of the chat, without a shell; the X1 gets only the calls of its cameras, its light and its red dot, the O1 and the C1 only those that read and the one that starts a scan; and the app grants a page no permission but full screen.
+- **Least privilege:** a page reaches only the calls of `window.app`, not Node; the agents of the chat get only Promptline's tools, their own search of the web and, with a message that brings files, *Read* for the files of the chat, without a shell; the X1 gets only the calls of its cameras, its light and its red dot, the O1 and the C1 only those that read and the one that starts a scan; and the app grants a page no permission but full screen and the microphone.
 - **Fail-safe defaults:** the page for phones is off until the user turns it on, an MCP client needs a token that the user allows, a device whose certificate changed must be paired again, and a model or an update whose checksum differs is refused.
 - **Complete mediation:** the main process checks every call of a page, the MCP server the token and the arguments of every call, and the phone server the address, the Host and the key of every request.
 - **Separation of privilege:** before the X1 moves its head, or the O1 or the C1 starts a scan, a window of its own asks, whose answer the page can neither see nor give.

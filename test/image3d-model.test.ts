@@ -115,6 +115,7 @@ function memory(): LargeFiles & {
       const bytes = kept.get(file);
       return bytes ? sha(bytes) : null;
     },
+    size: (file) => kept.get(file)?.length ?? null,
     begin: (file) => {
       const pieces: Uint8Array[] = [];
       return {
@@ -529,17 +530,46 @@ describe("the file of the model of line drawings", () => {
   });
 });
 
+describe("whether a model is here", () => {
+  it("is told at a glance by the sizes of its files, without reading them", () => {
+    const files = memory();
+    const model = new IsnetModel("/models", server([]), () => ISNET, files);
+    const file = path.join("/models", ISNET.folder, ISNET.parts.model.file);
+    assert.equal(model.here(), false);
+    files.kept.set(file, new Uint8Array(5));
+    assert.equal(model.here(), false);
+    files.size = () => ISNET.parts.model.bytes;
+    assert.equal(model.here(), true);
+    // One that a test names doesn't say how large it is.
+    const own = new TriposrModel("/models", server([]), spec, memory());
+    assert.equal(own.here(), false);
+    const kept = memory();
+    for (const { file } of Object.values(spec().parts)) {
+      kept.kept.set(
+        path.join("/models", spec().folder, file),
+        Uint8Array.of(1),
+      );
+    }
+    assert.equal(
+      new TriposrModel("/models", server([]), spec, kept).here(),
+      true,
+    );
+  });
+});
+
 describe("TripoSR's files on the disk", () => {
   it("are written beside their place, put there whole, and checked as they stream", async () => {
     const folder = tempFolder("promptline-triposr-");
     const file = path.join(folder, "deep", "weights.data");
     assert.equal(await largeDisk.sha256(file), null);
+    assert.equal(largeDisk.size(file), null);
     const sink = largeDisk.begin(file);
     sink.add(Uint8Array.of(1, 2));
     sink.add(Uint8Array.of(3));
     assert.deepEqual([...readFileSync(`${file}.part`)], [1, 2, 3]);
     sink.end();
     assert.deepEqual([...readFileSync(file)], [1, 2, 3]);
+    assert.equal(largeDisk.size(file), 3);
     assert.equal(await largeDisk.sha256(file), sha(Uint8Array.of(1, 2, 3)));
     const thrown = largeDisk.begin(path.join(folder, "gone.data"));
     thrown.add(Uint8Array.of(1));
