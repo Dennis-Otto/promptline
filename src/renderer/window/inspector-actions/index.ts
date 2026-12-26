@@ -188,6 +188,7 @@ import {
   openVinylSheet,
   openWeedingSheet,
 } from "../vinyl/index.ts";
+import { openWrapSheet } from "../wrap/index.ts";
 
 /**
  * Says below each field of the inspector that refused its value why: the tooltip alone
@@ -963,6 +964,8 @@ export function wireInspectorActions(): void {
             { type: "update-object", id, patch: { centres: undefined } },
           ],
         });
+      } else if (what === "wrap-picture") {
+        void openWrapSheet();
       } else if (what === "crystal-show") {
         void openCrystalSheet();
       } else if (what === "crystal-model3d") {

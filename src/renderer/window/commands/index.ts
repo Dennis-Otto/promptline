@@ -140,6 +140,7 @@ import {
   savePreview,
   snapButton,
 } from "../view-buttons/index.ts";
+import { openWrapSheet } from "../wrap/index.ts";
 
 /** The style that Copy Style took, which Paste Style gives the selection. */
 export let styleCopied: CopiedStyle | null = null;
@@ -562,6 +563,9 @@ export async function run(command: MenuCommand) {
       return;
     case "flat-parts":
       void openFlatSheet();
+      return;
+    case "wrap-picture":
+      void openWrapSheet();
       return;
     case "cake-topper":
       openTopperSheet();

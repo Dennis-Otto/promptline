@@ -472,7 +472,7 @@ export const PICTURE_MAKER_TOOLS: readonly Tool[] = [
     name: "wait_for_pictures",
     title: "Wait for pictures",
     description:
-      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures and the pictures themselves, small, in the same order, or that the job still runs; missing says how many of those asked for didn't come, and why, such as one that the picture model refused. The user chooses among several in the slideshow of the chat.",
+      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures and the pictures themselves, small, in the same order, or that the job still runs; missing says how many of those asked for didn't come, and why, such as one that the picture model refused; join how the ends of a picture of make_wrap_picture join. The user chooses among several in the slideshow of the chat.",
     input: {
       job: z.string().describe("The job that generate_pictures answered with"),
     },
@@ -501,6 +501,7 @@ export const PICTURE_MAKER_TOOLS: readonly Tool[] = [
       return previewed(workspace, made.files, {
         files: made.files,
         ...(made.missing ? { missing: made.missing } : {}),
+        ...(made.join ? { join: made.join } : {}),
         ...(made.cancelled ? { cancelled: true } : {}),
       });
     },

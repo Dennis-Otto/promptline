@@ -253,6 +253,13 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.template",
   }),
+  // Next to the pictures, for the cup that they go round.
+  menu("wrap-picture", "menu.wrapPicture", "add", {
+    add: "insert",
+    acts: ["wrap-picture"],
+    always: true,
+    words: "words.wrap-picture",
+  }),
   menu("import", "menu.importPicture", "add", {
     add: "insert",
     always: true,

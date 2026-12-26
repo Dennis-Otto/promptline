@@ -896,6 +896,8 @@ export function xsFiles(
   const heads = new Map<string, LaserModule>();
   const ignored: string[] = [];
   const modes = new Map<string, string>();
+  // The pictures that go all the way round a cup, which nothing may widen.
+  const rounds = new Set<string>();
   // How the knife of the C1 cuts each object, by its layer: a kiss cut is xTool
   // Studio's half cut, through the backing its full cut.
   const cuts = new Map<string, string>();
@@ -956,6 +958,9 @@ export function xsFiles(
             2,
           ),
         );
+        if (object.kind === "image" && object.wraps) {
+          rounds.add(picture.display.id as string);
+        }
         if (picture.bitmapMode) {
           modes.set(picture.display.id as string, picture.bitmapMode);
         }
@@ -1031,6 +1036,7 @@ export function xsFiles(
       cut: string | undefined;
       ink: Record<string, unknown> | undefined;
       tool: Record<string, unknown> | undefined;
+      wraps: boolean;
       ids: string[];
     }
   >();
@@ -1044,7 +1050,8 @@ export function xsFiles(
       const cut = cuts.get(each.id as string);
       const ink = inked.get(each.id as string);
       const tool = tools.get(each.id as string);
-      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""} ${ink?.key ?? ""} ${tool ? JSON.stringify(tool) : ""}`;
+      const wraps = rounds.has(each.id as string);
+      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""} ${ink?.key ?? ""} ${tool ? JSON.stringify(tool) : ""}${wraps ? " round" : ""}`;
       const known = byType.get(key) ?? {
         type,
         laser,
@@ -1053,6 +1060,7 @@ export function xsFiles(
         cut,
         ink: ink?.values,
         tool,
+        wraps,
         ids: [],
       };
       known.ids.push(each.id as string);
@@ -1060,7 +1068,7 @@ export function xsFiles(
     }
   }
   const profiles = [...byType.values()].map(
-    ({ type, laser, head, mode, cut, ink, tool, ids }) => ({
+    ({ type, laser, head, mode, cut, ink, tool, wraps, ids }) => ({
       id: `profile:${id()}`,
       binding: `binding:${id()}`,
       type,
@@ -1070,6 +1078,7 @@ export function xsFiles(
       cut,
       ink,
       tool,
+      wraps,
       ids,
     }),
   );
@@ -1138,8 +1147,9 @@ export function xsFiles(
               // How deep the knife of the C1 cuts, where the layer says it.
               ...(profile.cut ? { cutMode: profile.cut } : {}),
               // Round a cup that tapers, xTool Studio's image correction widens each
-              // object towards the narrow end, so that it prints as drawn.
-              ...(tapered && profile.type in CORRECTED
+              // object towards the narrow end, so that it prints as drawn; a picture that
+              // goes all the way round would lie over its own beginning there.
+              ...(tapered && !profile.wraps && profile.type in CORRECTED
                 ? { imageCorrection: true }
                 : {}),
               // The inks of a print pass, which xTool Studio prints by as they are.

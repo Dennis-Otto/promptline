@@ -403,6 +403,13 @@ export interface Picture extends Common {
    */
   readonly bleed?: number;
   /**
+   * Whether the picture goes all the way round a cup, its right end going on at its left
+   * one: what makes its pixels anew for the print or the engraving then works round and
+   * round, and the export leaves it as wide as it is, so that its ends stay joined
+   * (shared/wrap).
+   */
+  readonly wraps?: true;
+  /**
    * Where the picture is the front of a model of 3D for a crystal (crystal/model3d.ts):
    * the model, which the crystal takes in place of the picture's pixels.
    */
@@ -512,6 +519,8 @@ export interface Generated {
   readonly frame?: Frame;
   /** The style of the list that it was made in, such as woodcut, where it was. */
   readonly style?: string;
+  /** Whether it was made to go all the way round a cup, its ends joined. */
+  readonly wraps?: true;
   /** What its request cost, in US dollars, where a key of the user's own paid for it. */
   readonly cost?: number;
 }
@@ -528,10 +537,11 @@ export function generatedProblem(generated: unknown): string | null {
     (raw.frame === undefined || frameProblem(raw.frame) === null) &&
     (raw.style === undefined ||
       (typeof raw.style === "string" && /^[a-z-]{1,20}$/.test(raw.style))) &&
+    (raw.wraps === undefined || raw.wraps === true) &&
     (raw.cost === undefined ||
       (typeof raw.cost === "number" && raw.cost >= 0 && raw.cost <= 1000))
     ? null
-    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, where it lies over its part, the name of its style, and what it cost, from 0 to 1000 dollars";
+    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, where it lies over its part, the name of its style, whether it goes all the way round a cup, and what it cost, from 0 to 1000 dollars";
 }
 
 /**
@@ -1893,6 +1903,11 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
       ) {
         throw new DocumentError(
           `The bleed of ${what} is above 0 and at most 100 mm.`,
+        );
+      }
+      if (object.wraps !== undefined && object.wraps !== true) {
+        throw new DocumentError(
+          `Whether ${what} goes all the way round a cup is true, or left out.`,
         );
       }
       break;

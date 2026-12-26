@@ -50,7 +50,7 @@ import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
 import type { PaperParts } from "../papercraft-ipc.ts";
 import type { PictureDefaults } from "../picture-ask.ts";
-import type { Made, PictureJobs } from "../picture-jobs.ts";
+import type { JobHooks, Made, PictureJobs } from "../picture-jobs.ts";
 import type { PpiKeeper } from "../picture-ppi.ts";
 import type { PictureOptions } from "../pictures.ts";
 import type { PictureDecoder } from "../print-passes.ts";
@@ -67,6 +67,7 @@ import type { AskStills } from "../stills.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import type { UpscaleHost } from "../upscale-pictures.ts";
 import type { Work } from "../work/jobs.ts";
+import type { WrapAsk } from "../wrap-job.ts";
 import type {
   Alignment,
   Capture,
@@ -364,6 +365,16 @@ export interface Workspace {
         framed?: Framed,
         options?: PictureOptions,
       ) => Promise<Made>)
+    | undefined;
+  /**
+   * Starts a picture that goes all the way round a cup in the background, its ends
+   * joined: its job, or why none starts. Without it, the client makes none.
+   */
+  readonly startWrap?:
+    | ((
+        ask: WrapAsk,
+        hooks?: JobHooks,
+      ) => { readonly job: string } | { readonly refused: string })
     | undefined;
   /**
    * What the user chose under the chat for new pictures: a style, a clear background,

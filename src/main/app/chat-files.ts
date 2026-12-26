@@ -16,6 +16,7 @@ import type { AppHost } from "./host.ts";
 import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
 import type { SettingsPart } from "./settings.ts";
+import type { WrapsPart } from "./wraps.ts";
 
 export function startChatFiles(
   { electron, history, work, materials, appWindows, current }: AppHost,
@@ -24,6 +25,7 @@ export function startChatFiles(
   { askGeometry }: AsksPart,
   { attached, ownDrawing, product, offerFile }: PicturesPart,
   { keepStyle }: PictureWorkPart,
+  { place: roundTheCup }: WrapsPart,
 ) {
   const { ipcMain } = electron;
   // A picture chosen in the slideshow of the chat stays in the chat, and goes onto
@@ -45,6 +47,10 @@ export function startChatFiles(
       current.chatLog = logged(current.chatLog, { type: "picture", src });
       for (const window of appWindows()) {
         window.webContents.send("chat-event", { type: "picture", src });
+      }
+      // One that was made to go round a cup goes round it, its ends joined.
+      if (place === true && roundTheCup(file)) {
+        return true;
       }
       // A picture drawn for a part goes onto that part, cut to its outline.
       const frame = attached.origin(file)?.frame;

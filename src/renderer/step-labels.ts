@@ -357,6 +357,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Place (.+) in the crystal$/, (a) => `${a} im Kristall platzieren`],
   [/^Put (.+) into the crystal$/, (a) => `${a} in den Kristall setzen`],
   [/^Turn (.+)$/, (a) => `${a} drehen`],
+  [/^Lay (.+) round the cup$/, (a) => `${a} rund um den Becher legen`],
   [
     /^Lay the artboard round a cup of (.+) mm$/,
     (a) => `Arbeitsfläche um einen Becher von ${a} mm legen`,

@@ -61,7 +61,7 @@ The **+** of the tools opens a menu with a search field. A click puts the part o
 | Construction | box with finger joints; hinge, latch or lock; living hinge, jigsaw puzzle, gear, dovetail joint, T-slot, slot; [a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts) |
 | Cards & paper | greeting card, envelope, folding box, [papercraft](xtool-devices.md#papercraft-from-3d) |
 | Tests | [material test and kerf test](xtool-devices.md#material-tests), registration marks, alignment marks |
-| Insert | icon, my templates, import a picture |
+| Insert | icon, my templates, [a picture round a cup](pictures.md#all-the-way-round-a-cup), import a picture |
 
 What is there to be cut out, such as a coaster, a gear or the panels of a box, comes onto the layer that cuts, so that its power and speed hold for it.
 

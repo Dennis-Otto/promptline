@@ -2927,9 +2927,9 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
-/* The file of a model in the sheets of papercraft and of flat parts: its name, then the
+/* The file in the sheets of papercraft, of flat parts and of a picture round a cup: its name, then the
    button that chooses it, in the column of the controls. */
-:is(#papercraft-form, #flat-form) .papercraft-pick {
+:is(#papercraft-form, #flat-form, #wrap-form) .papercraft-pick {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2937,7 +2937,7 @@ body[data-guide-drag="x"] {
   min-width: 0;
 }
 
-:is(#papercraft-form, #flat-form) .papercraft-file {
+:is(#papercraft-form, #flat-form, #wrap-form) .papercraft-file {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8397,6 +8397,137 @@ svg.setup-step-icon {
 #layered-sheet .stacked-sheets {
   max-width: 100%;
   max-height: 240px;
+}
+
+/* A picture all the way round a cup: the form at the left, at the right the picture
+   rolled round the cup, below it twice side by side, and how its ends join. */
+#wrap-sheet {
+  width: min(860px, calc(100vw - 48px));
+}
+
+#wrap-sheet .wrap-columns {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 760px) {
+  #wrap-sheet .wrap-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+#wrap-form .settings-group + .settings-group {
+  margin-top: 10px;
+}
+
+/* The row of the file is no label, so that it counts as the first and the last of its kind. */
+#wrap-form div.setting {
+  border-radius: 0;
+}
+
+/* What the picture shows, over the whole width of the group. */
+#wrap-form .wrap-wish {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 0.5px solid var(--separator);
+  background: var(--fill);
+}
+
+#wrap-form .wrap-wish textarea {
+  min-width: 0;
+  resize: vertical;
+}
+
+#wrap-form .wrap-wish + .setting {
+  border-top: 0.5px solid var(--separator);
+}
+
+#wrap-sheet .wrap-shown {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+#wrap-cup {
+  width: min(100%, 340px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: var(--radius-control);
+  cursor: grab;
+  touch-action: none;
+}
+
+#wrap-cup:active {
+  cursor: grabbing;
+}
+
+#wrap-sheet .wrap-turns {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+#wrap-sheet .wrap-turn {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 12px;
+}
+
+#wrap-sheet .wrap-place {
+  text-align: right;
+}
+
+#wrap-sheet .wrap-place[hidden] {
+  display: none;
+}
+
+#wrap-sheet .wrap-put {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#wrap-sheet .wrap-put:focus-visible {
+  outline-offset: 2px;
+}
+
+/* The picture twice side by side, which scrolls and starts where its ends meet. */
+#wrap-sheet .wrap-flat {
+  justify-self: center;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radius-control);
+  background: #fff;
+}
+
+#wrap-flat {
+  display: block;
+  height: 130px;
+}
+
+#wrap-sheet .wrap-said {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#wrap-sheet .wrap-said.open {
+  color: var(--danger);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #wrap-sheet .wrap-said.busy {
+    animation: pulse 1.6s ease-in-out infinite;
+  }
 }
 
 /* A part split into pieces: each piece in a tint of its own with its number, and the

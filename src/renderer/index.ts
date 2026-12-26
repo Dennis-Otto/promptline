@@ -66,6 +66,7 @@ import { wireText } from "./window/text/index.ts";
 import { wireUpdates } from "./window/updates/index.ts";
 import { placeIndicator, wireView } from "./window/view/index.ts";
 import { wireViewButtons } from "./window/view-buttons/index.ts";
+import { wireWrap } from "./window/wrap/index.ts";
 import { wireZoom } from "./window/zoom/index.ts";
 
 wireDepth();
@@ -88,6 +89,7 @@ wireViewButtons();
 wireMedia();
 wireModelSheets();
 wireComposer();
+wireWrap();
 wireSketch();
 wireDroppedFiles();
 wireChat();

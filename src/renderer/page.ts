@@ -112,6 +112,7 @@ import type { ProductRequest } from "../shared/solid/product.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import { trimmedAddress, webLink } from "../shared/web-address.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
+import type { WrapLook } from "../shared/wrap/look.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { CrystalScene } from "./crystal3d/index.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -298,6 +299,14 @@ export interface AppApi {
   ): Promise<
     { made: FlatMadeShown } | { refused: string; why?: KitNote } | null
   >;
+  /** Starts a picture all the way round a cup in the background: its job, or why none starts. */
+  wrapPicture(
+    ask: Record<string, unknown>,
+  ): Promise<{ job: string } | { refused: string }>;
+  /** Lays a picture that was made so round its cup on the artboard, as one step of the user: false where it is gone. */
+  placeWrap(file: string): Promise<boolean>;
+  /** Calls the listener with what each such picture is at, and what it became. */
+  onWrapLook(listener: (look: WrapLook) => void): void;
   /**
    * Sends a message to the agent of the chat, with the files that go with it, and once
    * its turn ended, the ids of the messages written meanwhile that it didn't read; none

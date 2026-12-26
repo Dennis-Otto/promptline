@@ -81,6 +81,8 @@ export interface McpOptions {
   readonly keep?: Workspace["keep"];
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
+  /** A picture that goes all the way round a cup, for make_wrap_picture. */
+  readonly startWrap?: Workspace["startWrap"];
   /** Pictures of the chat made small, for the agent to see them. */
   readonly preview?: Workspace["preview"];
   /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
@@ -246,6 +248,7 @@ export const PICTURE_INSTRUCTIONS = [
   "To look at a picture of the chat, a new one, the one chosen or one that the user sent, use show_pictures with its path; don't read its file, which may lie outside your folder, and don't place it on the drawing only to see it.",
   "Drafts come one by one, each as soon as it is there, and the slideshow grows; the user may cancel a job under the chat, and cancel_pictures cancels one where the user asks. Under the chat the user chooses a style for the laser and Without background, which generate_pictures takes unless you give style or transparent; give them only where the user asks for something else. The format follows place, the part or the picture to start from; give format where the user asks for one. The first picture that the user chooses becomes the style of the project, which later pictures take, so that all of a piece looks alike: style_reference false leaves it out for a picture that should look different, and set_style_reference changes it where the user asks.",
   "To change one detail of a picture, such as other eyes or a word on a sign, use change_picture_region with the spot as a box, not generate_pictures: the rest stays exactly as it was. Where check_document or the inspector says that a picture is too coarse for its size, offer upscale_picture, which makes it larger and sharp in a few minutes; don't make it larger without the user's word.",
+  "A picture all the way round a cup, a glass or a tumbler, or for a print all round: make_wrap_picture, never generate_pictures, whose pictures have a left and a right edge that show where they meet. It joins the ends of a picture that the user has as well, and lays the picture round the cup itself; don't add_picture it, crop it or stretch it.",
   "A picture on a part, such as a realistic texture of metal or wood, or a photo on one side of a model: generate_pictures with the part of list_parts in from, which Promptline draws framed as the picture to start from, then, once the user chose, put_picture_on_part with that picture and the part: it lies exactly over the part, cut to its outline, so that nothing of it reaches the parts beside it, and the laser engraves it. Any picture goes onto a part or a closed shape so. The pictures that your tools show you, such as those of render_preview and show_3d, are files of the chat too, by the paths that they name, which generate_pictures takes in from.",
 ].join("\n");
 
@@ -518,6 +521,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         chosen: options.chosen,
         keep: options.keep,
         generate: options.generate,
+        startWrap: options.startWrap,
         preview: options.preview,
         pictureJobs: options.pictureJobs,
         pictureDefaults: options.pictureDefaults,

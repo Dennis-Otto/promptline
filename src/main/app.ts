@@ -51,6 +51,7 @@ import { startSteps } from "./app/steps.ts";
 import { startTurn } from "./app/turn.ts";
 import { startUpdates } from "./app/updates.ts";
 import { drawingWindows } from "./app/windows.ts";
+import { startWraps } from "./app/wraps.ts";
 import { atommAccount } from "./atomm-account.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { mainLayout } from "./font.ts";
@@ -295,6 +296,13 @@ export function startApp(
       drawingPart,
       picturesPart,
     );
+    const wrapsPart = startWraps(
+      host,
+      settingsPart,
+      drawingPart,
+      picturesPart,
+      pictureWorkPart,
+    );
     const depthPart = startDepth(
       host,
       drawingPart,
@@ -317,6 +325,7 @@ export function startApp(
       asksPart,
       picturesPart,
       pictureWorkPart,
+      wrapsPart,
       depthPart,
       modelsPart,
       stepsPart,
@@ -330,6 +339,7 @@ export function startApp(
       asksPart,
       picturesPart,
       pictureWorkPart,
+      wrapsPart,
     );
     startGuides(host, settingsPart, asksPart, picturesPart, modelsPart);
     const turnPart = startTurn(

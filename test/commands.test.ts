@@ -75,7 +75,12 @@ describe("the list of commands", () => {
       "registration",
       "align-marks",
     ]);
-    assert.deepEqual(addCommands("insert"), ["icon", "template", "import"]);
+    assert.deepEqual(addCommands("insert"), [
+      "icon",
+      "template",
+      "wrap-picture",
+      "import",
+    ]);
     assert.equal(
       ADD_GROUPS.flatMap(addCommands).length,
       COMMANDS.filter((command) => command.add).length,

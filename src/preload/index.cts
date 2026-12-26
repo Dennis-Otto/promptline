@@ -106,6 +106,15 @@ contextBridge.exposeInMainWorld("app", {
     flatThickness: (): Promise<unknown> => ipcRenderer.invoke("flat-thickness"),
     flatParts: (ask: unknown): Promise<unknown> =>
         ipcRenderer.invoke("flat-parts", ask),
+    // A picture all the way round a cup: started in the background, what comes of it,
+    // and the picture laid round the cup.
+    wrapPicture: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("wrap-picture", ask),
+    placeWrap: (file: string): Promise<unknown> =>
+        ipcRenderer.invoke("wrap-place", file),
+    onWrapLook: (listener: (look: unknown) => void): void => {
+        ipcRenderer.on("wrap-look", (_event, look) => listener(look));
+    },
     // A message to the agent of the chat, whose events come back one by one, with a
     // picture of a slideshow that the user chose.
     chat: (

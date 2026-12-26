@@ -51,6 +51,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   chosen: null,
   keep: null,
   generate: /\bgenerate\b/,
+  startWrap: /\bstartWrap\b/,
   preview: null,
   pictureJobs: /\bpictureJobs\b/,
   pictureDefaults: null,

@@ -70,6 +70,7 @@ export const MENU_COMMANDS = [
   "stamp",
   "icon",
   "template",
+  "wrap-picture",
   "import",
   "shortcuts",
   "devices",

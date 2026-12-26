@@ -15,6 +15,7 @@ import {
   objectsShape,
   partShape,
 } from "../../shared/document/clip.ts";
+import { firstFreeName } from "../../shared/document/free-name.ts";
 import { isWebp, pictureSize } from "../../shared/document/image.ts";
 import {
   type Document,
@@ -31,7 +32,7 @@ import { LATE } from "../page.ts";
 import { isPdf } from "../pdf-read.ts";
 import { inlineWork } from "../work/jobs.ts";
 import { newLayer } from "./material-help.ts";
-import { firstFreeName, idsOf, mm, targetLayer } from "./tool-help.ts";
+import { idsOf, mm, targetLayer } from "./tool-help.ts";
 import type { Workspace } from "./workspace.ts";
 
 /** The bytes of a picture's data URL. */
@@ -370,6 +371,7 @@ export function pictureOperations(
         ...(picture.generated
           ? { generated: picture.generated, unscaled: picture.src }
           : {}),
+        ...(picture.generated?.wraps ? { wraps: true } : {}),
       },
     },
   ];

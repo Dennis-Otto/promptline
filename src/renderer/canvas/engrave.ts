@@ -28,6 +28,7 @@ import {
   greys,
   linesOf,
   MAX_RASTER_PIXELS,
+  type PictureRaster,
   type Raster,
   type RasterMode,
 } from "../../shared/document/dither.ts";
@@ -214,6 +215,7 @@ export function clearedPicture(
     made.width,
     made.height,
     tolerance,
+    picture.wraps === true,
   );
   const src = cleared
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
@@ -574,14 +576,19 @@ function engravedUrl(
 
 /**
  * A raster with the dots per mm of the pixels read for a picture, which a halftone
- * spaces its dots by; the saved raster keeps the lines that it names, or none.
+ * spaces its dots by, and whether they run on round a cup; the saved raster keeps the
+ * lines that it names, or none.
  */
 function atDots(
   raster: Raster,
   picture: Picture,
   read: { readonly width: number },
-): Raster {
-  return { ...raster, linesPerMm: read.width / picture.width };
+): PictureRaster {
+  return {
+    ...raster,
+    linesPerMm: read.width / picture.width,
+    ...(picture.wraps ? { wraps: true } : {}),
+  };
 }
 
 /**
