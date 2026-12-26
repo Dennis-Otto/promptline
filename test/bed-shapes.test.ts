@@ -22,6 +22,7 @@ import type { Piece } from "../src/shared/camera/material.ts";
 import {
   type Bed,
   type BedPhoto,
+  type BedShape,
   bedProblem,
   inZone,
   MAX_BED_SHAPES,
@@ -36,6 +37,7 @@ import {
   freeHolders,
   HOLDER_MARGIN,
   keepHoldersFreeEdit,
+  noHoldersEdit,
   pieceAt,
   pieceOutlinesEdit,
 } from "../src/shared/document/bed-shapes.ts";
@@ -191,6 +193,77 @@ describe("the pieces and holders of the bed", () => {
       assert.equal(again.pieces, undefined);
       assert.equal(again.holders, undefined);
     }
+  });
+
+  it("keeps a zone set by hand while the same material lies there, and takes the zone found for another", () => {
+    const photo = clampedPhoto(0, 0);
+    const sheet = [square(100, 100, 100)];
+    const found = [square(10, 10, 5)];
+    const byHand: Bed = {
+      shown: true,
+      kept: false,
+      photo,
+      zone: sheet,
+      zoneBy: "user",
+      pieces: [[square(20, 20, 40)]],
+    };
+    const taken = (
+      before: Bed,
+      pieces: readonly BedShape[] | undefined,
+      plate?: number,
+      on = photo,
+    ) => {
+      const bed = photographedBed(
+        before,
+        on,
+        found,
+        undefined,
+        pieces && { pieces, holders: [] },
+        plate,
+      );
+      assert.equal(bedProblem(bed), null);
+      return bed.zoneBy === "user" ? "by hand" : "found";
+    };
+    // The bed is as it was: what the photo shows of it lies where it lay.
+    assert.equal(taken(byHand, [[square(21, 20, 40)]]), "by hand");
+    // Clear acrylic, which no photo shows, before a photo and after it.
+    const { pieces: _pieces, photo: _photo, ...clear } = byHand;
+    assert.equal(taken(clear, []), "by hand");
+    assert.equal(taken({ ...clear, photo }, undefined), "by hand");
+    // The zone corrected on a board that each photo finds a little otherwise.
+    assert.equal(
+      taken(byHand, [[square(97, 96, 110)], [square(300, 10, 20)]]),
+      "by hand",
+    );
+    // Other material: none under the zone, a far larger board, one that it hangs over.
+    assert.equal(taken(byHand, []), "found");
+    assert.equal(taken(byHand, [[square(300, 20, 40)]]), "found");
+    assert.equal(taken(byHand, [[square(0, 0, 300)]]), "found");
+    for (const [x, y] of [
+      [120, 100],
+      [100, 120],
+      [80, 100],
+      [100, 80],
+    ] as const) {
+      assert.equal(taken(byHand, [[square(x, y, 100)]]), "found");
+    }
+    // Under another plate, and on the bed of another machine.
+    assert.equal(taken(byHand, byHand.pieces, 1), "found");
+    assert.equal(
+      taken(byHand, byHand.pieces, 0, { ...photo, camera: "scan" }),
+      "found",
+    );
+    assert.equal(
+      taken(byHand, byHand.pieces, 0, { ...photo, camera: "near" }),
+      "by hand",
+    );
+    // A zone that was found never stays.
+    const { zoneBy: _zoneBy, ...was } = byHand;
+    assert.equal(taken(was, byHand.pieces), "found");
+    assert.match(
+      bedProblem({ ...byHand, zoneBy: "camera" }) ?? "",
+      /says user where it was set by hand/,
+    );
   });
 
   it("orders them as a reader goes: rows from the top, each from the left", () => {
@@ -474,6 +547,63 @@ describe("keeping the holders free", () => {
     ] as Operation[]).document;
     assert.ok(
       checkReport(cut).findings.some((finding) => finding.kind === "reserved"),
+    );
+  });
+
+  it("counts each area by itself, so that no holder is covered twice where the areas overlap", () => {
+    // Three clamps side by side, nearer to each other than twice the margin: the middle
+    // of none lies in two areas, but that of the slim one between them does once the
+    // areas of its neighbours reach over it.
+    const upright = (x: number, width: number): BedShape => [
+      [
+        [x, 20],
+        [x + width, 20],
+        [x + width, 40],
+        [x, 40],
+      ],
+    ];
+    const document = documentOn({
+      ...BED,
+      holders: [upright(50, 10), upright(61, 1), upright(63, 10)],
+    });
+    const edit = keepHoldersFreeEdit(document);
+    assert.equal(edit.ids.length, 3);
+    const kept = applyAll(document, edit.operations).document;
+    assert.deepEqual(freeHolders(kept), []);
+    // Nor by its number, which the user may give again.
+    assert.deepEqual(keepHoldersFreeEdit(kept, [2]).ids, []);
+    // A holder far away stays open.
+    assert.deepEqual(
+      freeHolders(applyAll(document, edit.operations.slice(0, 1)).document)
+        .length,
+      1,
+    );
+  });
+
+  it("takes away what is no holder, with the area kept free round it", () => {
+    const document = documentOn();
+    const kept = applyAll(document, keepHoldersFreeEdit(document).operations);
+    const areas = Object.values(kept.document.objects);
+    assert.equal(areas.length, 2);
+    const edit = noHoldersEdit(kept.document, [1]);
+    assert.equal(
+      stepLabel(edit.label, "de"),
+      "Fälschlich erkannte Halter entfernen",
+    );
+    const after = applyAll(kept.document, edit.operations).document;
+    assert.deepEqual(after.bed?.holders, [BED.holders?.[1]]);
+    assert.deepEqual(
+      Object.values(after.objects).map(({ name }) => name),
+      ["Holder 2"],
+    );
+    // All of them: the bed has none then.
+    const none = applyAll(after, noHoldersEdit(after, [1]).operations).document;
+    assert.equal(none.bed?.holders, undefined);
+    assert.deepEqual(none.objects, {});
+    assert.throws(() => noHoldersEdit(none, [1]), /1 is no number of a holder/);
+    assert.throws(
+      () => noHoldersEdit(documentOn(null), [1]),
+      /1 is no number of a holder/,
     );
   });
 
@@ -785,10 +915,12 @@ describe("the tools of the chat", () => {
         return { tab: "Lid" };
       },
     };
+    // The clamp under the part, not the weight that lies far from it.
     await assert.rejects(
       async () => call(workspace, "open_in_xtool"),
-      /which no area keeps free: holder 1, holder 2\. Keep them free with reserve_area and holders: true first/,
+      /parts lie on one or nearer to it than 3 mm: Lid on holder 1\. Keep the holders free with reserve_area and holders: true, then move/,
     );
+    assert.equal(history.document.objects["reserved-1"], undefined);
     await call(workspace, "reserve_area", { holders: true });
     for (const each of [workspace, { ...workspace, machines: () => [] }]) {
       await assert.rejects(
@@ -816,6 +948,88 @@ describe("the tools of the chat", () => {
       tab: "Lid",
     });
     assert.deepEqual(opened, [0]);
+  });
+
+  it("send a job that stays away from every holder, and one whose false holder was taken away", async () => {
+    const base = documentOn();
+    const part = (id: string, name: string, x: number, y: number) =>
+      ({
+        id,
+        name,
+        kind: "rect",
+        transform: [1, 0, 0, 1, x, y],
+        width: 20,
+        height: 20,
+        cornerRadius: 0,
+        style: DEFAULT_STYLE,
+        process: null,
+      }) as DrawObject;
+    const objects = {
+      free: part("free", "Sign", 30, 60),
+      held: part("held", "Lid", 40, 12),
+      lying: part("lying", "Tag", 45, 15),
+      mark: {
+        ...part("mark", "Mark", 0, 0),
+        kind: "path",
+        d: "M",
+      } as DrawObject,
+    };
+    const history = new History({
+      ...base,
+      layers: base.layers.map((layer) => ({
+        ...layer,
+        locked: true,
+        process: "cut",
+        objects: Object.keys(objects),
+      })),
+      objects,
+    });
+    const sent: (readonly string[] | undefined)[] = [];
+    const workspace: Workspace = {
+      history,
+      client: "Test agent",
+      changed: () => {},
+      openInXtool: async (_plate, ids) => {
+        sent.push(ids);
+        return { tab: "Sign" };
+      },
+    };
+    // The holders stand open, and the sign stays away from them: it goes, as does a mark
+    // that has no size.
+    await call(workspace, "open_in_xtool", { ids: ["free", "mark"] });
+    await assert.rejects(
+      async () => call(workspace, "open_in_xtool", { ids: ["held", "lying"] }),
+      /mm: Lid on holder 1, Tag on holder 1\. Keep/,
+    );
+    // An area under another part of the drawing holds this job up no more than that.
+    const areas = history.commit.bind(history);
+    areas({
+      label: "Unlock",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: "layer-1", patch: { locked: false } },
+      ],
+    });
+    await call(workspace, "reserve_area", { holders: true });
+    await call(workspace, "open_in_xtool", { ids: ["free"] });
+    await assert.rejects(
+      async () => call(workspace, "open_in_xtool", { ids: ["held"] }),
+      /Parts lie on an area kept free, .*: Lid\./,
+    );
+    // The user says that it is no clamp: gone, with its area.
+    const after = (await call(workspace, "set_material_zone", {
+      not_holders: [1],
+    })) as unknown as { holders: unknown[] };
+    assert.equal(after.holders.length, 1);
+    await call(workspace, "open_in_xtool", { ids: ["held"] });
+    assert.equal(sent.length, 3);
+    // Together with the sheet, as the user says where it lies.
+    const both = (await call(workspace, "set_material_zone", {
+      not_holders: [1],
+      rectangles: [{ x: 0, y: 0, width: 100, height: 100 }],
+    })) as unknown as { holders: unknown[]; zone: { byHand: boolean } };
+    assert.equal(both.holders.length, 0);
+    assert.equal(both.zone.byHand, true);
   });
 
   it("find the material again on the photo under the drawing", async () => {

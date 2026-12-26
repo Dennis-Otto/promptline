@@ -16,6 +16,7 @@ import {
 import type { Capture, Measured } from "../src/main/x1/laser.ts";
 import { CROSSES } from "../src/shared/camera/cross.ts";
 import type {
+  Bed,
   BedCamera,
   BedHeight,
   BedPhoto,
@@ -339,9 +340,23 @@ describe("the tools of the X1's bed", () => {
       result.text,
       /looks like poplar \(material poplar-6, certainty 0.72; hue 41.5°, chroma 0.21, lightness 0.7, texture 3.9\): a guess/,
     );
-    // A photo that finds no material leaves no zone of the older one.
-    assert.equal(space.history.document.bed?.zone, undefined);
+    // The zone that was set by hand stays where the photo finds no material, as clear
+    // acrylic, and the answer says so; one that was found goes with its photo.
+    assert.equal(space.history.document.bed?.zone?.length, 1);
+    assert.match(result.text, /stays as it was set by hand/);
     assert.equal(space.history.document.bed?.kept, true);
+    const { zoneBy: _zoneBy, ...found } = space.history.document.bed as Bed;
+    space.history.commit({
+      label: "Find",
+      author: { kind: "user" },
+      operations: [{ type: "set-bed", bed: found }],
+    });
+    const next = (await call("capture_bed", {
+      camera: "near",
+      thickness: 6,
+    })) as unknown as ToolImage;
+    assert.equal(space.history.document.bed?.zone, undefined);
+    assert.doesNotMatch(next.text, /set by hand/);
   });
 
   it("measure the height with the photo, once the user lets the head move, and keep it with the document", async () => {

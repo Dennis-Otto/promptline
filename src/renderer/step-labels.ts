@@ -96,6 +96,7 @@ const EXACT: Record<string, string> = {
   "Find the material on the photo": "Material auf dem Foto finden",
   "Keep the holder free": "Halter freihalten",
   "Keep the holders free": "Halter freihalten",
+  "Take away what is no holder": "Fälschlich erkannte Halter entfernen",
   "Outline of a piece as path": "Umriss als Pfad",
   "Outlines as paths": "Umrisse als Pfade",
   "Cut around the print": "Druck ausschneiden",

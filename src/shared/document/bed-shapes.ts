@@ -20,7 +20,7 @@ import {
 } from "./model.ts";
 import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
-import { type Bounds, boundsOf, leastBox } from "./region.ts";
+import { leastBox, type TurnedBox } from "./region.ts";
 import { simplified, smoothLoop } from "./trace.ts";
 
 /** How far around a holder the area that keeps it free reaches, in mm. */
@@ -50,23 +50,29 @@ export interface BedShapeEdit {
   readonly ids: Id[];
 }
 
-/** The middle of the box of the outer loop of a shape. */
-function middleOf(shape: BedShape): Point {
-  const box = boundsOf([shape[0] as Point[]]) as Bounds;
-  return [box.x + box.width / 2, box.y + box.height / 2];
-}
+/** The rectangle of the least area round a holder, which its area kept free is laid round, and whose middle says whether one covers it. */
+const boxOfHolder = (holder: BedShape): TurnedBox =>
+  leastBox(holder[0] as Point[]);
 
 /**
  * The holders of the bed that no area kept free covers yet, by their numbers from 1 in
- * the order that the bed lists them: those whose middle lies in no area kept free.
+ * the order that the bed lists them: those whose middle lies in no area kept free. Each
+ * area counts by itself: where the areas of two clamps side by side overlap, the rule of
+ * even and odd over both took the ground that they share for free ground, so that a
+ * holder kept free counted as open.
  */
 export function freeHolders(document: Document): number[] {
-  const kept = reservedOutlines(document)
-    .filter((line) => line.closed)
-    .map((line) => line.points);
-  return (canvasBed(document)?.holders ?? []).flatMap((holder, index) =>
-    inZone(kept, middleOf(holder)) ? [] : [index + 1],
-  );
+  const kept = new Map<Id, (readonly Point[])[]>();
+  for (const { part, points, closed } of reservedOutlines(document)) {
+    if (closed) {
+      kept.set(part, [...(kept.get(part) ?? []), points]);
+    }
+  }
+  const areas = [...kept.values()];
+  return (canvasBed(document)?.holders ?? []).flatMap((holder, index) => {
+    const { centre } = boxOfHolder(holder);
+    return areas.some((area) => inZone(area, centre)) ? [] : [index + 1];
+  });
 }
 
 /** The numbers asked for, or all, each a number of one of a count of things of a kind. */
@@ -128,11 +134,37 @@ export function layerOf(document: Document, layer: Id | undefined): Layer {
   return found;
 }
 
+/** The place and the size of the area that keeps a holder free: its rectangle, HOLDER_MARGIN larger on every side. */
+function areaOfHolder(
+  holder: BedShape,
+): Pick<DrawObject & { kind: "rect" }, "transform" | "width" | "height"> {
+  const box = boxOfHolder(holder);
+  const [width, height] = [
+    box.width + 2 * HOLDER_MARGIN,
+    box.height + 2 * HOLDER_MARGIN,
+  ];
+  const turn = (box.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  return {
+    // The rectangle turned with the holder, its middle on the holder's.
+    transform: [
+      tidy(cos),
+      tidy(sin),
+      tidy(-sin),
+      tidy(cos),
+      tidy(box.centre[0] - (cos * width - sin * height) / 2),
+      tidy(box.centre[1] - (sin * width + cos * height) / 2),
+    ],
+    width: tidy(width),
+    height: tidy(height),
+  };
+}
+
 /**
- * Keeps holders of the bed free, by their numbers from 1, else every one that no area
- * covers yet: an area kept free on a layer for each, the rectangle of the least area
+ * Keeps holders of the bed free, by their numbers from 1, else every one: an area kept
+ * free on a layer for each that no area covers yet, the rectangle of the least area
  * round it turned with it, HOLDER_MARGIN larger on every side, named by its number.
- * Nothing to do where every holder is covered already.
+ * Nothing to do where every one of them is covered already, so that none is covered twice.
  */
 export function keepHoldersFreeEdit(
   document: Document,
@@ -146,9 +178,10 @@ export function keepHoldersFreeEdit(
       "The photo of the bed found no holders, such as clamps, that hold the material down.",
     );
   }
-  const chosen = numbers
-    ? numbersOf(numbers, holders.length, "holder")
-    : freeHolders(document);
+  const open = new Set(freeHolders(document));
+  const chosen = numbersOf(numbers, holders.length, "holder").filter((number) =>
+    open.has(number),
+  );
   const { operations, ids } = added(
     document,
     layerOf(document, layer),
@@ -156,28 +189,11 @@ export function keepHoldersFreeEdit(
     chosen.length,
     (id, index) => {
       const number = chosen[index] as number;
-      const box = leastBox((holders[number - 1] as BedShape)[0] as Point[]);
-      const [width, height] = [
-        box.width + 2 * HOLDER_MARGIN,
-        box.height + 2 * HOLDER_MARGIN,
-      ];
-      const turn = (box.angle * Math.PI) / 180;
-      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-      // The rectangle turned with the holder, its middle on the holder's.
       return {
         id,
         name: `${names.holder} ${number}`,
         kind: "rect",
-        transform: [
-          tidy(cos),
-          tidy(sin),
-          tidy(-sin),
-          tidy(cos),
-          tidy(box.centre[0] - (cos * width - sin * height) / 2),
-          tidy(box.centre[1] - (sin * width + cos * height) / 2),
-        ],
-        width: tidy(width),
-        height: tidy(height),
+        ...areaOfHolder(holders[number - 1] as BedShape),
         cornerRadius: 0,
         style: DEFAULT_STYLE,
         process: null,
@@ -191,6 +207,53 @@ export function keepHoldersFreeEdit(
       chosen.length === 1 ? "Keep the holder free" : "Keep the holders free",
     operations,
     ids,
+  };
+}
+
+/** The label of the step that takes away what the photo took for a holder. */
+export const NO_HOLDERS_LABEL = "Take away what is no holder";
+
+/**
+ * Takes away what the photo of the bed took for holders, such as the edge of the bed, by
+ * their numbers from 1, with the areas that keepHoldersFreeEdit laid round them, where
+ * those lie as it laid them.
+ */
+export function noHoldersEdit(
+  document: Document,
+  numbers: readonly number[],
+): Omit<BedShapeEdit, "ids"> {
+  const holders = canvasBed(document)?.holders ?? [];
+  const wrong = new Set(numbersOf(numbers, holders.length, "holder"));
+  const areas = [...wrong].map((number) =>
+    areaOfHolder(holders[number - 1] as BedShape),
+  );
+  const near = (one: number, other: number) => Math.abs(one - other) < 0.01;
+  const laid = Object.values(document.objects).filter(
+    (object) =>
+      object.kind === "rect" &&
+      object.reserved === true &&
+      areas.some(
+        (area) =>
+          near(area.width, object.width) &&
+          near(area.height, object.height) &&
+          area.transform.every((value, at) =>
+            near(value, object.transform[at] as number),
+          ),
+      ),
+  );
+  const { holders: all, ...rest } = document.bed as Bed;
+  const stay = (all as readonly BedShape[]).filter(
+    (_, at) => !wrong.has(at + 1),
+  );
+  return {
+    label: NO_HOLDERS_LABEL,
+    operations: [
+      ...laid.map(({ id }) => ({ type: "remove-object" as const, id })),
+      {
+        type: "set-bed",
+        bed: { ...rest, ...(stay.length > 0 ? { holders: stay } : {}) },
+      },
+    ],
   };
 }
 
