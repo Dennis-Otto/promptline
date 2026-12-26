@@ -54,8 +54,10 @@ function alphasAt(page, src, points) {
 /**
  * A picture of a black ring on white, as a sticker from the web: *Remove Background*
  * from its context menu makes the white around it clear in one step, here on the
- * computer, while the ring and the white inside it stay; undo brings the white back,
- * and remove_background in the chat does it again, made twice as large.
+ * computer, while the ring and the white inside it stay, and the picture is as large as
+ * the ring then, where the ring lay; undo brings the white back, and remove_background in
+ * the chat does it again, made twice as large. crop_picture then covers an area whose
+ * shape is another, cut at its bottom alone.
  */
 export async function backgroundSteps(page, app) {
   const src = await page.evaluate(() => {
@@ -100,14 +102,29 @@ export async function backgroundSteps(page, app) {
   );
   await menuCommand(app, "remove-background");
   // The worker of the pictures clears it off the page; the test waits, as the page doesn't.
-  const cleared = (
+  const sticker = (
     await documentWhen(
       page,
       (shown) => shown.objects.sticker?.src !== src,
       5_000,
       "the background of the sticker to go",
     )
-  ).objects.sticker?.src;
+  ).objects.sticker;
+  const cleared = sticker?.src;
+  /** Whether numbers are the ones expected, within a pixel of the sticker. */
+  const near = (values, expected) =>
+    values.every((value, at) => Math.abs(value - expected[at]) <= 1);
+  // The ring of 24 mm in the middle of the sticker of 40 × 30 mm at 20, 20.
+  const ring = [
+    sticker.transform[4],
+    sticker.transform[5],
+    sticker.width,
+    sticker.height,
+  ];
+  expect(
+    near(ring, [28, 23, 24, 24]),
+    `Remove Background left the sticker at ${ring.join(", ")}, not as large as its ring.`,
+  );
   // A corner, the ring, and the white inside the ring.
   const points = [
     [0.02, 0.03],
@@ -127,15 +144,46 @@ export async function backgroundSteps(page, app) {
   const client = await mcpClient(page, "e2e-background");
   if (client) {
     await callTool(client, "remove_background", { id: "Muster", upscale: 2 });
-    await client.close();
     const larger = await page.evaluate(
       async () => (await window.app.document()).objects.sticker?.src,
     );
     const twice = await alphasAt(page, larger, points);
     expect(
-      twice.width === 80 && twice.alphas[0] === 0 && twice.alphas[1] === 255,
+      // The ring of 24 pixels, or 25 with its soft edge, made twice as large.
+      near([twice.width], [49]) &&
+        twice.alphas[0] === 0 &&
+        twice.alphas[1] === 255,
       `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
     );
+    const covered = await callTool(client, "crop_picture", {
+      id: "Muster",
+      fill: { x: 10, y: 10, width: 60, height: 30 },
+      keep: "top",
+    });
+    await client.close();
+    // Half of the ring's height is left, its top: the ring at the top edge, not its bottom.
+    const banner = await page.evaluate(
+      async () => (await window.app.document()).objects.sticker,
+    );
+    const half = await alphasAt(page, banner?.src, [
+      [0.5, 0.1],
+      [0.02, 0.03],
+    ]);
+    expect(
+      near(
+        [
+          banner.transform[4],
+          banner.transform[5],
+          banner.width * banner.transform[0],
+          banner.height * banner.transform[3],
+        ],
+        [10, 10, 60, 30],
+      ) &&
+        half.alphas[0] === 255 &&
+        half.alphas[1] === 0,
+      `crop_picture covered ${JSON.stringify(covered)}, the picture ${banner.width} × ${banner.height} mm with the alphas ${half.alphas.join(", ")}.`,
+    );
+    await page.evaluate(() => window.app.undo());
   }
   await contourHolesSteps(page, app);
   const clearRefused = await page.evaluate(async () => {
