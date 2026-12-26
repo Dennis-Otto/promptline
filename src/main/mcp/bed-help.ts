@@ -111,6 +111,8 @@ export function bedSummary(
     zone: bed?.zone
       ? {
           area: Math.round(zoneArea(bed.zone)),
+          // Set by hand, as the user said where the material lies: the next photo keeps it.
+          ...(bed.zoneBy ? { byHand: true } : {}),
           outlines: bed.zone.map((loop) =>
             simplified([...loop, loop[0] as BedPoint], 0.5)
               .slice(0, -1)

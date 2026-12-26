@@ -111,7 +111,7 @@ The inspector shows the few buttons that a selection needs most. *More…* holds
 ## Change shapes
 
 - **Combine** two or more: *Unite*, *Subtract*, *Intersect*, *Exclude*.
-- **Offset** draws a line at a distance outside or inside, *Round corners* rounds by a radius, and *Outline stroke* turns a line into the area that it covers.
+- **Offset** draws a line at a distance outside or inside, *Round corners* rounds by a radius, between straight sides and curves, and *Outline stroke* turns a line into the area that it covers.
 - **Letters.** *Join* welds a name into one piece to cut, *Bridges* holds the middle of an O as a stencil needs it. *Fit text* makes a text as large as it fits into a closed shape.
 - **Paths.** The context menu has *Join Paths*, *Break Apart*, *Fill Holes*, *Clean Up Paths*, which takes away lines that lie on others, and *Smooth Paths*.
 - **Make something of it:** *As Stamp…*, *Inlay…*, *Sticker*, *Weeding…*, *Vinyl…* and more under *More… → Make* ([Cutting on the C1](xtool-devices.md#cutting-on-the-c1)).

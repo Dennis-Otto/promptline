@@ -411,6 +411,7 @@ export const COMMANDS: readonly Command[] = [
   }),
   menu("normalize-paths", "menu.normalizePaths", "shape"),
   menu("smooth-paths", "menu.smoothPaths", "shape"),
+  menu("exact-paths", "menu.exactPaths", "shape", { words: "words.exact" }),
   ...(["left", "center", "right"] as const).map((side) =>
     act(`textAlign:${side}`, "command.textAlign", "shape", {
       of: `textAlign.${side}`,

@@ -95,8 +95,11 @@ export function startLibraries(
   ipcMain.handle("material-delete", (_event, id: unknown) =>
     changingMaterials(() => materials.remove(String(id))),
   );
-  ipcMain.handle("materials-restore", () =>
-    changingMaterials(() => materials.restore()),
+  // All of them, or the one whose id is given.
+  ipcMain.handle("materials-restore", (_event, id: unknown) =>
+    changingMaterials(() =>
+      materials.restore(id === undefined ? undefined : [String(id)]),
+    ),
   );
   ipcMain.handle("material-sample", (_event, id: unknown, request: unknown) =>
     changingMaterials(() => {

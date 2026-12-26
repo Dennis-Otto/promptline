@@ -31,7 +31,14 @@ import type { Point } from "../document/path-data.ts";
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
-import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits, pinFits } from "./fit.ts";
+import {
+  FIT_LENGTH,
+  FIT_SHARE,
+  fitsWrong,
+  heldInside,
+  partFits,
+  pinFits,
+} from "./fit.ts";
 import {
   backArea,
   type FaceArea,
@@ -155,9 +162,16 @@ export type BuildProblem =
       readonly plateName: string;
     }
   | {
-      readonly kind: "fit-empty" | "fit-inside" | "below-floor";
+      readonly kind: "fit-empty" | "below-floor";
       readonly part: string;
       readonly length: number;
+    }
+  /** Fingers and edges of a part inside others, by the names of those. */
+  | {
+      readonly kind: "fit-inside";
+      readonly part: string;
+      readonly length: number;
+      readonly into: string;
     }
   | { readonly kind: "floating"; readonly part: string }
   /** A pin larger than its hole in a part, by how far it reaches into the material, in mm. */
@@ -740,8 +754,9 @@ export function fitProblems(
         : [];
   });
   const fits = partFits(planned, thickness)
-    .filter(fitsWrong)
-    .flatMap((fit): BuildProblem[] => [
+    .map((fit, index) => ({ fit, index }))
+    .filter(({ fit }) => fitsWrong(fit))
+    .flatMap(({ fit, index }): BuildProblem[] => [
       ...(fit.below > 0.2
         ? [
             {
@@ -767,6 +782,7 @@ export function fitProblems(
               kind: "fit-inside" as const,
               part: fit.name,
               length: Math.round(fit.inside),
+              into: heldInside(planned, index, thickness).join(", "),
             },
           ]
         : []),

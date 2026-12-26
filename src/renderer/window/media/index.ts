@@ -13,7 +13,9 @@ import {
 } from "../../chat-find.ts";
 import { gifTempo } from "../../gif-tempo/index.ts";
 import { locale, text } from "../../language.ts";
-import { chatMedia } from "../chat/index.ts";
+import { pictureFile } from "../../sent-files.ts";
+import { thumbnailOf } from "../attachments/index.ts";
+import { chatMedia, send } from "../chat/index.ts";
 import { downloadFrom, showSlide } from "../chat-pictures/index.ts";
 import { chatTools, rowOfEntry, stepFound } from "../chat-rows/index.ts";
 import { mediaBody, mediaSheet, messages } from "../elements/index.ts";
@@ -120,6 +122,18 @@ function downloadMedia(button: HTMLButtonElement, item: ChatMedia) {
         name: pictureName(item.file, text),
       })
     : downloadFrom(button, { file: item.file, name: item.name });
+}
+
+/** Sends a picture of the sheet with the message that makes it a drawing, here on the computer. */
+async function vectorizeMedia({ file, src }: ChatMedia & { kind: "picture" }) {
+  const whole = (file && (await window.app.chatPicture(file))) || src;
+  const picture = pictureFile(whole, pictureName(file, text));
+  mediaSheet.close();
+  showPanel("chat");
+  const thumb = await thumbnailOf(picture);
+  void send(text("quick.vector.prompt"), [
+    thumb ? { file: picture, thumb } : { file: picture },
+  ]);
 }
 
 /** Shows a picture of the sheet where it is in the chat, marked for a moment. */
@@ -249,6 +263,11 @@ export function wireMedia(): void {
         mediaSheet.close();
         void openSketch({ file, still });
       });
+    } else if (
+      act?.dataset.mediaAct === "vector" &&
+      shown?.item.kind === "picture"
+    ) {
+      void vectorizeMedia(shown.item);
     }
   });
   // The keys of the sheet stay in it: the arrows show the picture before or after, and

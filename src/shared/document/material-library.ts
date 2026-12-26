@@ -97,9 +97,10 @@ export type MaterialOrigin = "built-in" | "edited" | "own";
 /** A material as the window lists it, with where it comes from. */
 export type ListedMaterial = Material & { readonly origin: MaterialOrigin };
 
-/** The library as the window shows it: its materials, and whether Promptline's can come back as they were. */
+/** The library as the window shows it: its materials, those of Promptline's that were deleted, and whether Promptline's can come back as they were. */
 export interface LibraryView {
   readonly materials: readonly ListedMaterial[];
+  readonly deleted: readonly Pick<Material, "id" | "name">[];
   readonly restorable: boolean;
 }
 
@@ -430,6 +431,9 @@ export function libraryView(stored: StoredLibrary): LibraryView {
           ? "edited"
           : "built-in",
     })),
+    deleted: MATERIALS.filter((each) => stored.hidden.includes(each.id)).map(
+      ({ id, name }) => ({ id, name }),
+    ),
     restorable:
       stored.hidden.length > 0 ||
       stored.materials.some((each) => builtIn(each.id)),
@@ -475,11 +479,19 @@ export function withoutMaterial(
   };
 }
 
-/** The library with Promptline's materials back as they came; the user's own stay. */
-export function restoredLibrary(stored: StoredLibrary): StoredLibrary {
+/**
+ * The library with Promptline's materials back as they came, those of some ids alone where
+ * any are given, so that one deleted comes back and every other stays as the user changed
+ * it; the user's own stay.
+ */
+export function restoredLibrary(
+  stored: StoredLibrary,
+  ids?: readonly string[],
+): StoredLibrary {
+  const back = (id: string) => builtIn(id) && (ids?.includes(id) ?? true);
   return {
-    materials: stored.materials.filter((each) => !builtIn(each.id)),
-    hidden: [],
+    materials: stored.materials.filter((each) => !back(each.id)),
+    hidden: stored.hidden.filter((id) => !back(id)),
   };
 }
 

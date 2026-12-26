@@ -403,6 +403,7 @@ describe("the kerf of a layer that cuts", () => {
         failed: async (message: string, detail: string) => {
           failed.push(`${message} ${detail}`);
         },
+        withoutValues: async () => true,
         warned: async () => {},
       }) as unknown as Dialogs;
     const asked: Document[] = [];

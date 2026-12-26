@@ -4,9 +4,14 @@
  */
 
 import { z } from "zod";
-import { freeHolders } from "../../shared/document/bed-shapes.ts";
+import type { BedShape, Point } from "../../shared/document/bed.ts";
+import {
+  freeHolders,
+  HOLDER_MARGIN,
+  keepHoldersFreeEdit,
+} from "../../shared/document/bed-shapes.ts";
 import { cutsVinyl } from "../../shared/document/c1-tools.ts";
-import { leanDocument } from "../../shared/document/check.ts";
+import { boxOf, leanDocument } from "../../shared/document/check.ts";
 import {
   GROUPS,
   OFFSET_PAIRS,
@@ -20,7 +25,10 @@ import {
   isO1,
   machineOf,
 } from "../../shared/document/machines.ts";
-import { modulesEdit } from "../../shared/document/material-library.ts";
+import {
+  modulesEdit,
+  ownWork,
+} from "../../shared/document/material-library.ts";
 import {
   LASER_MODULES,
   MODULE_KINDS,
@@ -29,9 +37,11 @@ import {
 import {
   backAt,
   C1_MATS,
+  canvasBed,
   type Document,
   DocumentError,
   type DrawObject,
+  type Id,
   isReserved,
   type Layer,
   MAX_BLANK_MARGIN,
@@ -80,13 +90,19 @@ import {
   stepTitle,
   waitingFor,
 } from "../../shared/document/steps.ts";
+import { workWithoutValues } from "../../shared/document/without-values.ts";
 import { modulesOn } from "../../shared/document/x1-rotary.ts";
 import { textOf } from "../../shared/i18n.ts";
 import { solidParts } from "../../shared/solid/parts.ts";
 import { plateSheets } from "../../shared/solid/sheets.ts";
 import type { MarksPlacedNote } from "../project.ts";
 import { inlineWork } from "../work/jobs.ts";
-import { libraryOf, modulesIn, NO_VINYL } from "./material-help.ts";
+import {
+  libraryOf,
+  modulesHere,
+  modulesIn,
+  NO_VINYL,
+} from "./material-help.ts";
 import {
   definedOf,
   idsOf,
@@ -275,41 +291,89 @@ function backEntry(document: Document, front: number) {
   };
 }
 
-/**
- * Refuses a job for xTool Studio while a holder that the photo of the bed found, such as
- * a clamp, is not kept free, or a part lies on an area kept free or nearer to it than the
- * gap: the user had to point at parts on the clamps and at the edge of the board time and
- * again, as the agent never kept the holders free.
- */
-async function noPartsOnHolders(workspace: Workspace): Promise<void> {
-  const document = workspace.history.document;
-  const open = freeHolders(document);
-  if (open.length > 0) {
-    throw new DocumentError(
-      `The photo of the bed found holders that hold the material down, such as clamps, which no area keeps free: ${open.map((number) => `holder ${number}`).join(", ")}. Keep them free with reserve_area and holders: true first, then check_document names each part on one or nearer to it than the gap; move those, as nest_objects does, which lays no part there. Where the user says that a holder is gone, keep it free all the same or make its area a plain helper with update_object and reserved: false.`,
+/** How far round a job, in mm, a holder that no area keeps free is looked at: the check finds exactly how near a part is. */
+const HOLDER_REACH = 25;
+
+/** The holders of the bed that no area keeps free and that lie near the box of an object of a job, by their numbers. */
+function holdersNear(document: Document, ids: readonly Id[]): number[] {
+  const jobs = ids.flatMap((id) => {
+    const box = boxOf(document.objects[id] as DrawObject);
+    return box ? [box] : [];
+  });
+  const holders = canvasBed(document)?.holders ?? [];
+  return freeHolders(document).filter((number) => {
+    const loop = (holders[number - 1] as BedShape)[0] as readonly Point[];
+    const xs = loop.map(([x]) => x);
+    const ys = loop.map(([, y]) => y);
+    const [left, right] = [Math.min(...xs), Math.max(...xs)];
+    const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+    return jobs.some(
+      ({ x, y, width, height }) =>
+        x <= right + HOLDER_REACH &&
+        x + width >= left - HOLDER_REACH &&
+        y <= bottom + HOLDER_REACH &&
+        y + height >= top - HOLDER_REACH,
     );
-  }
-  // Without an area kept free, no part lies on one: the whole check, seconds for a
-  // large drawing, has nothing to find.
-  if (!Object.values(document.objects).some(isReserved)) {
+  });
+}
+
+/**
+ * Refuses a job for xTool Studio while one of its parts lies on an area kept free or on a
+ * holder that the photo of the bed found, such as a clamp, or nearer to it than the gap:
+ * the user had to point at parts on the clamps time and again. A holder that the job
+ * stays away from, and a part of another job, hold nothing up: 35 false holders along the
+ * edge of the bed kept a sign in the middle of its board from xTool Studio.
+ */
+async function noPartsOnHolders(
+  workspace: Workspace,
+  ids: readonly Id[],
+): Promise<void> {
+  const document = workspace.history.document;
+  const open = holdersNear(document, ids);
+  // Without an area kept free or a holder near it, no part lies on one: the whole check,
+  // seconds for a large drawing, has nothing to find.
+  if (open.length === 0 && !Object.values(document.objects).some(isReserved)) {
     return;
   }
+  // Each open holder as the area that would keep it free, only for this check.
+  const kept =
+    open.length === 0
+      ? document
+      : applyAll(
+          document,
+          keepHoldersFreeEdit(document, open, (document.layers[0] as Layer).id)
+            .operations,
+        ).document;
   const check = await (workspace.work ?? inlineWork).run("check", {
-    document: leanDocument(document),
+    document: leanDocument(kept),
     machines: workspace.machines?.() ?? [],
     gap: undefined,
     accepted: false,
   });
-  const on = check.findings.filter((finding) => finding.kind === "reserved");
-  if (on.length > 0) {
-    // The parts, not the areas that they lie on.
-    const names = on
-      .flatMap((finding) => finding.ids)
-      .map((id) => document.objects[id] as DrawObject)
-      .filter((object) => object.helper !== true)
-      .map((object) => object.name);
+  // The objects of the job and their groups, as a part is named by the first of its group.
+  const partOf = (id: Id) => (document.objects[id] as DrawObject).group ?? id;
+  const job = new Set(ids.map(partOf));
+  // The parts of the job on the areas of the drawing, and those on a holder that no area
+  // keeps free yet: each place names the part first, then the area.
+  const on = check.findings
+    .filter(({ kind }) => kind === "reserved")
+    .flatMap(({ places }) => places.map(({ ids }) => ids as [Id, Id]))
+    .filter(([part]) => job.has(partOf(part)))
+    .map(([part, area]) => ({
+      name: (document.objects[part] as DrawObject).name,
+      holder: document.objects[area]
+        ? null
+        : (kept.objects[area] as DrawObject).name.toLowerCase(),
+    }));
+  const held = on.filter(({ holder }) => holder !== null);
+  if (held.length > 0) {
     throw new DocumentError(
-      `Parts lie on an area kept free, such as a clamp, or nearer to it than ${check.gap} mm: ${[...new Set(names)].join(", ")}. Move them off first, as nest_objects does, and check_document again; where the user says it is right so, acknowledge_findings lets it stand.`,
+      `The photo of the bed found holders that hold the material down, such as clamps, and parts lie on one or nearer to it than ${HOLDER_MARGIN + check.gap} mm: ${held.map(({ name, holder }) => `${name} on ${holder}`).join(", ")}. Keep the holders free with reserve_area and holders: true, then move those parts off, as nest_objects does, which lays no part there. Where the photo or the user says that one is no holder, such as the edge of the bed, take it away with set_material_zone and not_holders.`,
+    );
+  }
+  if (on.length > 0) {
+    throw new DocumentError(
+      `Parts lie on an area kept free, such as a clamp, or nearer to it than ${check.gap} mm: ${[...new Set(on.map(({ name }) => name))].join(", ")}. Move them off first, as nest_objects does, and check_document again; where the user says it is right so, acknowledge_findings lets it stand.`,
     );
   }
 }
@@ -353,6 +417,64 @@ async function beforeStart(
           say: "The check calls this an error on what just opened. Tell the user before they start the machine, fix it, or have them say that it is meant so, and open it again: check_document gives the places.",
         },
       };
+}
+
+/**
+ * What open_in_xtool and open_step_in_xtool say where nothing opened, so that the agent
+ * neither guesses why nor tries again by itself.
+ */
+const NOT_OPENED =
+  "Nothing opened: the user cancelled a question of the window, such as where to save a drawing that has no file yet, or a message there told them why. Say so in one sentence, and call this again only once the user asks for it.";
+
+/** What open_in_xtool, open_step_in_xtool and save_xtool_files say of layers without values. */
+const WITHOUT_VALUES =
+  "It hands nothing over while a layer that a laser runs has no power and speed, as xTool Studio would start there with 1 % at 20 mm/s: set_material gives them, else update_layer; where the user said in so many words that they set them in xTool Studio, give those words, quoted, as without_values.";
+
+/** The words of the user that let a job go without values. */
+const withoutValuesInput = z
+  .string()
+  .optional()
+  .describe(
+    "The user's own words that they set the power and the speed in xTool Studio themselves, quoted, where a layer has none",
+  );
+
+/**
+ * Refuses a job for xTool Studio with work of a laser that has no power and speed, on a
+ * machine by its id, unless the user said that they set them there, which `words`
+ * quotes: it went out with 1 % at 20 mm/s before, and nobody heard of it. Whether the
+ * user said so, for the window, which asks them otherwise.
+ */
+function valuesThere(
+  workspace: Workspace,
+  ids: readonly Id[] | undefined,
+  machine: string | undefined,
+  words: string | undefined,
+): boolean {
+  const document = workspace.history.document;
+  const missing = workWithoutValues(
+    document,
+    ownWork(document, modulesHere(workspace), libraryOf(workspace)),
+    ids,
+    machine,
+  );
+  if (missing.length === 0) {
+    return false;
+  }
+  if (words !== undefined && workspace.said?.(words)) {
+    return true;
+  }
+  const { material } = document;
+  throw new DocumentError(
+    [
+      `These layers have no power and speed, so xTool Studio would start there with 1 % at 20 mm/s, which hardly marks anything: ${missing.map((work) => `${work.name} (${work.process}, ${work.ids.length} object(s))`).join(", ")}.`,
+      material
+        ? `The drawing's material, ${material.name}, gave them none: set_material with it again gives each layer its values, where the library has them for the process; else ask the user for them and set them with update_layer and laser.`
+        : "The drawing names no material: ask the user which one lies on the bed (list_materials has those of the library), and set_material gives each layer its values.",
+      words === undefined
+        ? "Only where the user says in so many words that they set them in xTool Studio, give those words as without_values."
+        : `The user didn't write "${words}" in the chat.`,
+    ].join(" "),
+  );
 }
 
 /**
@@ -679,7 +801,8 @@ export const PLATE_TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), while a part lies on an area kept free or nearer to it than the gap, or where a laser would cut vinyl. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, a note where it is a new tab beside the one before, and beforeStart: the errors of the check on it, to tell the user before they start.',
+      'Opens the drawing in xTool Studio, where the user starts the laser: one plate at a time, the one that the window shows unless another is named, as each is a job of its own; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, on layers that show. The file goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opens its file again, as xTool Studio or the user left it. A changed one goes into a new file, such as "Box (2)", which opens in a new tab, as xTool Studio never reads a file again that it has open; then tell the user, once, that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a part of it lies on a holder that the photo of the bed found, such as a clamp, or on an area kept free, or nearer to either than the gap, or where a laser would cut vinyl. ' +
+      `${WITHOUT_VALUES} Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, a note where it is a new tab beside the one before, and beforeStart: the errors of the check on it, to tell the user before they start.`,
     input: {
       plate: plateInput
         .optional()
@@ -702,9 +825,13 @@ export const PLATE_TOOLS: readonly Tool[] = [
         .describe(
           'On a plate of the O1 whose pictures have print passes (list_print_passes): only this print, counted from 1, each a project of its own on the same place, named as "Box – Print 2 (White)", its inks set so that the user changes nothing in xTool Studio; without it every print opens, each in a tab of its own, in the order they print. On a plate that several devices make, each print is a step of its own, which open_step_in_xtool opens',
         ),
+      without_values: withoutValuesInput,
     },
     readOnly: false,
-    run: async (workspace, { plate, ids: refs, print }) => {
+    run: async (
+      workspace,
+      { plate, ids: refs, print, without_values: words },
+    ) => {
       const open = workspace.openInXtool;
       if (!open) {
         throw new DocumentError(
@@ -743,15 +870,17 @@ export const PLATE_TOOLS: readonly Tool[] = [
           `Plate ${at + 1} is made on several devices: ${made.map(stepWords).join(", then ")}. Open each step on its own with open_step_in_xtool, the first first; list_steps names them.`,
         );
       }
-      noVinylOnLaser(
-        document,
-        ids ?? plateObjects(document, at),
-        machineOf(plateArtboard(document, at), workspace.machines?.())?.id,
-      );
-      await noPartsOnHolders(workspace);
+      const job = ids ?? plateObjects(document, at);
+      const machine = machineOf(
+        plateArtboard(document, at),
+        workspace.machines?.(),
+      )?.id;
+      noVinylOnLaser(document, job, machine);
+      const anyway = valuesThere(workspace, job, machine, words);
+      await noPartsOnHolders(workspace, job);
       showPlateIn(workspace, at);
       const [went, wrong] = await Promise.all([
-        open(at, ids, print === undefined ? undefined : print - 1),
+        open(at, ids, print === undefined ? undefined : print - 1, anyway),
         beforeStart(workspace, at, ids),
       ]);
       return {
@@ -762,7 +891,7 @@ export const PLATE_TOOLS: readonly Tool[] = [
         ...(print ? { print } : {}),
         ...(went ? { tab: went.tab } : {}),
         ...(went?.tabs ? { tabs: went.tabs } : {}),
-        ...(went ? wrong : {}),
+        ...(went ? wrong : { why: NOT_OPENED }),
         ...(went?.earlier
           ? {
               note: `xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "${went.tab}". Tell the user once that the new state is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before, where it is still open.`,
@@ -895,7 +1024,8 @@ export const PLATE_TOOLS: readonly Tool[] = [
     name: "open_step_in_xtool",
     title: "Open a step in xTool Studio",
     description:
-      "Opens one step of a project made on several devices in xTool Studio, as its button on the bar of the steps does: only the objects of that step, on the working area of its device, such as the print of the O1 alone, then the cut of the X1 alone, which the offset kept for the pair of devices moves (measure_device_offset), so that the cut lands on the print. It marks the step opened. It refuses a step whose material goes through a step before it that isn't done, as the X1 cuts out what the O1 printed only once it is printed: the user ticks the step before done in the window, or says so and set_step sets it; where the user said in so many words that it opens all the same, give those words, quoted, as anyway. The file goes beside the project, named after the plate and the step; Promptline starts no job, the user starts it in xTool Studio. Returns whether it opened, the step, its device, the tab of xTool Studio that shows it a note where it is a new tab beside the one of the state before, and beforeStart, as open_in_xtool does.",
+      "Opens one step of a project made on several devices in xTool Studio, as its button on the bar of the steps does: only the objects of that step, on the working area of its device, such as the print of the O1 alone, then the cut of the X1 alone, which the offset kept for the pair of devices moves (measure_device_offset), so that the cut lands on the print. It marks the step opened. It refuses a step whose material goes through a step before it that isn't done, as the X1 cuts out what the O1 printed only once it is printed: the user ticks the step before done in the window, or says so and set_step sets it; where the user said in so many words that it opens all the same, give those words, quoted, as anyway. The file goes beside the project, named after the plate and the step; Promptline starts no job, the user starts it in xTool Studio. " +
+      `${WITHOUT_VALUES} Returns whether it opened, the step, its device, the tab of xTool Studio that shows it, a note where it is a new tab beside the one of the state before, and beforeStart, as open_in_xtool does.`,
     input: {
       step: z
         .number()
@@ -908,9 +1038,10 @@ export const PLATE_TOOLS: readonly Tool[] = [
         .describe(
           "The user's own words that the step opens before the steps before it, quoted",
         ),
+      without_values: withoutValuesInput,
     },
     readOnly: false,
-    run: async (workspace, { step: number, anyway }) => {
+    run: async (workspace, { step: number, anyway, without_values: words }) => {
       const open = workspace.openStep;
       if (!open) {
         throw new DocumentError(
@@ -926,17 +1057,23 @@ export const PLATE_TOOLS: readonly Tool[] = [
       }
       waitedFor(workspace, projectSteps(document), chosen, anyway);
       noVinylOnLaser(document, chosen.ids, chosen.device);
-      await noPartsOnHolders(workspace);
+      const valueless = valuesThere(
+        workspace,
+        chosen.ids,
+        chosen.device,
+        words,
+      );
+      await noPartsOnHolders(workspace, chosen.ids);
       showPlateIn(workspace, chosen.plate);
       const [went, wrong] = await Promise.all([
-        open(chosen.key),
+        open(chosen.key, valueless),
         beforeStart(workspace, chosen.plate, chosen.ids),
       ]);
       return {
         opened: went !== null,
         step: number,
         device: deviceName(chosen.device) || chosen.device,
-        ...(went ? { tab: went.tab, ...wrong } : {}),
+        ...(went ? { tab: went.tab, ...wrong } : { why: NOT_OPENED }),
         ...(went?.earlier
           ? {
               note: `This state of the step went into a new file, which opened in a new tab of xTool Studio, "${went.tab}". Tell the user once that it is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before.`,
@@ -1033,17 +1170,26 @@ export const XTOOL_FILE_TOOLS: readonly Tool[] = [
   tool({
     name: "save_xtool_files",
     title: "Save the files for xTool Studio",
-    description:
-      "Saves the drawing for xTool Studio, a file for each plate that holds something, in a folder that the user chooses in a dialog, and shows it. Returns how many files were saved, or that the user cancelled.",
-    input: {},
+    description: `Saves the drawing for xTool Studio, a file for each plate that holds something, in a folder that the user chooses in a dialog, and shows it. ${WITHOUT_VALUES} Returns how many files were saved, or that the user cancelled.`,
+    input: { without_values: withoutValuesInput },
     readOnly: true,
-    run: async (workspace) => {
+    run: async (workspace, { without_values: words }) => {
       if (!workspace.saveXtool) {
         throw new DocumentError(
           "This client saves no files for xTool Studio: only the window of Promptline does.",
         );
       }
-      const saved = await workspace.saveXtool();
+      const document = workspace.history.document;
+      // Plate by plate, as each may be made on a machine of its own.
+      const said = Array.from({ length: platesOf(document) }, (_, at) =>
+        valuesThere(
+          workspace,
+          plateObjects(document, at),
+          machineOf(plateArtboard(document, at), workspace.machines?.())?.id,
+          words,
+        ),
+      ).some(Boolean);
+      const saved = await workspace.saveXtool(said);
       return saved === null ? { cancelled: true } : { saved };
     },
   }),

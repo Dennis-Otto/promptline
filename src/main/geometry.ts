@@ -20,6 +20,7 @@ import type {
   GeometryAnswer,
   GeometryRequest,
   PictureView,
+  Traced,
 } from "../shared/geometry-request.ts";
 import { askPage, LATE, TOO_LONG, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
@@ -112,6 +113,7 @@ export function pageGeometry(
       const raw = answer as {
         label?: unknown;
         operations?: unknown;
+        traced?: Traced;
         unavailable?: unknown;
       } | null;
       if (raw && typeof raw.unavailable === "string") {
@@ -120,7 +122,11 @@ export function pageGeometry(
       return raw &&
         typeof raw.label === "string" &&
         Array.isArray(raw.operations)
-        ? { label: raw.label, operations: raw.operations }
+        ? {
+            label: raw.label,
+            operations: raw.operations,
+            ...(raw.traced ? { traced: raw.traced } : {}),
+          }
         : null;
     },
     ({ request }) => allowed(request),

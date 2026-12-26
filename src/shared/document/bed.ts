@@ -75,6 +75,12 @@ export interface Bed {
    */
   readonly zone?: readonly (readonly Point[])[] | undefined;
   /**
+   * That the zone was set by hand, as the user said where the material lies, rather than
+   * found: the next photo of the same material keeps it, and the check trusts it for
+   * clear material too, which no camera sees. None for a zone found.
+   */
+  readonly zoneBy?: "user" | undefined;
+  /**
    * The heights that the red dot of the X1 measured last, each at its point: the photo
    * of the overview camera lies at their mean, and the canvas marks where they are.
    */
@@ -355,6 +361,9 @@ export function bedProblem(bed: unknown): string | null {
       return `the unsure edges of the bed are lines as the loops of a zone are: ${problem}`;
     }
   }
+  if (raw.zoneBy !== undefined && raw.zoneBy !== "user") {
+    return "the zone of the bed says user where it was set by hand, and nothing where it was found";
+  }
   return raw.zone === undefined ? null : zoneProblem(raw.zone);
 }
 
@@ -621,12 +630,87 @@ export function zoneCells(
   return whole;
 }
 
+/** How far in mm a zone set by hand may reach beyond the pieces of a new photo and still lie on them. */
+const BY_HAND_SLACK = 5;
+
+/** The box round all the points of loops. */
+function boxOfLoops(loops: readonly (readonly Point[])[]): Box {
+  let [left, top, right, bottom] = [
+    Number.POSITIVE_INFINITY,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ];
+  for (const [x, y] of loops.flat()) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** The machine whose bed a photo shows: both cameras of the X1 show the same. */
+const bedOf = ({ camera }: BedPhoto): string =>
+  (BED_CAMERAS as readonly string[]).includes(camera) ? "x1" : camera;
+
+/**
+ * The zone that was set by hand before, as a new photo keeps it: under the same plate,
+ * while the bed is the same, its pieces as many and where they lay, or none, as of clear
+ * acrylic; or where the zone lies on the pieces found now and covers most of them, so
+ * that it is the same board, whose outline the photo found otherwise. Null for a zone
+ * that was found, and where other material lies on the bed now.
+ */
+function keptByHand(
+  before: Bed | undefined,
+  photo: BedPhoto,
+  pieces: readonly BedShape[],
+  plate: number,
+): Pick<Bed, "zone" | "zoneBy"> | null {
+  if (
+    !before?.zone?.length ||
+    before.zoneBy !== "user" ||
+    (before.plate ?? 0) !== plate ||
+    // The bed of another machine, such as the mat of the C1 after that of the X1.
+    (before.photo && bedOf(before.photo) !== bedOf(photo))
+  ) {
+    return null;
+  }
+  const kept = { zone: before.zone, zoneBy: "user" } as const;
+  const now = pieces.map(boxOfLoops);
+  if (bedChange((before.pieces ?? []).map(boxOfLoops), now) === null) {
+    return kept;
+  }
+  const zone = boxOfLoops(before.zone);
+  const all = boxOfLoops(
+    pieces
+      .filter((_, at) => {
+        const box = now[at] as Box;
+        return (
+          box.x < zone.x + zone.width &&
+          zone.x < box.x + box.width &&
+          box.y < zone.y + zone.height &&
+          zone.y < box.y + box.height
+        );
+      })
+      .flat(),
+  );
+  return zone.x >= all.x - BY_HAND_SLACK &&
+    zone.y >= all.y - BY_HAND_SLACK &&
+    zone.x + zone.width <= all.x + all.width + BY_HAND_SLACK &&
+    zone.y + zone.height <= all.y + all.height + BY_HAND_SLACK &&
+    zone.width * zone.height >= (all.width * all.height) / 2
+    ? kept
+    : null;
+}
+
 /**
  * The bed with a new photo and the zone found on it: shown, kept as before, and
  * without the zone of an older photo where the new one found none; with the heights
  * that the photo lies at, where the red dot measured them, and what they were measured
  * on while they are those of before; and the pieces and holders that the photo found,
- * if any, never those of an older one.
+ * if any, never those of an older one. A zone set by hand stays while the same material
+ * lies there (keptByHand).
  */
 export function photographedBed(
   before: Bed | undefined,
@@ -638,12 +722,13 @@ export function photographedBed(
   plate = before?.plate ?? 0,
 ): Bed {
   const on = before?.measuredOn;
+  const byHand = keptByHand(before, photo, outlines?.pieces ?? [], plate);
   return {
     shown: true,
     kept: before?.kept ?? false,
     ...(plate > 0 ? { plate } : {}),
     photo,
-    ...(zone.length > 0 ? { zone } : {}),
+    ...(byHand ?? (zone.length > 0 ? { zone } : {})),
     ...(heights?.length ? { heights } : {}),
     ...(on && on.height === meanHeight(heights) ? { measuredOn: on } : {}),
     ...(outlines?.pieces.length ? { pieces: outlines.pieces } : {}),
@@ -720,6 +805,7 @@ export function photoRemoval(
   const {
     photo,
     zone: _zone,
+    zoneBy: _zoneBy,
     pieces: _pieces,
     holders: _holders,
     unsure: _unsure,

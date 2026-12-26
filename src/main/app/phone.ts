@@ -55,7 +55,7 @@ export function startPhone(
   { changeStyle, changeRegion }: PictureWorkPart,
   { phoneLive }: DepthPart,
   { deviceTests }: StepsPart,
-  { undoAnswer }: ChatLogPart,
+  { undoAnswer, userChanges }: ChatLogPart,
   { stopTurn }: TurnPart,
   { deviceWork, phoneLaser }: DevicesPart,
   { step, shortcuts, askRun, toWindows }: HistoryPart,
@@ -241,7 +241,9 @@ export function startPhone(
           return undone > 0 ? { ok: true } : { ok: false, later };
         }
         if (action.type === "redo-answer") {
-          const redone = history.redoTurn(action.turn);
+          const redone = userChanges.byUser(() =>
+            history.redoTurn(action.turn),
+          );
           if (redone) {
             changed(history.document);
           }

@@ -341,6 +341,7 @@ describe("the prints of the passes in xTool Studio", () => {
       failed: async (message: string, detail?: string) => {
         asked.push(`failed ${message} ${detail ?? ""}`);
       },
+      withoutValues: async () => true,
       warned: async (message: string) => {
         asked.push(`warned ${message}`);
       },

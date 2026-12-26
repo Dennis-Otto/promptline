@@ -388,6 +388,18 @@ export function electronDialogs(
         cancelId: 0,
       });
     },
+    withoutValues: async (title, detail, saving) =>
+      (await ask({
+        kind: "warning",
+        message: title,
+        detail,
+        buttons: [
+          text("file.cancel"),
+          text(saving ? "xtool.saveAnyway" : "xtool.openAnyway"),
+        ],
+        defaultId: 0,
+        cancelId: 0,
+      })) === 1,
     earlier: async (title, detail) =>
       (await ask({
         kind: "error",

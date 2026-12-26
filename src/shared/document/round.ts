@@ -2,22 +2,22 @@
  * Round corners: each sharp corner of a path where two straight segments meet becomes
  * an arc of a radius, as a cubic curve, so that a laser cuts a smooth outline and a
  * part has no sharp tip. A radius larger than the segments allow shrinks to fit half
- * of the shorter one. Corners that a curve touches stay as they are, and so do the
- * ends of an open part. Plain functions on the points of a path, for the window and
+ * of the shorter one. Corners between curves become round as round-curves.ts lays a
+ * circle into them, and the ends of an open part stay. Plain functions on the points of a path, for the window and
  * the chat alike.
  */
 import { heldPins } from "./constraints.ts";
 import { followedAnew } from "./follow.ts";
-import { worldStyle } from "./join.ts";
+import { worldParts, worldStyle } from "./join.ts";
 import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import {
   type Anchor,
   type Draft,
   type Point,
-  parsePath,
   toPathData,
 } from "./path-data.ts";
+import { type CornerPick, roundCurves } from "./round-curves.ts";
 
 /** Whether a corner between the segment before a point and the one after it is straight on both sides. */
 function sharp(previous: Anchor, anchor: Anchor, next: Anchor): boolean {
@@ -96,40 +96,33 @@ export function roundCorners(
  * The step that rounds the sharp corners of the paths named by a radius, on the
  * artboard, each path's transform applied to its points; a polygon or a star becomes a
  * plain path, whose points no constraint holds any more, and what follows a side of it
- * stays on that side. Null where no path among them has a sharp corner to round.
+ * stays on that side. All of its corners, or only those of one side or nearest points.
+ * Null where no path among them has a sharp corner to round.
  */
 export function roundEdit(
   document: Document,
   ids: readonly Id[],
   radius: number,
-): { label: string; operations: Operation[] } | null {
+  pick: CornerPick = {},
+): { label: string; operations: Operation[]; rounded: number } | null {
   let rounded = 0;
+  const all = (pick.side ?? "all") === "all" && !pick.near;
   const operations = ids.flatMap((id): Operation[] => {
     const object = document.objects[id] as DrawObject | undefined;
-    const parts = object?.kind === "path" ? parsePath(object.d) : null;
-    if (!(object && parts)) {
+    if (object?.kind !== "path") {
       return [];
     }
-    const [a, b, c, d, e, f] = object.transform;
-    const place = ([x, y]: Point): Point => [
-      a * x + c * y + e,
-      b * x + d * y + f,
-    ];
-    const placed = parts.map((part) => ({
-      closed: part.closed,
-      anchors: part.anchors.map((anchor) => ({
-        at: place(anchor.at),
-        ...(anchor.in ? { in: place(anchor.in) } : {}),
-        ...(anchor.out ? { out: place(anchor.out) } : {}),
-      })),
-    }));
-    const made = roundCorners(placed, radius);
-    if (made.rounded === 0) {
+    // The corners between lines first, exactly, unless only some are asked for.
+    const placed = worldParts(object);
+    const lines = all ? roundCorners(placed, radius) : null;
+    const curves = roundCurves(lines?.parts ?? placed, radius, pick);
+    const count = (lines?.rounded ?? 0) + curves.rounded;
+    if (count === 0) {
       return [];
     }
-    rounded += made.rounded;
+    rounded += count;
     const changed = {
-      d: toPathData(made.parts),
+      d: toPathData(curves.parts),
       transform: IDENTITY,
     };
     return [
@@ -151,5 +144,6 @@ export function roundEdit(
     : {
         label: `Round ${rounded} corner(s)`,
         operations: heldPins(document, operations),
+        rounded,
       };
 }

@@ -28,7 +28,7 @@ The check looks at the parts of all layers at once. A part is a group, or an obj
 - **Parts on each other:** parts whose outlines cross, of whatever layers, and a group that lies wholly on another group, as a plate laid on a plate. A hole or an engraving of no group inside a part belongs to the part and is no finding.
 - **Parts too close:** two parts to cut, on any layers that cut, nearer than the least gap of 1 mm, unless one lies in the other. They would burn into each other or break apart between them.
 - **Parts on an area kept free:** anything made that lies on an [area kept free](#areas-kept-free), inside it, around it, or nearer to it than the gap. This is an error.
-- **Parts off the material:** with a photo of the bed under the drawing, anything that reaches beyond the material that the camera found, and a part to cut that lies over a hole or a burn in it, as in a sheet that parts were cut from before. What the drawing itself engraved or printed there before the photo is no hole.
+- **Parts off the material:** with a photo of the bed under the drawing, anything that reaches beyond the material that the camera found, and a part to cut that lies over a hole or a burn in it, as in a sheet that parts were cut from before. What the drawing itself engraved or printed there before the photo is no hole. Acrylic and glass may be clear, so that no camera sees the sheet: a part of such a material that lies wholly beside what the photo found is no finding, nor is a print without a margin that covers a whole piece and at most 5 mm more. A zone that you or the agent set by hand says where the material lies, and the check goes by it.
 - **Vinyl under a laser:** a layer cut in vinyl (*Vinyl…*, `make_vinyl`) or in heat transfer vinyl on a plate that the X1 cuts, also after the O1 printed it. Vinyl is PVC, which gives off chlorine under a laser. This is an error.
 - **A material that is none for a laser:** the material of the drawing, by its name, where the X1 works on it: PVC and vinyl, ABS, PTFE, polycarbonate, and glass or carbon fibre in resin, under these names and their most common brands. They give off toxic gas, eat the machine or catch fire. This is an error. A name that only may be one of them, such as artificial leather, is no finding: look at its data sheet.
 - **Webs too thin:** a web of material between two cuts of a part narrower than holds, as between a hole and the edge of the part, or between two holes. The least web is 80 % of the thickness of the material, at least 1.5 mm, and the kerf of the layer besides: 2.55 mm for 3 mm plywood with its kerf of 0.15 mm. The thickness is that of the part, where it has [one of its own](3d.md#parts-of-several-thicknesses), else that of the 3D assembly, else that of the material of the drawing, else 3 mm. Its place is the middle of the narrowest spot. A living hinge, a puzzle, vinyl to weed and a kiss cut are left out, being thin by design, as is a web narrower than the kerf, which the check names as too fine.
@@ -92,7 +92,7 @@ An area kept free is a helper that the laser never runs: a rectangle, an ellipse
 
 The place it covers is the inside of its closed outlines on the artboard, the frame of a picture, or the line of an open path. Turning the helper off ends the area as well. A clamp that holds the material, a screw, or a place for another part later are what it is made for.
 
-The clamps, weights and magnets that a photo of the X1's bed finds come as areas in one click: **Keep holders free** in the sheet of the X1 or in the menu of a right click on the canvas, or `reserve_area` with `holders`, makes one area for each holder that none covers yet, a rectangle turned with it and 2 mm larger, named *Holder* and its number. One step, which undo takes back ([xTool devices](xtool-devices.md#x1)).
+The clamps, weights and magnets that a photo of the X1's bed finds come as areas in one click: **Keep holders free** in the sheet of the X1 or in the menu of a right click on the canvas, or `reserve_area` with `holders`, makes one area for each holder that none covers yet, a rectangle turned with it and 2 mm larger, named *Holder* and its number. One step, which undo takes back ([xTool devices](xtool-devices.md#x1)). A holder that an area covers, one of yours too, never gets a second one, and *Open in xTool Studio* from the chat waits only for holders that a part of the job lies on or comes too near to, not for a clamp at the other end of the bed.
 
 ## The check after a turn of the agent
 
@@ -175,6 +175,10 @@ Under the button below the field, a line shows what is left of the 5-hour and th
 
 A task of which the agent told nothing, as one whose agent didn't start, gets no such line. The limits are those of your account: what your other chats with the same agent used meanwhile, in a terminal or on another device, counts for the task as well. The line under the answer stays in the chat of the project, and the phone shows it too ([Promptline on the phone](phone.md)).
 
+### A long chat
+
+Each step of an agent, such as a round of tool calls, reads the whole conversation again, from its cache, so a message costs more the longer the chat is. Once a chat has grown to 200,000 tokens, the agent sums it up by itself, which takes about a minute and which the chat says while it goes on. It keeps what you agreed on, reads the drawing anew, and goes on in the same chat; what you see of the chat stays as it is. Before, the agents did so only near a million tokens, and in a long evening one click on *Open in xTool Studio* read almost five million. For Claude Code, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in your environment takes another number. For another project, a new chat costs least.
+
 ## When a limit stops the agent
 
 A long task can run into the 5-hour or the weekly limit of your plan. Promptline sees it coming, keeps what is done, and goes on where the agent stopped.
@@ -191,6 +195,7 @@ A long task can run into the 5-hour or the weekly limit of your plan. Promptline
 The instructions of the server tell the agent what went wrong before:
 
 - to say that a design is done only after it checked it: `check_document`, then a preview of each place with a region, and of the whole in outlines, compared with the template; not to fill the openings of letters only to look right;
+- never to bring back what you took back or removed: with your next message, the agent hears in a few words what you undid, brought back or changed by hand since its last answer;
 - to put parts to cut on a layer that cuts, and to hand over with `open_in_xtool` or `save_xtool_files`;
 - where the user says "selber" or "you decide", to decide and say what it chose; among pictures it made, to let the user choose;
 - for 2D work on material on the bed, to read the material and the photo of the bed first, and to keep clamps free with `reserve_area`;

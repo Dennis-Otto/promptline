@@ -96,6 +96,7 @@ const EXACT: Record<string, string> = {
   "Find the material on the photo": "Material auf dem Foto finden",
   "Keep the holder free": "Halter freihalten",
   "Keep the holders free": "Halter freihalten",
+  "Take away what is no holder": "Fälschlich erkannte Halter entfernen",
   "Outline of a piece as path": "Umriss als Pfad",
   "Outlines as paths": "Umrisse als Pfade",
   "Cut around the print": "Druck ausschneiden",
@@ -604,6 +605,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Back to (.+)$/, (a) => `Zurück zu ${a}`],
   [/^Restore (.+)$/, (a) => `${a} wiederherstellen`],
   [/^Engrave (.+) \((.+)\)$/, (a, b) => `${a} gravieren (${b})`],
+  [
+    /^Make the round and straight edges of (.+) path\(s\) exact$/,
+    (a) => `Kreise und Geraden von ${a} Pfad(en) exakt machen`,
+  ],
   [/^Vectorize (.+) \(outline\)$/, (a) => `${a} als Umrisse vektorisieren`],
   [
     /^Vectorize (.+) \(centerline\)$/,

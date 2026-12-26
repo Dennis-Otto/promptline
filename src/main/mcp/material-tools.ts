@@ -52,6 +52,7 @@ import {
   materialById,
   materialFor,
   modulesHere,
+  promptlinesMaterial,
 } from "./material-help.ts";
 import { layerNamed, mm, step } from "./tool-help.ts";
 import {
@@ -363,7 +364,7 @@ export const MATERIAL_TOOLS: readonly Tool[] = [
     name: "remove_material",
     title: "Delete a material",
     description:
-      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials. A drawing that names it keeps its values and its name.",
+      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials brings it back. A drawing that names it keeps its values and its name.",
     input: { id: z.string() },
     readOnly: false,
     run: (workspace, { id: ref }) => {
@@ -377,12 +378,33 @@ export const MATERIAL_TOOLS: readonly Tool[] = [
     name: "restore_materials",
     title: "Restore Promptline's materials",
     description:
-      "Brings Promptline's materials back as they came: those deleted, and those changed, presets and example photos of them included. The user's own materials stay.",
-    input: {},
+      "Brings Promptline's materials back as they came. With ids, those alone, such as one that was deleted and that the user works with: every other stays as the user changed or deleted it. Without ids, all: those deleted, and those changed, without the presets and example photos that the user added to them, so only where the user asked for that. The user's own materials stay.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "The ids or the names of Promptline's materials to bring back, such as acrylic-3",
+        ),
+    },
     readOnly: false,
-    run: (workspace) => {
-      changingLibrary(workspace).restore();
-      return { materials: libraryOf(workspace).length };
+    run: (workspace, { ids: refs }) => {
+      const library = changingLibrary(workspace);
+      const ids = refs?.map((ref) => {
+        const material = promptlinesMaterial(ref);
+        if (!material) {
+          throw new DocumentError(
+            `${ref} is none of Promptline's materials: ${MATERIALS.map(({ id }) => id).join(", ")}.`,
+          );
+        }
+        return material.id;
+      });
+      library.restore(ids);
+      return {
+        ...(ids ? { restored: ids } : {}),
+        materials: libraryOf(workspace).length,
+      };
     },
   }),
   tool({

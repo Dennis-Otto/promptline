@@ -13,6 +13,7 @@ import {
   pictureMm,
   pictureSize,
 } from "../../shared/document/image.ts";
+import { TRACED_WHATS } from "../../shared/document/ink.ts";
 import { boxOfIds, boxReport } from "../../shared/document/measure.ts";
 import {
   type Document,
@@ -26,14 +27,20 @@ import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { plateOf } from "../../shared/document/plates.ts";
 import { asItCame } from "../../shared/document/ppi.ts";
 import { REGISTRATION_LAYERS } from "../../shared/document/print-cut.ts";
+import type { Bounds } from "../../shared/document/region.ts";
 import { reshapeEdit } from "../../shared/document/scale.ts";
-import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
+import {
+  drawnSize,
+  VECTOR_WORKS,
+  VECTORIZE_MODES,
+} from "../../shared/document/vectorize.ts";
 import { stillAsRead, whyEnded } from "./asked.ts";
 import {
   bleedInput,
   chatPicture,
   DARK_BELOW,
   drawingPicture,
+  exactReport,
   freePictureName,
   holesInput,
   noHandDrawnOutline,
@@ -189,13 +196,29 @@ export const TRACE_TOOLS: readonly Tool[] = [
   tool({
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
-    description: `Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, its dots, as of an ä, as small circles, for line art. With prepare, the picture is first made clean black on white, in place of the picture, which suits photos: silhouette, one solid black silhouette of its subject, by ISNet; line-art, a clean black line drawing, by the model of line drawings: both here on the computer in seconds, by the picture model only where they can't come. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.`,
+    description: `Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, its shapes as smooth Bézier curves with their holes, traced between the pixels: filled, on the first layer that engraves vectors, or with work cut as lines on the first that cuts (a new one where there is none). What is traced follows from how the picture looks: what is dark of line art, or the whole shape of a sign, a silhouette or a letter of one colour on a clear or plain background, light wood too, whose round and straight edges then come out exact, a ring that the picture drew oval as true circles, while letters keep their own curves; what and exact say otherwise. Leave threshold and smoothness out unless the result asks for them: a threshold near white traces the halo around a shape. A design that the user sent finished is traced with this tool and stays as it is, never built again with a font or shapes; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, its dots, as of an ä, as small circles, for line art. With prepare, the picture is first made clean black on white, in place of the picture, which suits photos: silhouette, one solid black silhouette of its subject, by ISNet; line-art, a clean black line drawing, by the model of line drawings: both here on the computer in seconds, by the picture model only where they can't come. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, what was traced, the edges made exact, how many shapes and points it has, and its box in mm.`,
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
         .enum(VECTORIZE_MODES)
         .optional()
         .describe("outline (the default) or centerline"),
+      work: z
+        .enum(VECTOR_WORKS)
+        .optional()
+        .describe("What the outlines are for: engrave unless given, or cut"),
+      what: z
+        .enum(TRACED_WHATS)
+        .optional()
+        .describe(
+          "What is traced: dark, shape, or auto as the picture looks, unless given",
+        ),
+      exact: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether round and straight edges come out exact; true for a shape and false for what is dark unless given",
+        ),
       prepare: z
         .enum(["none", "line-art", "silhouette"])
         .optional()
@@ -214,7 +237,7 @@ export const TRACE_TOOLS: readonly Tool[] = [
         .enum(["fine", "medium", "strong"])
         .optional()
         .describe(
-          "How smooth the curves are; finer keeps more detail, medium unless given",
+          "How smooth the curves are; finer keeps more detail; strong for a shape and medium for what is dark unless given",
         ),
       keepPicture: z
         .boolean()
@@ -236,6 +259,9 @@ export const TRACE_TOOLS: readonly Tool[] = [
       {
         id,
         mode,
+        work,
+        what,
+        exact,
         prepare,
         threshold,
         specks,
@@ -287,15 +313,18 @@ export const TRACE_TOOLS: readonly Tool[] = [
         }
         await replacePicture(workspace, picture.id, made.files[0]);
       }
-      const { added } = await geometryStep(
+      const { added, traced } = await geometryStep(
         workspace,
         {
           kind: "vectorize",
           ids: [picture.id],
           mode: mode ?? "outline",
+          work,
+          what,
+          exact,
           threshold: threshold ?? null,
           ...(specks === undefined ? {} : { speck: specks }),
-          smoothness: smoothness ?? "medium",
+          smoothness: smoothness ?? null,
           keepPicture: keepPicture ?? false,
         },
         `Nothing in ${picture.name} is dark enough to vectorize; try a higher threshold.`,
@@ -315,13 +344,18 @@ export const TRACE_TOOLS: readonly Tool[] = [
         saveSvg && workspace.saveSvg
           ? await workspace.saveSvg([drawing])
           : undefined;
-      const box =
-        sized === undefined
-          ? null
-          : boxOfIds(workspace.history.document, [drawing]);
+      const box = boxOfIds(workspace.history.document, [drawing]) as Bounds;
+      const { d } = workspace.history.document.objects[
+        drawing
+      ] as DrawObject & {
+        kind: "path";
+      };
       const warning = await stairsWarning(workspace, picture, added);
       return {
         id: drawing,
+        ...(traced ? { traced: traced.what } : {}),
+        ...(traced?.exact ? { exact: exactReport(traced.exact) } : {}),
+        ...drawnSize(d),
         ...(warning ? { warning } : {}),
         ...(prepare && prepare !== "none"
           ? {
@@ -334,7 +368,7 @@ export const TRACE_TOOLS: readonly Tool[] = [
                     : "model of line drawings",
             }
           : {}),
-        ...(box ? { box: boxReport(box) } : {}),
+        box: boxReport(box),
         ...(saved === undefined ? {} : { svgSaved: saved }),
       };
     },

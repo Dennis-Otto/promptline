@@ -31,7 +31,9 @@ import {
   type Raster,
   type RasterMode,
 } from "../../shared/document/dither.ts";
+import { type ExactFound, exactParts } from "../../shared/document/exact.ts";
 import { pictureSize } from "../../shared/document/image.ts";
+import { type Ink, inkOf, type TracedWhat } from "../../shared/document/ink.ts";
 import {
   type LayeredOptions,
   layeredOutlines,
@@ -43,7 +45,12 @@ import type {
   Picture,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
-import { darkThreshold, traceOutline } from "../../shared/document/trace.ts";
+import {
+  type Draft,
+  parsePath,
+  toPathData,
+} from "../../shared/document/path-data.ts";
+import { traceOutline } from "../../shared/document/trace.ts";
 import { traceColors } from "../../shared/document/trace-colors.ts";
 import {
   MOST_TRACE_PIXELS,
@@ -826,36 +833,68 @@ export function pictureOutline(
 export const DRAW_TRACE_PER_MM = 10;
 
 /**
- * The pixels of a picture to trace into a drawing, on white: at 10 per mm, at most 4
- * million of them, where the picture has as many; a coarser picture at its own pixels,
- * made up to four times larger by the cubic of Catmull and Rom, so that its edges are
- * traced between its pixels rather than along their steps. With how many of the
- * pixels make one of the picture; null where CanvasKit can't read it.
+ * The pixels of a picture to trace into a drawing, on white or on nothing: at 10 per mm,
+ * at most 4 million of them, where the picture has as many; a coarser picture at its own
+ * pixels, to be made up to four times larger by the cubic of Catmull and Rom, so that its
+ * edges are traced between its pixels rather than along their steps, with how many times.
+ * Null where CanvasKit can't read it.
  */
-function tracePixels(
+function pixelsToTrace(
   kit: Kit,
   picture: Picture,
-): { pixels: Uint8Array; width: number; height: number; pixel: number } | null {
+  white: boolean,
+): (PicturePixels & { readonly factor: number }) | null {
   let scale = { width: 1, height: 1, factor: 1 };
-  const pixels = picturePixels(
+  const rgba = picturePixels(
     kit,
     picture,
     (own) => {
       scale = traceScale(own, picture.width, picture.height, DRAW_TRACE_PER_MM);
       return scale;
     },
-    true,
+    white,
   );
-  if (!pixels) {
+  return rgba && { rgba, ...scale };
+}
+
+/** How many times larger the ink of a coarse picture is made at most: its soft edges say the rest. */
+const INK_UPSCALE = 2;
+
+/**
+ * The ink of a picture to trace, as inkOf finds it in the pixels that pixelsToTrace
+ * reads, made larger where the picture is coarse, with how many of its pixels make one of
+ * the picture; null where CanvasKit can't read it.
+ */
+function inkToTrace(
+  kit: Kit,
+  picture: Picture,
+  what: TracedWhat,
+  threshold: number | null,
+): (Ink & { width: number; height: number; pixel: number }) | null {
+  const read = pixelsToTrace(kit, picture, false);
+  if (!read) {
     return null;
   }
-  const made = upscaled(pixels, scale.width, scale.height, scale.factor);
-  return {
-    pixels: made.rgba,
-    width: made.width,
-    height: made.height,
-    pixel: scale.factor,
-  };
+  const found = inkOf(read, what, threshold);
+  const pixel = Math.min(INK_UPSCALE, read.factor);
+  if (pixel === 1) {
+    return { ...found, width: read.width, height: read.height, pixel };
+  }
+  const grey = new Uint8Array(found.ink.length * 4);
+  found.ink.forEach((ink, at) => {
+    grey[at * 4] = ink;
+  });
+  const { rgba, width, height } = upscaled(
+    grey,
+    read.width,
+    read.height,
+    pixel,
+  );
+  const ink = new Uint8Array(width * height);
+  for (let at = 0; at < ink.length; at += 1) {
+    ink[at] = rgba[at * 4] as number;
+  }
+  return { ...found, ink, width, height, pixel };
 }
 
 /**
@@ -891,37 +930,52 @@ export function pictureLayers(
 /** How a picture is made into a drawing for the laser. */
 export interface VectorizeOptions {
   readonly mode: VectorizeMode;
+  /** What of the picture is traced: what is dark, or its whole shape; as it looks unless given. */
+  readonly what?: TracedWhat | undefined;
   /** The grey from 0 to 255 under which a pixel is dark; null as the picture says itself. */
   readonly threshold: number | null;
-  readonly smoothness: Smoothness;
+  /** How smooth the curves are; a whole shape strongly, and what is dark medium, where null. */
+  readonly smoothness: Smoothness | null;
+  /** Whether round and straight edges come out exact; those of a whole shape unless given. */
+  readonly exact?: boolean | undefined;
   /** The area in mm² below which a shape or a hole is a speck and goes; 0 unless given. */
   readonly speck?: number | undefined;
 }
 
-/** A picture made into a drawing: its path data, null where nothing is dark, and the grey under which it took a pixel as dark. */
+/**
+ * A picture made into a drawing: its path data, null where nothing of it counts, what of
+ * the picture was traced, and the grey under which it took a pixel as dark, where that is
+ * what counted.
+ */
 export interface Vectorized {
   readonly d: string | null;
-  readonly threshold: number;
+  /** The round and straight edges that were made exact, where there were any. */
+  readonly exact?: ExactFound;
+  readonly what: Exclude<TracedWhat, "auto">;
+  readonly threshold: number | null;
 }
 
 /**
- * A picture made into a drawing for the laser, as vectorize.ts makes it, from the
- * pixels that tracePixels reads: path data in mm on the artboard; null where CanvasKit
- * can't read it.
+ * A picture made into a drawing for the laser, as vectorize.ts makes it, from the ink
+ * that inkToTrace finds: path data in mm on the artboard; null where CanvasKit can't
+ * read it.
  */
 export function pictureVectorized(
   kit: Kit,
   picture: Picture,
   options: VectorizeOptions,
 ): Vectorized | null {
-  const read = tracePixels(kit, picture);
+  const read = inkToTrace(
+    kit,
+    picture,
+    options.what ?? "auto",
+    options.threshold,
+  );
   if (!read) {
     return null;
   }
-  const threshold =
-    options.threshold ?? darkThreshold(read.pixels, read.width, read.height);
   const d = vectorized(
-    read.pixels,
+    read,
     read.width,
     read.height,
     picture.width,
@@ -929,19 +983,29 @@ export function pictureVectorized(
     picture.transform,
     {
       mode: options.mode,
-      smoothness: options.smoothness,
+      smoothness:
+        options.smoothness ?? (read.what === "shape" ? "strong" : "medium"),
       speck: options.speck ?? 0,
-      threshold,
       pixel: read.pixel,
     },
   );
-  return { d, threshold };
+  const { what, threshold } = read;
+  // A sign with a ring is cut round, however oval a picture drew it.
+  const exact =
+    d !== null &&
+    options.mode === "outline" &&
+    (options.exact ?? what === "shape")
+      ? exactParts(parsePath(d) as Draft[])
+      : null;
+  return exact
+    ? { d: toPathData(exact.parts), exact: exact.found, what, threshold }
+    : { d, what, threshold };
 }
 
 /**
  * A picture traced in colours: at most a count of them, each but the paper as the
  * outlines of its shapes with their holes, specks of less than an area in mm² left out,
- * from the pixels that tracePixels reads; path data in mm on the artboard with the
+ * from the pixels that pixelsToTrace reads; path data in mm on the artboard with the
  * colour of each, or none where CanvasKit can't read it.
  */
 export function pictureColors(
@@ -950,18 +1014,20 @@ export function pictureColors(
   count: number,
   speck = 0,
 ): { color: string; d: string }[] {
-  const read = tracePixels(kit, picture);
-  return read
+  const read = pixelsToTrace(kit, picture, true);
+  const made =
+    read && upscaled(read.rgba, read.width, read.height, read.factor);
+  return made
     ? traceColors(
-        read.pixels,
+        made.rgba,
         {
-          width: read.width,
-          height: read.height,
+          width: made.width,
+          height: made.height,
           widthMm: picture.width,
           heightMm: picture.height,
         },
         picture.transform,
-        { count, pixel: read.pixel, speck },
+        { count, pixel: read.factor, speck },
       )
     : [];
 }

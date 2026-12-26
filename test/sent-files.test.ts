@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { readFiles, wordsBack } from "../src/renderer/sent-files.ts";
+import {
+  pictureFile,
+  readFiles,
+  wordsBack,
+} from "../src/renderer/sent-files.ts";
 
 describe("the files of a message", () => {
   const file = (name: string, bytes: number[] | null) => ({
@@ -35,6 +39,15 @@ describe("the files of a message", () => {
     ]);
     assert.deepEqual(gone, [lost]);
     assert.deepEqual(await readFiles([]), { files: [], gone: [] });
+  });
+
+  it("take a picture of the chat as a file, read from its data", async () => {
+    const picture = pictureFile("data:image/jpeg;base64,/9j/AQ==", "Sign.jpg");
+    assert.deepEqual([picture.name, picture.type], ["Sign.jpg", "image/jpeg"]);
+    assert.deepEqual(
+      [...new Uint8Array(await picture.arrayBuffer())],
+      [0xff, 0xd8, 0xff, 1],
+    );
   });
 
   it("give their words back before what was typed since", () => {

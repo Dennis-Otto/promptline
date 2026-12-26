@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { darkInk } from "../src/shared/document/ink.ts";
 import type { Matrix } from "../src/shared/document/model.ts";
 import { parsePath } from "../src/shared/document/path-data.ts";
 import {
@@ -24,10 +25,10 @@ function traceDrawing(
   pixel = 1,
   speck = 0,
 ): string | null {
-  return vectorized(rgba, width, height, widthMm, heightMm, transform, {
+  const ink = darkInk(rgba, width, height, threshold);
+  return vectorized(ink, width, height, widthMm, heightMm, transform, {
     mode: "outline",
     smoothness: "fine",
-    threshold,
     pixel,
     speck,
   });
@@ -206,11 +207,12 @@ describe("tracing a picture into a drawing", () => {
     assert.equal(darkThreshold(empty, 40, 40), PLAIN_THRESHOLD);
     // Without a threshold, the drawing takes that of the picture.
     const faint = sheet(175, 240, 0);
+    const own = darkInk(faint, 40, 40);
     const options = { mode: "outline" } as const;
     const place: Matrix = [1, 0, 0, 1, 0, 0];
-    assert.ok(vectorized(faint, 40, 40, 40, 40, place, options));
+    assert.ok(vectorized(own, 40, 40, 40, 40, place, options));
     assert.equal(
-      vectorized(faint, 40, 40, 40, 40, place, { ...options, threshold: 128 }),
+      vectorized(darkInk(faint, 40, 40, 128), 40, 40, 40, 40, place, options),
       null,
     );
   });

@@ -284,8 +284,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("material-add", name, from),
     deleteMaterial: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("material-delete", id),
-    restoreMaterials: (): Promise<unknown> =>
-        ipcRenderer.invoke("materials-restore"),
+    restoreMaterials: (id?: string): Promise<unknown> =>
+        ipcRenderer.invoke("materials-restore", id),
     addMaterialSample: (id: string, request: unknown): Promise<unknown> =>
         ipcRenderer.invoke("material-sample", id, request),
     onMaterials: (listener: (view: unknown) => void): void => {

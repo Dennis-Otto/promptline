@@ -19,12 +19,12 @@ import {
   roundOf,
   sweepOf,
 } from "./arcs.ts";
+import { CUT_STYLE } from "./folding.ts";
+import type { Ink } from "./ink.ts";
 import { dotsOf, type MiddleLine, middleLines } from "./middle-lines.ts";
 import { type Document, type Id, type Matrix, newId } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import {
-  darkMask,
-  darkThreshold,
   leastTurning,
   loopsOf,
   type Place,
@@ -44,6 +44,10 @@ export type Segment =
 export const VECTORIZE_MODES = ["outline", "centerline"] as const;
 export type VectorizeMode = (typeof VECTORIZE_MODES)[number];
 
+/** What the drawing of a picture's outlines is for: an area to engrave, or lines to cut. */
+export const VECTOR_WORKS = ["engrave", "cut"] as const;
+export type VectorWork = (typeof VECTOR_WORKS)[number];
+
 /** How closely the curves follow the pixels, in pixels: finer keeps more detail. */
 export const SMOOTHNESS = { fine: 0.6, medium: 1.1, strong: 2 } as const;
 export type Smoothness = keyof typeof SMOOTHNESS;
@@ -56,6 +60,16 @@ export type Smoothness = keyof typeof SMOOTHNESS;
 export function toleranceOf(smoothness: Smoothness, pixel: number): number {
   return (SMOOTHNESS[smoothness] * (1 + pixel)) / 2;
 }
+
+/** How often the noise of a picture's soft edges is smoothed away, which a grain or JPEG leaves; a coarse picture has none to spare. */
+const SOFT_PASSES = { fine: 2, medium: 4, strong: 12 } as const;
+
+/** The share of the tolerance that soft edges take, whose points lie on the edge itself. */
+const SOFT = 0.35;
+
+/** The ink from which a pixel is all ink, and the share of the edges of a loop between more and less than that which makes it soft. */
+const NEARLY_ALL = 247;
+const SOFT_SHARE = 0.2;
 
 /** The turn in degrees over a few pixels from which an outline has a corner. */
 const CORNER_TURN = 60;
@@ -392,12 +406,49 @@ export function cornersOf(
   return corners;
 }
 
-/** The middles of the edges of a loop of pixel corners, which lose its steps. */
-function middles(loop: readonly Point[]): Point[] {
-  return loop.map((point, index) => {
+/**
+ * How much of the shape each pixel holds, and the level from which it counts as of it:
+ * a picture's soft edges say between which two pixels, and where between them, the
+ * edge of a shape runs.
+ */
+export interface SoftEdges {
+  readonly ink: Uint8Array;
+  readonly level: number;
+  readonly width: number;
+  readonly height: number;
+  /** How often their noise is smoothed away. */
+  readonly passes: number;
+}
+
+/**
+ * The points of a loop of pixel corners where its shape ends: the middle of each edge,
+ * which loses the steps, or, where the picture has soft edges, where between the
+ * middles of the two pixels beside it the ink falls to its level. So a line at a slant
+ * comes out straight rather than along the pixels nearest it, which lay up to half a
+ * pixel off.
+ */
+function edgePoints(
+  loop: readonly Point[],
+  soft?: SoftEdges,
+): { line: Point[]; isSoft: boolean } {
+  let between = 0;
+  const line = loop.map((point, index): Point => {
     const next = loop[(index + 1) % loop.length] as Point;
-    return [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
+    const [dx, dy] = [next[0] - point[0], next[1] - point[1]];
+    const [x, y] = [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
+    // The shape lies on the right of the way: the pixel inside, and the one outside.
+    const [ix, iy] = [x - dy / 2 - 0.5, y + dx / 2 - 0.5];
+    const [ox, oy] = [ix + dy, iy - dx];
+    if (!soft || ox < 0 || oy < 0 || ox >= soft.width || oy >= soft.height) {
+      return [x, y];
+    }
+    const inside = soft.ink[iy * soft.width + ix] as number;
+    const outside = soft.ink[oy * soft.width + ox] as number;
+    between += inside < NEARLY_ALL || outside > 255 - NEARLY_ALL ? 1 : 0;
+    const off = (inside - soft.level) / (inside - outside) - 0.5;
+    return [x + dy * off, y - dx * off];
   });
+  return { line, isSoft: between >= SOFT_SHARE * loop.length };
 }
 
 /** The directions in which a run of points leaves its first and arrives at its last, over a span of them. */
@@ -441,13 +492,18 @@ function runSegments(
  * pixels may be a whole number times as small as those of the picture, which makes
  * the spans and the smoothing as many times wider. `off` says how many pixels of the
  * picture a circle may lie off it, where not as many as roundOf takes, and `edges` that
- * its points are the middles of the edges of pixels, whose corners lie beyond them.
+ * its points are the edges of pixels, whose corners lie beyond them; `passes` how often
+ * their noise is smoothed away, where not twice for each pixel.
  */
 export function fitLoop(
   line: readonly Point[],
   tolerance: number,
   pixel = 1,
-  { off, edges = false }: { off?: number; edges?: boolean } = {},
+  {
+    off,
+    edges = false,
+    passes,
+  }: { off?: number; edges?: boolean; passes?: number } = {},
 ): {
   start: Point;
   segments: Segment[];
@@ -456,10 +512,13 @@ export function fitLoop(
   if (round) {
     return circleSegments(round, line[0] as Point, turning(line) > 0);
   }
-  const bends = edges ? pixelEdges(pixel) : drawnPoints(pixel);
+  const bends = {
+    ...(edges ? pixelEdges(pixel) : drawnPoints(pixel)),
+    ...(passes === undefined ? {} : { passes }),
+  };
   const corners = cornersOf(line, bends.span, true, bends.turn);
   if (corners.length === 0) {
-    const points = smoothed(line, true, 2 * pixel);
+    const points = smoothed(line, true, bends.passes);
     const count = points.length;
     // Smooth all round: the seam leaves and arrives along the same tangent.
     const span = TANGENT_SPAN * pixel;
@@ -482,7 +541,6 @@ export function fitLoop(
   }
   return fitPieces(line, corners, true, {
     tolerance,
-    passes: 2 * pixel,
     ...bends,
   });
 }
@@ -498,6 +556,8 @@ interface Bends {
   readonly slack: number;
   /** Over how many points the direction of a line is measured. */
   readonly reach: number;
+  /** How often the noise of the pixels is smoothed away. */
+  readonly passes: number;
 }
 
 /**
@@ -510,6 +570,7 @@ const pixelEdges = (pixel: number): Bends => ({
   bend: 2 * pixel + 1,
   slack: pixel + 1,
   reach: TANGENT_SPAN * pixel,
+  passes: 2 * pixel,
 });
 
 /** The points of a drawn line, whose corners are where they are. */
@@ -519,6 +580,7 @@ const drawnPoints = (pixel: number): Bends => ({
   bend: 1,
   slack: 0,
   reach: TANGENT_SPAN * pixel,
+  passes: 2 * pixel,
 });
 
 /**
@@ -541,7 +603,6 @@ export function fitLine(
     false,
     {
       tolerance,
-      passes: 2 * pixel,
       ...bends,
     },
   );
@@ -572,8 +633,6 @@ function fitPieces(
   closed: boolean,
   options: Omit<Bends, "span" | "turn"> & {
     readonly tolerance: number;
-    /** How often the noise of the pixels is smoothed away. */
-    readonly passes: number;
     /** Over how many points the line bends at its start and at its end; 0 for one that stays. */
     readonly loose?: readonly [number, number];
   },
@@ -676,15 +735,20 @@ export function outlinePath(
   tolerance: number,
   pixel: number,
   place: Place,
+  soft?: SoftEdges,
 ): string {
   return loops
     .map((loop) => {
       if (loop.length <= SMALL_LOOP * pixel) {
         return pathOfLoop(loop, place, pixel);
       }
-      const { start, segments } = fitLoop(middles(loop), tolerance, pixel, {
-        edges: true,
-      });
+      const { line, isSoft } = edgePoints(loop, soft);
+      const { start, segments } = fitLoop(
+        line,
+        isSoft ? tolerance * SOFT : tolerance,
+        pixel,
+        { edges: true, ...(soft && isSoft ? { passes: soft.passes } : {}) },
+      );
       return pathOf(start, segments, place, true);
     })
     .join(" ");
@@ -755,18 +819,17 @@ function fitMiddle(
 }
 
 /**
- * A picture of pixels made into a drawing, as path data in mm on the artboard: the
- * outlines of its dark shapes with their holes, as smooth curves, or the middle lines
- * of its dark strokes, broken at their corners and without the hairs of a rough edge,
+ * The ink of a picture made into a drawing, as path data in mm on the artboard: the
+ * outlines of its shapes with their holes, as smooth curves, or the middle lines
+ * of its strokes, broken at their corners and without the hairs of a rough edge,
  * with its dots as small circles. Specks of fewer than four pixels go, so that a pixel
  * of a picture made larger stays, and of the outlines and the dots those of less than an
- * area in mm² where one is given. Dark is what lies under a threshold of grey, that of
- * darkThreshold unless given. A picture made a whole number of times larger says so as
+ * area in mm² where one is given. A picture made a whole number of times larger says so as
  * its pixel, which makes the tolerance and the spans as many times larger. Null where
- * nothing is dark.
+ * no pixel holds more ink than its level.
  */
 export function vectorized(
-  rgba: Uint8Array,
+  { ink, level }: Pick<Ink, "ink" | "level">,
   width: number,
   height: number,
   widthMm: number,
@@ -774,7 +837,6 @@ export function vectorized(
   transform: Matrix,
   options: {
     readonly mode: VectorizeMode;
-    readonly threshold?: number;
     readonly smoothness?: Smoothness;
     /** How many of the pixels make one of the picture, 1 unless given. */
     readonly pixel?: number;
@@ -782,14 +844,10 @@ export function vectorized(
     readonly speck?: number;
   },
 ): string | null {
-  const mask = darkMask(
-    rgba,
-    width,
-    height,
-    options.threshold ?? darkThreshold(rgba, width, height),
-  );
+  const mask = Uint8Array.from(ink, (each) => (each > level ? 1 : 0));
   const pixel = options.pixel ?? 1;
-  const tolerance = toleranceOf(options.smoothness ?? "medium", pixel);
+  const smoothness = options.smoothness ?? "medium";
+  const tolerance = toleranceOf(smoothness, pixel);
   const size = { width, height, widthMm, heightMm };
   const place = placeOf(size, transform);
   const least = leastTurning(size, transform, options.speck ?? 0);
@@ -799,7 +857,13 @@ export function vectorized(
     );
     return outlines.length === 0
       ? null
-      : outlinePath(outlines, tolerance, pixel, place);
+      : outlinePath(outlines, tolerance, pixel, place, {
+          ink,
+          level,
+          width,
+          height,
+          passes: pixel > 1 ? 2 * pixel : SOFT_PASSES[smoothness],
+        });
   }
   const strokes = middleLines(mask, width, height, pixel);
   const lines = strokes.map((stroke) => {
@@ -835,7 +899,8 @@ export function drawnSize(d: string): { shapes: number; points: number } {
 
 /**
  * The step that puts the drawing of a picture on a layer that lasers it as it is: an
- * outline filled on the first layer that engraves vectors, a middle line stroked on
+ * outline filled on the first layer that engraves vectors, or as lines on the first that
+ * cuts, a middle line stroked on
  * the first that scores, a new one of the names given where there is none; and that
  * takes the picture away unless it is kept. Null where the picture is gone.
  */
@@ -845,6 +910,8 @@ export function vectorizedEdit(
   d: string,
   options: {
     readonly mode: VectorizeMode;
+    /** What its outlines are for, to engrave unless given. */
+    readonly work?: VectorWork | undefined;
     readonly name: string;
     readonly keepPicture: boolean;
     /** The name of a new layer of the process, in the language of the window. */
@@ -855,7 +922,12 @@ export function vectorizedEdit(
   if (picture?.kind !== "image") {
     return null;
   }
-  const process = options.mode === "outline" ? "engrave-vector" : "score";
+  const cut = options.mode === "outline" && options.work === "cut";
+  const process = cut
+    ? "cut"
+    : options.mode === "outline"
+      ? "engrave-vector"
+      : "score";
   const operations: Operation[] = [];
   let layer = document.layers.find(
     (each) => each.process === process && each.visible && !each.locked,
@@ -885,8 +957,9 @@ export function vectorizedEdit(
       kind: "path",
       name: options.name,
       transform: [1, 0, 0, 1, 0, 0],
-      style:
-        options.mode === "outline"
+      style: cut
+        ? CUT_STYLE
+        : options.mode === "outline"
           ? { fill: "#000000", stroke: null, strokeWidth: 0 }
           : { fill: null, stroke: "#000000", strokeWidth: 0.2 },
       process: null,

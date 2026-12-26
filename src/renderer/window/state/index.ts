@@ -217,6 +217,7 @@ export let library: LibraryView = {
     ...material,
     origin: "built-in" as const,
   })),
+  deleted: [],
   restorable: false,
 };
 export function setLibrary(value: LibraryView): void {

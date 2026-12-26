@@ -77,7 +77,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `open_in_xtool` | Opens a plate, some objects of it or one print in xTool Studio, never vinyl for a laser, from a file beside the project ([the files](xtool-devices.md#several-plates)) |
+| `open_in_xtool` | Opens a plate, some objects of it or one print in xTool Studio, never vinyl for a laser, and layers without power and speed only as the user says so, from a file beside the project ([the files](xtool-devices.md#several-plates)) |
 | `set_laser_modules` | Sets which module of the X1 cuts, scores and engraves, and gives the layers its values |
 | `list_print_passes` | Lists the prints of a picture that lie on top of each other on the O1 ([prints on top of each other](xtool-devices.md#prints-on-top-of-each-other)) |
 | `add_print_pass` | Adds a print of colour, white, varnish or relief to a picture on the O1, or the prints of a preset |
@@ -171,7 +171,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `break_apart` | Breaks a path or a text of several parts into a path for each |
 | `fill_holes` | Fills the holes of paths and texts, all, those at some points or the small ones |
 | `remove_subpaths` | Removes parts of paths, those at some points or the small ones, such as specks |
-| `round_corners` | Rounds the sharp corners of paths by a radius |
+| `make_exact` | Makes the round and straight edges of paths exact, as those traced from a picture: true circles, a ring of one width, straight bars; free curves, such as letters, stay as they are |
+| `round_corners` | Rounds the sharp corners of paths by a radius, between straight sides and curves: all of them, only the inner or the outer ones, or those near a point |
 | `add_contour` | Draws a contour at a distance round shapes or what a picture shows, outside or inside |
 
 ### Constraints and followers
@@ -214,7 +215,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `cut_out_object` | Cuts out the one object at a point of a picture, by SAM here on the computer |
 | `draw_as_lines` | Draws a picture again as clean black lines, here on the computer |
 | `read_text` | Reads the text of a picture by Tesseract here on the computer, and writes it in its place where asked |
-| `vectorize_picture` | Makes a picture a drawing for the laser: filled outlines or middle lines |
+| `vectorize_picture` | Makes a picture a drawing for the laser: outlines to engrave or to cut, its round and straight edges exact, or middle lines |
 | `trace_picture` | Traces a picture into its dark shapes, or into up to 16 colours |
 | `engrave_picture` | Prepares a picture for raster engraving, in grey or in dots ([raster engraving](pictures.md#raster-engraving)) |
 | `compare_engraving` | Shows a picture in every raster method side by side, for the user to choose |
@@ -240,7 +241,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `add_test_cross` | Adds five crosses to score, by which the camera is aligned with the laser |
 | `align_camera` | Finds these crosses on a photo, aligns the camera by those that agree and says how exactly |
 | `set_bed_photo` | Shows, hides, moves or removes the photo of the bed and what was found on it |
-| `set_material_zone` | Says where the material lies, which nesting fills, or finds it again |
+| `set_material_zone` | Says where the material lies, which nesting fills and the next photo keeps, takes away what is no holder, or finds it all again |
 | `read_device_tests` | Reads what the user found in [the guided test of their devices](xtool-devices.md#a-checklist-for-the-first-tests), and one test whole with its photo |
 | `outline_pieces` | Draws the outlines of the pieces found on the bed as paths |
 | `place_on_material` | Lays the design onto a piece found on the bed, as *Place on Material* does |
@@ -256,7 +257,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | Tool | What it does |
 | --- | --- |
 | `list_materials`, `set_material` | List the library of materials with their presets and prices, and set the material of the drawing |
-| `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came |
+| `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came, all or with `ids` one that was deleted |
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
 | `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |
 | `make_material_test` | Lays out a grid of powers and speeds, each cell with values of its own |

@@ -180,6 +180,26 @@ describe("the dialogs of the project", () => {
     }
   });
 
+  it("ask before a job without power and speed goes to xTool Studio, Cancel first", async () => {
+    for (const [saving, button] of [
+      [false, "Open All the Same"],
+      [true, "Save All the Same"],
+    ] as const) {
+      for (const [response, goes] of [
+        [0, false],
+        [1, true],
+      ] as const) {
+        const { dialog, calls } = fakeDialog({ response });
+        const dialogs = electronDialogs(dialog, () => window);
+        assert.equal(await dialogs.withoutValues("Lacks", "Why", saving), goes);
+        const asked = calls[0]?.[1] as Record<string, unknown>;
+        assert.deepEqual(asked.buttons, ["Cancel", button]);
+        assert.equal(asked.defaultId, 0);
+        assert.equal(asked.cancelId, 0);
+      }
+    }
+  });
+
   it("ask what to do with a file that was changed elsewhere, and cancel where nothing was answered", async () => {
     for (const [response, answer] of [
       [0, "save-as"],
