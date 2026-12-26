@@ -31,9 +31,9 @@ import { REPLIES_NOTE } from "../../shared/replies.ts";
 import { withSketches } from "../../shared/sketch.ts";
 import { STRONG_MODEL } from "../agents/auto-model.ts";
 import {
-  CLAUDE_ENVIRONMENT,
   ClaudeChat,
   type ClaudeTurn,
+  claudeEnvironment,
   mcpConfig,
 } from "../agents/claude.ts";
 import { type CodexModel, codexModels } from "../agents/codex-chat.ts";
@@ -59,7 +59,17 @@ import type { SettingsPart } from "./settings.ts";
 const DEVICE_WAIT = 5 * 60_000;
 
 export function startTurn(
-  { electron, paths, agents, laser, printer, problems, live, current }: AppHost,
+  {
+    electron,
+    paths,
+    environment,
+    agents,
+    laser,
+    printer,
+    problems,
+    live,
+    current,
+  }: AppHost,
   { text }: SettingsPart,
   { chatToken, convertWebp }: AsksPart,
   {
@@ -137,7 +147,8 @@ export function startTurn(
     [laser, printer].some((device) => device?.status().busy === true);
   current.claude = agents
     ? new ClaudeChat(
-        (args, command) => agents.spawn(args, command, CLAUDE_ENVIRONMENT),
+        (args, command) =>
+          agents.spawn(args, command, claudeEnvironment(environment)),
         undefined,
         agents.usage === true,
       )
