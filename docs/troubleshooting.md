@@ -27,6 +27,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **A limit of the plan stopped it.** The chat says when the limit starts anew and goes on by itself then, or the other agent takes over with a click ([When a limit stops the agent](check-and-chat.md#when-a-limit-stops-the-agent)).
 - **The chat can't reach the drawing.** The MCP server of Promptline didn't start, often because another program uses its port. Change *Port of the MCP server* in the settings and start Promptline again.
 - **It drew something wrong.** *Undo This Answer's Changes* under the answer takes all of it back.
+- **Each message uses much of the limit.** A long chat costs more with every step, as the agent reads all of it again. Promptline has it summed up at 200,000 tokens; a new chat for the next project costs least ([What a task costs](check-and-chat.md#what-a-task-costs)).
 
 ## The machine
 
@@ -42,7 +43,8 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **You work on Linux.** xTool Studio runs on Windows and macOS only. *Save xTool Files…* in the menu *File* writes a file for each plate, to open in xTool Studio on another computer.
 - **It shows the design as it was before.** Studio never reads a file again that it has open. Promptline therefore writes a new file for a changed design, which opens in a tab of its own; close the old tab.
 - **An object doesn't run.** A layer of the process *—* goes over switched off. Give the layer a process.
-- **Opening is refused.** Promptline says why, such as a part on a clamp that the photo of the bed found: keep the holder free first, or move the part.
+- **Opening is refused.** Promptline says why, such as a part on a clamp that the photo of the bed found: keep the holder free first, or move the part. Where what it calls a holder is none, such as the edge of the board, say so in the chat.
+- **It asks for power and speed.** A layer has none, as no material is chosen. Choose the material above the layers. *Open All the Same* hands the job over without values, for you to set in xTool Studio.
 
 ## Cuts and engravings
 

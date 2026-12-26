@@ -89,7 +89,7 @@ Only what you ask for costs more, such as new pictures with a key of your own. P
 
 xTool Studio drives the machine. Promptline is where the design comes from: you say what you want to make, the agent draws it on the canvas, and you keep working by hand. What it hands over is ready for the machine.
 
-- **Made for xTool.** The artboard is your machine's working area, and every layer carries its process and its values. *Open in xTool Studio* hands over each plate as a project ([xTool devices](docs/xtool-devices.md)).
+- **Made for xTool.** The artboard is your machine's working area, and every layer carries its process and its values. *Open in xTool Studio* hands over each plate as a project, and asks first where a layer has no power and speed ([xTool devices](docs/xtool-devices.md)).
 - **The chat draws, you decide.** Send words, photos, PDFs or a sketch, steer the agent while it works, and keep or take back every answer ([the check and the chat](docs/check-and-chat.md)).
 - **Parametric, like CAD.** Parameters, formulas, constraints, finger joints, gears and hinges: 4 mm becomes 6 mm by one number ([parametric design](docs/parametric.md)).
 - **Checked before it burns.** Open outlines, double lines, webs too thin to hold and holes that don't fit their pins, each one click away on the canvas ([the check](docs/check-and-chat.md)).
