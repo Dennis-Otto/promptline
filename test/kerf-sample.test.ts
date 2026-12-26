@@ -118,6 +118,7 @@ async function exported(document: Document): Promise<Record<string, Lines>> {
         folder: async () => folder,
         failed: async (message: string, detail: string) =>
           assert.fail(`${message} ${detail}`),
+        withoutValues: async () => true,
         warned: async () => {},
       } as unknown as Dialogs,
       "0.1.0",
@@ -528,6 +529,7 @@ describe("what the kerf moves", () => {
         {
           exportTo: async () => path.join(folder, "bore.svg"),
           save: async () => path.join(folder, "Plate.promptline"),
+          withoutValues: async () => true,
           warned: async () => {},
         } as unknown as Dialogs,
         "0.1.0",

@@ -89,8 +89,8 @@ Only what you ask for costs more, such as new pictures with a key of your own. P
 
 xTool Studio drives the machine. Promptline is where the design comes from: you say what you want to make, the agent draws it on the canvas, and you keep working by hand. What it hands over is ready for the machine.
 
-- **Made for xTool.** The artboard is your machine's working area, and every layer carries its process and its values. *Open in xTool Studio* hands over each plate as a project ([xTool devices](docs/xtool-devices.md)).
-- **The chat draws, you decide.** Send words, photos, PDFs or a sketch, steer the agent while it works, and keep or take back every answer ([the check and the chat](docs/check-and-chat.md)).
+- **Made for xTool.** The artboard is your machine's working area, and every layer carries its process and its values. *Open in xTool Studio* hands over each plate as a project, and asks first where a layer has no power and speed ([xTool devices](docs/xtool-devices.md)).
+- **The chat draws, you decide.** Type or [dictate](docs/check-and-chat.md#dictate-a-message), send photos, PDFs or a sketch, steer the agent while it works, and keep or take back every answer ([the check and the chat](docs/check-and-chat.md)).
 - **Parametric, like CAD.** Parameters, formulas, constraints, finger joints, gears and hinges: 4 mm becomes 6 mm by one number ([parametric design](docs/parametric.md)).
 - **Checked before it burns.** Open outlines, double lines, webs too thin to hold and holes that don't fit their pins, each one click away on the canvas ([the check](docs/check-and-chat.md)).
 - **In 3D before you cut.** Turn the assembled piece, take it apart, get an assembly guide as a PDF and product pictures for your shop ([in 3D](docs/3d.md)).
@@ -102,6 +102,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)), and a guide leads you through [a test of each on your own](docs/xtool-devices.md#a-checklist-for-the-first-tests).
 - **Small production.** Names and orders from a list, nested onto as many plates as they need, with the time, the price and a quote as a PDF ([series and orders](docs/features.md#small-production)).
 - **Pictures that engrave well.** Subjects cut out, line drawings, text read and every dither method compared, all on your computer ([pictures](docs/pictures.md)).
+- **One sign for every family.** Mark the name in a finished design, and Promptline draws another one in its place, in the same look, while the rest stays exactly as it is ([another name in a design](docs/pictures.md#another-name-in-a-design)).
 - **On your phone.** The chat, the canvas and the live video of the X1 in your home network, paired by a QR code ([on your phone](docs/phone.md)).
 - **For your other agents.** An MCP server gives Claude Code in a terminal, Claude Desktop and Cursor the tools of the chat ([agents over MCP](docs/mcp.md)).
 

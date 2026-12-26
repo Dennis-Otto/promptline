@@ -90,8 +90,8 @@ Mehr kostet nur, was du eigens verlangst, etwa neue Bilder über einen eigenen S
 
 xTool Studio steuert die Maschine, in Promptline entsteht der Entwurf: Du sagst, was du machen möchtest, der Agent zeichnet es auf die Zeichenfläche, und du arbeitest von Hand weiter. Was Promptline übergibt, ist bereit für die Maschine.
 
-- **Für xTool gemacht.** Die Arbeitsfläche ist der Arbeitsbereich deiner Maschine, und jede Ebene trägt ihren Prozess und ihre Werte. *In xTool Studio öffnen* übergibt jede Platte als Projekt ([xTool-Geräte](docs/xtool-devices.md)).
-- **Der Chat zeichnet, du entscheidest.** Schick Text, Fotos, PDFs oder eine Skizze, lenk den Agenten, während er arbeitet, und behalte jede Antwort oder nimm sie zurück ([die Prüfung und der Chat](docs/check-and-chat.md)).
+- **Für xTool gemacht.** Die Arbeitsfläche ist der Arbeitsbereich deiner Maschine, und jede Ebene trägt ihren Prozess und ihre Werte. *In xTool Studio öffnen* übergibt jede Platte als Projekt und fragt vorher, wenn einer Ebene Leistung und Geschwindigkeit fehlen ([xTool-Geräte](docs/xtool-devices.md)).
+- **Der Chat zeichnet, du entscheidest.** Schreib oder [diktiere](docs/check-and-chat.md#dictate-a-message), schick Fotos, PDFs oder eine Skizze, lenk den Agenten, während er arbeitet, und behalte jede Antwort oder nimm sie zurück ([die Prüfung und der Chat](docs/check-and-chat.md)).
 - **Parametrisch wie in CAD.** Parameter, Formeln, Bedingungen, Fingerzinken, Zahnräder und Scharniere: Du änderst eine Zahl, und aus 4 mm werden 6 mm ([parametrisch entwerfen](docs/parametric.md)).
 - **Geprüft, bevor es brennt.** Offene Konturen, doppelte Linien, zu dünne Stege und Löcher, die nicht zu ihren Stiften passen: Ein Klick zeigt jede Stelle auf der Zeichenfläche ([die Prüfung](docs/check-and-chat.md)).
 - **In 3D, bevor du schneidest.** Dreh das zusammengesetzte Stück, nimm es auseinander und hol dir eine Montageanleitung als PDF und Produktbilder für deinen Shop ([in 3D](docs/3d.md)).
@@ -103,6 +103,7 @@ xTool Studio steuert die Maschine, in Promptline entsteht der Entwurf: Du sagst,
 - **Drucken und schneiden.** Jedes Werkzeug des C1 und Drucke des O1 in mehreren Durchgängen, ausgeschnitten vom X1 oder vom C1. Einiges davon ist experimentell ([auf mehreren Geräten](docs/xtool-devices.md#a-project-on-several-devices)), und eine Anleitung führt dich durch [einen Test an deinen eigenen Geräten](docs/xtool-devices.md#a-checklist-for-the-first-tests).
 - **Kleine Serien.** Namen und Bestellungen aus einer Liste, auf so viele Platten verschachtelt, wie sie brauchen, mit der Zeit, dem Preis und einem Angebot als PDF ([Serien und Bestellungen](docs/features.md#small-production)).
 - **Bilder, die sich gut gravieren.** Motive freistellen, Strichzeichnungen machen, Text erkennen und jede Rastermethode vergleichen, alles auf deinem Computer ([Bilder](docs/pictures.md)).
+- **Ein Schild für jede Familie.** Den Namen in einem fertigen Design markieren, und Promptline zeichnet einen anderen an seine Stelle, im selben Stil, während alles übrige genau so bleibt ([ein anderer Name im Design](docs/pictures.md#another-name-in-a-design)).
 - **Auf dem Handy.** Der Chat, die Zeichenfläche und das Livebild des X1 in deinem Heimnetz, gekoppelt mit einem QR-Code ([auf dem Handy](docs/phone.md)).
 - **Für deine anderen Agenten.** Ein MCP-Server gibt Claude Code im Terminal, Claude Desktop und Cursor die Werkzeuge des Chats ([Agenten über MCP](docs/mcp.md)).
 

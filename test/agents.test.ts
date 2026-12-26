@@ -9,6 +9,7 @@ import {
   ClaudeChat,
   type ClaudeTurn,
   claudeArgs,
+  claudeEnvironment,
   controlAnswer,
   lines,
   mcpConfig,
@@ -424,7 +425,15 @@ describe("the arguments of Claude Code", () => {
     assert.deepEqual(CLAUDE_ENVIRONMENT, {
       ENABLE_TOOL_SEARCH: "true",
       CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
+      // A long chat is summed up before each step of it reads a million tokens.
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000",
     });
+    assert.equal(claudeEnvironment({ PATH: "/bin" }), CLAUDE_ENVIRONMENT);
+    // The user's own word on it stands.
+    assert.deepEqual(
+      claudeEnvironment({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000" }),
+      { ...CLAUDE_ENVIRONMENT, CLAUDE_CODE_AUTO_COMPACT_WINDOW: "500000" },
+    );
     // What isn't the id of a session is none to go on with.
     assert.deepEqual(
       claudeArgs("config.json", "s 1"),

@@ -7,7 +7,7 @@
  * field keeps the material as the fields say it. As plain functions, so that the tests
  * run them without a page.
  */
-import { Camera, type IconNode, ImagePlus, Plus, Trash2 } from "lucide";
+import { Camera, type IconNode, ImagePlus, Plus, Trash2, Undo2 } from "lucide";
 import {
   type LibraryView,
   type ListedMaterial,
@@ -64,6 +64,7 @@ export function materialsSheetHtml(locale: Locale): string {
     '<div class="materials-body">' +
     '<div class="materials-side">' +
     `<div class="materials-list" role="listbox" aria-label="${say("materials.list")}"></div>` +
+    '<div class="materials-deleted" hidden></div>' +
     '<div class="materials-list-buttons">' +
     `<button type="button" class="material-button" data-materials-act="new">${icon(Plus)}<span>${say("materials.new")}</span></button>` +
     `<button type="button" class="material-button" data-materials-act="delete">${say("materials.delete")}</button>` +
@@ -102,6 +103,29 @@ export function materialListHtml(
       );
     })
     .join("");
+}
+
+/** Promptline's materials that were deleted, each with a button that brings it back alone; empty for none. */
+export function deletedMaterialsHtml(
+  view: LibraryView,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  return view.deleted.length === 0
+    ? ""
+    : `<p class="materials-deleted-title">${escapeHtml(text("materials.deleted"))}</p>${view.deleted
+        .map(({ id, name }) => {
+          const back = escapeHtml(
+            text("materials.bringBack", { name: name[locale] }),
+          );
+          return (
+            '<div class="material-deleted">' +
+            `<span class="material-item-name" title="${escapeHtml(name[locale])}">${escapeHtml(name[locale])}</span>` +
+            `<button type="button" class="material-back" data-material-back="${escapeHtml(id)}" aria-label="${back}" title="${back}">${icon(Undo2, true)}</button>` +
+            "</div>"
+          );
+        })
+        .join("")}`;
 }
 
 /**

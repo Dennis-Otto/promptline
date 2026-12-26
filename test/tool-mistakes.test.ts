@@ -411,6 +411,7 @@ describe("vinyl", () => {
         return { tab: "Box" };
       },
       openStep: async () => ({ tab: "Box" }),
+      said: () => true,
     });
     call("set_artboard", { machine: "x1" });
     const refusal =
@@ -426,7 +427,10 @@ describe("vinyl", () => {
     );
     assert.deepEqual(opened, []);
     // What nothing cuts, and the plate on the C1, open.
-    await call("open_in_xtool", { ids: ["frame"] });
+    await call("open_in_xtool", {
+      ids: ["frame"],
+      without_values: "Die Leistung stelle ich in xTool Studio ein",
+    });
     call("set_artboard", { machine: "c1" });
     await call("open_in_xtool", { ids: ["heart"] });
     assert.deepEqual(opened, [0, 0]);

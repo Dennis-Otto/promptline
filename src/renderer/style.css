@@ -3183,6 +3183,8 @@ dialog.previews::backdrop {
 #template-sheet .template-tile [data-template] {
   grid-column: 1 / -1;
   display: grid;
+  /* Of its own height, so that a tall picture shrinks into it. */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   height: 84px;
   padding: 6px;
@@ -3266,6 +3268,71 @@ dialog.previews::backdrop {
   gap: 8px;
   margin-top: 6px;
   font-size: 12px;
+}
+
+#lettering-sheet {
+  width: min(560px, calc(100vw - 48px));
+}
+
+#lettering-sheet .lettering-hint {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#lettering-sheet .lettering-paper {
+  display: grid;
+  place-items: center;
+  margin-bottom: 12px;
+  border-radius: var(--radius-control);
+  /* The design stays on the light of the artboard in either look. */
+  background: #f4f4f5;
+}
+
+#lettering-sheet .lettering-paper svg {
+  display: block;
+  width: 100%;
+  height: min(46vh, 380px);
+  border-radius: var(--radius-control);
+  cursor: var(--cursor-cross);
+  touch-action: none;
+}
+
+#lettering-sheet .lettering-paper path {
+  fill: #3a3a3c;
+}
+
+#lettering-sheet .lettering-paper rect {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+#lettering-sheet .lettering-field {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#lettering-sheet input[name] {
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+#lettering-sheet .lettering-remove {
+  margin-inline-end: auto;
 }
 
 #template-sheet .template-field-name {
@@ -3822,6 +3889,109 @@ body.resizing-sidebar {
 
 .composer .attach:where(:hover) {
   background: var(--fill-hover);
+}
+
+/* The microphone beside Send, quiet as the paperclip until the user speaks. */
+.composer .dictate {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.composer .dictate:where(:hover) {
+  background: var(--fill-hover);
+}
+
+.composer .dictate[aria-pressed="true"] {
+  background: var(--danger);
+  color: light-dark(#ffffff, #330005);
+}
+
+/* While the user dictates, above the field: how loud they are, for how long, and how it ends. */
+.dictation {
+  display: flex;
+  flex-basis: 100%;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  padding: 0 2px 0 8px;
+  border-radius: 8px;
+  background: var(--fill-hover);
+  font-size: 12px;
+}
+
+.dictation[hidden] {
+  display: none;
+}
+
+.dictation-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+}
+
+.dictation[data-state="listening"] .dictation-dot {
+  background: var(--danger);
+}
+
+.dictation-level {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  height: 18px;
+}
+
+.dictation:not([data-state="listening"])
+  :is(.dictation-level, .dictation-time) {
+  display: none;
+}
+
+.dictation-bar {
+  width: 2px;
+  height: calc(2px + 16px * var(--level, 0));
+  border-radius: 1px;
+  background: var(--accent-text);
+}
+
+.dictation-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.dictation-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer .dictation-discard {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.composer .dictation-discard:where(:hover) {
+  background: var(--fill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dictation:not([data-state="listening"]) .dictation-dot {
+    animation: dictation-wait 1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes dictation-wait {
+  from {
+    opacity: 0.3;
+  }
 }
 
 /* The files that wait for the next message, above the field, a chip each. */
@@ -5796,6 +5966,9 @@ body.device-testing #start-page {
 }
 
 #panel-chat .slideshow .slide-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
@@ -5862,12 +6035,6 @@ body.device-testing #start-page {
 #panel-chat .picture:hover .picture-download,
 #panel-chat .picture-download[data-done] {
   opacity: 1;
-}
-
-#panel-chat .slideshow .slide-download {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 /* A file that the chat offers, such as an assembly guide as a PDF: its kind, its name
@@ -6235,12 +6402,6 @@ body.device-testing #start-page {
 
 .slideshow[data-chosen]:not(.open) .slide-after {
   display: flex;
-}
-
-#panel-chat .slideshow .slide-after .slide-quiet {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 #panel-chat .slideshow .slide-after .slide-quiet[data-done] {
@@ -8305,6 +8466,11 @@ svg.setup-step-icon {
   fill: #1c1c1e;
 }
 
+#vector-sheet .vector-drawing .cut {
+  fill: none;
+  stroke: #e03131;
+}
+
 #vector-sheet .vector-drawing .centerline {
   fill: none;
   stroke: #d6336c;
@@ -9456,6 +9622,41 @@ svg.sheet-font-icon {
   overflow-y: auto;
   border-radius: var(--radius-control);
   background: var(--fill);
+}
+
+/* Promptline's materials that were deleted, below the list, each with its way back. */
+.materials-deleted {
+  flex: none;
+  max-height: 108px;
+  margin-top: 8px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+.materials-deleted-title {
+  margin: 2px 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.material-deleted {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  padding-left: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.material-back {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
 }
 
 .material-item {
@@ -11064,6 +11265,12 @@ body.device-testing #step-bar {
 /* The contrast themes of Windows, which take every ground and every shadow away and paint
    with a few colours of their own: what stood out by its ground gets a frame instead. */
 @media (forced-colors: active) {
+  /* What only its color shows: that the dictation listens, and how loud. */
+  .dictation[data-state] .dictation-dot,
+  .dictation-bar {
+    background: CanvasText;
+  }
+
   button,
   .field,
   .setting,

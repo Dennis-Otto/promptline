@@ -37,17 +37,15 @@ import {
   userMessageHtml,
   writingHtml,
 } from "../../page.ts";
-import { quickActions } from "../../quick-actions.ts";
 import { readFiles, wordsBack } from "../../sent-files.ts";
-import { stillThere } from "../../tools/select.ts";
 import {
   chatReplies,
   chipOf,
   offerReplies,
   type Pending,
   pending,
+  quickAction,
   referenceOf,
-  selectionItems,
   setPending,
   showPending,
   showReplies,
@@ -87,7 +85,6 @@ import {
   type ChatMediaRow,
   current,
   quickBox,
-  selection,
   settings,
 } from "../state/index.ts";
 import { draw } from "../view/index.ts";
@@ -888,17 +885,14 @@ export function wireChat(): void {
     const chosen = (event.target as Element).closest<HTMLElement>(
       "[data-quick]",
     );
-    if (!(chosen && current)) {
-      return;
-    }
-    const action = quickActions(
-      current,
-      stillThere(current, selection),
-      locale,
-      settings.machines,
-    ).find((each) => each.id === chosen.dataset.quick);
-    if (action) {
-      void send(action.prompt, action.withSelection ? selectionItems() : []);
+    const quick = chosen ? quickAction(chosen.dataset.quick) : null;
+    if (quick) {
+      // A picture that waited goes with it, so that it waits no more.
+      if (quick.items === pending) {
+        setPending([]);
+        showPending();
+      }
+      void send(quick.action.prompt, quick.items);
     }
   });
 }

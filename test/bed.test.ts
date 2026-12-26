@@ -763,6 +763,82 @@ describe("the bed in the document", () => {
   });
 });
 
+describe("a part beside the material that the photo found", () => {
+  /** The objects that the check finds off the material, of a drawing of a material on a bed. */
+  const off = (
+    name: string | undefined,
+    bed: Partial<Bed>,
+    ...objects: Partial<DrawObject>[]
+  ) =>
+    checkDocument({
+      ...plate(objects, {
+        shown: true,
+        kept: false,
+        zone: RING,
+        pieces: [RING],
+        ...bed,
+      }),
+      ...(name ? { material: { id: "acrylic-3", name } } : {}),
+    })
+      .filter(({ kind }) => kind === "off-material")
+      .flatMap(({ ids }) => ids);
+  const beside = { transform: [1, 0, 0, 1, 130, 10] as Matrix };
+  const across = { transform: [1, 0, 0, 1, 95, 10] as Matrix };
+
+  it("lies on the sheet that no camera sees, where the material may be clear", () => {
+    for (const name of ["Acrylglas gegossen 3 mm", "Clear glass"]) {
+      assert.deepEqual(off(name, {}, beside, across), ["p1"]);
+      assert.deepEqual(off(name, { pieces: undefined }, beside), []);
+    }
+    assert.deepEqual(off("Poplar plywood 3 mm", {}, beside), ["p0"]);
+    assert.deepEqual(off(undefined, {}, beside), ["p0"]);
+    // The user said where the sheet lies: a part beside it is found, clear or not.
+    assert.deepEqual(
+      off("Clear acrylic", { zoneBy: "user" }, beside, {
+        transform: [1, 0, 0, 1, 5, 5],
+      }),
+      ["p0"],
+    );
+  });
+
+  it("is a print without a margin, where it covers a whole blank and hardly more", () => {
+    const picture = (x: number, y: number, side: number) =>
+      ({
+        kind: "image",
+        width: side,
+        height: side,
+        src: PNG,
+        transform: [1, 0, 0, 1, x, y],
+        d: undefined,
+      }) as never;
+    const blank = [square(20, 20, 50)];
+    const printed = (machine: string, ...objects: never[]) => {
+      const drawing = plate(objects, {
+        shown: true,
+        kept: false,
+        zone: [square(23, 23, 44)],
+        pieces: [blank],
+      });
+      return checkDocument({
+        ...drawing,
+        artboard: { ...drawing.artboard, machine },
+        layers: drawing.layers.map((layer) => ({
+          ...layer,
+          process: "engrave-raster" as const,
+        })),
+      })
+        .filter(({ kind }) => kind === "off-material")
+        .flatMap(({ ids }) => ids);
+    };
+    assert.deepEqual(printed("o1", picture(18, 18, 54)), []);
+    // Far beyond it, or over a part of it: the user looks at that.
+    assert.deepEqual(printed("o1", picture(10, 10, 70)), ["p0"]);
+    assert.deepEqual(printed("o1", picture(18, 18, 30)), ["p0"]);
+    // A laser burns what lies beside the blank.
+    assert.deepEqual(printed("x1", picture(18, 18, 54)), ["p0"]);
+  });
+});
+
 describe("a part over a hole of the material", () => {
   /** The places off the material of parts to cut on a sheet with a hole at 40, 40. */
   const off = (...objects: Partial<DrawObject>[]) =>

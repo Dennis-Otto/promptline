@@ -196,6 +196,28 @@ const EN = {
   "chat.choicePrompt": "Take draft {number}.",
   "chat.choicePromptOne": "Take this picture.",
   "chat.choiceChip": "Draft {number}",
+  "chat.dictate": "Dictate",
+  "speech.end": "Done speaking",
+  "speech.discard": "Discard",
+  "speech.keys": "Enter: done, Esc: discard",
+  "speech.starting": "Starting the microphone…",
+  "speech.listening": "Listening…",
+  "speech.writing": "Writing it down…",
+  "speech.ask": "Download the speech recognition?",
+  "speech.askDetail":
+    "Promptline writes down what you say here on the computer, without a service. For that it loads Whisper, the free speech recognition of OpenAI, once: {megabytes} MB from huggingface.co. Nothing that you say leaves the computer.",
+  "speech.askLoad": "Download",
+  "speech.look.download": "Loading Whisper, the speech recognition, once",
+  "speech.look.ready": "You can dictate now",
+  "speech.look.readyHint": "Click the microphone beside the message and speak",
+  "speech.look.nothing": "Nothing heard",
+  "speech.look.nothingHint":
+    "Check in the system which microphone is in use, and how loud it is",
+  "speech.look.failed": "Nothing written",
+  "speech.why.denied":
+    "Promptline may not use the microphone: allow it in the privacy settings of the system.",
+  "speech.why.missing": "No microphone is connected.",
+  "speech.why.busy": "Another program is using the microphone.",
   "chat.sketch": "Sketch",
   "sketch.title": "Sketch",
   "sketch.tools": "Tools of the sketch",
@@ -320,6 +342,8 @@ const EN = {
   "chat.tool.list_templates": "List my templates",
   "chat.tool.insert_template": "Insert a template",
   "chat.tool.save_template": "Save a template",
+  "chat.tool.mark_name": "Mark the name in a design",
+  "chat.tool.change_name": "Draw another name in a design",
   "chat.tool.rename_template": "Rename a template",
   "chat.tool.start_variants": "Start variants",
   "chat.tool.put_in_variant": "Put into a variant",
@@ -339,6 +363,7 @@ const EN = {
   "chat.tool.read_text": "Read the text",
   "chat.tool.make_depth_map": "Make a depth map",
   "chat.tool.round_corners": "Round corners",
+  "chat.tool.make_exact": "Make circles and straight edges exact",
   "chat.tool.break_apart": "Break apart",
   "chat.tool.fill_holes": "Fill holes",
   "chat.tool.remove_subpaths": "Remove parts of paths",
@@ -778,10 +803,33 @@ const EN = {
     "Tesseract found no text in {name}, here on the computer. For anything more, write what you want.",
   "chat.localDone":
     "{what}, here on the computer, without the agent and its quota. For anything more, write what you want.",
+  "chat.localVector":
+    "{name} is a vector drawing now, made here on the computer, without the agent and its quota.",
+  "chat.localSize": "{width} × {height} mm.",
+  "chat.localRing":
+    "Circles and straight edges are exact: the ring is {diameter} mm across and {ring} mm wide. Everything free between them keeps its own curves.",
+  "chat.localExact":
+    "Circles and straight edges are exact. Everything free between them keeps its own curves.",
+  "chat.localManyShapes":
+    "That is a lot for the laser, as of a photo: undo it and write “draw it as lines” first, or engrave the picture as it is.",
+  "chat.localOpened":
+    "Open in xTool Studio, in the tab “{tab}”, without the agent and its quota.",
+  "chat.localNotOpened": "Nothing was opened in xTool Studio.",
+  "chat.localNameStarts":
+    "The picture model draws the name “{name}” in your design, {count} {count:time|times}, without the chat's agent. The best picture takes its place on its own; the others stay in the slideshow below.",
+  "chat.nameDone":
+    "The name “{name}” is in the design, the rest as it was. Please read it once letter by letter before you cut.",
+  "chat.namePieces":
+    "The design now falls into {count} pieces: a part of the name has no hold. Take another picture of the slideshow or ask for new ones.",
+  "chat.nameNowhere":
+    "None of these pictures could be laid into the design, which stays as it was.",
+  "chat.localMarks":
+    "The plate got three alignment marks for the laser or the cutter that comes after the print.",
+  "chat.localBeforeStart":
+    "Before you start the machine: the check finds {count} {count:error|errors}, on {objects}. The panel Check shows where.",
   "local.remove_background": "Background of {name} removed",
   "local.draw_as_lines": "{name} drawn as lines",
   "local.make_depth_map": "Depth map of {name} made",
-  "local.vectorize_picture": "{name} vectorized",
   "local.add_3d_model": "3D model of {name} made",
   "local.read_text": "Text of {name} read",
   "depth.look.estimating": "Computing the depth map…",
@@ -1083,7 +1131,9 @@ const EN = {
   "job.title": "What the machine does",
   "job.values": "{power} %, {speed} mm/s",
   "job.noMaterial":
-    "No material is chosen, so xTool Studio starts with values of its own.",
+    "No material is chosen, so nothing has a power and a speed: xTool Studio would start with 1 % at 20 mm/s.",
+  "job.noValues":
+    "No power and no speed: {layers}. Choose the material again, or type them at the layer.",
   "job.choose": "Choose a material",
   "work.laser": "Laser",
   "work.cutter": "Cutter",
@@ -1290,9 +1340,13 @@ const EN = {
   "menu.join": "Join Paths",
   "menu.normalizePaths": "Clean Up Paths",
   "menu.smoothPaths": "Smooth Paths",
+  "menu.exactPaths": "Make Circles and Lines Exact",
+  "exact.none":
+    "The selection has no ring, bar or round hole whose edge could be made exact.",
   "menu.removeBackground": "Remove Background",
   "menu.compareEngraving": "Compare Raster Methods…",
   "menu.series": "Series of Names…",
+  "menu.nameInDesign": "Name in the Design…",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.mechanism": "Hinge, Latch or Lock…",
@@ -1474,6 +1528,7 @@ const EN = {
   "menu.importPicture": "Import a Picture…",
   "phone.menu": "Phone…",
   "menu.chatFind": "Search the Chat",
+  "menu.dictate": "Dictate a Message",
   "menu.chatMedia": "Pictures and PDFs of the Chat",
   "phone.title": "Phone",
   "phone.button": "Phone",
@@ -1659,6 +1714,27 @@ const EN = {
   "templates.fields": "{name} with",
   "templates.noFields": "{name} has no fields; it comes in as it is.",
   "templates.nameFirst": "Give the template a name first.",
+  "templates.drawn":
+    "Another name is drawn as a picture in the look of the design and made into its outline; that takes a few minutes and a picture of your plan.",
+  "lettering.title": "Name in the Design",
+  "lettering.hint":
+    "Draw a frame round the name, with room above and below for tall letters. Another name is drawn as a picture in the same look and made into the outline, so no font is needed; all outside the frame stays as it is.",
+  "lettering.paper":
+    "The design with the frame round its name; drag to draw it, move it with the arrow keys and size it with Shift and the arrow keys",
+  "lettering.now": "Stands there now",
+  "lettering.nowHint": "As it is written in the design",
+  "lettering.new": "New name",
+  "lettering.newHint": "Empty: only mark the name",
+  "lettering.template": "Save as template",
+  "lettering.templateHint": "Its name, such as Family Sign",
+  "lettering.keep": "Save",
+  "lettering.draw": "Draw New Name",
+  "lettering.remove": "Remove Mark",
+  "lettering.change": "Change Name…",
+  "lettering.none": "Select the design that holds the name first, as one path.",
+  "lettering.textFirst": "Say first which name stands there now.",
+  "lettering.saved":
+    "“{name}” is in My Templates and asks for the name from now on.",
   "variants.title": "Variants",
   "variants.take": "Take Variant {name}",
   "variants.hint": "Keeps this variant on the artboard; the others go.",
@@ -2288,6 +2364,8 @@ const EN = {
   "hint.topperBar": "Join the letters along a bar on the line they stand on",
   "hint.outlineStroke":
     "Turn the line into a shape of its width, so that the laser cuts its outline",
+  "hint.lettering":
+    "Another name in the same look, drawn as a picture and made into the outline",
   "hint.code":
     "Change what the code says, its kind, its size or its options; a double click opens it too",
   "hint.boxLid": "Add a lid as a seventh panel",
@@ -2635,6 +2713,17 @@ const EN = {
   "vectorize.prepareSilhouette": "As a silhouette",
   "vectorize.prepareHint":
     "The window makes a silhouette itself with ISNet and a line drawing with a model of line drawings, both here on the computer; the assistant of the chat makes them with the picture model only where those can't",
+  "vectorize.work": "For",
+  "vectorize.workEngrave": "Engraving the area",
+  "vectorize.workCut": "Cutting along the outline",
+  "vectorize.what": "Trace",
+  "vectorize.whatDark": "What is dark",
+  "vectorize.whatShape": "The whole shape",
+  "vectorize.whatHint":
+    "Automatic traces what is dark of line art, and the whole shape of a sign or a silhouette on a clear or plain background, light wood too.",
+  "vectorize.exact": "Circles and lines exact",
+  "vectorize.exactHint":
+    "A ring that the picture drew oval becomes a true circle, the edges of a bar straight lines. Letters keep their curves.",
   "vectorize.smoothness": "Smoothness",
   "vectorize.fine": "Fine",
   "vectorize.medium": "Medium",
@@ -2665,6 +2754,7 @@ const EN = {
   "vectorize.refusedSpeck": "Specks are 0 to {most} mm² large.",
   "vectorize.of": "Vector of {name}",
   "vectorize.layerEngrave": "Vector engraving",
+  "vectorize.layerCut": "Cut",
   "vectorize.layerScore": "Lines",
   "vectorize.ask":
     "Prepare the picture {name} {how} with the picture model, then vectorize it for the laser with vectorize_picture: {options}.",
@@ -3022,7 +3112,7 @@ const EN = {
   "solidcraft.problem.fit-empty":
     "{part}: {length} mm of its slots stay empty, as no finger goes in: it lies turned, mirrored, the wrong way up or in the wrong place.",
   "solidcraft.problem.fit-inside":
-    "{part}: {length} mm of its fingers and edges lie inside another part.",
+    "{part}: {length} mm of its fingers and edges lie inside {into}.",
   "solidcraft.problem.below-floor":
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
@@ -3571,6 +3661,12 @@ const EN = {
     "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
+  "xtool.noValues":
+    "{count} {count:layer has|layers have} no power and no speed.",
+  "xtool.noValuesWhy":
+    "Without values: {layers}. xTool Studio would start there with 1 % of the power at 20 mm/s, which hardly marks anything. Choose the material above the layers, which sets both, or type them at the layer. Go on only where you set them in xTool Studio yourself.",
+  "xtool.openAnyway": "Open All the Same",
+  "xtool.saveAnyway": "Save All the Same",
   "xtool.left": "xTool Studio got all but {count} {count:object|objects}.",
   "xtool.leftWhy":
     "xTool Studio takes no picture that can't be read, and no text without an outline: {names}.",
@@ -4101,6 +4197,9 @@ const EN = {
   "words.boolean": "combine, merge, cut out",
   "words.edit-points": "nodes, points",
   "words.join": "close path, connect",
+  "words.exact": "circle, round, straight, ring, oval, trace, true",
+  "words.nameInDesign":
+    "family name, lettering, sign, swap, change, template, surname",
   "words.engrave": "dither, raster, grey",
   "words.vectorize": "vector, trace, outline, svg",
   "words.layered": "layers, stack, 3d, shadow box",
@@ -4134,6 +4233,7 @@ const EN = {
   "words.export": "svg, dxf, png",
   "words.xtool": "xTool Studio, xcs",
   "words.phone": "smartphone, mobile, photo",
+  "words.dictate": "voice, speech, microphone, speak, talk",
   "words.chatFind": "find, search, chat, message, jump",
   "words.chatMedia":
     "gallery, images, photos, pdf, guide, downloads, files, chat",
@@ -4144,9 +4244,12 @@ const EN = {
   "add.build": "Construction",
   "add.test": "Tests",
   "add.insert": "Insert",
+  "quick.vector": "Turn into vectors",
+  "quick.vector.prompt": "Turn this picture into vectors.",
+  "quick.vectorCut": "Vectors for cutting",
+  "quick.vectorCut.prompt": "Turn this picture into vectors for cutting.",
   "quick.background": "Remove the background",
-  "quick.background.prompt":
-    "Remove the background of this picture with remove_background, here on the computer: ISNet cuts the subject of a photo out.",
+  "quick.background.prompt": "Remove the background of this picture.",
   "quick.engrave": "Optimise for engraving",
   "quick.engrave.prompt":
     "Optimise this picture for engraving on the material of the layers.",
@@ -4411,6 +4514,8 @@ const EN = {
   "materials.new": "New Material",
   "materials.newName": "New material",
   "materials.delete": "Delete",
+  "materials.deleted": "Deleted from Promptline's",
+  "materials.bringBack": "Bring {name} back",
   "materials.restore": "Restore Defaults",
   "materials.restoreAsk": "Restore Promptline's materials?",
   "materials.restoreDetail":
@@ -4419,7 +4524,7 @@ const EN = {
   "materials.deleteOwn":
     "Its presets and example photos go with it. Drawings that use it keep their values.",
   "materials.deleteBuiltIn":
-    "Restore Defaults brings it back. Drawings that use it keep their values.",
+    "The list below the materials brings it back. Drawings that use it keep their values.",
   "materials.done": "Done",
   "materials.name": "Name",
   "materials.thickness": "Thickness",
@@ -5348,6 +5453,30 @@ const DE: Record<MessageKey, string> = {
   "chat.choicePrompt": "Nimm Entwurf {number}.",
   "chat.choicePromptOne": "Nimm dieses Bild.",
   "chat.choiceChip": "Entwurf {number}",
+  "chat.dictate": "Diktieren",
+  "speech.end": "Fertig gesprochen",
+  "speech.discard": "Verwerfen",
+  "speech.keys": "Enter: fertig, Esc: verwerfen",
+  "speech.starting": "Mikrofon wird gestartet …",
+  "speech.listening": "Ich höre zu …",
+  "speech.writing": "Wird aufgeschrieben …",
+  "speech.ask": "Spracherkennung herunterladen?",
+  "speech.askDetail":
+    "Promptline schreibt hier auf dem Computer auf, was du sagst, ohne einen Dienst. Dafür lädt es einmalig Whisper, die freie Spracherkennung von OpenAI: {megabytes} MB von huggingface.co. Nichts von dem, was du sagst, verlässt den Computer.",
+  "speech.askLoad": "Herunterladen",
+  "speech.look.download":
+    "Whisper, die Spracherkennung, wird geladen, einmalig",
+  "speech.look.ready": "Du kannst jetzt diktieren",
+  "speech.look.readyHint":
+    "Klicke auf das Mikrofon neben der Nachricht und sprich",
+  "speech.look.nothing": "Nichts gehört",
+  "speech.look.nothingHint":
+    "Prüfe im System, welches Mikrofon verwendet wird und wie laut es ist",
+  "speech.look.failed": "Nichts aufgeschrieben",
+  "speech.why.denied":
+    "Promptline darf das Mikrofon nicht verwenden: Erlaube es in den Datenschutzeinstellungen des Systems.",
+  "speech.why.missing": "Es ist kein Mikrofon angeschlossen.",
+  "speech.why.busy": "Ein anderes Programm verwendet das Mikrofon.",
   "chat.sketch": "Skizze",
   "sketch.title": "Skizze",
   "sketch.tools": "Werkzeuge der Skizze",
@@ -5473,6 +5602,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.list_templates": "Meine Vorlagen auflisten",
   "chat.tool.insert_template": "Vorlage einfügen",
   "chat.tool.save_template": "Vorlage sichern",
+  "chat.tool.mark_name": "Namen im Motiv markieren",
+  "chat.tool.change_name": "Anderen Namen ins Motiv zeichnen",
   "chat.tool.rename_template": "Vorlage umbenennen",
   "chat.tool.start_variants": "Varianten beginnen",
   "chat.tool.put_in_variant": "In eine Variante legen",
@@ -5492,6 +5623,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_text": "Text lesen",
   "chat.tool.make_depth_map": "Tiefenkarte erstellen",
   "chat.tool.round_corners": "Ecken abrunden",
+  "chat.tool.make_exact": "Kreise und Geraden exakt machen",
   "chat.tool.break_apart": "Zerlegen",
   "chat.tool.fill_holes": "Löcher füllen",
   "chat.tool.remove_subpaths": "Teile von Pfaden entfernen",
@@ -5938,10 +6070,33 @@ const DE: Record<MessageKey, string> = {
     "Tesseract hat in {name} keinen Text gefunden, hier auf dem Computer. Für mehr schreib einfach, was du möchtest.",
   "chat.localDone":
     "{what}, hier auf dem Computer, ohne Agent und ohne Kontingent. Für mehr schreib einfach, was du möchtest.",
+  "chat.localVector":
+    "{name} ist jetzt eine Vektorzeichnung, hier auf dem Computer gemacht, ohne Agent und ohne Kontingent.",
+  "chat.localSize": "{width} × {height} mm.",
+  "chat.localRing":
+    "Kreise und Geraden sind exakt: Der Ring hat {diameter} mm Durchmesser und ist {ring} mm breit. Alles Freie dazwischen behält seine eigenen Kurven.",
+  "chat.localExact":
+    "Kreise und Geraden sind exakt. Alles Freie dazwischen behält seine eigenen Kurven.",
+  "chat.localManyShapes":
+    "Das ist viel für den Laser, wie bei einem Foto: Mach es rückgängig und schreib zuerst „als Strichzeichnung“, oder graviere das Bild, wie es ist.",
+  "chat.localOpened":
+    "In xTool Studio geöffnet, im Tab „{tab}“, ohne Agent und ohne Kontingent.",
+  "chat.localNotOpened": "In xTool Studio wurde nichts geöffnet.",
+  "chat.localNameStarts":
+    "Das Bildmodell zeichnet den Namen „{name}“ in dein Motiv, {count} {count:Mal|Mal}, ohne den Agenten des Chats. Das beste Bild kommt von selbst an seinen Platz; die anderen bleiben unten in der Diashow.",
+  "chat.nameDone":
+    "Der Name „{name}“ steht im Motiv, der Rest ist geblieben, wie er war. Bitte lies ihn vor dem Schneiden einmal Buchstabe für Buchstabe.",
+  "chat.namePieces":
+    "Das Motiv zerfällt jetzt in {count} Teile: Ein Teil des Namens hat keinen Halt. Nimm ein anderes Bild der Diashow oder lass neue zeichnen.",
+  "chat.nameNowhere":
+    "Keines dieser Bilder ließ sich in das Motiv legen; es ist geblieben, wie es war.",
+  "chat.localMarks":
+    "Die Platte hat drei Passermarken bekommen, für den Laser oder den Schneider nach dem Druck.",
+  "chat.localBeforeStart":
+    "Bevor du die Maschine startest: Die Prüfung findet {count} {count:Fehler|Fehler} an {objects}. Wo, zeigt der Bereich Prüfung.",
   "local.remove_background": "Hintergrund von {name} entfernt",
   "local.draw_as_lines": "{name} als Strichzeichnung gezeichnet",
   "local.make_depth_map": "Tiefenkarte von {name} erstellt",
-  "local.vectorize_picture": "{name} vektorisiert",
   "local.add_3d_model": "3D-Modell von {name} gemacht",
   "local.read_text": "Text von {name} gelesen",
   "depth.look.estimating": "Tiefenkarte wird berechnet …",
@@ -6243,7 +6398,9 @@ const DE: Record<MessageKey, string> = {
   "job.title": "Das macht die Maschine",
   "job.values": "{power} %, {speed} mm/s",
   "job.noMaterial":
-    "Es ist kein Material gewählt, also beginnt xTool Studio mit eigenen Werten.",
+    "Es ist kein Material gewählt, also fehlen Leistung und Geschwindigkeit: xTool Studio würde mit 1 % bei 20 mm/s beginnen.",
+  "job.noValues":
+    "Ohne Leistung und Geschwindigkeit: {layers}. Wähl das Material noch einmal oder gib sie an der Ebene ein.",
   "job.choose": "Material wählen",
   "work.laser": "Laser",
   "work.cutter": "Plotter",
@@ -6447,9 +6604,13 @@ const DE: Record<MessageKey, string> = {
   "menu.join": "Pfade verbinden",
   "menu.normalizePaths": "Pfade bereinigen",
   "menu.smoothPaths": "Pfade glätten",
+  "menu.exactPaths": "Kreise und Geraden exakt machen",
+  "exact.none":
+    "In der Auswahl ist kein Ring, kein Balken und kein rundes Loch, dessen Kante exakt werden könnte.",
   "menu.removeBackground": "Hintergrund entfernen",
   "menu.compareEngraving": "Rastermethoden vergleichen …",
   "menu.series": "Serie mit Namen …",
+  "menu.nameInDesign": "Name im Motiv …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.mechanism": "Scharnier, Riegel oder Schloss …",
@@ -6636,6 +6797,7 @@ const DE: Record<MessageKey, string> = {
   "menu.importPicture": "Bild importieren …",
   "phone.menu": "Handy …",
   "menu.chatFind": "Im Chat suchen",
+  "menu.dictate": "Nachricht diktieren",
   "menu.chatMedia": "Bilder und PDFs des Chats",
   "phone.title": "Handy",
   "phone.button": "Handy",
@@ -6826,6 +6988,28 @@ const DE: Record<MessageKey, string> = {
   "templates.fields": "„{name}“ mit",
   "templates.noFields": "„{name}“ hat keine Felder; sie kommt, wie sie ist.",
   "templates.nameFirst": "Gib der Vorlage zuerst einen Namen.",
+  "templates.drawn":
+    "Ein anderer Name wird als Bild im Stil des Motivs gezeichnet und zum Umriss gemacht; das dauert ein paar Minuten und kostet ein Bild deines Kontingents.",
+  "lettering.title": "Name im Motiv",
+  "lettering.hint":
+    "Zieh einen Rahmen um den Namen, mit Platz darüber und darunter für hohe Buchstaben. Ein anderer Name wird im selben Stil als Bild gezeichnet und zum Umriss gemacht, es braucht also keine Schrift; alles außerhalb des Rahmens bleibt, wie es ist.",
+  "lettering.paper":
+    "Das Motiv mit dem Rahmen um seinen Namen; ziehen zeichnet ihn, die Pfeiltasten verschieben ihn, mit Umschalt ändern sie seine Größe",
+  "lettering.now": "Steht jetzt da",
+  "lettering.nowHint": "So wie er im Motiv geschrieben ist",
+  "lettering.new": "Neuer Name",
+  "lettering.newHint": "Leer: den Namen nur markieren",
+  "lettering.template": "Als Vorlage sichern",
+  "lettering.templateHint": "Ihr Name, etwa Familienschild",
+  "lettering.keep": "Sichern",
+  "lettering.draw": "Neuen Namen zeichnen",
+  "lettering.remove": "Markierung entfernen",
+  "lettering.change": "Namen ändern …",
+  "lettering.none":
+    "Wähle zuerst das Motiv mit dem Namen aus, als einen einzigen Pfad.",
+  "lettering.textFirst": "Sag zuerst, welcher Name jetzt da steht.",
+  "lettering.saved":
+    "„{name}“ liegt in Meine Vorlagen und fragt ab jetzt nach dem Namen.",
   "variants.title": "Varianten",
   "variants.take": "Variante {name} nehmen",
   "variants.hint":
@@ -7471,6 +7655,8 @@ const DE: Record<MessageKey, string> = {
     "Die Buchstaben über eine Leiste auf ihrer Grundlinie verbinden",
   "hint.outlineStroke":
     "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
+  "hint.lettering":
+    "Ein anderer Name im selben Stil, als Bild gezeichnet und zum Umriss gemacht",
   "hint.code":
     "Inhalt, Art, Größe oder Optionen des Codes ändern; ein Doppelklick öffnet ihn ebenso",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",
@@ -7820,6 +8006,17 @@ const DE: Record<MessageKey, string> = {
   "vectorize.prepareSilhouette": "Als Silhouette",
   "vectorize.prepareHint":
     "Eine Silhouette macht das Fenster selbst mit ISNet, eine Strichzeichnung mit einem Modell für Strichzeichnungen, beides hier auf dem Computer; nur wo das nicht geht, macht sie der Assistent im Chat mit dem Bildmodell",
+  "vectorize.work": "Zum",
+  "vectorize.workEngrave": "Gravieren der Fläche",
+  "vectorize.workCut": "Schneiden am Umriss",
+  "vectorize.what": "Nachzeichnen",
+  "vectorize.whatDark": "Was dunkel ist",
+  "vectorize.whatShape": "Die ganze Form",
+  "vectorize.whatHint":
+    "Automatisch nimmt bei Strichzeichnungen, was dunkel ist, und bei einem Schild oder einer Silhouette auf klarem oder einfarbigem Grund die ganze Form, auch helles Holz.",
+  "vectorize.exact": "Kreise und Geraden exakt",
+  "vectorize.exactHint":
+    "Ein Ring, den das Bild oval zeichnet, wird ein echter Kreis, die Kanten eines Balkens werden gerade. Buchstaben behalten ihre Kurven.",
   "vectorize.smoothness": "Glättung",
   "vectorize.fine": "Fein",
   "vectorize.medium": "Mittel",
@@ -7850,6 +8047,7 @@ const DE: Record<MessageKey, string> = {
   "vectorize.refusedSpeck": "Krümel sind 0 bis {most} mm² groß.",
   "vectorize.of": "Vektor von {name}",
   "vectorize.layerEngrave": "Vektorgravur",
+  "vectorize.layerCut": "Schneiden",
   "vectorize.layerScore": "Linien",
   "vectorize.ask":
     "Bereite das Bild {name} {how} mit dem Bildmodell vor und vektorisiere es dann für den Laser mit vectorize_picture: {options}.",
@@ -8209,7 +8407,7 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.fit-empty":
     "{part}: {length} mm seiner Schlitze bleiben leer, kein Zinken greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
   "solidcraft.problem.fit-inside":
-    "{part}: {length} mm seiner Zinken und Kanten stecken in einem anderen Teil.",
+    "{part}: {length} mm seiner Zinken und Kanten stecken in {into}.",
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
@@ -8768,6 +8966,12 @@ const DE: Record<MessageKey, string> = {
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":
     "xTool Studio zeigt den neuen Stand in einem neuen Tab, „{tab}“. Den Tab „{earlier}“ mit dem alten Stand kannst du schließen, falls er noch offen ist.",
+  "xtool.noValues":
+    "{count} {count:Ebene hat|Ebenen haben} keine Leistung und keine Geschwindigkeit.",
+  "xtool.noValuesWhy":
+    "Ohne Werte: {layers}. xTool Studio würde dort mit 1 % Leistung bei 20 mm/s beginnen, was kaum etwas markiert. Wähl das Material über den Ebenen, das beides setzt, oder gib die Werte an der Ebene ein. Mach nur weiter, wenn du sie selbst in xTool Studio einstellst.",
+  "xtool.openAnyway": "Trotzdem öffnen",
+  "xtool.saveAnyway": "Trotzdem speichern",
   "xtool.left":
     "xTool Studio hat alles bis auf {count} {count:Objekt|Objekte} bekommen.",
   "xtool.leftWhy":
@@ -9308,6 +9512,9 @@ const DE: Record<MessageKey, string> = {
   "words.boolean": "kombinieren, zusammenfügen, ausschneiden",
   "words.edit-points": "Knoten, Punkte",
   "words.join": "Pfad schließen, verbinden",
+  "words.exact": "Kreis, rund, gerade, Ring, oval, begradigen, Balken",
+  "words.nameInDesign":
+    "Familienname, Nachname, Schriftzug, Schild, tauschen, ändern, Vorlage",
   "words.engrave": "Rastern, Dithering, Graustufen",
   "words.vectorize": "Vektor, vektorisieren, nachzeichnen",
   "words.layered": "Schichten, stapeln, 3D",
@@ -9342,6 +9549,7 @@ const DE: Record<MessageKey, string> = {
   "words.export": "SVG, DXF, PNG",
   "words.xtool": "xTool Studio, XCS",
   "words.phone": "Smartphone, Telefon, Foto",
+  "words.dictate": "Sprache, Spracheingabe, Mikrofon, sprechen, Diktat",
   "words.chatFind": "finden, suchen, Suche, Chat, Nachricht, springen",
   "words.chatMedia":
     "Galerie, Bilder, Fotos, PDF, Anleitung, Downloads, Dateien, Chat",
@@ -9352,9 +9560,12 @@ const DE: Record<MessageKey, string> = {
   "add.build": "Konstruktion",
   "add.test": "Testen",
   "add.insert": "Einfügen",
+  "quick.vector": "In Vektor umwandeln",
+  "quick.vector.prompt": "Mach aus diesem Bild einen Vektor.",
+  "quick.vectorCut": "Vektor zum Schneiden",
+  "quick.vectorCut.prompt": "Mach aus diesem Bild einen Vektor zum Schneiden.",
   "quick.background": "Hintergrund entfernen",
-  "quick.background.prompt":
-    "Entferne den Hintergrund dieses Bildes mit remove_background, hier auf dem Computer: ISNet stellt das Motiv eines Fotos frei.",
+  "quick.background.prompt": "Entferne den Hintergrund dieses Bildes.",
   "quick.engrave": "Für Gravur optimieren",
   "quick.engrave.prompt":
     "Optimiere dieses Bild für die Gravur auf dem Material der Ebenen.",
@@ -9634,6 +9845,8 @@ const DE: Record<MessageKey, string> = {
   "materials.new": "Neues Material",
   "materials.newName": "Neues Material",
   "materials.delete": "Löschen",
+  "materials.deleted": "Gelöscht von Promptline",
+  "materials.bringBack": "{name} zurückholen",
   "materials.restore": "Standard wiederherstellen",
   "materials.restoreAsk": "Die Materialien von Promptline wiederherstellen?",
   "materials.restoreDetail":
@@ -9642,7 +9855,7 @@ const DE: Record<MessageKey, string> = {
   "materials.deleteOwn":
     "Seine Presets und Beispielfotos gehen mit. Zeichnungen damit behalten ihre Werte.",
   "materials.deleteBuiltIn":
-    "„Standard wiederherstellen“ holt es zurück. Zeichnungen damit behalten ihre Werte.",
+    "Die Liste unter den Materialien holt es zurück. Zeichnungen damit behalten ihre Werte.",
   "materials.done": "Fertig",
   "materials.name": "Name",
   "materials.thickness": "Dicke",

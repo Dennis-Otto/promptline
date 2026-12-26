@@ -53,6 +53,8 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   generate: /\bgenerate\b/,
   startWrap: /\bstartWrap\b/,
   preview: null,
+  nameOf: null,
+  named: null,
   pictureJobs: /\bpictureJobs\b/,
   pictureDefaults: null,
   styleSmall: null,
@@ -150,6 +152,8 @@ const BY_ARGUMENTS: Readonly<
 const TAKEN: Readonly<Record<string, string>> = {
   assemble_parts:
     "the entry in the chat opens the design as it stands, and the assembly is a step",
+  insert_template:
+    "the picture of a name that it has drawn finds its design gone where a later call fails, and changes nothing",
   make_board_kit:
     "it makes its own boards, and never asks SolidCraft for a body as make_flat_parts does",
   read_web_page:

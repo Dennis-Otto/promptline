@@ -1340,6 +1340,7 @@ describe("xTool Studio", () => {
         failed: async (message: string, detail: string) => {
           asked.push(`${message} ${detail}`);
         },
+        withoutValues: async () => true,
         warned: async () => {},
       } as never,
       "0.1.0",
@@ -1398,6 +1399,7 @@ describe("the button Open in xTool Studio", () => {
       failed: async (message: string, detail?: string) => {
         asked.push(`failed ${message} ${detail ?? ""}`);
       },
+      withoutValues: async () => true,
       warned: async (message: string) => {
         asked.push(`warned ${message}`);
       },

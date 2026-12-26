@@ -17,6 +17,7 @@ import {
   Paperclip,
   Pencil,
   Rotate3d,
+  Spline,
   X,
 } from "lucide";
 import type { CutterCalls } from "../main/c1/ipc.ts";
@@ -109,6 +110,7 @@ import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
 import type { ProductRequest } from "../shared/solid/product.ts";
+import type { SpeechKind } from "../shared/speech/kinds.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import { trimmedAddress, webLink } from "../shared/web-address.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
@@ -225,6 +227,13 @@ export interface AppApi {
   textProgress(id: number): void;
   /** The files of the language data of Tesseract, downloaded once; why not where they don't come. */
   textModel(): Promise<unknown>;
+  /**
+   * Whether the user can dictate with a Whisper: "here", "fetched" where it downloaded
+   * just now, after they said yes, "declined" where they said no, or why it didn't come.
+   */
+  speechOffer(kind: SpeechKind): Promise<unknown>;
+  /** The files of a Whisper, each checked, or why they didn't come. */
+  speechModel(kind: SpeechKind): Promise<unknown>;
   /** The lines of a picture written as texts in its place, as a step of the user: how many, or why not. */
   readTextHere(id: string): Promise<unknown>;
   /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
@@ -450,6 +459,11 @@ export interface AppApi {
     mask: Uint8Array;
     prompt: string;
   }): Promise<{ job: string } | { problem: string }>;
+  /** Draws another name in a design that holds one, in the same look: its job, or why none. */
+  changeName(
+    id: string,
+    text: string,
+  ): Promise<{ job: string } | { refused: string }>;
   /**
    * Changes the style reference of the project: another picture of the chat, on or off
    * for new pictures, or taken away. Whether it changed.
@@ -548,7 +562,7 @@ export interface AppApi {
   /** Deletes a material, or hides one of Promptline's; the library after, or why not. */
   deleteMaterial(id: string): Promise<LibraryView | { refused: string }>;
   /** Brings Promptline's materials back as they came; the library after. */
-  restoreMaterials(): Promise<LibraryView | { refused: string }>;
+  restoreMaterials(id?: string): Promise<LibraryView | { refused: string }>;
   /**
    * Keeps an example photo of a material: from the photo of the bed, the box marked or
    * else the zone, or from the bytes of a picture file; the library after, or why not.
@@ -1958,6 +1972,7 @@ export function slideshowHtml(
   const many = count > 1;
   const label = (number: number) =>
     escapeHtml(text("chat.picture", { number, count }));
+  const vector = `<button type="button" class="slide-quiet" data-pick="vector">${iconOfSize(Spline, 14)}${escapeHtml(text("quick.vector"))}</button>`;
   return (
     `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`}${job === undefined ? "" : ` data-slides-job="${escapeHtml(job)}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
     `<div class="slide-head"><span class="slide-title">${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}</span>` +
@@ -1989,10 +2004,12 @@ export function slideshowHtml(
       .join("")}</div>` +
     `<div class="slide-actions"><button type="button" class="primary slide-choose" data-pick="choose">${escapeHtml(text("chat.choosePicture"))}</button>` +
     `<div class="slide-more"><button type="button" class="slide-quiet" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button>` +
+    vector +
     `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
     `<button type="button" class="slide-quiet slide-download" data-pick="download">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div>` +
-    // Under the chosen picture: one spot of it changed, or its style for the project.
-    `<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region">${iconOfSize(Brush, 14)}${escapeHtml(text("chat.regionEdit"))}</button>` +
+    // Under the chosen picture: made into a drawing, one spot of it changed, or its style
+    // for the project.
+    `<div class="slide-after">${vector}<button type="button" class="slide-quiet" data-pick="region">${iconOfSize(Brush, 14)}${escapeHtml(text("chat.regionEdit"))}</button>` +
     `<button type="button" class="slide-quiet" data-pick="style">${iconOfSize(Palette, 14)}${escapeHtml(text("chat.styleReferenceSet"))}</button></div>` +
     "</li>"
   );

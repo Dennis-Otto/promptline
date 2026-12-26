@@ -23,6 +23,7 @@ import type {
 } from "../../shared/document/device-offset.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Icon } from "../../shared/document/icons.ts";
+import type { LetteringDraft } from "../../shared/document/lettering.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { ProcessModules } from "../../shared/document/materials.ts";
 import type { Document, Generated } from "../../shared/document/model.ts";
@@ -45,6 +46,7 @@ import type { OffsetPart } from "../device-steps.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { KeptGuide, ReadGuide } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
+import type { LetteringTold } from "../lettering-job.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
@@ -105,13 +107,15 @@ export interface Workspace {
    * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
    * does, or those objects of it alone: the tab of xTool Studio that shows it, and the
    * tab of the state before where this state went into a new tab; null where nothing
-   * opened. Without it, the client opens nothing.
+   * opened. The window asks the user about layers without power and speed, but where
+   * `anyway` says that they answered already. Without it, the client opens nothing.
    */
   readonly openInXtool?:
     | ((
         plate: number,
         ids?: readonly string[],
         print?: number,
+        anyway?: boolean,
       ) => Promise<{
         readonly tab: string;
         readonly earlier?: string;
@@ -160,9 +164,12 @@ export interface Workspace {
     | undefined;
   /**
    * Saves a file for xTool Studio for each plate, in a folder that the user chooses;
-   * how many, or null where the user cancelled. Without it, the client saves none.
+   * how many, or null where the user cancelled; `anyway` as openInXtool takes it.
+   * Without it, the client saves none.
    */
-  readonly saveXtool?: (() => Promise<number | null>) | undefined;
+  readonly saveXtool?:
+    | ((anyway?: boolean) => Promise<number | null>)
+    | undefined;
   /**
    * Makes the page of an assembly guide into a PDF, which the chat offers to download
    * under its name, and keeps what it is made of beside it, where `kept` gives that;
@@ -428,6 +435,10 @@ export interface Workspace {
   readonly papercraft?: PaperParts | undefined;
   /** The icons of the library, read once they are first asked for; without them, the client finds none. */
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
+  /** The name that a picture of the chat draws in a design, where change_name made it. */
+  readonly nameOf?: ((file: string) => LetteringDraft | undefined) | undefined;
+  /** Hears that another name is in its design, or that it didn't come there, for a word in the chat. */
+  readonly named?: LetteringTold["done"] | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">
@@ -489,7 +500,10 @@ export interface Workspace {
    * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
    */
   readonly openStep?:
-    | ((key: string) => Promise<{
+    | ((
+        key: string,
+        anyway?: boolean,
+      ) => Promise<{
         readonly tab: string;
         readonly earlier?: string;
         readonly marks?: MarksPlacedNote;

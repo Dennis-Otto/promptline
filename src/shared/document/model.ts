@@ -26,6 +26,7 @@ import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 import type { InlayPart } from "./inlay-part.ts";
 import type { Jig } from "./jig-shape.ts";
+import { type Lettering, letteringProblem } from "./lettering.ts";
 import type { Topper } from "./letters.ts";
 import { MACHINES, machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
@@ -289,6 +290,8 @@ export interface Path extends Common {
   readonly constraints?: readonly SideConstraint[] | undefined;
   /** The QR code or barcode that the path draws, which the sheet of codes opens again. */
   readonly code?: Code | undefined;
+  /** The name within its outline that another can take the place of. */
+  readonly lettering?: Lettering | undefined;
 }
 
 export interface Text extends Common {
@@ -1825,6 +1828,14 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
         const problem = codeProblem(object.code);
         if (problem) {
           throw new DocumentError(`The code of ${what} is wrong: ${problem}.`);
+        }
+      }
+      if (object.lettering !== undefined) {
+        const problem = letteringProblem(object.lettering);
+        if (problem) {
+          throw new DocumentError(
+            `The name within ${what} is wrong: ${problem}.`,
+          );
         }
       }
       if (!/^[Mm]/.test(object.d.trim())) {

@@ -2865,12 +2865,15 @@ describe("mount", () => {
     textProgress: () => {},
     textModel: async () => null,
     readTextHere: async () => null,
+    speechOffer: async () => null,
+    speechModel: async () => null,
     pictureModel3d: async () => null,
     printPass: async () => null,
     upscaleModel: async () => null,
     picturePpi: async () => false,
     cancelPictures: async () => false,
     regionEdit: async () => ({ problem: "gone" as const }),
+    changeName: async () => ({ refused: "gone" }),
     styleReference: async () => false,
     workflow: async () => null,
     inlay: async () => null,
@@ -2944,7 +2947,7 @@ describe("mount", () => {
     saveTemplate: async () => [],
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
-    materials: async () => ({ materials: [], restorable: false }),
+    materials: async () => ({ materials: [], deleted: [], restorable: false }),
     model3d: async () => ({
       kind: "whole" as const,
       number: 1,
@@ -2962,11 +2965,32 @@ describe("mount", () => {
       refused: [],
       problems: [],
     }),
-    saveMaterial: async () => ({ materials: [], restorable: false }),
-    addMaterial: async () => ({ materials: [], restorable: false, added: "" }),
-    deleteMaterial: async () => ({ materials: [], restorable: false }),
-    restoreMaterials: async () => ({ materials: [], restorable: false }),
-    addMaterialSample: async () => ({ materials: [], restorable: false }),
+    saveMaterial: async () => ({
+      materials: [],
+      deleted: [],
+      restorable: false,
+    }),
+    addMaterial: async () => ({
+      materials: [],
+      deleted: [],
+      restorable: false,
+      added: "",
+    }),
+    deleteMaterial: async () => ({
+      materials: [],
+      deleted: [],
+      restorable: false,
+    }),
+    restoreMaterials: async () => ({
+      materials: [],
+      deleted: [],
+      restorable: false,
+    }),
+    addMaterialSample: async () => ({
+      materials: [],
+      deleted: [],
+      restorable: false,
+    }),
     onMaterials: () => {},
     recipes: async () => [],
     saveRecipe: async () => [],
@@ -3667,7 +3691,7 @@ describe("the chat", () => {
     );
     assert.match(
       html,
-      /<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region"><svg[\s\S]*?<\/svg>Change only this<\/button><button type="button" class="slide-quiet" data-pick="style"><svg[\s\S]*?<\/svg>As style of the project<\/button><\/div><\/li>$/,
+      /<div class="slide-after"><button type="button" class="slide-quiet" data-pick="vector"><svg[\s\S]*?<\/svg>Turn into vectors<\/button><button type="button" class="slide-quiet" data-pick="region"><svg[\s\S]*?<\/svg>Change only this<\/button><button type="button" class="slide-quiet" data-pick="style"><svg[\s\S]*?<\/svg>As style of the project<\/button><\/div><\/li>$/,
     );
     const chosen =
       chatEventHtml({ type: "pictures", pictures, chosen: 1 }, textOf("de")) ??

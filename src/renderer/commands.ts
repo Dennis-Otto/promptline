@@ -418,6 +418,11 @@ export const COMMANDS: readonly Command[] = [
   }),
   menu("normalize-paths", "menu.normalizePaths", "shape"),
   menu("smooth-paths", "menu.smoothPaths", "shape"),
+  menu("exact-paths", "menu.exactPaths", "shape", { words: "words.exact" }),
+  menu("name-in-design", "menu.nameInDesign", "shape", {
+    acts: ["lettering"],
+    words: "words.nameInDesign",
+  }),
   ...(["left", "center", "right"] as const).map((side) =>
     act(`textAlign:${side}`, "command.textAlign", "shape", {
       of: `textAlign.${side}`,
@@ -664,6 +669,11 @@ export const COMMANDS: readonly Command[] = [
     accelerator: "CmdOrCtrl+F",
     always: true,
     words: "words.chatFind",
+  }),
+  menu("dictate", "menu.dictate", "view", {
+    accelerator: "Shift+CmdOrCtrl+D",
+    always: true,
+    words: "words.dictate",
   }),
   menu("chat-media", "menu.chatMedia", "view", {
     always: true,

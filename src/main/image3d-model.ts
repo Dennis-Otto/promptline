@@ -18,6 +18,7 @@ import {
   openSync,
   renameSync,
   rmSync,
+  statSync,
   writeSync,
 } from "node:fs";
 import path from "node:path";
@@ -56,7 +57,7 @@ export interface LargeSpec<Part extends string> {
  * the first of them; `model` itself without an address, or with a checksum too few or
  * wrong. `fileAt` gives the address of a file.
  */
-function namedSpec<Part extends string>(
+export function namedSpec<Part extends string>(
   model: LargeSpec<Part>,
   name: string,
   address: string | undefined,
@@ -84,7 +85,7 @@ function namedSpec<Part extends string>(
 }
 
 /** The address of a file of a model, where the environment gives that of its folder. */
-const inFolder = (address: string, file: string) =>
+export const inFolder = (address: string, file: string) =>
   `${address.replace(/\/+$/, "")}/${file}`;
 
 /** The address of the one file of a model, as the environment gives it. */
@@ -421,6 +422,8 @@ export interface FileSink {
 export interface LargeFiles {
   /** The SHA-256 of a file, read as it streams; null where there is none. */
   sha256(file: string): Promise<string | null>;
+  /** How many bytes a file holds; null where there is none. */
+  size(file: string): number | null;
   begin(file: string): FileSink;
 }
 
@@ -434,6 +437,7 @@ export const largeDisk: LargeFiles = {
         .on("end", () => resolve(hash.digest("hex")))
         .on("error", () => resolve(null));
     }),
+  size: (file) => statSync(file, { throwIfNoEntry: false })?.size ?? null,
   begin: (file) => {
     mkdirSync(path.dirname(file), { recursive: true });
     const part = `${file}.part`;
@@ -501,6 +505,20 @@ export class LargeModel<Part extends string> {
     this.#spec = spec;
     this.#words = words;
     this.#files = files;
+  }
+
+  /**
+   * Whether every file is there by its size, so that nothing is left to download, as far
+   * as a glance tells: files() checks what each holds.
+   */
+  here(): boolean {
+    const spec = this.#spec();
+    return partsOf(spec).every((part) => {
+      const { file, bytes } = spec.parts[part];
+      const size = this.#files.size(path.join(this.#folder, spec.folder, file));
+      // A model that a test names doesn't say how large it is.
+      return size !== null && (bytes === 0 || size === bytes);
+    });
   }
 
   /**

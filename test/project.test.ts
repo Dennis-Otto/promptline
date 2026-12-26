@@ -192,6 +192,8 @@ function dialogs(answers: {
   over?: SaveOver;
   earlier?: boolean;
   rest?: boolean | "earlier";
+  /** What the user says of layers without power and speed, which is kept as asked then. */
+  withoutValues?: boolean;
   /** Runs while the user is asked about a file changed elsewhere. */
   asking?: (() => void) | undefined;
 }) {
@@ -231,6 +233,13 @@ function dialogs(answers: {
     },
     warned: async (message, detail) => {
       asked.push(`warned ${message} ${detail}`);
+    },
+    withoutValues: async (message, detail, saving) => {
+      if (answers.withoutValues === undefined) {
+        return true;
+      }
+      asked.push(`${saving ? "save" : "open"} ${message} ${detail}`);
+      return answers.withoutValues;
     },
     importFrom: async () => {
       asked.push("import");
@@ -1749,6 +1758,46 @@ describe("the project of the window", () => {
     const clean = project({});
     assert.equal(await clean.opened.mayLeave(), true);
     assert.deepEqual(clean.asked, []);
+  });
+});
+
+describe("a job for xTool Studio without power and speed", () => {
+  it("is asked about once, by the names of its layers, before anything is written", async () => {
+    const folder = tempFolder("promptline-values-");
+    const save = path.join(folder, "Box");
+    const files = () => readdirSync(folder).filter((name) => /xs$/.test(name));
+    // The user goes back to choose the material: nothing opens and nothing is saved.
+    const back = project({ save, folder, withoutValues: false });
+    assert.equal(await back.opened.openInXtool(), null);
+    assert.equal(await back.opened.saveXtool(), null);
+    assert.deepEqual(files(), []);
+    const questions = back.asked.filter((each) => /no power/.test(each));
+    assert.equal(questions.length, 2);
+    assert.match(
+      questions[0] as string,
+      /^open 2 layers have no power and no speed\. Without values: Cut \(Cut\), Engrave \(Engrave\)\. xTool Studio would start there with 1 % of the power at 20 mm\/s/,
+    );
+    assert.match(questions[1] as string, /^save 2 layers/);
+    // All the same: asked once for these layers, however often they go out.
+    const on = project({ save, folder, withoutValues: true });
+    assert.equal((await on.opened.saveXtool())?.length, 1);
+    assert.equal((await on.opened.saveXtool())?.length, 1);
+    assert.equal(on.asked.filter((each) => /no power/.test(each)).length, 1);
+    // Where the user told the agent so, the window asks nothing.
+    const told = project({ save, folder, withoutValues: false });
+    assert.equal((await told.opened.saveXtool(true))?.length, 1);
+    // With the values of a material, nobody is asked.
+    const ready = project({ save, folder, withoutValues: false });
+    ready.history.commit({
+      label: "Values",
+      author: { kind: "user" },
+      operations: ready.history.document.layers.map(({ id }) => ({
+        type: "update-layer",
+        id,
+        patch: { laser: { power: 40, speed: 100, passes: 1 } },
+      })),
+    });
+    assert.equal((await ready.opened.saveXtool())?.length, 1);
   });
 });
 

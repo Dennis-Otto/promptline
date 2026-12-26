@@ -60,9 +60,16 @@ import { MaterialStore } from "./material-store.ts";
 import { lateMcp } from "./mcp/later.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
 import type { BedLaser } from "./mcp/workspace.ts";
+import { granted, held } from "./microphone.ts";
 import type { Printer } from "./o1/printer.ts";
 import { Problems } from "./problems.ts";
-import { isAppUrl, modelPathOf, resolveAppFile, SCHEME } from "./protocol.ts";
+import {
+  isAppUrl,
+  modelPathOf,
+  resolveAppFile,
+  SCHEME,
+  START_URL,
+} from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { SolidcraftHost } from "./solidcraft/build.ts";
 import { chatProgress } from "./solidcraft/progress.ts";
@@ -260,10 +267,20 @@ export function startApp(
   };
 
   void app.whenReady().then(() => {
-    // Nothing but full screen, which the live picture of the sheet asks for.
+    // Nothing but full screen, which the live picture of the sheet asks for, and the
+    // microphone, for the dictation of the chat; macOS asks the user for it as well.
     session.defaultSession.setPermissionRequestHandler(
-      (_contents, permission, callback) =>
-        callback(permission === "fullscreen"),
+      (_contents, permission, callback, asked) => {
+        void granted(permission, asked, START_URL, async () =>
+          platform === "darwin"
+            ? electron.systemPreferences.askForMediaAccess("microphone")
+            : true,
+        ).then(callback);
+      },
+    );
+    session.defaultSession.setPermissionCheckHandler(
+      (_contents, permission, _origin, checked) =>
+        held(permission, checked, START_URL),
     );
     protocol.handle(SCHEME, (request) => {
       const relative = modelPathOf(request.url);
@@ -275,6 +292,8 @@ export function startApp(
             current.lines?.served(relative) ??
             current.sam?.served(relative) ??
             current.languageData?.served(relative) ??
+            current.speech?.turbo.served(relative) ??
+            current.speech?.small.served(relative) ??
             null);
       return file
         ? net.fetch(pathToFileURL(file).toString())

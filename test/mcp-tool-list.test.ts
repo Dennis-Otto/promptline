@@ -88,6 +88,7 @@ describe("the rules and the descriptions that an agent reads", () => {
     for (const rule of [
       /^Promptline is a vector editor/,
       /Write every message in the language that the user writes in/,
+      /Never bring back or draw again what they took back or removed/,
       /Parts to cut out go on a layer that cuts, never on one that engraves/,
       /before you say that they are done, look at them once with render_preview[^.]*check_document/,
       /put the changes that don't need each other's answers into one run_tools call/,

@@ -39,6 +39,7 @@ import {
 } from "../../material-picker.ts";
 import { testMaterial } from "../../material-test-view.ts";
 import {
+  deletedMaterialsHtml,
   laserText,
   materialDetailHtml,
   materialListHtml,
@@ -398,6 +399,11 @@ function showMaterialsSheet() {
   if (inList) {
     list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
+  const deleted = materialsForm.querySelector(
+    ".materials-deleted",
+  ) as HTMLElement;
+  deleted.innerHTML = deletedMaterialsHtml(library, locale);
+  deleted.hidden = library.deleted.length === 0;
   (
     materialsForm.querySelector(
       '[data-materials-act="delete"]',
@@ -550,6 +556,14 @@ async function materialsClick(target: HTMLElement) {
     .presetDelete;
   const sample = target.closest<HTMLElement>("[data-sample-delete]")?.dataset
     .sampleDelete;
+  const back = target.closest<HTMLElement>("[data-material-back]")?.dataset
+    .materialBack;
+  if (back) {
+    // Nothing is lost by it, so nothing is asked; the sheet shows it.
+    materialShown = back;
+    await keepMaterial(window.app.restoreMaterials(back));
+    return;
+  }
   if (material && added) {
     await keepMaterial(
       window.app.saveMaterial(presetAdded(material, added, locale)),

@@ -1,12 +1,12 @@
 /**
  * The worker that makes a closed model of 3D of a picture with TripoSR, its subject
  * cut out by ISNet first where its background isn't clear, or draws a picture as
- * lines with the model of line drawings, off the page, as
- * image3d.ts asks it to: ONNX Runtime Web on the GPU through WebGPU where the
- * computer has one, else in WebAssembly on one thread, as a page without cross-origin
- * isolation can, which takes minutes. Its build with JSPI runs both, so that its
- * WebAssembly comes once. esbuild bundles it apart from the page, as
- * dist/renderer/image3d-worker.js, with that WebAssembly and its glue beside it.
+ * lines with the model of line drawings, off the page, as image3d.ts asks it to, or
+ * writes down with Whisper what someone says, as speech.ts has it: ONNX Runtime Web on
+ * the GPU through WebGPU where the computer has one, else in WebAssembly on one thread,
+ * as a page without cross-origin isolation can, which takes minutes. Its build with JSPI
+ * runs both, so that its WebAssembly comes once. esbuild bundles it apart from the page,
+ * as dist/renderer/image3d-worker.js, with that WebAssembly and its glue beside it.
  */
 import * as ort from "onnxruntime-web/jspi";
 import { CUTOUT_SIZE } from "../../shared/crystal/cutout.ts";
@@ -18,6 +18,11 @@ import {
 import { SAM_MASK, SAM_SIZE } from "../../shared/crystal/segment.ts";
 import type { Pixels } from "../../shared/png.ts";
 import {
+  SPEECH_BANDS,
+  type SpeechFiles,
+  type SpeechKind,
+} from "../../shared/speech/kinds.ts";
+import {
   answerImage3d,
   type Image3dFiles,
   type Image3dMessage,
@@ -27,6 +32,14 @@ import {
   type RunningTriposr,
   type SamFiles,
 } from "../image3d.ts";
+import {
+  type RunningWhisper,
+  type SessionLike,
+  type SpeechMessage,
+  speechAnswers,
+  type TensorLike,
+  whisperOf,
+} from "../speech.ts";
 
 const scope = globalThis as unknown as {
   readonly origin: string;
@@ -36,7 +49,7 @@ const scope = globalThis as unknown as {
   };
   onmessage:
     | ((event: {
-        readonly data: Image3dMessage;
+        readonly data: Image3dMessage | SpeechMessage;
         readonly origin: string;
       }) => void)
     | null;
@@ -52,6 +65,12 @@ const QUIET = 3;
 ort.env.wasm.wasmPaths = {
   wasm: new URL("ort-wasm-simd-threaded.jspi.wasm", scope.location.href).href,
   mjs: new URL("ort-wasm-simd-threaded.jspi.mjs", scope.location.href).href,
+};
+
+/** The layers of the decoder of each Whisper that the GPU keeps the memory of; the processor keeps it where it is. */
+const WHISPER_LAYERS: Readonly<Record<SpeechKind, readonly number[]>> = {
+  turbo: [0, 1, 2, 3],
+  small: [],
 };
 
 /** The longest side of a picture that the worker reads; TripoSR sees it at 512 pixels. */
@@ -292,10 +311,68 @@ async function triposrOf(files: Image3dFiles): Promise<RunningTriposr> {
   };
 }
 
+/**
+ * Whisper's two sessions: the larger one on the GPU, which keeps its memory of the
+ * tokens before there, the smaller one in WebAssembly, as its kind says.
+ */
+async function openWhisper(
+  kind: SpeechKind,
+  files: SpeechFiles,
+): Promise<{ gpu: boolean; whisper: RunningWhisper }> {
+  const gpu = kind === "turbo";
+  const open = async (file: string, kept: string[]) =>
+    ort.InferenceSession.create(await bytesOf(file), {
+      executionProviders: [gpu ? "webgpu" : "wasm"],
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+      ...(gpu
+        ? {
+            preferredOutputLocation: Object.fromEntries(
+              kept.map((name) => [name, "gpu-buffer" as const]),
+            ),
+          }
+        : {}),
+    });
+  // One after the other, as the WebAssembly of ONNX Runtime with JSPI takes one call at a time.
+  const encoder = await open(files.encoder, ["last_hidden_state"]);
+  const decoder = await open(
+    files.decoder,
+    WHISPER_LAYERS[kind].flatMap((layer) =>
+      ["decoder", "encoder"].flatMap((of) =>
+        ["key", "value"].map((part) => `present.${layer}.${of}.${part}`),
+      ),
+    ),
+  );
+  return {
+    gpu,
+    whisper: whisperOf(
+      encoder as unknown as SessionLike,
+      decoder as unknown as SessionLike,
+      SPEECH_BANDS[kind],
+      (type, data, dims) =>
+        new ort.Tensor(type as "float32", data as Float32Array, [
+          ...dims,
+        ]) as unknown as TensorLike,
+    ),
+  };
+}
+
+const answerSpeech = speechAnswers(
+  {
+    text: async (url) => new TextDecoder().decode(await bytesOf(url)),
+    whisper: openWhisper,
+  },
+  (reply) => scope.postMessage(reply, []),
+);
+
 scope.onmessage = (event) => {
   // Only the page that started the worker reaches it: through the worker's own port,
   // without an origin, or from the page's origin, which is the worker's too.
   if (event.origin !== "" && event.origin !== scope.origin) {
+    return;
+  }
+  if (event.data.type === "speech" || event.data.type === "speech-load") {
+    void answerSpeech(event.data);
     return;
   }
   void answerImage3d(

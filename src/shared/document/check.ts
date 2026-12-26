@@ -20,9 +20,10 @@ import { materialThickness, solidParts } from "../solid/parts.ts";
 import { objectSheets } from "../solid/sheets.ts";
 import { type SlotBoard, slotBoards, slotPlay } from "../solid/slot-play.ts";
 import { helpsToBuild } from "../solid/upright.ts";
-import { type Box, inZone, type Point, zoneTestOf } from "./bed.ts";
+import { type Bed, type Box, inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
 import { cutsVinyl } from "./c1-tools.ts";
+import { mayBeClear } from "./clear-material.ts";
 import { X1_ROTARY } from "./cup.ts";
 import { deviceFindings } from "./device-check.ts";
 import { type Made, madeBy } from "./device-route.ts";
@@ -61,7 +62,7 @@ import type {
 } from "./model.ts";
 import {
   bedPlate,
-  canvasZone,
+  canvasBed,
   isReserved,
   plateArtboard,
   plateAt,
@@ -830,6 +831,15 @@ export function offZonePoint(
   object: DrawObject,
   zone: readonly (readonly Point[])[],
 ): Point | null {
+  const inside = zoneTestOf(zone);
+  return outlinePoint(object, (point) => !inside(point));
+}
+
+/** The first point of the outline of an object, every mm along it, that a test takes; null for none. */
+function outlinePoint(
+  object: DrawObject,
+  takes: (point: Point) => boolean,
+): Point | null {
   const [a, b, c, d, e, f] = object.transform;
   const apply = ([x, y]: Point): Point => [
     a * x + c * y + e,
@@ -839,7 +849,6 @@ export function offZonePoint(
     object.kind === "image"
       ? frameOf(object.width, object.height)
       : (polylines(object) ?? []);
-  const inside = zoneTestOf(zone);
   for (const { points: own, closed } of outlines) {
     const points = own.map(apply);
     for (const [at, from] of points.entries()) {
@@ -857,13 +866,52 @@ export function offZonePoint(
           from[0] + (to[0] - from[0]) * share,
           from[1] + (to[1] - from[1]) * share,
         ];
-        if (!inside(point)) {
+        if (takes(point)) {
           return point;
         }
       }
     }
   }
   return null;
+}
+
+/** How far in mm a print that covers a whole piece may reach beyond it, as one without a margin does. */
+const BLEED = 5;
+
+/**
+ * Whether what lies beyond the zone that a photo of the bed found is right all the same:
+ * a part that lies wholly beside the pieces found, of a material that may be clear, lies
+ * on the sheet that the photo doesn't see, and a print that covers a whole piece and
+ * hardly more is a print without a margin. Neither where the zone was set by hand, which
+ * says where the material lies.
+ */
+function rightOffZone(
+  object: DrawObject,
+  bed: Bed,
+  clear: boolean,
+  prints: boolean,
+): boolean {
+  if (bed.zoneBy === "user") {
+    return false;
+  }
+  const pieces = bed.pieces ?? [];
+  if (clear) {
+    const tests = [...pieces, bed.zone ?? []].map(zoneTestOf);
+    return (
+      outlinePoint(object, (point) => tests.some((on) => on(point))) === null
+    );
+  }
+  const own = prints ? boxOf(object) : null;
+  return (
+    own !== null &&
+    pieces.some((piece) => {
+      const [x0, y0, x1, y1] = boundsOf(
+        piece.map((points) => ({ points })) as unknown as Line[],
+      );
+      const box = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+      return liesWithin(box, own, 1) && liesWithin(own, box, BLEED);
+    })
+  );
 }
 
 /** A picture as the check reads it, with what tells its pixels from those of another of its size. */
@@ -1221,7 +1269,9 @@ export function checkReport(
   const cut = new Set<Id>();
   // The zone of the material on the plate that the photo of the bed lies under.
   const zonePlate = bedPlate(document);
-  const zone = canvasZone(document);
+  const zoneBed = canvasBed(document);
+  const zone = zoneBed?.zone;
+  const clear = mayBeClear(document.material?.name);
   const seen = new Map<string, Id>();
   const duplicates: Item[] = [];
   const processOf = (layer: Layer, object: DrawObject) =>
@@ -1481,7 +1531,15 @@ export function checkReport(
       }
       const off =
         zone && plate === zonePlate ? offZonePoint(object, zone) : null;
-      if (off) {
+      if (
+        off &&
+        !rightOffZone(
+          object,
+          zoneBed as Bed,
+          clear,
+          isO1(last.device) && object.kind === "image",
+        )
+      ) {
         add("off-material", [object.id], off);
       }
       if (cuts) {

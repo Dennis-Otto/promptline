@@ -211,6 +211,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:join": ["join_paths"],
   "command:normalize-paths": ["normalize_paths"],
   "command:smooth-paths": ["smooth_path"],
+  "command:exact-paths": ["make_exact"],
+  "command:name-in-design": ["mark_name", "change_name"],
   ...same(
     [
       "command:act:textAlign:left",
@@ -357,7 +359,10 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:file:open-in-xtool": ["open_in_xtool"],
   "command:file:save-xtool": ["save_xtool_files"],
   "command:phone": "hand",
-  ...same(["command:chat-find", "command:chat-media"], "chat"),
+  ...same(
+    ["command:chat-find", "command:chat-media", "command:dictate"],
+    "chat",
+  ),
   ...same(["command:settings", "command:report-problem"], "app"),
   "command:layer-duplicate": ["add_layer"],
   "command:layer-merge-down": ["remove_layer"],
@@ -470,6 +475,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
       "page:class=chat-to-end",
       "page:class=attach",
       "page:class=attach sketch",
+      "page:class=dictate",
+      "page:class=dictation-discard",
       "page:name=prompt",
       "page:name=files",
       "page:type=submit",
@@ -552,6 +559,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:wrap-sheet": ["make_wrap_picture"],
   "click:data-wrap": ["make_wrap_picture"],
   "sheet:icon-sheet": ["search_icons", "add_icon"],
+  "sheet:lettering-sheet": ["mark_name", "change_name", "save_template"],
+  "click:data-lettering": ["mark_name", "change_name", "save_template"],
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],
@@ -923,6 +932,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-preset-delete": ["rename_preset"],
   "click:data-sample-delete": ["add_material_sample"],
   "click:data-materials-act": MATERIALS,
+  "click:data-material-back": ["restore_materials"],
   ...same(
     ["click:data-restore", "click:data-accept"],
     ["acknowledge_findings"],

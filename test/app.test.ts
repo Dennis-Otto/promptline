@@ -50,6 +50,7 @@ import { codexRules } from "../src/main/mcp/signatures.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
+import { START_URL } from "../src/main/protocol.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { filesPutAside } from "../src/main/write-whole.ts";
@@ -67,6 +68,7 @@ import { crystalArtboard } from "../src/shared/document/crystal.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import { letteringPicture } from "../src/shared/document/lettering-picture.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
 import {
   createDocument,
@@ -87,6 +89,13 @@ import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import type { ModelUpdate } from "../src/shared/solid/model-delta.ts";
 import type { WrapLook } from "../src/shared/wrap/look.ts";
 import { tokenCountLine } from "./codex-rollouts.ts";
+import {
+  drawn,
+  JOINED,
+  MARKED,
+  SIGN,
+  signDocument,
+} from "./lettering-fixtures.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
@@ -130,6 +139,8 @@ function fakeElectron(
   const heard = new Map<string, Set<Listener>>();
   const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
+  let permissionCheck: ((...args: never[]) => boolean) | undefined;
+  let microphoneAsked = 0;
   let openHandler: Listener | undefined;
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
   // The pages of the windows, numbered as Electron numbers them.
@@ -338,13 +349,24 @@ function fakeElectron(
         setPermissionRequestHandler: (handler: Listener) => {
           permission = handler;
         },
+        setPermissionCheckHandler: (handler: typeof permissionCheck) => {
+          permissionCheck = handler;
+        },
       },
       fromPartition: (name: string) => {
         partitions.push(name);
         return atommSession;
       },
     },
-    systemPreferences: { getAccentColor: () => "ff2d55ff" },
+    systemPreferences: {
+      getAccentColor: () => "ff2d55ff",
+      // macOS asks the user, who says no to the second.
+      askForMediaAccess: async (media: string) => {
+        assert.equal(media, "microphone");
+        microphoneAsked += 1;
+        return microphoneAsked === 1;
+      },
+    },
     nativeTheme,
     screen: {
       getAllDisplays: () => [
@@ -446,6 +468,8 @@ function fakeElectron(
       await new Promise((resolve) => setImmediate(resolve));
     },
     permission: () => permission,
+    permissionCheck: () => permissionCheck,
+    microphoneAsked: () => microphoneAsked,
     openHandler: () => openHandler,
     protocolHandler: () => protocolHandler,
     partitions,
@@ -537,6 +561,36 @@ describe("startApp", () => {
     assert.equal(fake.calls.includes("update"), false);
   });
 
+  it("lets its own page hear the microphone, where the system lets it too, and sees no camera", async () => {
+    for (const platform of ["win32", "darwin"] as const) {
+      const fake = fakeElectron(false);
+      startApp(fake.electron, paths, platform, undefined, fake.mcp);
+      await fake.becomeReady();
+      const page = { requestingUrl: START_URL, isMainFrame: true };
+      const asks = (mediaTypes: string[]) =>
+        new Promise((resolve) => {
+          fake.permission()?.(
+            ...([null, "media", resolve, { ...page, mediaTypes }] as never[]),
+          );
+        });
+      assert.equal(await asks(["audio"]), true);
+      assert.equal(await asks(["audio"]), platform === "win32");
+      assert.equal(await asks(["video"]), false);
+      assert.equal(fake.microphoneAsked(), platform === "win32" ? 0 : 2);
+      const has = (mediaType: string) =>
+        fake.permissionCheck()?.(
+          ...([
+            null,
+            "media",
+            "app://bundle",
+            { ...page, mediaType },
+          ] as never[]),
+        );
+      assert.equal(has("audio"), true);
+      assert.equal(has("video"), false);
+    }
+  });
+
   it("denies every permission but full screen, every new window and every navigation away", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp);
@@ -551,6 +605,7 @@ describe("startApp", () => {
         ] as never[]),
       );
     }
+    await new Promise((resolve) => setImmediate(resolve));
     // The live picture of the sheet goes full screen.
     assert.deepEqual(answers, [false, true, false]);
 
@@ -2316,6 +2371,356 @@ describe("the chat of the app", () => {
     assert.equal(steer({}, "s2", "Blue", []), false);
   });
 
+  it("makes a picture sent with the message, or chosen of a slideshow, a drawing here, and opens it in xTool Studio", async () => {
+    const folder = tempFolder("promptline-sent-");
+    const home = path.join(folder, "codex");
+    const run = path.join(home, "generated_images", "t-9");
+    mkdirSync(run, { recursive: true });
+    const sign = encodePng({
+      width: 40,
+      height: 20,
+      rgba: new Uint8Array(40 * 20 * 4).fill(90),
+    });
+    const [first, second] = [1, 2].map((at) => {
+      const file = path.join(run, `${at}.png`);
+      writeFileSync(file, Buffer.concat([sign, new Uint8Array([at])]));
+      return file;
+    }) as [string, string];
+    const standIn = path.join(folder, "opened.txt");
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Sign.promptline"),
+      });
+    const { agents, runs } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-9" })}\n`,
+    );
+    // The files of a message as the app keeps them, on the disk.
+    const attachments: AgentHost["attachments"] = (files) =>
+      files.map((file) => {
+        const kept = path.join(folder, file.name);
+        writeFileSync(kept, file.data);
+        return kept;
+      });
+    const history = new History(createDocument({ width: 300, height: 300 }));
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      {
+        PROMPTLINE_CODEX: process.execPath,
+        CODEX_HOME: home,
+        PROMPTLINE_XTOOL_STAND_IN: standIn,
+      },
+      { ...agents, attachments },
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    await fake.served[0]?.generate?.("Two signs", 1, []);
+    assert.ok(existsSync(first));
+    const ran = runs.length;
+    type Asked = [string, { id: number; request: Record<string, unknown> }];
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    // What the window answers: the traced shape in place of the picture.
+    const trace = (at: number, name: string) => {
+      const { ids } = (asked()[at] as Asked)[1].request;
+      const [id] = ids as [string];
+      const picture = history.document.objects[id];
+      assert.equal(picture?.name, name);
+      fake.ipcListeners.get("geometry-answer")?.(
+        ...([
+          { sender: window.webContents },
+          asked()[at]?.[1].id,
+          {
+            label: `Vectorize ${name}`,
+            operations: [
+              { type: "remove-object", id },
+              {
+                type: "add-object",
+                layer: "layer-1",
+                index: 0,
+                object: {
+                  id: `path-${at}`,
+                  kind: "path",
+                  name,
+                  transform: [1, 0, 0, 1, 0, 0],
+                  style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+                  process: null,
+                  d: "M0 0L100 0L100 50L0 50Z",
+                },
+              },
+            ],
+            traced: { what: "shape" },
+          },
+        ] as never[]),
+      );
+      return picture;
+    };
+    const events: { type: string; text?: string; ok?: boolean }[] = [];
+    const event = {
+      sender: {
+        send: (channel: string, chat: (typeof events)[number]) => {
+          if (channel === "chat-event") {
+            events.push(chat);
+          }
+        },
+      },
+    };
+    const say = (...args: unknown[]) =>
+      fake.handlers.get("chat")?.(...([event, ...args] as never[]));
+    // Sent with the message: placed as large as it says, then traced for the cut.
+    const sending = say("Turn it into vectors for cutting, 100 mm wide", [
+      { name: "Sign.png", data: sign },
+    ]);
+    await until(() => asked().length === 1);
+    assert.deepEqual(
+      [asked()[0]?.[1].request.kind, asked()[0]?.[1].request.work],
+      ["vectorize", "cut"],
+    );
+    trace(0, "Sign");
+    await sending;
+    assert.equal(runs.length, ran);
+    assert.match(
+      events.find((each) => each.type === "text")?.text ?? "",
+      /^Sign is a vector drawing now, .*\n\n1 shape, 4 points\. 100 × 50 mm\.$/s,
+    );
+    assert.deepEqual(events.at(-1), { type: "done", ok: true, text: "" });
+    assert.equal(history.document.objects["path-0"]?.name, "Sign");
+    const lastUser = () =>
+      chatOf(fake).entries.findLast((entry) => entry.type === "user");
+    assert.deepEqual(lastUser(), {
+      type: "user",
+      local: true,
+      prompt: "Turn it into vectors for cutting, 100 mm wide",
+      chips: [{ name: "Sign.png", key: fileKey(sign) }],
+    });
+    // Chosen of the slideshow, which folds to it.
+    const choosing = say("Turn this picture into vectors.", [], [], {
+      path: second,
+    });
+    await until(() => asked().length === 2);
+    trace(1, "Draft 2");
+    await choosing;
+    assert.equal(runs.length, ran);
+    assert.equal(
+      (
+        chatOf(fake).entries.findLast((entry) => entry.type === "pictures") as {
+          chosen?: number;
+        }
+      ).chosen,
+      1,
+    );
+    // Where the window can't trace it, the agent goes on, and reads where it lies.
+    const failing = say("vectorize", [{ name: "Leaf.png", data: sign }]);
+    await until(() => asked().length === 3);
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()[2]?.[1].id,
+        { unavailable: "offline" },
+      ] as never[]),
+    );
+    await failing;
+    const leaf = Object.values(history.document.objects).find(
+      (object) => object.name === "Leaf",
+    );
+    assert.ok(leaf);
+    assert.equal(runs.length, ran + 1);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      new RegExp(
+        `Promptline ran vectorize_picture on Leaf here on the computer first, for this message, which failed: .*offline\\. The picture lies on the drawing already, as ${leaf.id}\\.`,
+      ),
+    );
+    // Several files, or one that is no picture, go to the agent at once.
+    await say("vectorize", [{ name: "notes.txt", data: sign }]);
+    await say("vectorize", [
+      { name: "A.png", data: sign },
+      { name: "B.png", data: sign },
+    ]);
+    assert.equal(runs.length, ran + 3);
+    assert.equal(asked().length, 3);
+    // Opened in xTool Studio without the agent too, which reads why where it can't be.
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Delete",
+          operations: [{ type: "remove-object", id: leaf.id }],
+        },
+      ] as never[]),
+    );
+    await say("Open it in xTool Studio");
+    assert.equal(runs.length, ran + 3);
+    assert.match(
+      events.findLast((each) => each.type === "text")?.text ?? "",
+      /^Open in xTool Studio, in the tab “Sign”/,
+    );
+    assert.equal(
+      readFileSync(standIn, "utf8").split("\n")[0],
+      path.join(folder, "Sign.xs"),
+    );
+    // What is refused goes to the agent, which reads why.
+    const layer = history.document.layers.find((each) =>
+      each.objects.includes("path-0"),
+    );
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Hide",
+          operations: [
+            { type: "update-layer", id: layer?.id, patch: { visible: false } },
+          ],
+        },
+      ] as never[]),
+    );
+    await say(
+      "Open it in xTool Studio",
+      [],
+      [{ id: "path-0", name: "Sign", kind: "path" }],
+    );
+    assert.equal(runs.length, ran + 4);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      /Promptline ran open_in_xtool here on the computer first, for this message, which failed: Sign lie\(s\) on a hidden layer/,
+    );
+  });
+
+  it("draws another name in a design, asked in the window or the chat, without the agent", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    // What the picture model would draw: the sign with a strip in the room of its name.
+    const folder = tempFolder("promptline-name-");
+    const drawing = path.join(folder, "drawn.png");
+    const picture = letteringPicture(SIGN, MARKED);
+    writeFileSync(drawing, encodePng(drawn(picture, picture.frame, [JOINED])));
+    const history = new History(signDocument());
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PICTURE_STAND_IN: drawing },
+      agents,
+    );
+    await fake.becomeReady();
+    const served = fake.served[0];
+    assert.ok(served);
+    const name = (id = "sign") => {
+      const object = history.document.objects[id];
+      return object?.kind === "path" ? object.lettering?.text : undefined;
+    };
+    const notes = () =>
+      chatOf(fake).entries.flatMap((entry) =>
+        entry.type === "note" ? [entry.text] : [],
+      );
+    const change = async (raw: unknown) =>
+      (await fake.handlers.get("change-name")?.(...([{}, raw] as never[]))) as
+        | { job: string }
+        | { refused: string };
+    const asked = await change({ id: "sign", text: " Sommer " });
+    assert.ok("job" in asked);
+    await served.pictureJobs?.wait(asked.job);
+    assert.equal(name(), "Sommer");
+    assert.equal(history.steps.at(-1)?.label, "Change the name to Sommer");
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    assert.match(notes().at(-1) ?? "", /^The name “Sommer” is in the design/);
+    // The slideshow of the chat knows what its pictures are for.
+    const slides = () =>
+      chatOf(fake).entries.findLast((entry) => entry.type === "pictures") as {
+        readonly pictures: readonly {
+          readonly path: string;
+          readonly lettering?: { readonly text: string };
+        }[];
+        readonly chosen?: number;
+      };
+    assert.deepEqual(
+      slides().pictures.map((each) => each.lettering?.text),
+      ["Sommer", "Sommer"],
+    );
+    for (const wrong of [undefined, { id: "gone", text: "Winter" }]) {
+      const refused = await change(wrong);
+      assert.match(
+        "refused" in refused ? refused.refused : "",
+        /That object holds no name to change/,
+      );
+    }
+    const events: { type: string; text?: string; name?: string }[] = [];
+    const event = {
+      sender: {
+        send: (channel: string, chat: (typeof events)[number]) => {
+          if (channel === "chat-event") {
+            events.push(chat);
+          }
+        },
+      },
+    };
+    const say = (...args: unknown[]) =>
+      fake.handlers.get("chat")?.(...([event, ...args] as never[]));
+    // In words: the chat draws it without the agent.
+    await say("Ändere den Namen in Winter");
+    assert.equal(runs.length, 0);
+    assert.equal(
+      events.find((each) => each.type === "tool")?.name,
+      "change_name",
+    );
+    assert.match(
+      events.findLast((each) => each.type === "text")?.text ?? "",
+      /^The picture model draws the name “Winter” in your design, 2 times/,
+    );
+    await served.pictureJobs?.wait("pictures-2");
+    assert.equal(name(), "Winter");
+    // Another of its pictures takes its place at once, and is no style of the project.
+    const steps = history.steps.length;
+    const second = slides().pictures[1]?.path;
+    await say("Take draft 2.", [], [], { path: second });
+    assert.equal(runs.length, 0);
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.label, "Change the name to Winter");
+    assert.equal(slides().chosen, 1);
+    assert.equal(history.document.styleReference, undefined);
+    assert.equal(Object.keys(history.document.objects).length, 1);
+    // With more than that asked, the agent reads what the picture is for.
+    await say("Take this one, but the sign larger.", [], [], { path: second });
+    assert.equal(runs.length, 1);
+    assert.match(
+      runs[0]?.prompt ?? "",
+      /It draws the name Winter in the design sign: change_name with this file/,
+    );
+    // A template of the user's with another name.
+    served.templates?.save("Schild", signDocument());
+    await say("Nimm die Vorlage Schild mit dem Namen Anna");
+    assert.equal(runs.length, 1);
+    await served.pictureJobs?.wait("pictures-3");
+    assert.deepEqual(
+      Object.keys(history.document.objects)
+        .map((id) => name(id))
+        .sort(),
+      ["Anna", "Winter"],
+    );
+    // A design that falls apart is said, and one that went meanwhile as well.
+    const files = slides().pictures.map((each) => each.path);
+    served.named?.(
+      { id: "sign", text: "Winter", pieces: 3, before: 1 },
+      { files },
+    );
+    assert.match(notes().at(-1) ?? "", /The design now falls into 3 pieces/);
+    served.named?.(null, { files });
+    assert.match(notes().at(-1) ?? "", /^None of these pictures could be laid/);
+    const said = notes().length;
+    served.named?.(null, { files, cancelled: true });
+    served.named?.(null, { why: "The plan is used up." });
+    assert.equal(notes().length, said);
+  });
+
   it("answers a clear request about the one picture here, without the agent, which reads of it", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);
@@ -3097,7 +3502,7 @@ describe("the chat of the app", () => {
       "utf8",
     ).replace(
       "lies in the middle.",
-      "lies in the middle.\\n<replies>\\nOpen it in xTool Studio\\n</replies>",
+      "lies in the middle.\\n<replies>\\nMake it wider\\n</replies>",
     );
     const catalog = JSON.stringify({
       models: [
@@ -3235,7 +3640,7 @@ describe("the chat of the app", () => {
       `And another${languageNote("en")}${REPLIES_NOTE}`,
     );
     // A click on the answer that it offered goes at low effort, at once.
-    await chat?.(...([event, "Open it in xTool Studio"] as never[]));
+    await chat?.(...([event, "Make it wider"] as never[]));
     const quick = runs.at(-1)?.args ?? [];
     assert.ok(quick.includes("model_reasoning_effort=low"));
     // A picture that goes with a message goes to Codex as a picture.
@@ -6217,7 +6622,7 @@ describe("the chat of the app", () => {
 
   it("marks the steps of each answer, takes them back as one step, and brings them back", async () => {
     const fake = fakeElectron(false);
-    const { agents } = host(recording);
+    const { agents, runs } = host(recording);
     const spawn = agents.spawn;
     // The fake agent hides a layer as one step of its turn, as its tools would.
     const making: AgentHost = {
@@ -6296,8 +6701,20 @@ describe("the chat of the app", () => {
     assert.equal(engrave(history().document), true);
     assert.equal(call("redo-turn", turn), true);
     assert.equal(history().steps.length, steps + 1);
-    // Each answer has its own steps, by an id of its own.
+    // Each answer has its own steps, by an id of its own. The agent reads with the
+    // message what the user took back and changed by hand since the last.
+    call("undo");
+    call("edit", {
+      label: "Lock",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { locked: true } },
+      ],
+    });
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    assert.match(
+      runs.at(-1)?.prompt as string,
+      /^Hide it\n\n\(A note of Promptline: since your last answer the user took back "[^"]+", which stays away[^)]*; changed by hand: "Lock"\./,
+    );
     const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
     assert.notEqual(next, turn);
     assert.deepEqual(call("undo-turn", next), { undone: 1, later: 0 });
@@ -10497,6 +10914,12 @@ describe("the files of an order", () => {
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
     const plate = JSON.parse(JSON.stringify(welcomeDocument()));
+    // No material gave its layers power and speed: the window asks before it saves, and
+    // nothing is saved where the user goes back to choose one.
+    fake.answer(0);
+    assert.equal(await call("order-files", [plate, plate]), null);
+    assert.equal(readdirSync(folder).length, 0);
+    fake.answer(1);
     assert.equal(await call("order-files", [plate, plate]), 2);
     const saved = readdirSync(folder).sort();
     assert.equal(saved.length, 2);
@@ -10656,6 +11079,12 @@ describe("Open in xTool Studio", () => {
           (event as { type: string }).type === "note",
       );
     const opened = () => readFileSync(standIn, "utf8").split("\n");
+    // No layer has power and speed: the window asks, and opens nothing where the user
+    // goes back to choose the material.
+    fake.answer(0);
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    assert.equal(existsSync(standIn), false);
+    fake.answer(1);
     // Saved first, then the same design twice: its file and its tab, and no word.
     assert.equal(await call("project", "open-in-xtool"), "Box");
     assert.equal(await call("project", "open-in-xtool"), "Box");
@@ -10912,6 +11341,7 @@ describe("a project on several devices in the app", () => {
           visible: true,
           locked: false,
           process: "cut",
+          laser: { power: 60, speed: 10, passes: 1 },
           objects: ["art", "outline"],
         },
       ],
@@ -11496,13 +11926,19 @@ describe("the library of materials in the app", () => {
     );
     assert.equal(call("material-delete", "slate").restorable, true);
     assert.equal(
+      call("materials-restore", "acrylic-3").materials.some(
+        ({ id }) => id === "slate",
+      ),
+      false,
+    );
+    assert.equal(
       call("materials-restore").materials.some(({ id }) => id === "slate"),
       true,
     );
     // Each window heard of each change.
     assert.equal(
       fake.sent.filter(([channel]) => channel === "materials").length,
-      6,
+      7,
     );
   });
 
@@ -12105,6 +12541,8 @@ describe("models of 3D of pictures in the app", () => {
         PROMPTLINE_SAM_MODEL_SHA256: [sum, sum].join(","),
         PROMPTLINE_TEXT_MODEL_URL: "https://models.test/tesseract",
         PROMPTLINE_TEXT_MODEL_SHA256: [sum, sum].join(","),
+        PROMPTLINE_SPEECH_MODEL_URL: "https://models.test/whisper",
+        PROMPTLINE_SPEECH_MODEL_SHA256: [sum, sum, sum].join(","),
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -12293,6 +12731,72 @@ describe("models of 3D of pictures in the app", () => {
         url: `${folder}/eng.traineddata.gz`,
       })) as Response;
       assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads Whisper once the user said yes to its size, and serves its checked files", async () => {
+    const models = tempFolder("promptline-whisper-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const folder = `app://bundle/models/whisper-small-${sum.slice(0, 12)}`;
+      const files = {
+        encoder: `${folder}/encoder_model_int8.onnx`,
+        decoder: `${folder}/decoder_model_merged_int8.onnx`,
+        vocabulary: `${folder}/vocab.json`,
+      };
+      const served = fake.protocolHandler();
+      const before = (await served?.({ url: files.encoder })) as Response;
+      assert.equal(before.status, 404);
+      const offer = (button: number) => {
+        fake.answer(button);
+        return handle("speech-offer", "small");
+      };
+      assert.equal(await offer(1), "declined");
+      assert.equal(
+        fake.fetched.filter((url) => url.includes("whisper")).length,
+        0,
+      );
+      assert.equal(await offer(0), "fetched");
+      assert.deepEqual(looks().at(-1), { kind: "speech-ready" });
+      assert.deepEqual(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/")),
+        [
+          "https://models.test/whisper/encoder_model_int8.onnx",
+          "https://models.test/whisper/decoder_model_merged_int8.onnx",
+          "https://models.test/whisper/vocab.json",
+        ],
+      );
+      assert.equal(await handle("speech-offer", "small"), "here");
+      assert.deepEqual(await handle("speech-model", "small"), files);
+      const found = (await served?.({ url: files.vocabulary })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no Whisper: no folder, no such kind, or a download that failed", async () => {
+    const none = await started();
+    const nowhere = { why: "this app keeps no folder of models" };
+    assert.deepEqual(await none.handle("speech-offer", "small"), nowhere);
+    assert.deepEqual(await none.handle("speech-model", "turbo"), nowhere);
+    const models = tempFolder("promptline-whisper-");
+    try {
+      const broken = await started(models);
+      assert.deepEqual(await broken.handle("speech-offer", "large"), nowhere);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      broken.fake.answer(0);
+      assert.match(
+        ((await broken.handle("speech-offer", "turbo")) as { why: string }).why,
+        /^A file of Whisper .* its SHA-256 differs/,
+      );
+      assert.match(
+        ((await broken.handle("speech-model", "turbo")) as { why: string }).why,
+        /^A file of Whisper/,
+      );
     } finally {
       rmSync(models, { recursive: true, force: true });
     }

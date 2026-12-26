@@ -156,7 +156,10 @@ function fakeElectron(codec?: PictureCodec) {
       handle: () => {},
     },
     session: {
-      defaultSession: { setPermissionRequestHandler: () => {} },
+      defaultSession: {
+        setPermissionRequestHandler: () => {},
+        setPermissionCheckHandler: () => {},
+      },
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
     nativeTheme: { themeSource: "system" },

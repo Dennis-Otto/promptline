@@ -14,9 +14,11 @@ import {
   pendingFilesHtml,
 } from "../../page.ts";
 import {
+  type QuickAction,
   quickActions,
   quickActionsHtml,
   repliesHtml,
+  sentActions,
 } from "../../quick-actions.ts";
 import { namedUnits } from "../../tools/groups.ts";
 import { stillThere } from "../../tools/select.ts";
@@ -62,6 +64,43 @@ export function chipOf(item: Pending): ChatChip {
 
 export function showPending() {
   pendingList.innerHTML = pendingFilesHtml(pending.map(chipOf), text);
+  if (current) {
+    showQuickActions(current, stillThere(current, selection));
+  }
+}
+
+/** The quick actions of the one picture that waits to go with the next message, if any. */
+const ofPending = () =>
+  pending.every((item) => "file" in item && !item.sketch)
+    ? sentActions(filesOf(pending), locale)
+    : [];
+
+/** The quick action of a chip, by its name, and what goes with it: the picture that waits, else the selection. */
+export function quickAction(
+  id: string | undefined,
+): { action: QuickAction; items: Pending[] } | null {
+  const sent = ofPending();
+  const actions =
+    sent.length > 0 || !current
+      ? sent
+      : quickActions(
+          current,
+          stillThere(current, selection),
+          locale,
+          settings.machines,
+        );
+  const action = actions.find((each) => each.id === id);
+  return action
+    ? {
+        action,
+        items:
+          sent.length > 0
+            ? pending
+            : action.withSelection
+              ? selectionItems()
+              : [],
+      }
+    : null;
 }
 
 /** What a reference names now: an object or a group of the document by its id, or nothing where it is gone. */
@@ -107,13 +146,17 @@ export function selectionItems(): Pending[] {
 }
 
 export function showQuickActions(shown: Document, selected: readonly string[]) {
-  // After an answer of the agent, the answers that it offered: they fit the chat.
+  // What a picture that waits becomes with a click comes first; after an answer of the
+  // agent, the answers that it offered: they fit the chat.
+  const sent = ofPending();
   const html =
-    chatReplies.length > 0
-      ? repliesHtml(chatReplies)
-      : quickActionsHtml(
-          quickActions(shown, selected, locale, settings.machines),
-        );
+    sent.length > 0
+      ? quickActionsHtml(sent)
+      : chatReplies.length > 0
+        ? repliesHtml(chatReplies)
+        : quickActionsHtml(
+            quickActions(shown, selected, locale, settings.machines),
+          );
   if (html !== quickShown) {
     quickShown = html;
     quickBox.innerHTML = html;

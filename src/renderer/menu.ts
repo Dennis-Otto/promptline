@@ -38,6 +38,8 @@ export const MENU_COMMANDS = [
   "join",
   "normalize-paths",
   "smooth-paths",
+  "exact-paths",
+  "name-in-design",
   "remove-background",
   "cut-out-object",
   "read-text",
@@ -87,6 +89,7 @@ export const MENU_COMMANDS = [
   "phone",
   "chat-find",
   "chat-media",
+  "dictate",
   "tab-close",
   "tab-close-others",
   "tab-duplicate",
@@ -251,8 +254,9 @@ export function contextMenu(
       ...where(state.holes, "fill-holes"),
       ...where(state.partHere, "remove-subpath-here"),
       ...where(state.joinable, "join"),
-      ...where(state.paths, "normalize-paths", "smooth-paths"),
-      ...where(state.stretchable, "stretch"),
+      ...where(state.paths, "normalize-paths", "smooth-paths", "exact-paths"),
+      // The name within one outline, marked, changed or kept as a template.
+      ...where(state.stretchable, "name-in-design", "stretch"),
       ...where(state.paths, "keep-slots"),
       // A part bent at a line: the cuts of a living hinge across it.
       ...where(state.editable, "living-hinge"),

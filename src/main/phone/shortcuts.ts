@@ -31,12 +31,16 @@ export function phoneShortcuts(
       fields: recipeFields(recipe).map(blank),
     })),
     ...templates.slice(0, MAX_PHONE_TEMPLATES).map((template) => {
-      const { texts, parameters } = templateFields(template.document);
+      const { texts, parameters, names } = templateFields(template.document);
       return {
         kind: "template" as const,
         id: template.id,
         name: template.name,
-        fields: [...texts.map(blank), ...parameters],
+        fields: [
+          ...texts.map(blank),
+          ...names.map(({ name, value }) => ({ name, value })),
+          ...parameters,
+        ],
       };
     }),
   ];

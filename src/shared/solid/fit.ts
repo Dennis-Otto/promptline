@@ -545,6 +545,27 @@ function fitAmong(
   };
 }
 
+/**
+ * The names of the parts that the fingers and edges of a part lie inside, the one that
+ * holds most of them first: its fit with each of those that it touches alone. All that
+ * it touches, where only several together hold them.
+ */
+export function heldInside(
+  placed: readonly ChosenPart[],
+  index: number,
+  thickness: number,
+): string[] {
+  const part = placed[index] as ChosenPart;
+  const touched = placed
+    .flatMap((other, at) => {
+      const [fit] = at === index ? [] : partFits([part, other], thickness, 0);
+      return fit?.touches ? [{ name: other.name, inside: fit.inside }] : [];
+    })
+    .sort((a, b) => b.inside - a.inside);
+  const holding = touched.filter(({ inside }) => inside > 0);
+  return (holding.length > 0 ? holding : touched).map(({ name }) => name);
+}
+
 /** Whether a part's fit shows that it lies wrong. */
 export function fitsWrong(fit: PartFit): boolean {
   return (

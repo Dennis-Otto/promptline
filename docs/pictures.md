@@ -8,7 +8,7 @@ A photo, a sketch or a logo is often where a design starts. This page says how y
 
 - **Bring one in.** Drop it onto the canvas, paste it, choose *Import…* in the menu, or send it in the chat. PNG, JPEG and WebP work.
 - **Work on it.** Select it: the inspector shows the few buttons that a picture needs most, and *More…* the rest. The context menu of a right click has *Remove Background*, *Cut Out the Object Here*, *Recognize Text*, *Make Depth Map* and *Compare Raster Methods…*.
-- **Or ask for it.** A short, clear request about one picture, such as *remove the background*, *as a line drawing*, *make a depth map*, *read the text* or *vectorize it*, runs at once on your computer, without the agent and its quota. Anything longer goes to the agent.
+- **Or ask for it.** A short, clear request about one picture, such as *remove the background*, *as a line drawing*, *make a depth map*, *read the text* or *turn it into vectors, 290 mm wide*, runs at once on your computer, without the agent and its quota. The picture may lie on the drawing, or come with the message. Anything longer goes to the agent.
 
 ## What runs on your computer
 
@@ -24,7 +24,9 @@ These models work in Promptline itself. No picture leaves your computer, and non
 | A larger, sharp picture | Real-ESRGAN | 2.5 MB |
 | A 3D model, for a crystal or papercraft | [TripoSR](https://github.com/VAST-AI-Research/TripoSR) | 485 MB |
 
-They use the graphics card where they can, and the processor otherwise, which takes longer.
+What you say to the chat is written down here in the same way, by Whisper ([dictate a message](check-and-chat.md#dictate-a-message)).
+
+The models use the graphics card where they can, and the processor otherwise, which takes longer.
 
 What one of them made, the next takes as it is. A picture whose background is clear already keeps it: *Remove Background* changes nothing, the silhouette of *Vectorize* comes from its own clear pixels, and the 3D model, the line drawing, the sticker and the papercraft start from it. [Decision 0640](decisions/0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) says why these come before a model that you pay for.
 
@@ -39,7 +41,10 @@ In the chat these are `remove_background` and `cut_out_object`. A picture of few
 
 ## Make lines of it
 
-- **Vectorize.** *Vectorize for the Laser…* turns the dark shapes of a picture into filled outlines to engrave or cut, or into the middle lines of its strokes to score. *Prepare with AI* first makes it a line drawing or a silhouette, here on the computer, and only where that model can't come by the picture model of the chat.
+- **From the chat, with one click.** Attach a picture, and the buttons over the field offer *Turn into vectors* and *Vectors for cutting*. The new pictures of the chat have the same button under them, as has each picture that you open large. Promptline lays the picture onto the drawing and traces it in a second or two, here on the computer.
+- **Vectorize.** *Vectorize for the Laser…* turns the shapes of a picture into filled outlines to engrave, into lines to cut, or into the middle lines of its strokes to score. *Prepare with AI* first makes it a line drawing or a silhouette, here on the computer, and only where that model can't come by the picture model of the chat.
+- **True to the picture.** The edges are found between the pixels, by how dark each one is, so that a drawing of a few hundred pixels comes out smooth. A sign, a silhouette or a letter of one colour on a clear or plain background is traced as the whole shape, also where it is light, such as wood; anything else by what is dark. *Trace* in the sheet takes the other way.
+- **Circles and straight lines are exact.** A round edge becomes a true circle and a straight one a true line, also where the picture shows a ring a little oval, as those of a picture model often are: the ring then has one width all round, with its holes where they were. Letters and leaves keep their own curves. *Make Circles and Lines Exact* in the menu of the paths does it for any path, and *Round Corners* rounds the corners between curves too, such as only the inner tips of a lettering.
 - **You see it first.** The sheet shows the drawing over the picture as it will be, and how many shapes it has; it follows each change. *Dark below* starts halfway between the ink and the paper of the picture itself, so that a faint pencil sketch and a sheet photographed in the light of a room come out as they are; the slider takes another grey, and *Automatic* brings the first back.
 - **A scan or a photo with grain.** *Leave out specks up to (mm²)* drops the small shapes and holes that a laser would burn as dots, one after the other. Above 2,000 shapes, the sheet and the chat say what helps. Middle lines leave out the hairs and the pinholes of a rough stroke by themselves, and are straight and sharp where the pen was.
 - **Line drawing.** The chat draws a photo again as clean black lines on white with `draw_as_lines`, as for engraving it as a drawing or for a colouring page.
@@ -52,6 +57,19 @@ In the chat these are `remove_background` and `cut_out_object`. A picture of few
 
 - **Few pixels.** A small picture is traced at its own pixels made up to four times larger, so that its edges run between them: a circle comes out as a true circle, and curves come without steps. Where steps are left, the chat says so.
 - **Smooth.** *Smooth Paths* in the context menu of paths makes steps and jagged lines smooth curves, arcs and circles within a tolerance. Corners stay corners, and a part that would stray farther than the tolerance, a small one, and teeth or battlements stay as they are.
+
+## Another name in a design
+
+A sign with a family's name, made by a picture model and traced to one outline, is a design of its own: its lettering is drawn, joined to a ring or a bar, and no font writes it. Promptline changes the name in it and keeps the rest.
+
+1. **Mark the name once.** Select the design, one path, and choose *Name in the Design…* in its context menu. Drag a frame round the name, with room above and below for tall letters, and type what stands there now. In the chat, `mark_name` does it.
+2. **Change it.** Type another name in the same sheet, or write *Ändere den Namen in Muster* to the chat. The picture model draws it into the frame, two pictures unless you ask for more, in the look, the slant and the thickness of the old one.
+3. **It goes in by itself.** Each picture is laid into the frame alone and traced here on the computer. The best one takes its place, the first that holds together in one piece, and undo takes it back. *Use This One* under another picture of the slideshow puts that one in.
+4. **Keep it as a template.** *Save as template* in the sheet, or *My Templates…*, keeps the design with its mark. The template then asks for the *Name*, in the window, on the phone and in the chat: *Nimm die Vorlage Familienschild mit dem Namen Muster*.
+
+What lies outside the frame stays exactly as it was, so that rings, bars, holes and sizes are the same for each name. An opening that the name hangs in, such as the lower half of a ring, belongs to its room as a whole, so that longer and taller names fit. Drawing takes a few minutes and pictures of your plan; the same name again costs nothing.
+
+**Read the name before you cut.** A picture model can misspell. The chat reminds you, and says so when the design would fall into several pieces because a letter or a dot has no hold.
 
 ## Read its text
 
@@ -164,7 +182,7 @@ A picture for a cup, a glass or a tumbler has no left and no right edge: its end
 
 With a handle, the ends lie on both sides of it and never meet; the motif lies across from it. Where the print is more than twice as high as the cup is round, as on a pen, the way is too short for the picture model to paint between the ends, so they are joined here alone.
 
-[Decision XXXX](decisions/XXXX-a-picture-round-a-cup-is-joined-here-first-and-measured.md) says why it works so. [Round a cup](xtool-devices.md#round-a-cup) says how the O1 and the X1 take it.
+[Decision 0798](decisions/0798-a-picture-round-a-cup-is-joined-here-first-and-measured.md) says why it works so. [Round a cup](xtool-devices.md#round-a-cup) says how the O1 and the X1 take it.
 
 ## Where the pictures are kept
 

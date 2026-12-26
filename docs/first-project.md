@@ -75,7 +75,7 @@ Finger joints fit by the kerf, the width that your laser burns away. Promptline'
 
 ## 10. Open it in xTool Studio
 
-Save the project with Ctrl+S, or ⌘S. Then click *Open in xTool Studio* in the title bar. Studio opens the plate that you see, with the process and the values of each layer. Lay in the material, check the preview there, and start the job.
+Save the project with Ctrl+S, or ⌘S. Then click *Open in xTool Studio* in the title bar. Studio opens the plate that you see, with the process and the values of each layer; where a layer has no power and speed yet, Promptline asks first. Lay in the material, check the preview there, and start the job.
 
 With more than one plate, show the next one and open it the same way.
 

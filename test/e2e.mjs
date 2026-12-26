@@ -39,6 +39,7 @@ import {
   stampSteps,
 } from "./e2e-codes.mjs";
 import { deviceTestSteps } from "./e2e-device-test.mjs";
+import { dictationSteps } from "./e2e-dictation.mjs";
 import {
   cleanUpSteps,
   fillRuleSteps,
@@ -84,6 +85,7 @@ import {
   newestDocumentSteps,
   speedSteps,
 } from "./e2e-large.mjs";
+import { letteringSteps } from "./e2e-lettering.mjs";
 import { lettersSteps, textAndArtboardSteps } from "./e2e-letters.mjs";
 import { liveSteps, phoneLiveSteps } from "./e2e-live.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
@@ -692,6 +694,11 @@ const WALK = [
     "text",
     (page, app) => textSteps(page, app, { expect, mcpClient, callTool }),
   ],
+  [
+    "dictation",
+    (page, app) =>
+      dictationSteps(page, app, { expect, menuCommand, protoField }),
+  ],
   ["incremental-solidcraft", incrementalSolidcraftSteps],
   [
     "generators",
@@ -723,6 +730,10 @@ const WALK = [
   ["material-test", materialTestSteps],
   ["photo", photoSteps],
   ["codes", codesSteps],
+  [
+    "lettering",
+    (page, app) => letteringSteps(page, app, { expect, menuCommand }),
+  ],
   ["stamp", stampSteps],
   ["inlay", inlaySteps],
   ["personalize", personalizeSteps],

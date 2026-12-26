@@ -973,7 +973,7 @@ export const OBJECT_TOOLS: readonly Tool[] = [
     name: "remove_objects",
     title: "Remove objects",
     description:
-      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back. Locked ones are refused. Returns their ids, and letGo: the objects that stay and kept to one of them, such as a hole that followed its side, a label in its middle or a text along it, which nothing holds now; move them, tie them anew, or remove them too.",
+      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back. Locked ones are refused. Returns their ids, and letGo: the objects that stay and kept to one of them, such as a hole that followed its side, a label in its middle or a text along it, which nothing holds now; move them, tie them anew, or remove them too; and layersGone: the layers of yours that this left empty, which went with them, so name none of them again.",
     input: { ids: z.array(z.string()).min(1).describe(GROUPED) },
     readOnly: false,
     run: (workspace, { ids }) => {
@@ -986,15 +986,19 @@ export const OBJECT_TOOLS: readonly Tool[] = [
       const hollow = named.flatMap((each) =>
         each.kind === "group" && each.ids.length === 0 ? [each.id] : [],
       );
-      step(workspace, `Remove ${found.length} object(s)`, [
+      const after = step(workspace, `Remove ${found.length} object(s)`, [
         ...found.map((id): Operation => ({ type: "remove-object", id })),
         ...[...new Set([...emptiedGroups(document, found), ...hollow])].map(
           (id): Operation => ({ type: "remove-group", id }),
         ),
       ]);
+      const layersGone = document.layers
+        .filter(({ id }) => !after.layers.some((layer) => layer.id === id))
+        .map(({ id }) => id);
       return {
         ...listedIds("removed", found),
         ...(letGo.length > 0 ? { letGo: letGo.slice(0, LISTED_IDS) } : {}),
+        ...(layersGone.length > 0 ? { layersGone } : {}),
       };
     },
   }),

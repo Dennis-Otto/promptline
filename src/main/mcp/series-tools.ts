@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { straightLayout } from "../../shared/document/along.ts";
 import {
+  type Document,
   DocumentError,
   type Text as TextObject,
 } from "../../shared/document/model.ts";
@@ -48,6 +49,7 @@ import { personalShown } from "../nesting.ts";
 import { personalFonts, planOf } from "../personalize.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { inlineWork } from "../work/jobs.ts";
+import { drawName } from "./name-tools.ts";
 import { listedIds } from "./reading.ts";
 import {
   fontFor,
@@ -94,33 +96,41 @@ function templateNamed(
   return template;
 }
 
+/** The fields of a template as the tools say them, the names within its outlines only where it has any. */
+function saidFields(document: Document) {
+  const { texts, names, parameters } = templateFields(document);
+  return {
+    texts,
+    ...(names.length > 0
+      ? { names: names.map(({ name, value }) => ({ name, value })) }
+      : {}),
+    parameters,
+  };
+}
+
 export const SERIES_TOOLS: readonly Tool[] = [
   tool({
     name: "list_templates",
     title: "List my templates",
     description:
-      "The user's own templates of the library of Promptline, by their names, each with its fields: the placeholders of its texts, such as Name for {Name}, and its parameters that are numbers, with their values. insert_template puts one into the drawing.",
+      "The user's own templates of the library of Promptline, by their names, each with its fields: the placeholders of its texts, such as Name for {Name}, the names within its outlines with the name that each has now, and its parameters that are numbers, with their values. insert_template puts one into the drawing.",
     input: {},
     readOnly: true,
     run: (workspace) => ({
       templates: templatesOf(workspace)
         .list()
-        .map((template) => {
-          const fields = templateFields(template.document);
-          return {
-            name: template.name,
-            objects: Object.keys(template.document.objects).length,
-            texts: fields.texts,
-            parameters: fields.parameters,
-          };
-        }),
+        .map((template) => ({
+          name: template.name,
+          objects: Object.keys(template.document.objects).length,
+          ...saidFields(template.document),
+        })),
     }),
   }),
   tool({
     name: "insert_template",
     title: "Insert one of my templates",
     description:
-      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers that make them alike (the same process, kiss or die cut, tool and material ironed on), or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
+      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, a name within its outline, such as that of a family sign, is drawn anew by the picture model where another is given, as change_name does, and the rest stays as the template has it. Its objects go onto the open layers that make them alike (the same process, kiss or die cut, tool and material ironed on), or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects, and the jobs of the names that are drawn, each of which takes its place in the design by itself once it is there.',
     input: {
       name: z.string().min(1).describe("The name of the template"),
       values: z
@@ -176,15 +186,27 @@ export const SERIES_TOOLS: readonly Tool[] = [
       if (typeof made === "string") {
         throw new DocumentError(made);
       }
+      if (made.names.length > 0 && !workspace.generate) {
+        throw new DocumentError(
+          "This client makes no pictures: only the chat of Promptline draws another name in a template.",
+        );
+      }
       step(workspace, made.label, made.operations);
-      return listedIds("ids", made.ids);
+      const names: Record<string, unknown>[] = [];
+      for (const each of made.names) {
+        names.push(await drawName(workspace, each));
+      }
+      return {
+        ...listedIds("ids", made.ids),
+        ...(names.length > 0 ? { names } : {}),
+      };
     },
   }),
   tool({
     name: "save_template",
     title: "Save a template",
     description:
-      "Keeps objects, named by ids or names, or the whole drawing, as a template of the user's library under a name, in place of one of the same name; texts that say {Name} or another placeholder and the parameters of their formulas become its fields. Returns its name and its fields.",
+      "Keeps objects, named by ids or names, or the whole drawing, as a template of the user's library under a name, in place of one of the same name; texts that say {Name} or another placeholder and the parameters of their formulas become its fields, and so does the name within an outline that mark_name marked. Returns its name and its fields.",
     input: {
       name: z.string().min(1).max(MAX_TEMPLATE_NAME),
       ids: z
@@ -201,7 +223,7 @@ export const SERIES_TOOLS: readonly Tool[] = [
         name,
         templateOf(document, idsOf(document, ids ?? [])),
       );
-      return { name: saved.name, ...templateFields(saved.document) };
+      return { name: saved.name, ...saidFields(saved.document) };
     },
   }),
   tool({

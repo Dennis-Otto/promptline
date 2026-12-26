@@ -20,7 +20,8 @@ import { NOTHING_LEFT } from "./segment.ts";
 import { NOTHING_FOUND } from "./subject.ts";
 
 /** The models as the reasons name them. */
-const MODEL = "(?<model>TripoSR|ISNet|SAM|Tesseract|model of line drawings)";
+const MODEL =
+  "(?<model>TripoSR|ISNet|SAM|Tesseract|Whisper|model of line drawings)";
 
 /** A reason by its words, alone or with what was said of it after a colon. */
 function words(said: string): RegExp {

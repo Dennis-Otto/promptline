@@ -5,6 +5,7 @@
  * tests run them without a page.
  */
 import type { Attachment } from "../shared/attachments.ts";
+import { dataUrlBytes } from "../shared/base64.ts";
 import type { SketchNote } from "../shared/sketch.ts";
 
 /** A file that waits to go with a message, as the page holds it. */
@@ -37,6 +38,15 @@ export async function readFiles<Item extends WaitingFile>(
     files: read.filter((each) => each !== null),
     gone: items.filter((_item, at) => read[at] === null),
   };
+}
+
+/**
+ * A picture that the chat has as a data URL, as a file for the next message: read here,
+ * not fetched, as the page's policy lets it fetch only from the app.
+ */
+export function pictureFile(url: string, name: string): File {
+  const type = url.slice("data:".length, url.indexOf(";"));
+  return new File([dataUrlBytes(url) as BlobPart], name, { type });
 }
 
 /** What the field says once a message came back into it: its words before those typed since. */

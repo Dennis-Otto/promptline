@@ -220,6 +220,7 @@ describe("Codex as the agent of the chat", () => {
       first.includes(`project_doc_fallback_filenames=['${CODEX_RULES_FILE}']`),
     );
     assert.ok(first.includes(`project_doc_max_bytes=${CODEX_RULES_BYTES}`));
+    assert.ok(first.includes("model_auto_compact_token_limit=200000"));
     // No value is quoted, for the command line of Windows.
     assert.ok(first.every((arg) => !arg.includes('"')));
     const resumed = codexChatArgs({

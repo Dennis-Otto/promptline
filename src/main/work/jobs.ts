@@ -98,6 +98,7 @@ import {
 import { bySteps, type InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { importDxf } from "../../shared/document/dxf-import.ts";
+import { type ExactOptions, exactEdit } from "../../shared/document/exact.ts";
 import {
   type LeftBehind,
   packProject,
@@ -110,6 +111,14 @@ import {
 } from "../../shared/document/fits.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
+import type {
+  Lettering,
+  LetteringBox,
+} from "../../shared/document/lettering.ts";
+import {
+  letteringPath,
+  letteringPicture,
+} from "../../shared/document/lettering-picture.ts";
 import { type Machine, runsLaser } from "../../shared/document/machines.ts";
 import type { OwnWork } from "../../shared/document/material-library.ts";
 import type {
@@ -679,6 +688,25 @@ export const JOBS = {
   /** What an edit of a region of a picture starts from, read from the PNGs of the picture and its mask, as regionEditOf. */
   regionEdit: ({ bytes, mask }: { bytes: Uint8Array; mask: Uint8Array }) =>
     regionEditOf(bytes, decodePng(mask)),
+  /** The picture of a design for another name in it, as letteringPicture. */
+  lettering: ({
+    d,
+    lettering,
+  }: {
+    d: string;
+    lettering: Pick<Lettering, "area">;
+  }) => letteringPicture(d, lettering),
+  /** The outline of a picture of a design with another name, as letteringPath; null for none. */
+  letteringPath: ({
+    bytes,
+    frame,
+  }: {
+    bytes: Uint8Array;
+    frame: LetteringBox;
+  }) => {
+    const laid = decodePng(bytes);
+    return laid && letteringPath(laid, frame);
+  },
   /** The PNGs that an edit of a region goes to a picture model with, as regionFiles. */
   regionFiles: ({ edit, marked }: { edit: RegionEdit; marked: boolean }) =>
     regionFiles(edit, marked),
@@ -813,6 +841,16 @@ export const JOBS = {
     ids: readonly Id[];
     tolerance: number | undefined;
   }) => smoothEdit(document, ids, tolerance),
+  /** The step that makes round and straight edges exact, as exactEdit; null where there is none. */
+  exact: ({
+    document,
+    ids,
+    options,
+  }: {
+    document: Document;
+    ids: readonly Id[];
+    options: ExactOptions;
+  }) => exactEdit(document, ids, options),
   /** The step that cleans up paths, as normalizeEdit; null where nothing would change. */
   normalize: ({ document, ids, tolerance }: PathsAsk) =>
     normalizeEdit(document, ids, tolerance),

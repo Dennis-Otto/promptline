@@ -160,7 +160,9 @@ export const DOCUMENT_TOOLS: readonly Tool[] = [
         .array(z.string())
         .min(1)
         .optional()
-        .describe("Lists these objects, by ids or names, or those of groups"),
+        .describe(
+          "Lists these objects, by ids or names, or those of groups: all that you want in one call, not a call for each",
+        ),
       offset: z
         .number()
         .int()

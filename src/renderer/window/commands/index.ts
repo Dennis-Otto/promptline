@@ -9,6 +9,7 @@ import {
   pieceOutlinesEdit,
 } from "../../../shared/document/bed-shapes.ts";
 import { breakApartEdit } from "../../../shared/document/break.ts";
+import { exactEdit } from "../../../shared/document/exact.ts";
 import { pointOnPicture } from "../../../shared/document/image.ts";
 import { joinEdit } from "../../../shared/document/join.ts";
 import { canvasBed } from "../../../shared/document/model.ts";
@@ -65,14 +66,17 @@ import { makeDepth } from "../depth/index.ts";
 import { actInTests } from "../device-sheet/index.ts";
 import { openOffsetSheet } from "../device-steps/index.ts";
 import { openLaserSheet } from "../devices/index.ts";
+import { dictate } from "../dictation/index.ts";
 import { documents } from "../documents/index.ts";
 import { comingIn, takeFiles } from "../dropped-files/index.ts";
 import { bedShapeNames, keepHolders, removePhoto } from "../edits/index.ts";
+import { note } from "../elements/index.ts";
 import { openFoldingSheet } from "../folding/index.ts";
 import { openIconSheet } from "../icons/index.ts";
 import { openInlaySheet } from "../inlay/index.ts";
 import { PUZZLE_DEFAULTS, puzzleEdit, sheetsLoaded } from "../later/index.ts";
 import { layerList } from "../layers/index.ts";
+import { openLetteringSheet } from "../lettering/index.ts";
 import { liveButton } from "../live-video/index.ts";
 import { openLivingSheet } from "../living-hinge/index.ts";
 import { selectionFrame } from "../marks/index.ts";
@@ -449,6 +453,19 @@ export async function run(command: MenuCommand) {
       await smoothPaths(current, stillThere(current, selection));
       return;
     }
+    case "exact-paths": {
+      // A ring drawn a little oval becomes a circle, the edges of a bar straight lines.
+      const exact = exactEdit(current, stillThere(current, selection));
+      if (exact) {
+        await commit(exact);
+      } else {
+        note(text("exact.none"));
+      }
+      return;
+    }
+    case "name-in-design":
+      openLetteringSheet(stillThere(current, selection)[0]);
+      return;
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -512,6 +529,9 @@ export async function run(command: MenuCommand) {
       return;
     case "chat-find":
       openChatFind();
+      return;
+    case "dictate":
+      dictate();
       return;
     case "chat-media":
       openMediaSheet();

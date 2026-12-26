@@ -48,6 +48,7 @@ import {
   phoneCanvas,
   turnNote,
 } from "../src/shared/phone.ts";
+import { signDocument } from "./lettering-fixtures.ts";
 import {
   call,
   folder,
@@ -875,6 +876,12 @@ describe("the recipes and templates of the phone", () => {
       name: "Tag t0",
       fields: [{ name: "width", value: "40" }],
     });
+    // A name within the outline of a design is a field with the name that it has now.
+    const [named] = phoneShortcuts(
+      [],
+      [{ id: "sign", name: "Sign", document: signDocument() }],
+    );
+    assert.deepEqual(named?.fields, [{ name: "Name", value: "Muster" }]);
   });
 
   it("are read anew where their files changed, looked for every few seconds, or at once after a change", () => {

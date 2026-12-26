@@ -77,7 +77,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `open_in_xtool` | Opens a plate, some objects of it or one print in xTool Studio, never vinyl for a laser, from a file beside the project ([the files](xtool-devices.md#several-plates)) |
+| `open_in_xtool` | Opens a plate, some objects of it or one print in xTool Studio, never vinyl for a laser, and layers without power and speed only as the user says so, from a file beside the project ([the files](xtool-devices.md#several-plates)) |
 | `set_laser_modules` | Sets which module of the X1 cuts, scores and engraves, and gives the layers its values |
 | `list_print_passes` | Lists the prints of a picture that lie on top of each other on the O1 ([prints on top of each other](xtool-devices.md#prints-on-top-of-each-other)) |
 | `add_print_pass` | Adds a print of colour, white, varnish or relief to a picture on the O1, or the prints of a preset |
@@ -171,7 +171,10 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `break_apart` | Breaks a path or a text of several parts into a path for each |
 | `fill_holes` | Fills the holes of paths and texts, all, those at some points or the small ones |
 | `remove_subpaths` | Removes parts of paths, those at some points or the small ones, such as specks |
-| `round_corners` | Rounds the sharp corners of paths by a radius |
+| `mark_name` | Marks the name within the outline of a design, such as that of a family in a round sign: what it says and its box in mm; or takes the mark away |
+| `change_name` | Draws another name in such a design with the picture model, in the look of the old one, and puts the best draft into its outline by itself; or puts in the draft that the user chose |
+| `make_exact` | Makes the round and straight edges of paths exact, as those traced from a picture: true circles, a ring of one width, straight bars; free curves, such as letters, stay as they are |
+| `round_corners` | Rounds the sharp corners of paths by a radius, between straight sides and curves: all of them, only the inner or the outer ones, or those near a point |
 | `add_contour` | Draws a contour at a distance round shapes or what a picture shows, outside or inside |
 
 ### Constraints and followers
@@ -214,7 +217,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `cut_out_object` | Cuts out the one object at a point of a picture, by SAM here on the computer |
 | `draw_as_lines` | Draws a picture again as clean black lines, here on the computer |
 | `read_text` | Reads the text of a picture by Tesseract here on the computer, and writes it in its place where asked |
-| `vectorize_picture` | Makes a picture a drawing for the laser: filled outlines or middle lines |
+| `vectorize_picture` | Makes a picture a drawing for the laser: outlines to engrave or to cut, its round and straight edges exact, or middle lines |
 | `trace_picture` | Traces a picture into its dark shapes, or into up to 16 colours |
 | `engrave_picture` | Prepares a picture for raster engraving, in grey or in dots ([raster engraving](pictures.md#raster-engraving)) |
 | `compare_engraving` | Shows a picture in every raster method side by side, for the user to choose |
@@ -241,7 +244,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `add_test_cross` | Adds five crosses to score, by which the camera is aligned with the laser |
 | `align_camera` | Finds these crosses on a photo, aligns the camera by those that agree and says how exactly |
 | `set_bed_photo` | Shows, hides, moves or removes the photo of the bed and what was found on it |
-| `set_material_zone` | Says where the material lies, which nesting fills, or finds it again |
+| `set_material_zone` | Says where the material lies, which nesting fills and the next photo keeps, takes away what is no holder, or finds it all again |
 | `read_device_tests` | Reads what the user found in [the guided test of their devices](xtool-devices.md#a-checklist-for-the-first-tests), and one test whole with its photo |
 | `outline_pieces` | Draws the outlines of the pieces found on the bed as paths |
 | `place_on_material` | Lays the design onto a piece found on the bed, as *Place on Material* does |
@@ -257,7 +260,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | Tool | What it does |
 | --- | --- |
 | `list_materials`, `set_material` | List the library of materials with their presets and prices, and set the material of the drawing |
-| `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came |
+| `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came, all or with `ids` one that was deleted |
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
 | `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |
 | `make_material_test` | Lays out a grid of powers and speeds, each cell with values of its own |
@@ -292,8 +295,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | Tool | What it does |
 | --- | --- |
 | `save_project` | Saves the project, or lets the user choose where |
-| `list_templates` | Lists the user's templates with their fields |
-| `insert_template` | Puts a template in, its fields filled |
+| `list_templates` | Lists the user's templates with their fields, the names within their outlines too |
+| `insert_template` | Puts a template in, its fields filled; another name within its outline is drawn as `change_name` does |
 | `save_template` | Keeps objects or the drawing as a template |
 | `rename_template` | Gives a template another name, or deletes it |
 | `read_history` | Lists the steps of the drawing with what each did and who made it, and those taken back ([back and forth](#back-and-forth-in-the-history)) |
@@ -334,7 +337,7 @@ Each round of the model makes the user wait, many seconds each, far longer than 
 - **All or nothing.** Where a call fails, the calls after it don't run, and the changes before it are taken back, so that the drawing is as it was. The error names the call and why it failed, with the answers of the calls before it. A call that names no tool, has wrong arguments or can't run inside `run_tools` stops it before any call runs. **Stop** in the chat ends it the same way at the next call.
 - **Answers.** It returns the answer of each call in order. An answer over 3,000 characters is cut short: its lists to their first 10 items, its long texts, and else its JSON; where all of them together come to more than 40,000, each is cut shorter still, to 200 characters at least. The tool called alone answers in full. The pictures of `render_preview` and the like follow the answer.
 - **What it takes.** The tools that read, `render_preview`, the geometry of the window (`combine_shapes`, `add_contour` and the like) and the nestings (`nest_objects`, `import_svg` with fill, `count_fits` with place) run inside it, each in turn; a nesting shows its tries as it searches, and Escape ends it and with it the whole call.
-- **What it doesn't take.** `run_tools` itself; `undo`, `redo`, `checkpoint` and `restore_checkpoint`, as `run_tools` is one step itself; what waits for the picture model, the user or a machine, or for a model of this computer that may download first: `generate_pictures`, `make_wrap_picture`, `wait_for_pictures`, `cancel_pictures`, `change_picture_region`, `upscale_picture`, `personalize_picture`, `sticker_from_picture`, `draw_as_lines`, `cut_out_object`, `read_text`, `vectorize_picture` with `prepare` or `saveSvg`, `remove_background` unless `method` is `plain`, `make_depth_map` with `method` `picture-model`, `add_3d_model` and `unfold_model` with a picture, `import_atomm`, `open_in_xtool`, `open_step_in_xtool`, `save_xtool_files`, `capture_bed`, `capture_detail_photo`, `measure_height`, `align_camera`, `live_view`, `fetch_c1_scan`, `fetch_o1_scan` with `start`, `cut_scan` unless `from` is `photo` or `fetch` is false, `align_to_marks`, `build_in_solidcraft`, `show_3d`, `read_from_solidcraft` and `wait_for_solidcraft`, `assemble_parts` and `unfold_model` with `solidcraft`, and `save_project`. And what a call that fails couldn't take back: what it offers the user in the chat (`export_file`, `export_crystal`, `make_assembly_guide`, `edit_assembly_guide`, `render_product`, `offer_3d_view`, `export_svg` with `save`, `quote_price` with `pdf`, `add_iron_on_template` unless `guide` is false), settings that hold for every project (`set_laser_modules`, `measure_device_offset`, `set_bed_photo` with `shown` or `found`, `save_machine`), and the user's library of materials or templates: `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `rename_preset`, `add_material_sample`, `save_template`, `rename_template` and `make_stamp`, which puts the rubber into a library without one. A test reads from the code of each tool whether it reaches such a part of the app, so that a new one is refused as well.
+- **What it doesn't take.** `run_tools` itself; `undo`, `redo`, `checkpoint` and `restore_checkpoint`, as `run_tools` is one step itself; what waits for the picture model, the user or a machine, or for a model of this computer that may download first: `generate_pictures`, `make_wrap_picture`, `wait_for_pictures`, `cancel_pictures`, `change_picture_region`, `change_name`, `upscale_picture`, `personalize_picture`, `sticker_from_picture`, `draw_as_lines`, `cut_out_object`, `read_text`, `vectorize_picture` with `prepare` or `saveSvg`, `remove_background` unless `method` is `plain`, `make_depth_map` with `method` `picture-model`, `add_3d_model` and `unfold_model` with a picture, `import_atomm`, `open_in_xtool`, `open_step_in_xtool`, `save_xtool_files`, `capture_bed`, `capture_detail_photo`, `measure_height`, `align_camera`, `live_view`, `fetch_c1_scan`, `fetch_o1_scan` with `start`, `cut_scan` unless `from` is `photo` or `fetch` is false, `align_to_marks`, `build_in_solidcraft`, `show_3d`, `read_from_solidcraft` and `wait_for_solidcraft`, `assemble_parts` and `unfold_model` with `solidcraft`, and `save_project`. And what a call that fails couldn't take back: what it offers the user in the chat (`export_file`, `export_crystal`, `make_assembly_guide`, `edit_assembly_guide`, `render_product`, `offer_3d_view`, `export_svg` with `save`, `quote_price` with `pdf`, `add_iron_on_template` unless `guide` is false), settings that hold for every project (`set_laser_modules`, `measure_device_offset`, `set_bed_photo` with `shown` or `found`, `save_machine`), and the user's library of materials or templates: `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `rename_preset`, `add_material_sample`, `save_template`, `rename_template` and `make_stamp`, which puts the rubber into a library without one. A test reads from the code of each tool whether it reaches such a part of the app, so that a new one is refused as well.
 
 The arguments of a call can't use the answer of a call before it, such as the id of a new shape: a call that needs one goes into the next round. Names help here, as a call can name an object that a call before it named, such as `add_text` with `name` and then `update_object` with that name. The chat shows the call as one row with its label, and the agent's instructions ask it to put the changes that don't need each other's answers into one `run_tools`.
 
