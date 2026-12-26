@@ -340,7 +340,19 @@ describe("what the machine will do, under the findings of the check", () => {
     assert.match(html, /60 %, 12 mm\/s/);
     assert.match(html, /Gravieren<\/span><span class="job-count">1 Objekt</);
     // The layer that engraves has no values, as no material is chosen.
+    assert.match(html, /1 % bei 20 mm\/s/);
     assert.match(html, /data-material>Material wählen/);
+    // Nor did the material that the drawing names give it any: the layer is named.
+    const named = jobHtml(
+      with_(document, {
+        type: "set-material",
+        material: { id: "own-felt", name: "Felt" },
+      }),
+      "en",
+    );
+    const layer = document.layers.find(({ id }) => id === engrave)?.name;
+    assert.ok(named.includes(`No power and no speed: ${layer}. Choose`));
+    assert.match(named, /data-material>Choose a material/);
   });
 
   it("has the values of the material for an object that does other work than its layer", () => {

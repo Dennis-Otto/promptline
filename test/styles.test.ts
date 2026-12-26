@@ -300,6 +300,7 @@ describe("the styles of the window and of the phone", () => {
     // Those that the code sets on an element.
     const given = new Set([
       "--depth",
+      "--level",
       "--sidebar-width",
       "--sketch-width",
       "--stage-height",

@@ -53,6 +53,7 @@ const DOWNLOADS = {
   lines: "lines.look.download",
   sam: "segment.look.download",
   text: "text.look.download",
+  speech: "speech.look.download",
 } as const;
 
 /**
@@ -199,6 +200,27 @@ export function depthLookText(
       return {
         title: text("text.look.failed"),
         detail: lookWhy(look.why, text),
+        busy: false,
+      };
+    case "speech-ready":
+      return {
+        title: text("speech.look.ready"),
+        detail: text("speech.look.readyHint"),
+        busy: false,
+      };
+    case "speech-nothing":
+      return {
+        title: text("speech.look.nothing"),
+        detail: text("speech.look.nothingHint"),
+        busy: false,
+      };
+    case "speech-failed":
+      return {
+        title: text("speech.look.failed"),
+        detail:
+          look.reason === "broke"
+            ? lookWhy(look.why, text)
+            : text(`speech.why.${look.reason}`),
         busy: false,
       };
     case "lines-failed":

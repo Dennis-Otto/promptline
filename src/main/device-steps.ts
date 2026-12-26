@@ -48,6 +48,7 @@ export interface StepHost {
     key: string,
     offsets: Offsets,
     title: (step: DeviceStep, document: Document) => string,
+    anyway?: boolean,
   ) => Promise<Opened | null>;
   readonly offsets: () => Offsets;
   readonly text: Text;
@@ -63,10 +64,15 @@ export interface StepHost {
 export async function openStep(
   host: StepHost,
   key: string,
+  // Whether the user said already that they set missing values in xTool Studio.
+  anyway?: boolean,
 ): Promise<Opened | null> {
   // The name of the file names the plate already.
-  const went = await host.openStep(key, host.offsets(), (step, document) =>
-    stepTitle(host.text, step, document, false),
+  const went = await host.openStep(
+    key,
+    host.offsets(),
+    (step, document) => stepTitle(host.text, step, document, false),
+    anyway,
   );
   if (went) {
     const document = host.history.document;

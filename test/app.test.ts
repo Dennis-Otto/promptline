@@ -50,6 +50,7 @@ import { codexRules } from "../src/main/mcp/signatures.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
+import { START_URL } from "../src/main/protocol.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { filesPutAside } from "../src/main/write-whole.ts";
@@ -136,6 +137,8 @@ function fakeElectron(
   const heard = new Map<string, Set<Listener>>();
   const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
+  let permissionCheck: ((...args: never[]) => boolean) | undefined;
+  let microphoneAsked = 0;
   let openHandler: Listener | undefined;
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
   // The pages of the windows, numbered as Electron numbers them.
@@ -344,13 +347,24 @@ function fakeElectron(
         setPermissionRequestHandler: (handler: Listener) => {
           permission = handler;
         },
+        setPermissionCheckHandler: (handler: typeof permissionCheck) => {
+          permissionCheck = handler;
+        },
       },
       fromPartition: (name: string) => {
         partitions.push(name);
         return atommSession;
       },
     },
-    systemPreferences: { getAccentColor: () => "ff2d55ff" },
+    systemPreferences: {
+      getAccentColor: () => "ff2d55ff",
+      // macOS asks the user, who says no to the second.
+      askForMediaAccess: async (media: string) => {
+        assert.equal(media, "microphone");
+        microphoneAsked += 1;
+        return microphoneAsked === 1;
+      },
+    },
     nativeTheme,
     screen: {
       getAllDisplays: () => [
@@ -452,6 +466,8 @@ function fakeElectron(
       await new Promise((resolve) => setImmediate(resolve));
     },
     permission: () => permission,
+    permissionCheck: () => permissionCheck,
+    microphoneAsked: () => microphoneAsked,
     openHandler: () => openHandler,
     protocolHandler: () => protocolHandler,
     partitions,
@@ -543,6 +559,36 @@ describe("startApp", () => {
     assert.equal(fake.calls.includes("update"), false);
   });
 
+  it("lets its own page hear the microphone, where the system lets it too, and sees no camera", async () => {
+    for (const platform of ["win32", "darwin"] as const) {
+      const fake = fakeElectron(false);
+      startApp(fake.electron, paths, platform, undefined, fake.mcp);
+      await fake.becomeReady();
+      const page = { requestingUrl: START_URL, isMainFrame: true };
+      const asks = (mediaTypes: string[]) =>
+        new Promise((resolve) => {
+          fake.permission()?.(
+            ...([null, "media", resolve, { ...page, mediaTypes }] as never[]),
+          );
+        });
+      assert.equal(await asks(["audio"]), true);
+      assert.equal(await asks(["audio"]), platform === "win32");
+      assert.equal(await asks(["video"]), false);
+      assert.equal(fake.microphoneAsked(), platform === "win32" ? 0 : 2);
+      const has = (mediaType: string) =>
+        fake.permissionCheck()?.(
+          ...([
+            null,
+            "media",
+            "app://bundle",
+            { ...page, mediaType },
+          ] as never[]),
+        );
+      assert.equal(has("audio"), true);
+      assert.equal(has("video"), false);
+    }
+  });
+
   it("denies every permission but full screen, every new window and every navigation away", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp);
@@ -557,6 +603,7 @@ describe("startApp", () => {
         ] as never[]),
       );
     }
+    await new Promise((resolve) => setImmediate(resolve));
     // The live picture of the sheet goes full screen.
     assert.deepEqual(answers, [false, true, false]);
 
@@ -6573,7 +6620,7 @@ describe("the chat of the app", () => {
 
   it("marks the steps of each answer, takes them back as one step, and brings them back", async () => {
     const fake = fakeElectron(false);
-    const { agents } = host(recording);
+    const { agents, runs } = host(recording);
     const spawn = agents.spawn;
     // The fake agent hides a layer as one step of its turn, as its tools would.
     const making: AgentHost = {
@@ -6652,8 +6699,20 @@ describe("the chat of the app", () => {
     assert.equal(engrave(history().document), true);
     assert.equal(call("redo-turn", turn), true);
     assert.equal(history().steps.length, steps + 1);
-    // Each answer has its own steps, by an id of its own.
+    // Each answer has its own steps, by an id of its own. The agent reads with the
+    // message what the user took back and changed by hand since the last.
+    call("undo");
+    call("edit", {
+      label: "Lock",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { locked: true } },
+      ],
+    });
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    assert.match(
+      runs.at(-1)?.prompt as string,
+      /^Hide it\n\n\(A note of Promptline: since your last answer the user took back "[^"]+", which stays away[^)]*; changed by hand: "Lock"\./,
+    );
     const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
     assert.notEqual(next, turn);
     assert.deepEqual(call("undo-turn", next), { undone: 1, later: 0 });
@@ -10755,6 +10814,12 @@ describe("the files of an order", () => {
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
     const plate = JSON.parse(JSON.stringify(welcomeDocument()));
+    // No material gave its layers power and speed: the window asks before it saves, and
+    // nothing is saved where the user goes back to choose one.
+    fake.answer(0);
+    assert.equal(await call("order-files", [plate, plate]), null);
+    assert.equal(readdirSync(folder).length, 0);
+    fake.answer(1);
     assert.equal(await call("order-files", [plate, plate]), 2);
     const saved = readdirSync(folder).sort();
     assert.equal(saved.length, 2);
@@ -10914,6 +10979,12 @@ describe("Open in xTool Studio", () => {
           (event as { type: string }).type === "note",
       );
     const opened = () => readFileSync(standIn, "utf8").split("\n");
+    // No layer has power and speed: the window asks, and opens nothing where the user
+    // goes back to choose the material.
+    fake.answer(0);
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    assert.equal(existsSync(standIn), false);
+    fake.answer(1);
     // Saved first, then the same design twice: its file and its tab, and no word.
     assert.equal(await call("project", "open-in-xtool"), "Box");
     assert.equal(await call("project", "open-in-xtool"), "Box");
@@ -11170,6 +11241,7 @@ describe("a project on several devices in the app", () => {
           visible: true,
           locked: false,
           process: "cut",
+          laser: { power: 60, speed: 10, passes: 1 },
           objects: ["art", "outline"],
         },
       ],
@@ -11754,13 +11826,19 @@ describe("the library of materials in the app", () => {
     );
     assert.equal(call("material-delete", "slate").restorable, true);
     assert.equal(
+      call("materials-restore", "acrylic-3").materials.some(
+        ({ id }) => id === "slate",
+      ),
+      false,
+    );
+    assert.equal(
       call("materials-restore").materials.some(({ id }) => id === "slate"),
       true,
     );
     // Each window heard of each change.
     assert.equal(
       fake.sent.filter(([channel]) => channel === "materials").length,
-      6,
+      7,
     );
   });
 
@@ -12363,6 +12441,8 @@ describe("models of 3D of pictures in the app", () => {
         PROMPTLINE_SAM_MODEL_SHA256: [sum, sum].join(","),
         PROMPTLINE_TEXT_MODEL_URL: "https://models.test/tesseract",
         PROMPTLINE_TEXT_MODEL_SHA256: [sum, sum].join(","),
+        PROMPTLINE_SPEECH_MODEL_URL: "https://models.test/whisper",
+        PROMPTLINE_SPEECH_MODEL_SHA256: [sum, sum, sum].join(","),
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -12551,6 +12631,72 @@ describe("models of 3D of pictures in the app", () => {
         url: `${folder}/eng.traineddata.gz`,
       })) as Response;
       assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads Whisper once the user said yes to its size, and serves its checked files", async () => {
+    const models = tempFolder("promptline-whisper-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const folder = `app://bundle/models/whisper-small-${sum.slice(0, 12)}`;
+      const files = {
+        encoder: `${folder}/encoder_model_int8.onnx`,
+        decoder: `${folder}/decoder_model_merged_int8.onnx`,
+        vocabulary: `${folder}/vocab.json`,
+      };
+      const served = fake.protocolHandler();
+      const before = (await served?.({ url: files.encoder })) as Response;
+      assert.equal(before.status, 404);
+      const offer = (button: number) => {
+        fake.answer(button);
+        return handle("speech-offer", "small");
+      };
+      assert.equal(await offer(1), "declined");
+      assert.equal(
+        fake.fetched.filter((url) => url.includes("whisper")).length,
+        0,
+      );
+      assert.equal(await offer(0), "fetched");
+      assert.deepEqual(looks().at(-1), { kind: "speech-ready" });
+      assert.deepEqual(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/")),
+        [
+          "https://models.test/whisper/encoder_model_int8.onnx",
+          "https://models.test/whisper/decoder_model_merged_int8.onnx",
+          "https://models.test/whisper/vocab.json",
+        ],
+      );
+      assert.equal(await handle("speech-offer", "small"), "here");
+      assert.deepEqual(await handle("speech-model", "small"), files);
+      const found = (await served?.({ url: files.vocabulary })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no Whisper: no folder, no such kind, or a download that failed", async () => {
+    const none = await started();
+    const nowhere = { why: "this app keeps no folder of models" };
+    assert.deepEqual(await none.handle("speech-offer", "small"), nowhere);
+    assert.deepEqual(await none.handle("speech-model", "turbo"), nowhere);
+    const models = tempFolder("promptline-whisper-");
+    try {
+      const broken = await started(models);
+      assert.deepEqual(await broken.handle("speech-offer", "large"), nowhere);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      broken.fake.answer(0);
+      assert.match(
+        ((await broken.handle("speech-offer", "turbo")) as { why: string }).why,
+        /^A file of Whisper .* its SHA-256 differs/,
+      );
+      assert.match(
+        ((await broken.handle("speech-model", "turbo")) as { why: string }).why,
+        /^A file of Whisper/,
+      );
     } finally {
       rmSync(models, { recursive: true, force: true });
     }

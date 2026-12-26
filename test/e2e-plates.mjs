@@ -15,6 +15,7 @@ import {
   until,
   viewRests,
 } from "./e2e-help.mjs";
+import { giveValues } from "./e2e-values.mjs";
 
 /**
  * The modules of the X1: the settings choose the diode for engraving, and the drawing
@@ -1179,6 +1180,7 @@ export async function platesSteps(page, app) {
       window.maximize();
     }
   }, windowKept);
+  await giveValues(page);
   // xTool Studio is nowhere, so that no real one opens; the file it would open stays.
   await app.evaluate(() => {
     globalThis.platesKept = {

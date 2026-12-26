@@ -120,6 +120,7 @@ export function startChat(
     told,
     limitedUntil,
     saveLimits,
+    userChanges,
   }: ChatLogPart,
   { inTurn, chosenPicture, claudeTurn, endTurn }: TurnPart,
 ) {
@@ -553,6 +554,9 @@ export function startChat(
           linkPaths,
           current.settings.webAccess,
         ) +
+        // What the user did to the drawing since the last message, which an agent that
+        // begins the chat finds in the drawing.
+        userChanges.note(resumed === null && missed === "") +
         lowNote +
         triedNote +
         language;

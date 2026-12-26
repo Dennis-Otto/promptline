@@ -244,6 +244,28 @@ export async function materialsSteps(page, app) {
       !(await window.app.materials()).materials.some((each) => each.id === id),
     id,
   );
+  // One of Promptline's, deleted, stands under the list, from where it alone comes back.
+  const builtIn = "leather-2";
+  await page.click(
+    `#materials-sheet .material-item[data-material="${builtIn}"]`,
+  );
+  await page.click('#materials-sheet [data-materials-act="delete"]');
+  await page.waitForSelector("#alert[open]");
+  await page.click("#alert button.default");
+  const back = `#materials-sheet [data-material-back="${builtIn}"]`;
+  await page.waitForSelector(back);
+  if (process.env.PROMPTLINE_E2E_STILLS) {
+    await page.locator("#materials-sheet").screenshot({
+      path: `${process.env.PROMPTLINE_E2E_STILLS}/materials-deleted.png`,
+    });
+  }
+  await page.click(back);
+  await page.waitForSelector(
+    `#materials-sheet .material-item[data-material="${builtIn}"]`,
+  );
+  await page.waitForSelector("#materials-sheet .materials-deleted", {
+    state: "hidden",
+  });
   await page.click('#materials-sheet [data-materials-act="done"]');
   await page.waitForSelector("#materials-sheet", { state: "hidden" });
   const unknown = await page.$eval("#material", (select) => ({

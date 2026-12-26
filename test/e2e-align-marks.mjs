@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
 import { sayYes } from "./e2e-question.mjs";
+import { giveValues } from "./e2e-values.mjs";
 import { removeFolder } from "./remove-folder.mjs";
 
 /**
@@ -196,6 +197,7 @@ export async function alignMarksSteps(
       ]),
     );
     expect(!refused, `The sticker for the O1 was refused: ${refused}.`);
+    await giveValues(page);
     // Without marks, the chat's alignment is refused and names the cut around the print.
     const none = await client.callTool({
       name: "align_to_marks",

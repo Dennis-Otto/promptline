@@ -101,8 +101,8 @@ export function startSteps(
   // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
   const stepHost = (): StepHost => ({
     history,
-    openStep: (key, offsets, title) =>
-      current.opened.openStepInXtool(key, offsets, title),
+    openStep: (key, offsets, title, anyway) =>
+      current.opened.openStepInXtool(key, offsets, title, anyway),
     offsets: () => current.settings.deviceOffsets,
     text,
     commit: (edit) =>

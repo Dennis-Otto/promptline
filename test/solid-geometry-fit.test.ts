@@ -13,6 +13,7 @@ import {
   FIT_SHARE,
   FIT_STEP,
   fitsWrong,
+  heldInside,
   type PartFit,
   partFits,
   SQUARE_SHARE,
@@ -69,6 +70,22 @@ const RIGHT: PartFit = {
 };
 
 describe("the fit of the assembled parts", () => {
+  it("names the parts that hold the fingers of one that lies wrong, and those it touches where none does", () => {
+    // The wall 2 mm too deep, its edge in the base and the finger under it.
+    const deep = { ...WALL_PLACED, at: [20, 0, 40] } as unknown as Placement;
+    const placed = [
+      chosen(BASE, BASE_PLACED),
+      chosen(WALL, deep),
+      chosen(BASE, { ...BASE_PLACED, at: [500, 0, 3] } as Placement, "Far"),
+    ];
+    assert.deepEqual(heldInside(placed, 1, 3), ["Base"]);
+    assert.deepEqual(
+      heldInside([chosen(BASE, BASE_PLACED), chosen(WALL, WALL_PLACED)], 1, 3),
+      ["Base"],
+    );
+    assert.deepEqual(heldInside(placed, 2, 3), []);
+  });
+
   it("takes points 1 mm apart, and counts 3 mm of misfit, of which a tenth of the slots may be empty", () => {
     assert.deepEqual([FIT_STEP, FIT_LENGTH, FIT_SHARE], [1, 3, 0.1]);
   });

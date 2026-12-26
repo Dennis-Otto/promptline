@@ -106,7 +106,7 @@ export function limitNote(window: LimitWindow, now: number): string {
     window.resets !== null && window.resets > now
       ? `, which starts anew in about ${aboutText(window.resets - now)}`
       : "";
-  return `(A note of Promptline: only ${Math.round(leftAt(window, now))} % of the ${windowName(window)} limit of the user's plan is left${until}. Where the limit stops you, the task goes on after the reset or with the other agent, which knows only what you leave. So that nothing is lost: keep a checkpoint now, named before limit, note with note_progress what of the task is done and what is still left, and note it again after each part; then go on with the task.)`;
+  return `(A note of Promptline: only ${Math.round(leftAt(window, now))} % of the ${windowName(window)} limit of the user's plan is left${until}. Where the limit stops you, the task goes on after the reset or with the other agent, which knows only what you leave. So that nothing is lost: keep a checkpoint now, named before limit, and note with note_progress what of the task is done and what is still left, both in one message with your next calls, as each round of its own takes from the limit too; note it again only after a large part, likewise beside other calls; and go on with the task.)`;
 }
 
 /** The words of Claude Code and of Codex that say a limit of the user's plan stopped them. */

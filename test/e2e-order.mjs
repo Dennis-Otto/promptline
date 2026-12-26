@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { callTool, expect, mcpClient, menuCommand } from "./e2e-help.mjs";
+import { giveValues } from "./e2e-values.mjs";
 import { removeFolder } from "./remove-folder.mjs";
 
 /**
@@ -63,6 +64,7 @@ export async function orderSteps(page, app) {
     !orderedArtboard.refused,
     `The design of the order was refused: ${orderedArtboard.refused}.`,
   );
+  await giveValues(page);
   const onePlate =
     Math.floor((orderedArtboard.artboard.width + 2) / 62) *
     Math.floor((orderedArtboard.artboard.height + 2) / 42);
@@ -225,6 +227,20 @@ export async function xtoolAgainSteps(page, app) {
     });
     expect(!refused, `The part for xTool Studio was refused: ${refused}.`);
     const notesBefore = (await notes()).length;
+    // Without a material, no layer says how strong and how fast: the window asks first,
+    // naming them, and Cancel opens nothing and saves nothing.
+    await page.click('[data-command="open-in-xtool"]');
+    await page.waitForSelector("#alert[open]");
+    const asked = await page.textContent("#alert");
+    await page.click("#alert .alert-buttons button >> text=Cancel");
+    await page.waitForSelector("#alert[open]", { state: "detached" });
+    expect(
+      /no power and no speed/.test(asked) &&
+        opened().length === 0 &&
+        !existsSync(file("Again")),
+      `A part without values asked "${asked}", and xTool Studio got ${JSON.stringify(opened())}.`,
+    );
+    await giveValues(page);
     // As the user: the button of the title bar saves the project first, then opens its
     // file; the same design again opens the same file, whose tab xTool Studio shows.
     await page.click('[data-command="open-in-xtool"]');
@@ -433,6 +449,7 @@ export async function multiDeviceSteps(page, app) {
       ]);
     });
     expect(!refused, `The print and its cut were refused: ${refused}.`);
+    await giveValues(page);
     // As the user: the bar names both steps in their order, and the O1 next.
     await waitFor(
       () =>

@@ -259,4 +259,5 @@ A keyboard without a key for `[` and `]`, such as a German one, has Ctrl+Page Up
 | Next Tab | Ctrl+Tab | ⌃Tab |
 | Previous Tab | Ctrl+Shift+Tab | ⌃⇧Tab |
 | Search the Chat | Ctrl+F | ⌘F |
+| Dictate a Message | Ctrl+Shift+D | ⇧⌘D |
 | Settings… | Ctrl+, | ⌘, |

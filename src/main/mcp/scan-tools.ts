@@ -113,9 +113,16 @@ function scanLook(workspace: Workspace): BlankLook | undefined {
 function foundText(capture: Capture): string {
   return `${
     capture.pieces.length === 0
-      ? "No material found: the bed is bare, or the material is clear; ask the user where it lies."
+      ? "No material found: the bed is bare, or the material is clear; ask the user where it lies, and set it with set_material_zone."
       : `Material found, ${capture.pieces.length} piece(s) in the order that a reader goes, which read_bed and outline_pieces number from 1: ${JSON.stringify(capture.pieces)}. The zone where objects belong: ${Math.round(zoneArea(capture.zone))} mm² in ${capture.zone.length} outline(s).`
   }${unsureText(capture.pieces, capture.holders ?? [])}${holdersText(capture.holders ?? [])} ${suggestionText(capture.material)}`;
+}
+
+/** That the zone stayed as it was set by hand, in a sentence for the agent; none for the zone that was found. */
+function byHandText(workspace: Workspace): string {
+  return workspace.history.document.bed?.zoneBy === "user"
+    ? " The zone where objects belong stays as it was set by hand (set_material_zone), as the material lies as it did; set_material_zone with find takes the one that the photo shows."
+    : "";
 }
 
 /** What of a photo the user should look at before anything is cut there, in sentences for the agent; none where it is sure of all. */
@@ -342,7 +349,7 @@ export const SCAN_TOOLS: readonly Tool[] = [
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, ${straight}. ${foundText(capture)}${said}`,
+        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, ${straight}. ${foundText(capture)}${byHandText(workspace)}${said}`,
       } satisfies ToolImage;
     },
   }),
@@ -468,7 +475,7 @@ export const SCAN_TOOLS: readonly Tool[] = [
           measured === null
             ? `made straight for material of ${photo.thickness} mm`
             : `lying at the height of ${measured} mm that the red dot measured`
-        }. ${foundText(capture)}`,
+        }. ${foundText(capture)}${byHandText(workspace)}`,
       } satisfies ToolImage;
     },
   }),
@@ -539,7 +546,7 @@ export const SCAN_TOOLS: readonly Tool[] = [
           pieces.length === 0
             ? "No material found: the mat is bare, or the material has its colour; ask the user where it lies."
             : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
-        }`,
+        }${byHandText(workspace)}`,
       } satisfies ToolImage;
     },
   }),
@@ -615,7 +622,7 @@ export const SCAN_TOOLS: readonly Tool[] = [
           pieces.length === 0
             ? "No material found: the board is bare, or the search missed it; ask the user where it lies, then trace_blank with a point on it."
             : `Material found: ${JSON.stringify(found)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).${unsure > 0 ? ` ${unsure} piece(s) not sure: trace_blank with a point on each follows its rim.` : ""}`
-        }${scan.time === undefined ? "" : ` The blanks took ${scan.time} ms to find.`}`,
+        }${scan.time === undefined ? "" : ` The blanks took ${scan.time} ms to find.`}${byHandText(workspace)}`,
       } satisfies ToolImage;
     },
   }),

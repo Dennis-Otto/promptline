@@ -66,6 +66,7 @@ import { makeDepth } from "../depth/index.ts";
 import { actInTests } from "../device-sheet/index.ts";
 import { openOffsetSheet } from "../device-steps/index.ts";
 import { openLaserSheet } from "../devices/index.ts";
+import { dictate } from "../dictation/index.ts";
 import { documents } from "../documents/index.ts";
 import { comingIn, takeFiles } from "../dropped-files/index.ts";
 import { bedShapeNames, keepHolders, removePhoto } from "../edits/index.ts";
@@ -527,6 +528,9 @@ export async function run(command: MenuCommand) {
       return;
     case "chat-find":
       openChatFind();
+      return;
+    case "dictate":
+      dictate();
       return;
     case "chat-media":
       openMediaSheet();

@@ -170,9 +170,9 @@ export class MaterialStore {
     this.#change(withoutMaterial(this.#stored, id));
   }
 
-  /** Brings Promptline's materials back as they came; the user's own stay. */
-  restore(): void {
-    this.#change(restoredLibrary(this.#stored));
+  /** Brings Promptline's materials back as they came, those of some ids alone where any are given; the user's own stay. */
+  restore(ids?: readonly string[]): void {
+    this.#change(restoredLibrary(this.#stored, ids));
   }
 
   /**

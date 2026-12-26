@@ -302,7 +302,11 @@ describe("the layers from the chat", () => {
       height: 5,
       layer,
     }) as { id: string };
-    call("remove_objects", { ids: [rect] });
+    // The answer names it, so that the agent draws nothing onto it afterwards.
+    assert.deepEqual(call("remove_objects", { ids: [rect] }), {
+      removed: [rect],
+      layersGone: [layer],
+    });
     assert.deepEqual(layerNames(space.history.document), ["Cut", "Engrave"]);
     space.history.undo();
     assert.deepEqual(space.history.document.layers.at(-1)?.objects, [rect]);

@@ -17,6 +17,7 @@ import {
   PROCESSES,
   type Process,
 } from "../shared/document/model.ts";
+import { workWithoutValues } from "../shared/document/without-values.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { processName } from "./work-row.ts";
@@ -26,7 +27,8 @@ const MOST_VALUES = 2;
 
 /**
  * The lines of the machine's work as HTML, or nothing where it has none; `own` has the
- * values of the objects with a process of their own.
+ * values of the objects with a process of their own. Below them, what has no values: the
+ * material to choose where the drawing names none, else the layers by their names.
  */
 export function jobHtml(
   document: Document,
@@ -39,7 +41,6 @@ export function jobHtml(
   const number = (value: number) => formatNumber(locale, String(value));
   const counts = new Map<Process, number>();
   const values = new Map<Process, Set<string>>();
-  let missing = false;
   for (const layer of document.layers) {
     const made = (id: Id) => {
       const object = document.objects[id] as DrawObject;
@@ -65,8 +66,6 @@ export function jobHtml(
           speed: number(speed),
         });
         values.set(process, (values.get(process) ?? new Set()).add(said));
-      } else {
-        missing = true;
       }
     }
   }
@@ -86,9 +85,15 @@ export function jobHtml(
       );
     },
   );
+  const without = workWithoutValues(document, own);
+  const why = document.material
+    ? text("job.noValues", {
+        layers: [...new Set(without.map(({ name }) => name))].join(", "),
+      })
+    : text("job.noMaterial");
   const material =
-    missing && document.material === undefined
-      ? `<p class="job-missing">${escapeHtml(text("job.noMaterial"))} <button type="button" class="job-material" data-material>${escapeHtml(text("job.choose"))}</button></p>`
+    without.length > 0
+      ? `<p class="job-missing">${escapeHtml(why)} <button type="button" class="job-material" data-material>${escapeHtml(text("job.choose"))}</button></p>`
       : "";
   return `<section class="job"><h3 class="job-title">${escapeHtml(text("job.title"))}</h3><ul class="job-lines">${lines.join("")}</ul>${material}</section>`;
 }

@@ -15,6 +15,7 @@ import {
   type AgentProcess,
   agentTurn,
   type ChatEvent,
+  COMPACT_AT,
   decoded,
   lines,
   SERVER,
@@ -101,6 +102,9 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     // Codex cuts it after 32 KB unless told.
     "-c",
     `project_doc_max_bytes=${CODEX_RULES_BYTES}`,
+    // As Claude Code: every step reads the whole chat again.
+    "-c",
+    `model_auto_compact_token_limit=${COMPACT_AT}`,
     ...(turn.model ? ["--model", turn.model] : []),
     ...(turn.effort ? ["-c", `model_reasoning_effort=${turn.effort}`] : []),
     ...(session ? [session] : ["--sandbox", "read-only"]),

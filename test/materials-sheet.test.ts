@@ -6,6 +6,7 @@ import {
   presetSelectHtml,
 } from "../src/renderer/layers.ts";
 import {
+  deletedMaterialsHtml,
   laserText,
   materialDetailHtml,
   materialListHtml,
@@ -172,6 +173,20 @@ describe("the sheet of the materials", () => {
     }
   });
 
+  it("lists Promptline's materials that were deleted, each with a way back", () => {
+    const deleted = (hidden: readonly string[], locale: "en" | "de") =>
+      deletedMaterialsHtml(libraryView({ materials: [], hidden }), locale);
+    assert.equal(deleted([], "en"), "");
+    const html = deleted(["acrylic-3", "slate"], "de");
+    assert.match(html, /Gelöscht von Promptline/);
+    assert.match(
+      html,
+      /data-material-back="acrylic-3" aria-label="Acrylglas gegossen 3 mm zurückholen"/,
+    );
+    assert.match(html, /data-material-back="slate"/);
+    assert.match(deleted(["slate"], "en"), /title="Bring Slate back"/);
+  });
+
   it("lists the materials with their thickness, the one shown chosen", () => {
     const view = libraryView({
       materials: [
@@ -211,7 +226,7 @@ describe("the sheet of the materials", () => {
     }
     assert.equal(
       materialListHtml(
-        { materials: [], restorable: false } as never,
+        { materials: [], deleted: [], restorable: false } as never,
         null,
         "en",
       ),

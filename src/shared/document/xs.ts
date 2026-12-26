@@ -12,7 +12,6 @@ import { X1_ORIGIN } from "./bed.ts";
 import { C1_TOOL_INFO, c1ExportType, c1ExportValues } from "./c1-tools.ts";
 import { X1_ROTARY } from "./cup.ts";
 import { drawnPictures } from "./drawn-shapes.ts";
-import { outlinesToMake } from "./dxf.ts";
 import { colorAt } from "./gradient.ts";
 import { pictureSize } from "./image.ts";
 import { ironedDocument } from "./iron-on.ts";
@@ -39,9 +38,7 @@ import type {
   Process,
   Style,
 } from "./model.ts";
-import type { Point } from "./path-data.ts";
 import type { PrintPass } from "./print-passes.ts";
-import { boundsOf } from "./region.ts";
 import { multiply } from "./transform.ts";
 import {
   CHUCK_MODE,
@@ -53,6 +50,7 @@ import {
   rotaryMode,
 } from "./x1-rotary.ts";
 import { inkKey, inkProcessing, inkValues, RELIEF_PRINT } from "./xs-inks.ts";
+import { xsOutline } from "./xs-path.ts";
 
 /**
  * What the X1 engraves by besides the power and the speed, as xTool Studio names it:
@@ -470,11 +468,6 @@ const exact = (value: number) => Math.round(value * 1e10) / 1e10 + 0;
 
 const toInt = (color: string) => Number.parseInt(color.slice(1), 16);
 
-function apply(matrix: Matrix, [x, y]: Point): Point {
-  const [a, b, c, d, e, f] = matrix;
-  return [a * x + c * y + e, b * x + d * y + f];
-}
-
 /**
  * A matrix as xTool Studio keeps a display, which it makes again from these alone when
  * it opens the project, not from its transform: the turn of its x axis in degrees, the
@@ -643,32 +636,11 @@ function display(
   const typed = own && (SHAPE_PROCESSING[own] ?? own);
   // What a machine prints, it prints filled as it is drawn, as an engraving of a fill.
   const fills = typed !== undefined && FILLS.has(typed);
-  const outlines = outlinesToMake(object);
-  if (!outlines || object.kind === "image") {
+  const outline = xsOutline(object);
+  if (!outline) {
     return null;
   }
-  const lines = outlines
-    .map((outline) => ({
-      points: outline.points.map((point) => apply(object.transform, point)),
-      closed: outline.closed,
-    }))
-    .filter((line) => line.points.length > 1);
-  const box = boundsOf(lines.map((line) => line.points));
-  if (!box) {
-    return null;
-  }
-  const { x: left, y: top, width, height } = box;
-  const dPath = lines
-    .map(
-      (line) =>
-        line.points
-          .map(
-            ([x, y], at) =>
-              `${at === 0 ? "M" : "L"}${tidy(x - left)} ${tidy(y - top)}`,
-          )
-          .join(" ") + (line.closed ? " Z" : ""),
-    )
-    .join(" ");
+  const { x: left, y: top, width, height } = outline.box;
   // A filled engraving has the colour of its fill, which xTool Studio fills with the
   // colour of its line; any other the colour of its stroke.
   const { stroke, strokeWidth } = object.style;
@@ -693,7 +665,7 @@ function display(
     offsetX: x,
     offsetY: y,
     lockRatio: true,
-    isClosePath: lines.every((line) => line.closed),
+    isClosePath: outline.closed,
     zOrder,
     groupTags: [],
     groupTag: "",
@@ -739,11 +711,11 @@ function display(
     isFill: filled,
     lineColor: toInt(color),
     fillColor: toInt(fill ?? color),
-    dPath,
+    dPath: outline.d,
     fillRule: "nonzero",
     graphicX: x,
     graphicY: y,
-    isCompoundPath: lines.length > 1,
+    isCompoundPath: outline.parts > 1,
     sourceId: "",
   };
 }

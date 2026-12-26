@@ -257,7 +257,7 @@ export const WINDOW_TOOLS: readonly Tool[] = [
     name: "note_progress",
     title: "Note where the task stands",
     description:
-      "Notes where the user's task stands, in a few short items in the user's language: what is done and what is still left. The chat shows it and keeps it, and when a limit of the user's plan stops you, Promptline gives it to you as the task goes on after the reset, or to the other agent that takes over, which knows only what you leave: name what is left so that it can go on without asking. Call it when Promptline asks you to, as a limit runs short, and in a long task after each part that you finished; a new note takes the place of the one before. It changes nothing of the drawing.",
+      "Notes where the user's task stands, in a few short items in the user's language: what is done and what is still left. The chat shows it and keeps it, and when a limit of the user's plan stops you, Promptline gives it to you as the task goes on after the reset, or to the other agent that takes over, which knows only what you leave: name what is left so that it can go on without asking. Call it when Promptline asks you to, as a limit runs short, and in a long task after each large part that you finished, in one message with other calls rather than in a round of its own; a new note takes the place of the one before. It changes nothing of the drawing.",
     input: {
       done: z
         .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))

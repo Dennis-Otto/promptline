@@ -196,6 +196,28 @@ const EN = {
   "chat.choicePrompt": "Take draft {number}.",
   "chat.choicePromptOne": "Take this picture.",
   "chat.choiceChip": "Draft {number}",
+  "chat.dictate": "Dictate",
+  "speech.end": "Done speaking",
+  "speech.discard": "Discard",
+  "speech.keys": "Enter: done, Esc: discard",
+  "speech.starting": "Starting the microphone…",
+  "speech.listening": "Listening…",
+  "speech.writing": "Writing it down…",
+  "speech.ask": "Download the speech recognition?",
+  "speech.askDetail":
+    "Promptline writes down what you say here on the computer, without a service. For that it loads Whisper, the free speech recognition of OpenAI, once: {megabytes} MB from huggingface.co. Nothing that you say leaves the computer.",
+  "speech.askLoad": "Download",
+  "speech.look.download": "Loading Whisper, the speech recognition, once",
+  "speech.look.ready": "You can dictate now",
+  "speech.look.readyHint": "Click the microphone beside the message and speak",
+  "speech.look.nothing": "Nothing heard",
+  "speech.look.nothingHint":
+    "Check in the system which microphone is in use, and how loud it is",
+  "speech.look.failed": "Nothing written",
+  "speech.why.denied":
+    "Promptline may not use the microphone: allow it in the privacy settings of the system.",
+  "speech.why.missing": "No microphone is connected.",
+  "speech.why.busy": "Another program is using the microphone.",
   "chat.sketch": "Sketch",
   "sketch.title": "Sketch",
   "sketch.tools": "Tools of the sketch",
@@ -1108,7 +1130,9 @@ const EN = {
   "job.title": "What the machine does",
   "job.values": "{power} %, {speed} mm/s",
   "job.noMaterial":
-    "No material is chosen, so xTool Studio starts with values of its own.",
+    "No material is chosen, so nothing has a power and a speed: xTool Studio would start with 1 % at 20 mm/s.",
+  "job.noValues":
+    "No power and no speed: {layers}. Choose the material again, or type them at the layer.",
   "job.choose": "Choose a material",
   "work.laser": "Laser",
   "work.cutter": "Cutter",
@@ -1503,6 +1527,7 @@ const EN = {
   "menu.importPicture": "Import a Picture…",
   "phone.menu": "Phone…",
   "menu.chatFind": "Search the Chat",
+  "menu.dictate": "Dictate a Message",
   "menu.chatMedia": "Pictures and PDFs of the Chat",
   "phone.title": "Phone",
   "phone.button": "Phone",
@@ -3082,7 +3107,7 @@ const EN = {
   "solidcraft.problem.fit-empty":
     "{part}: {length} mm of its slots stay empty, as no finger goes in: it lies turned, mirrored, the wrong way up or in the wrong place.",
   "solidcraft.problem.fit-inside":
-    "{part}: {length} mm of its fingers and edges lie inside another part.",
+    "{part}: {length} mm of its fingers and edges lie inside {into}.",
   "solidcraft.problem.below-floor":
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
@@ -3631,6 +3656,12 @@ const EN = {
     "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
+  "xtool.noValues":
+    "{count} {count:layer has|layers have} no power and no speed.",
+  "xtool.noValuesWhy":
+    "Without values: {layers}. xTool Studio would start there with 1 % of the power at 20 mm/s, which hardly marks anything. Choose the material above the layers, which sets both, or type them at the layer. Go on only where you set them in xTool Studio yourself.",
+  "xtool.openAnyway": "Open All the Same",
+  "xtool.saveAnyway": "Save All the Same",
   "xtool.left": "xTool Studio got all but {count} {count:object|objects}.",
   "xtool.leftWhy":
     "xTool Studio takes no picture that can't be read, and no text without an outline: {names}.",
@@ -4197,6 +4228,7 @@ const EN = {
   "words.export": "svg, dxf, png",
   "words.xtool": "xTool Studio, xcs",
   "words.phone": "smartphone, mobile, photo",
+  "words.dictate": "voice, speech, microphone, speak, talk",
   "words.chatFind": "find, search, chat, message, jump",
   "words.chatMedia":
     "gallery, images, photos, pdf, guide, downloads, files, chat",
@@ -4477,6 +4509,8 @@ const EN = {
   "materials.new": "New Material",
   "materials.newName": "New material",
   "materials.delete": "Delete",
+  "materials.deleted": "Deleted from Promptline's",
+  "materials.bringBack": "Bring {name} back",
   "materials.restore": "Restore Defaults",
   "materials.restoreAsk": "Restore Promptline's materials?",
   "materials.restoreDetail":
@@ -4485,7 +4519,7 @@ const EN = {
   "materials.deleteOwn":
     "Its presets and example photos go with it. Drawings that use it keep their values.",
   "materials.deleteBuiltIn":
-    "Restore Defaults brings it back. Drawings that use it keep their values.",
+    "The list below the materials brings it back. Drawings that use it keep their values.",
   "materials.done": "Done",
   "materials.name": "Name",
   "materials.thickness": "Thickness",
@@ -5325,6 +5359,30 @@ const DE: Record<MessageKey, string> = {
   "chat.choicePrompt": "Nimm Entwurf {number}.",
   "chat.choicePromptOne": "Nimm dieses Bild.",
   "chat.choiceChip": "Entwurf {number}",
+  "chat.dictate": "Diktieren",
+  "speech.end": "Fertig gesprochen",
+  "speech.discard": "Verwerfen",
+  "speech.keys": "Enter: fertig, Esc: verwerfen",
+  "speech.starting": "Mikrofon wird gestartet …",
+  "speech.listening": "Ich höre zu …",
+  "speech.writing": "Wird aufgeschrieben …",
+  "speech.ask": "Spracherkennung herunterladen?",
+  "speech.askDetail":
+    "Promptline schreibt hier auf dem Computer auf, was du sagst, ohne einen Dienst. Dafür lädt es einmalig Whisper, die freie Spracherkennung von OpenAI: {megabytes} MB von huggingface.co. Nichts von dem, was du sagst, verlässt den Computer.",
+  "speech.askLoad": "Herunterladen",
+  "speech.look.download":
+    "Whisper, die Spracherkennung, wird geladen, einmalig",
+  "speech.look.ready": "Du kannst jetzt diktieren",
+  "speech.look.readyHint":
+    "Klicke auf das Mikrofon neben der Nachricht und sprich",
+  "speech.look.nothing": "Nichts gehört",
+  "speech.look.nothingHint":
+    "Prüfe im System, welches Mikrofon verwendet wird und wie laut es ist",
+  "speech.look.failed": "Nichts aufgeschrieben",
+  "speech.why.denied":
+    "Promptline darf das Mikrofon nicht verwenden: Erlaube es in den Datenschutzeinstellungen des Systems.",
+  "speech.why.missing": "Es ist kein Mikrofon angeschlossen.",
+  "speech.why.busy": "Ein anderes Programm verwendet das Mikrofon.",
   "chat.sketch": "Skizze",
   "sketch.title": "Skizze",
   "sketch.tools": "Werkzeuge der Skizze",
@@ -6245,7 +6303,9 @@ const DE: Record<MessageKey, string> = {
   "job.title": "Das macht die Maschine",
   "job.values": "{power} %, {speed} mm/s",
   "job.noMaterial":
-    "Es ist kein Material gewählt, also beginnt xTool Studio mit eigenen Werten.",
+    "Es ist kein Material gewählt, also fehlen Leistung und Geschwindigkeit: xTool Studio würde mit 1 % bei 20 mm/s beginnen.",
+  "job.noValues":
+    "Ohne Leistung und Geschwindigkeit: {layers}. Wähl das Material noch einmal oder gib sie an der Ebene ein.",
   "job.choose": "Material wählen",
   "work.laser": "Laser",
   "work.cutter": "Plotter",
@@ -6642,6 +6702,7 @@ const DE: Record<MessageKey, string> = {
   "menu.importPicture": "Bild importieren …",
   "phone.menu": "Handy …",
   "menu.chatFind": "Im Chat suchen",
+  "menu.dictate": "Nachricht diktieren",
   "menu.chatMedia": "Bilder und PDFs des Chats",
   "phone.title": "Handy",
   "phone.button": "Handy",
@@ -8247,7 +8308,7 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.fit-empty":
     "{part}: {length} mm seiner Schlitze bleiben leer, kein Zinken greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
   "solidcraft.problem.fit-inside":
-    "{part}: {length} mm seiner Zinken und Kanten stecken in einem anderen Teil.",
+    "{part}: {length} mm seiner Zinken und Kanten stecken in {into}.",
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
@@ -8806,6 +8867,12 @@ const DE: Record<MessageKey, string> = {
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":
     "xTool Studio zeigt den neuen Stand in einem neuen Tab, „{tab}“. Den Tab „{earlier}“ mit dem alten Stand kannst du schließen, falls er noch offen ist.",
+  "xtool.noValues":
+    "{count} {count:Ebene hat|Ebenen haben} keine Leistung und keine Geschwindigkeit.",
+  "xtool.noValuesWhy":
+    "Ohne Werte: {layers}. xTool Studio würde dort mit 1 % Leistung bei 20 mm/s beginnen, was kaum etwas markiert. Wähl das Material über den Ebenen, das beides setzt, oder gib die Werte an der Ebene ein. Mach nur weiter, wenn du sie selbst in xTool Studio einstellst.",
+  "xtool.openAnyway": "Trotzdem öffnen",
+  "xtool.saveAnyway": "Trotzdem speichern",
   "xtool.left":
     "xTool Studio hat alles bis auf {count} {count:Objekt|Objekte} bekommen.",
   "xtool.leftWhy":
@@ -9383,6 +9450,7 @@ const DE: Record<MessageKey, string> = {
   "words.export": "SVG, DXF, PNG",
   "words.xtool": "xTool Studio, XCS",
   "words.phone": "Smartphone, Telefon, Foto",
+  "words.dictate": "Sprache, Spracheingabe, Mikrofon, sprechen, Diktat",
   "words.chatFind": "finden, suchen, Suche, Chat, Nachricht, springen",
   "words.chatMedia":
     "Galerie, Bilder, Fotos, PDF, Anleitung, Downloads, Dateien, Chat",
@@ -9678,6 +9746,8 @@ const DE: Record<MessageKey, string> = {
   "materials.new": "Neues Material",
   "materials.newName": "Neues Material",
   "materials.delete": "Löschen",
+  "materials.deleted": "Gelöscht von Promptline",
+  "materials.bringBack": "{name} zurückholen",
   "materials.restore": "Standard wiederherstellen",
   "materials.restoreAsk": "Die Materialien von Promptline wiederherstellen?",
   "materials.restoreDetail":
@@ -9686,7 +9756,7 @@ const DE: Record<MessageKey, string> = {
   "materials.deleteOwn":
     "Seine Presets und Beispielfotos gehen mit. Zeichnungen damit behalten ihre Werte.",
   "materials.deleteBuiltIn":
-    "„Standard wiederherstellen“ holt es zurück. Zeichnungen damit behalten ihre Werte.",
+    "Die Liste unter den Materialien holt es zurück. Zeichnungen damit behalten ihre Werte.",
   "materials.done": "Fertig",
   "materials.name": "Name",
   "materials.thickness": "Dicke",

@@ -130,7 +130,13 @@ export function tracedEdit(
   const zone = boundedZone(zoneOf(mask, MATERIAL_MARGIN)).map((loop) =>
     loop.map(([x, y]): Point => [round(x + photo.x), round(y + photo.y)]),
   );
-  const { zone: _zone, pieces: _pieces, unsure: _unsure, ...rest } = bed;
+  const {
+    zone: _zone,
+    zoneBy: _zoneBy,
+    pieces: _pieces,
+    unsure: _unsure,
+    ...rest
+  } = bed;
   return {
     label: blanks.length === 1 ? "Trace a blank" : "Trace the blanks",
     operations: [

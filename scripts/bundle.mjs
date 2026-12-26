@@ -255,6 +255,17 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// What the microphone hears for the dictation of the chat, in the audio thread.
+await build({
+  entryPoints: ["src/renderer/hearing/index.ts"],
+  outfile: "dist/renderer/hearing-worklet.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  minify: true,
+  logLevel: "warning",
+});
 for (const file of [
   "ort-wasm-simd-threaded.jspi.wasm",
   "ort-wasm-simd-threaded.jspi.mjs",

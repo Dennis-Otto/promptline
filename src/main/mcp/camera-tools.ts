@@ -26,6 +26,7 @@ import {
 } from "../../shared/document/align-marks.ts";
 import {
   BED_CAMERAS,
+  type Bed,
   type BedPhoto,
   type Point as BedPoint,
   bedFound,
@@ -37,6 +38,7 @@ import {
   photographedBed,
   photoRemoval,
 } from "../../shared/document/bed.ts";
+import { noHoldersEdit } from "../../shared/document/bed-shapes.ts";
 import {
   isO1,
   MACHINES,
@@ -216,8 +218,9 @@ async function freeOnScan(workspace: Workspace, margin: number) {
       "No free sheet of the colour of the sheet is left on the scan, the margin taken off.",
     );
   }
+  const { zoneBy: _zoneBy, ...found } = bed;
   step(workspace, "Find the free material", [
-    { type: "set-bed", bed: { ...bed, zone: free } },
+    { type: "set-bed", bed: { ...found, zone: free } },
   ]);
   return bedSummary(workspace);
 }
@@ -250,6 +253,7 @@ async function materialFoundAgain(
   }
   const {
     zone: _zone,
+    zoneBy: _zoneBy,
     pieces: _pieces,
     holders: _holders,
     unsure: _unsure,
@@ -279,7 +283,7 @@ export const CAMERA_TOOLS: readonly Tool[] = [
     name: "set_material_zone",
     title: "Set where the material lies",
     description:
-      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm on the canvas that are the zone themselves, holes inside the outlines that hold them, all on one plate, which the zone and the photo of the bed then lie under; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With find, the material is found again on the photo under the drawing as capture_bed finds it, piece by piece and with the holders. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
+      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm on the canvas that are the zone themselves, holes inside the outlines that hold them, all on one plate, which the zone and the photo of the bed then lie under; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found: a zone set so stays with the next photos, while it lies on the pieces that they find or where they find none, and the check goes by it, so that nothing on the sheet is reported as off the material again. not_holders takes away what the photo took for a holder and is none, such as the edge of the bed, with the areas kept free round it. With find, the material is found again on the photo under the drawing as capture_bed finds it, piece by piece and with the holders. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
     input: {
       rectangles: z
         .array(
@@ -314,6 +318,13 @@ export const CAMERA_TOOLS: readonly Tool[] = [
           "The margin kept from each rectangle's edges in mm, 3 unless given",
         ),
       clear: z.boolean().optional().describe("Takes the zone away"),
+      not_holders: z
+        .array(z.number().int().min(1))
+        .min(1)
+        .optional()
+        .describe(
+          "The numbers of holders, as read_bed lists them, that are none, as the user says or the photo shows",
+        ),
       scan: z
         .boolean()
         .optional()
@@ -328,14 +339,25 @@ export const CAMERA_TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, { rectangles, outlines, margin, clear, scan, find }) => {
-      const { zone: _zone, ...rest } = workspace.history.document.bed ?? {
-        shown: true,
-        kept: false,
-      };
+    run: (
+      workspace,
+      { rectangles, outlines, margin, clear, scan, find, not_holders: wrong },
+    ) => {
       if (find) {
         return materialFoundAgain(workspace);
       }
+      if (wrong) {
+        const edit = noHoldersEdit(workspace.history.document, wrong);
+        step(workspace, edit.label, edit.operations);
+        if (!(rectangles || outlines || clear || scan)) {
+          return bedSummary(workspace);
+        }
+      }
+      const bed: Bed = workspace.history.document.bed ?? {
+        shown: true,
+        kept: false,
+      };
+      const { zone: _zone, zoneBy: _zoneBy, ...rest } = bed;
       if (clear) {
         step(workspace, "Clear the material zone", [
           { type: "set-bed", bed: rest },
@@ -388,6 +410,7 @@ export const CAMERA_TOOLS: readonly Tool[] = [
                 -plateLeft(document, plate),
                 -plateTop(document, plate),
               ),
+              zoneBy: "user",
             },
             plate,
           ),

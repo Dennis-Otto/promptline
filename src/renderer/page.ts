@@ -110,6 +110,7 @@ import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
 import type { ProductRequest } from "../shared/solid/product.ts";
+import type { SpeechKind } from "../shared/speech/kinds.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import { trimmedAddress, webLink } from "../shared/web-address.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
@@ -225,6 +226,13 @@ export interface AppApi {
   textProgress(id: number): void;
   /** The files of the language data of Tesseract, downloaded once; why not where they don't come. */
   textModel(): Promise<unknown>;
+  /**
+   * Whether the user can dictate with a Whisper: "here", "fetched" where it downloaded
+   * just now, after they said yes, "declined" where they said no, or why it didn't come.
+   */
+  speechOffer(kind: SpeechKind): Promise<unknown>;
+  /** The files of a Whisper, each checked, or why they didn't come. */
+  speechModel(kind: SpeechKind): Promise<unknown>;
   /** The lines of a picture written as texts in its place, as a step of the user: how many, or why not. */
   readTextHere(id: string): Promise<unknown>;
   /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
@@ -545,7 +553,7 @@ export interface AppApi {
   /** Deletes a material, or hides one of Promptline's; the library after, or why not. */
   deleteMaterial(id: string): Promise<LibraryView | { refused: string }>;
   /** Brings Promptline's materials back as they came; the library after. */
-  restoreMaterials(): Promise<LibraryView | { refused: string }>;
+  restoreMaterials(id?: string): Promise<LibraryView | { refused: string }>;
   /**
    * Keeps an example photo of a material: from the photo of the bed, the box marked or
    * else the zone, or from the bytes of a picture file; the library after, or why not.
