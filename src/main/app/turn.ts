@@ -72,7 +72,7 @@ export function startTurn(
   }: PicturesPart,
   { keepStyle }: PictureWorkPart,
   { served }: ServerPart,
-  { sketchesOf }: ChatLogPart,
+  { sketchesOf, userChanges }: ChatLogPart,
 ) {
   const { ipcMain, app } = electron;
   // The models of Codex that the chat offers, read from its catalog once it has any.
@@ -372,6 +372,7 @@ export function startTurn(
       id,
       prompt:
         (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
+        userChanges.note() +
         languageNote(messageLanguage(prompt, current.locale)) +
         REPLIES_NOTE,
       ...(blocks.length > 0 ? { blocks } : {}),

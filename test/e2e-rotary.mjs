@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unzipSync } from "fflate";
+import { giveValues } from "./e2e-values.mjs";
 import { removeFolder } from "./remove-folder.mjs";
 
 /**
@@ -130,6 +131,7 @@ export async function rotarySteps(page, app, { expect }) {
       ]);
     });
     expect(!refused, `The band and the mark were refused: ${refused}.`);
+    await giveValues(page);
     const chuck = await openInStudio();
     // The top of the tumbler lies at the left after the jaws, and the band goes round
     // from the top of the canvas to 273 mm; the mark lies in the middle of the way round.
