@@ -104,13 +104,15 @@ export interface Workspace {
    * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
    * does, or those objects of it alone: the tab of xTool Studio that shows it, and the
    * tab of the state before where this state went into a new tab; null where nothing
-   * opened. Without it, the client opens nothing.
+   * opened. The window asks the user about layers without power and speed, but where
+   * `anyway` says that they answered already. Without it, the client opens nothing.
    */
   readonly openInXtool?:
     | ((
         plate: number,
         ids?: readonly string[],
         print?: number,
+        anyway?: boolean,
       ) => Promise<{
         readonly tab: string;
         readonly earlier?: string;
@@ -159,9 +161,12 @@ export interface Workspace {
     | undefined;
   /**
    * Saves a file for xTool Studio for each plate, in a folder that the user chooses;
-   * how many, or null where the user cancelled. Without it, the client saves none.
+   * how many, or null where the user cancelled; `anyway` as openInXtool takes it.
+   * Without it, the client saves none.
    */
-  readonly saveXtool?: (() => Promise<number | null>) | undefined;
+  readonly saveXtool?:
+    | ((anyway?: boolean) => Promise<number | null>)
+    | undefined;
   /**
    * Makes the page of an assembly guide into a PDF, which the chat offers to download
    * under its name, and keeps what it is made of beside it, where `kept` gives that;
@@ -478,7 +483,10 @@ export interface Workspace {
    * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
    */
   readonly openStep?:
-    | ((key: string) => Promise<{
+    | ((
+        key: string,
+        anyway?: boolean,
+      ) => Promise<{
         readonly tab: string;
         readonly earlier?: string;
         readonly marks?: MarksPlacedNote;

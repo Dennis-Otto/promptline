@@ -454,6 +454,19 @@ export function mcpConfig(url: string, token: string): string {
 }
 
 /**
+ * From how many tokens on an agent of the chat sums its conversation up and goes on with
+ * the summary. Every step reads the whole conversation again, and the models of today take
+ * a million tokens before they do so themselves: a chat of a day had grown to 800,000,
+ * and opening its drawing in xTool Studio alone read five million. The rules and the tools
+ * take some 60,000 of them, and what the drawing holds, an agent reads again
+ * (docs/decisions/0795-an-agent-sums-its-chat-up-at-200000-tokens.md).
+ */
+export const COMPACT_AT = 200_000;
+
+/** The variable of Claude Code that says when it sums up, which the user may set to their own. */
+const COMPACT_VARIABLE = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+
+/**
  * What the process of Claude Code gets beside its arguments: the tools of Promptline that
  * nearly every chat needs at once (core.ts), the others behind its search for tools, as
  * all of them take more than half of what the model keeps in mind; and the rules of the
@@ -463,7 +476,18 @@ export function mcpConfig(url: string, token: string): string {
 export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
   ENABLE_TOOL_SEARCH: "true",
   CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
+  [COMPACT_VARIABLE]: String(COMPACT_AT),
 };
+
+/** The same, with the user's own word on when Claude Code sums up, where they gave one. */
+export function claudeEnvironment(
+  own: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string>> {
+  const at = own[COMPACT_VARIABLE];
+  return at
+    ? { ...CLAUDE_ENVIRONMENT, [COMPACT_VARIABLE]: at }
+    : CLAUDE_ENVIRONMENT;
+}
 
 /**
  * The arguments of `claude`: print mode with a stream of JSON, only the tools of

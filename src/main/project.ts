@@ -77,6 +77,7 @@ import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import type { SvgImport } from "../shared/document/svg-import.ts";
 import { withVouched } from "../shared/document/vouched.ts";
+import { workWithoutValues } from "../shared/document/without-values.ts";
 import { modulesOn } from "../shared/document/x1-rotary.ts";
 import { XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
@@ -141,6 +142,15 @@ export interface Dialogs {
   exportTo(suggested: string): Promise<string | null>;
   /** Tells the user what a file lacks, which they may want to know. */
   warned(message: string, detail: string): Promise<void>;
+  /**
+   * Tells the user which layers of a job for xTool Studio have no power and speed, and
+   * what to choose; true where they hand it over all the same, as they set them there.
+   */
+  withoutValues(
+    message: string,
+    detail: string,
+    saving: boolean,
+  ): Promise<boolean>;
   /** The path of an SVG to import, or null when the user cancels. */
   importFrom(): Promise<string | null>;
   /** Asks whether to restore the changes that a crash left; true to restore them. */
@@ -1026,6 +1036,8 @@ export class Project {
     at?: number,
     only?: readonly string[],
     pass?: number,
+    // Whether the user said already that they set missing values in xTool Studio.
+    anyway = false,
   ): Promise<XtoolOpened | null> {
     if (at !== undefined) {
       this.plate = at;
@@ -1060,7 +1072,7 @@ export class Project {
       "xtool.notOpened",
       only,
     );
-    if (!document) {
+    if (!(document && (anyway || (await this.#valuesThere([document]))))) {
       return null;
     }
     const went = await this.#passesToXtool(folder, name, title, document, pass);
@@ -1166,6 +1178,7 @@ export class Project {
     key: string,
     offsets: Offsets,
     title: (step: DeviceStep, document: Document) => string,
+    anyway = false,
   ): Promise<XtoolOpened | null> {
     const own = this.#own;
     const folder = await this.#xtoolFolder();
@@ -1198,7 +1211,7 @@ export class Project {
     const document = await this.#madeUpForKerf(
       withoutHelpers(stepDocument(whole, step, offsets)),
     );
-    if (!document) {
+    if (!(document && (anyway || (await this.#valuesThere([document]))))) {
       return null;
     }
     // A print of the passes of the O1: its pictures as they print, with their inks.
@@ -1211,6 +1224,49 @@ export class Project {
       ? await this.#sentToXtool(folder, name, name, print.document, print.inks)
       : null;
     return went && marks ? { ...went, marks } : went;
+  }
+
+  /** What the user agreed to hand over without values, by the project and its layers, asked once each. */
+  readonly #agreed = new Set<string>();
+
+  /**
+   * Whether every work of a laser in jobs for xTool Studio has a power and a speed; else
+   * asks the user, who chooses the material first or sets them in xTool Studio: true
+   * where they hand it over all the same, which is asked once for the same layers.
+   */
+  async #valuesThere(
+    jobs: readonly Document[],
+    saving = false,
+  ): Promise<boolean> {
+    const missing = jobs.flatMap((job) =>
+      workWithoutValues(job, this.#ownWork(job)),
+    );
+    // A layer once, though several plates have objects of it.
+    const layers = [
+      ...new Map(
+        missing.map((work) => [`${work.layer} ${work.process}`, work] as const),
+      ),
+    ];
+    const key = JSON.stringify([this.name, layers.map(([each]) => each)]);
+    if (layers.length === 0 || this.#agreed.has(key)) {
+      return true;
+    }
+    const goes = await this.#dialogs.withoutValues(
+      this.#text("xtool.noValues", { count: layers.length }),
+      this.#text("xtool.noValuesWhy", {
+        layers: layers
+          .map(
+            ([, { name, process }]) =>
+              `${name} (${this.#text(`process.${process}`)})`,
+          )
+          .join(", "),
+      }),
+      saving,
+    );
+    if (goes) {
+      this.#agreed.add(key);
+    }
+    return goes;
   }
 
   /** What the laser does on the objects of a job that have a process of their own. */
@@ -1351,7 +1407,19 @@ export class Project {
       readonly name: string;
       readonly inks?: PassInks;
     }[],
+    anyway = false,
   ): Promise<string[] | null> {
+    if (
+      !(
+        anyway ||
+        (await this.#valuesThere(
+          plates.map(({ document }) => document),
+          true,
+        ))
+      )
+    ) {
+      return null;
+    }
     const folder = plates.length > 0 ? await this.#dialogs.folder() : null;
     if (!folder) {
       return null;
@@ -1424,7 +1492,7 @@ export class Project {
    * Saves the drawing for xTool Studio, a file for each plate that holds something, in
    * a folder that the user chooses, as savePlates does an order; the files, or null.
    */
-  async saveXtool(): Promise<string[] | null> {
+  async saveXtool(anyway = false): Promise<string[] | null> {
     this.savedMarks = [];
     // The pictures at their density first, as every plate keeps those that it is made of.
     const own = this.#own;
@@ -1489,7 +1557,7 @@ export class Project {
         });
       }
     }
-    return this.#saveFiles(files);
+    return this.#saveFiles(files, anyway);
   }
 
   /**

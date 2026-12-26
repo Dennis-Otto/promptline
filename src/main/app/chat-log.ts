@@ -22,6 +22,7 @@ import { relocatedChat, within } from "../chat-files.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { AppHost } from "./host.ts";
 import type { PicturesPart } from "./pictures.ts";
+import { UserChanges } from "./user-changes.ts";
 
 export function startChatLog(
   {
@@ -104,6 +105,8 @@ export function startChatLog(
   current.chatEpoch = 0;
   current.openTurn = null;
   current.answers = 0;
+  // What the user does to the drawing beside the chat, which its next message tells.
+  const userChanges = new UserChanges(history);
   // The steps of an answer taken back as one step: with the steps that came after its
   // first only where the user said so, else how many those are.
   const undoAnswer = (turn: string, all: boolean) => {
@@ -112,7 +115,7 @@ export function startChatLog(
     if (later > 0 && !all) {
       return { undone: 0, later };
     }
-    const undone = history.undoTurn(turn);
+    const undone = userChanges.byUser(() => history.undoTurn(turn));
     // The bar of the phone closes once the steps of its answer are gone.
     if (
       current.openTurn &&
@@ -187,6 +190,7 @@ export function startChatLog(
     saveLimits,
     sketchesOf,
     undoAnswer,
+    userChanges,
     told,
   };
 }

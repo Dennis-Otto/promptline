@@ -423,6 +423,89 @@ describe("what holds the material down", () => {
     assert.ok(board.area < 250 * 160 - 600, `${board.area}`);
   });
 
+  it("takes a row of light patches along a side of the bed for its frame, and keeps the clamps there", () => {
+    // A board near the lower edge, held by clamps at its corners; below it, the rail of
+    // the bed in the light, cut into bits as large as a clamp. Then the same at a side.
+    const corners = [
+      [30, 17],
+      [258, 16],
+      [30, 150],
+      [260, 155],
+    ].map(([x, y]) => ({
+      shape: rectangle(x as number, y as number, 20, 24),
+      colour: CLAMP,
+    }));
+    const bits = Array.from({ length: 9 }, (_, at) => at);
+    const lying = (
+      board: ReturnType<typeof rectangle>,
+      row: readonly ReturnType<typeof rectangle>[],
+      width: number,
+      height: number,
+      clamps = corners,
+    ) =>
+      materialOf(
+        bedPhoto(width, height, [
+          { shape: board, colour: POPLAR },
+          ...row.map((shape) => ({ shape, colour: CLAMP })),
+          ...clamps,
+        ]),
+        PHOTO_SCALE,
+      ).holders.map(boxOf);
+    const below = (count: number, from = 40) =>
+      bits.slice(0, count).map((at) => rectangle(from + at * 13, 193, 10, 13));
+    const board = rectangle(33, 0, 240, 190);
+    assert.equal(lying(board, [], 320, 206).length, 4);
+    assert.equal(lying(board, below(9), 320, 206).length, 4);
+    // Three beside each other may be clamps, and so may four that lie far apart.
+    assert.equal(lying(board, below(3), 320, 206).length, 7);
+    assert.equal(
+      lying(
+        board,
+        bits.slice(0, 4).map((at) => rectangle(40 + at * 50, 193, 10, 13)),
+        320,
+        206,
+      ).length,
+      8,
+    );
+    // Beside each other, but no longer than they are deep, they are no rail.
+    assert.equal(
+      lying(
+        rectangle(33, 0, 240, 182),
+        bits.slice(0, 4).map((at) => rectangle(100 + at * 18, 178, 13, 28)),
+        320,
+        206,
+        [],
+      ).length,
+      4,
+    );
+    // The same at each of the other sides.
+    for (const row of [
+      bits.map((at) => rectangle(1, 20 + at * 13, 13, 10)),
+      bits.map((at) => rectangle(204, 20 + at * 13, 16, 10)),
+    ]) {
+      assert.deepEqual(
+        lying(
+          rectangle(18, 10, 184, 150),
+          row.map((shape) => (x: number, y: number) => shape(x, y)),
+          220,
+          170,
+          [],
+        ),
+        [],
+      );
+    }
+    assert.deepEqual(
+      lying(
+        rectangle(20, 16, 200, 120),
+        bits.map((at) => rectangle(40 + at * 13, 0, 10, 13)),
+        260,
+        170,
+        [],
+      ),
+      [],
+    );
+  });
+
   it("finds a dark weight at the edge of a board, and takes a dark mark on it for a burn", () => {
     const found = materialOf(
       bedPhoto(300, 200, [

@@ -6437,7 +6437,7 @@ describe("the chat of the app", () => {
 
   it("marks the steps of each answer, takes them back as one step, and brings them back", async () => {
     const fake = fakeElectron(false);
-    const { agents } = host(recording);
+    const { agents, runs } = host(recording);
     const spawn = agents.spawn;
     // The fake agent hides a layer as one step of its turn, as its tools would.
     const making: AgentHost = {
@@ -6516,8 +6516,20 @@ describe("the chat of the app", () => {
     assert.equal(engrave(history().document), true);
     assert.equal(call("redo-turn", turn), true);
     assert.equal(history().steps.length, steps + 1);
-    // Each answer has its own steps, by an id of its own.
+    // Each answer has its own steps, by an id of its own. The agent reads with the
+    // message what the user took back and changed by hand since the last.
+    call("undo");
+    call("edit", {
+      label: "Lock",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { locked: true } },
+      ],
+    });
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    assert.match(
+      runs.at(-1)?.prompt as string,
+      /^Hide it\n\n\(A note of Promptline: since your last answer the user took back "[^"]+", which stays away[^)]*; changed by hand: "Lock"\./,
+    );
     const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
     assert.notEqual(next, turn);
     assert.deepEqual(call("undo-turn", next), { undone: 1, later: 0 });
@@ -10619,6 +10631,12 @@ describe("the files of an order", () => {
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
     const plate = JSON.parse(JSON.stringify(welcomeDocument()));
+    // No material gave its layers power and speed: the window asks before it saves, and
+    // nothing is saved where the user goes back to choose one.
+    fake.answer(0);
+    assert.equal(await call("order-files", [plate, plate]), null);
+    assert.equal(readdirSync(folder).length, 0);
+    fake.answer(1);
     assert.equal(await call("order-files", [plate, plate]), 2);
     const saved = readdirSync(folder).sort();
     assert.equal(saved.length, 2);
@@ -10778,6 +10796,12 @@ describe("Open in xTool Studio", () => {
           (event as { type: string }).type === "note",
       );
     const opened = () => readFileSync(standIn, "utf8").split("\n");
+    // No layer has power and speed: the window asks, and opens nothing where the user
+    // goes back to choose the material.
+    fake.answer(0);
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    assert.equal(existsSync(standIn), false);
+    fake.answer(1);
     // Saved first, then the same design twice: its file and its tab, and no word.
     assert.equal(await call("project", "open-in-xtool"), "Box");
     assert.equal(await call("project", "open-in-xtool"), "Box");
@@ -11034,6 +11058,7 @@ describe("a project on several devices in the app", () => {
           visible: true,
           locked: false,
           process: "cut",
+          laser: { power: 60, speed: 10, passes: 1 },
           objects: ["art", "outline"],
         },
       ],
@@ -11618,13 +11643,19 @@ describe("the library of materials in the app", () => {
     );
     assert.equal(call("material-delete", "slate").restorable, true);
     assert.equal(
+      call("materials-restore", "acrylic-3").materials.some(
+        ({ id }) => id === "slate",
+      ),
+      false,
+    );
+    assert.equal(
       call("materials-restore").materials.some(({ id }) => id === "slate"),
       true,
     );
     // Each window heard of each change.
     assert.equal(
       fake.sent.filter(([channel]) => channel === "materials").length,
-      6,
+      7,
     );
   });
 

@@ -484,11 +484,11 @@ export interface Part extends Mask {
   readonly top: number;
 }
 
-/** The box of pixels of a mask of a width: left, top, right and bottom, the last two past them. */
-function boxOfPixels(
-  pixels: readonly number[],
-  width: number,
-): [number, number, number, number] {
+/** A box in pixels: left, top, right and bottom, the last two past them. */
+type PixelBox = readonly [number, number, number, number];
+
+/** The box of pixels of a mask of a width. */
+function boxOfPixels(pixels: readonly number[], width: number): PixelBox {
   let left = width;
   let top = Number.MAX_SAFE_INTEGER;
   let right = 0;
@@ -1360,6 +1360,77 @@ function holdersAmong(
   };
 }
 
+/** What lies this near the border of the photo in mm, without its edge that the window of the measure took, lies at the rim of the bed… */
+const RIM_NEAR = 5;
+/** …and in a row with the next there, where no more than this many mm lie between them. */
+const ROW_GAP = 20;
+/** A row at the rim is the frame of the bed from this many on: nobody lays as many clamps side by side there. */
+const ROW_COUNT = 4;
+
+/**
+ * The holders without the frame of the bed: a rail in the light that the walls and the
+ * notches of the bed cut up shows as a row of small light patches along one side of what
+ * the photo shows, each as large as a clamp. A row of ROW_COUNT or more along a side, as
+ * long as a band of the frame is, goes; a clamp or three at the edge stay. A row of 24 of
+ * them stood as 24 holders below a board, which kept a job from xTool Studio.
+ */
+function withoutRimRows(
+  holders: readonly Patch[],
+  allowed: Uint8Array,
+  width: number,
+): readonly Patch[] {
+  if (holders.length < ROW_COUNT) {
+    return holders;
+  }
+  const shown: number[] = [];
+  allowed.forEach((on, at) => {
+    if (on) {
+      shown.push(at);
+    }
+  });
+  const [left, top, right, bottom] = boxOfPixels(shown, width);
+  const boxes = holders.map((holder) => boxOfPixels(holder.pixels, width));
+  const frame = new Set<Patch>();
+  // Each side: how far a box lies from it, how deep it reaches in, and its ends along it.
+  for (const side of [
+    ([x0, y0, x1, y1]) => [y0 - top, y1 - top, x0, x1],
+    ([x0, y0, x1, y1]) => [bottom - y1, bottom - y0, x0, x1],
+    ([x0, y0, x1, y1]) => [x0 - left, x1 - left, y0, y1],
+    ([x0, y0, x1, y1]) => [right - x1, right - x0, y0, y1],
+  ] satisfies ((box: PixelBox) => PixelBox)[]) {
+    const rows: { holders: Patch[]; deep: number; from: number; to: number }[] =
+      [];
+    const along = holders
+      .map((holder, at) => {
+        const [away, deep, from, to] = side(boxes[at] as PixelBox);
+        return { holder, away, deep, from, to };
+      })
+      .filter(({ away }) => away <= RIM_NEAR * MATERIAL_SCALE)
+      .sort((one, two) => one.from - two.from);
+    for (const { holder, deep, from, to } of along) {
+      const row = rows.at(-1);
+      if (row && from - row.to <= ROW_GAP * MATERIAL_SCALE) {
+        row.holders.push(holder);
+        row.deep = Math.max(row.deep, deep);
+        row.to = Math.max(row.to, to);
+      } else {
+        rows.push({ holders: [holder], deep, from, to });
+      }
+    }
+    for (const row of rows) {
+      if (
+        row.holders.length >= ROW_COUNT &&
+        row.to - row.from >= FRAME_LENGTH * row.deep
+      ) {
+        for (const holder of row.holders) {
+          frame.add(holder);
+        }
+      }
+    }
+  }
+  return holders.filter((each) => !frame.has(each));
+}
+
 /**
  * The pixels of a calm patch out to its edges, which the window of the measure took
  * from it, and with what it surrounds, as a holder's outline is all that it covers.
@@ -1856,7 +1927,7 @@ export function materialOf(
     }
   }
   let kept = found.filter((each) => !burns.has(each));
-  let holders: Patch[] = [];
+  let holders: readonly Patch[] = [];
   let marks: Mark[] = [];
   if (options.bed !== false) {
     // On the bed of the X1: its frame, the edges of its honeycomb and the honeycomb in
@@ -1892,7 +1963,11 @@ export function materialOf(
       marks,
     } = holdersAmong(kept, patches, width, height, options.light));
     kept = kept.filter((each) => !shaded.has(each));
-    holders = holders.filter((each) => !shaded.has(each));
+    holders = withoutRimRows(
+      holders.filter((each) => !shaded.has(each)),
+      allowed,
+      width,
+    );
     marks = marks.filter(
       ({ patch, piece }) => !shaded.has(patch) && !shaded.has(piece),
     );

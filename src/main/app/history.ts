@@ -17,14 +17,17 @@ export function startHistory(
   { changed, feed }: DrawingPart,
   { pageWindow }: AsksPart,
   { templates }: PictureWorkPart,
-  { undoAnswer }: ChatLogPart,
+  { undoAnswer, userChanges }: ChatLogPart,
 ) {
   const { ipcMain } = electron;
   // The list of the history: the steps done and undone, each with its author, and
   // a click on one goes back or forward to it.
   ipcMain.handle("history", () => historyList(history));
   ipcMain.handle("history-go", (_event, position: unknown) => {
-    if (typeof position === "number" && history.goTo(position) > 0) {
+    if (
+      typeof position === "number" &&
+      userChanges.byUser(() => history.goTo(position)) > 0
+    ) {
       changed(history.document);
     }
     return historyList(history);
@@ -62,7 +65,9 @@ export function startHistory(
       : { undone: 0, later: 0 },
   );
   ipcMain.handle("redo-turn", (_event, turn: unknown) => {
-    const redone = typeof turn === "string" && history.redoTurn(turn);
+    const redone =
+      typeof turn === "string" &&
+      userChanges.byUser(() => history.redoTurn(turn));
     if (redone) {
       changed(history.document);
     }
@@ -70,7 +75,7 @@ export function startHistory(
   });
   // Undo and redo take the newest step, whoever made it, by hand or an agent.
   const step = (command: "undo" | "redo") => {
-    const label = history[command]();
+    const label = userChanges.byUser(() => history[command]());
     if (label !== null) {
       changed(history.document);
     }

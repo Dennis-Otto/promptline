@@ -90,7 +90,7 @@ Mehr kostet nur, was du eigens verlangst, etwa neue Bilder über einen eigenen S
 
 xTool Studio steuert die Maschine, in Promptline entsteht der Entwurf: Du sagst, was du machen möchtest, der Agent zeichnet es auf die Zeichenfläche, und du arbeitest von Hand weiter. Was Promptline übergibt, ist bereit für die Maschine.
 
-- **Für xTool gemacht.** Die Arbeitsfläche ist der Arbeitsbereich deiner Maschine, und jede Ebene trägt ihren Prozess und ihre Werte. *In xTool Studio öffnen* übergibt jede Platte als Projekt ([xTool-Geräte](docs/xtool-devices.md)).
+- **Für xTool gemacht.** Die Arbeitsfläche ist der Arbeitsbereich deiner Maschine, und jede Ebene trägt ihren Prozess und ihre Werte. *In xTool Studio öffnen* übergibt jede Platte als Projekt und fragt vorher, wenn einer Ebene Leistung und Geschwindigkeit fehlen ([xTool-Geräte](docs/xtool-devices.md)).
 - **Der Chat zeichnet, du entscheidest.** Schick Text, Fotos, PDFs oder eine Skizze, lenk den Agenten, während er arbeitet, und behalte jede Antwort oder nimm sie zurück ([die Prüfung und der Chat](docs/check-and-chat.md)).
 - **Parametrisch wie in CAD.** Parameter, Formeln, Bedingungen, Fingerzinken, Zahnräder und Scharniere: Du änderst eine Zahl, und aus 4 mm werden 6 mm ([parametrisch entwerfen](docs/parametric.md)).
 - **Geprüft, bevor es brennt.** Offene Konturen, doppelte Linien, zu dünne Stege und Löcher, die nicht zu ihren Stiften passen: Ein Klick zeigt jede Stelle auf der Zeichenfläche ([die Prüfung](docs/check-and-chat.md)).

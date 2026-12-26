@@ -127,6 +127,9 @@ describe("the store of the library", () => {
       () => again.find("plywood-6"),
       /no material plywood-6: list_materials/,
     );
+    again.restore(["plywood-6"]);
+    assert.equal(again.find("plywood-6").id, "plywood-6");
+    assert.equal(again.find("slate").thickness, 6);
     again.restore();
     assert.equal(again.find("slate").thickness, 5);
     assert.equal(again.find("plywood-6").id, "plywood-6");

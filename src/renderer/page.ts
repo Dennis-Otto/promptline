@@ -540,7 +540,7 @@ export interface AppApi {
   /** Deletes a material, or hides one of Promptline's; the library after, or why not. */
   deleteMaterial(id: string): Promise<LibraryView | { refused: string }>;
   /** Brings Promptline's materials back as they came; the library after. */
-  restoreMaterials(): Promise<LibraryView | { refused: string }>;
+  restoreMaterials(id?: string): Promise<LibraryView | { refused: string }>;
   /**
    * Keeps an example photo of a material: from the photo of the bed, the box marked or
    * else the zone, or from the bytes of a picture file; the library after, or why not.

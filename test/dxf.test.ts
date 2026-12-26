@@ -201,6 +201,7 @@ describe("the export of DXF", () => {
     const asked: string[] = [];
     const dialogs = {
       exportTo: async () => path.join(folder, "Plate.dxf"),
+      withoutValues: async () => true,
       warned: async (message: string) => {
         asked.push(message);
       },
@@ -252,6 +253,7 @@ describe("the export of DXF", () => {
     let file = "";
     const dialogs = {
       exportTo: async () => file,
+      withoutValues: async () => true,
       warned: async () => {},
       failed: async () => {},
     } as unknown as Dialogs;
