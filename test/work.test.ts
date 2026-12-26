@@ -687,6 +687,10 @@ describe("a pool of threads", () => {
         "png",
         "trimmed",
         "finishedDraft",
+        "wrapHere",
+        "wrapBridge",
+        "wrapBridged",
+        "wrapFinished",
         "tracedShare",
       ],
     );

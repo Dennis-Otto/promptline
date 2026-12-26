@@ -294,6 +294,7 @@ describe("the menu of the + of the tools", () => {
       "Ausrichtmarken",
       "Icon …",
       "Meine Vorlagen …",
+      "Bild rund um den Becher …",
       "Bild importieren …",
     ]);
     for (const item of addMenu()) {

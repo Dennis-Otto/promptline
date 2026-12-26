@@ -86,7 +86,11 @@ async function replacePicture(
   }
   const next = chatPicture(workspace, file);
   // As wide as the old one is what the new one shows, without its clear rim.
-  const shown = await withoutRim(workspace.work, document, next.bytes, picture);
+  const generated = workspace.origin?.(file);
+  const shown = await withoutRim(workspace.work, document, next.bytes, {
+    ...picture,
+    ...(generated ? { generated } : {}),
+  });
   const natural = pictureMm(pictureSize(shown.bytes) as PictureSize);
   const height = (picture.width * natural.height) / natural.width;
   // The new picture as it came: the engraving of the old one would stay otherwise.
@@ -98,6 +102,8 @@ async function replacePicture(
       height,
       original: undefined,
       raster: undefined,
+      // Only a picture made for it goes round a cup in the place of another.
+      ...(picture.wraps || generated?.wraps ? { wraps: generated?.wraps } : {}),
     },
   };
   const engraving = picture.raster

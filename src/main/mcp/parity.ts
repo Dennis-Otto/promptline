@@ -119,6 +119,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "command:papercraft": ["unfold_model"],
   "command:flat-parts": ["make_flat_parts"],
+  "command:wrap-picture": ["make_wrap_picture"],
   "command:test-grid": ["make_material_test"],
   "command:kerf-test": ["make_kerf_test"],
   "command:apply-kerf": ["apply_kerf"],
@@ -495,6 +496,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["page:id=picture-style", "page:id=picture-clear"],
     ["generate_pictures"],
   ),
+  "page:id=picture-round": ["make_wrap_picture"],
   ...same(
     [
       "page:id=style-reference",
@@ -554,6 +556,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:folding-sheet": ["add_folding", "update_folding"],
   "sheet:papercraft-sheet": ["unfold_model"],
   "sheet:flat-sheet": ["make_flat_parts"],
+  "sheet:wrap-sheet": ["make_wrap_picture"],
+  "click:data-wrap": ["make_wrap_picture"],
   "sheet:icon-sheet": ["search_icons", "add_icon"],
   "sheet:lettering-sheet": ["mark_name", "change_name", "save_template"],
   "click:data-lettering": ["mark_name", "change_name", "save_template"],

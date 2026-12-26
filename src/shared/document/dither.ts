@@ -8,6 +8,8 @@
  * also where they are inverted.
  */
 
+import { narrowedTo, widened } from "../wrap/pixels.ts";
+
 export const RASTER_MODES = [
   "grey",
   "threshold",
@@ -478,13 +480,43 @@ function levelsOf(raster: Raster): Levels {
   }
 }
 
+/** A raster as the pixels of one picture take it. */
+export interface PictureRaster extends Raster {
+  /** Whether the picture goes all the way round a cup, so that its dots run on over its ends. */
+  readonly wraps?: true;
+}
+
+/**
+ * The raster of a halftone whose dots go into the width of a picture without a rest, in
+ * pixels, so that its screen runs on where the ends of the picture meet; any other as it is.
+ */
+function roundScreen(raster: Raster, width: number): Raster {
+  if (raster.mode !== "halftone") {
+    return raster;
+  }
+  const lines = raster.linesPerMm ?? DOTS_PER_MM;
+  const across = (width * SCREEN) / lines;
+  const cell = raster.cell ?? HALFTONE_CELL;
+  return { ...raster, cell: across / Math.max(1, Math.round(across / cell)) };
+}
+
 /** The pixels engraved as the raster says: black as deep as the laser burns, clear where it leaves the material. */
 export function engrave(
   rgba: Uint8Array,
   width: number,
   height: number,
-  raster: Raster,
+  { wraps, ...raster }: PictureRaster,
 ): Uint8Array {
+  if (wraps) {
+    const wide = widened({ width, height, rgba });
+    const made = engrave(
+      wide.rgba,
+      wide.width,
+      height,
+      roundScreen(raster, width),
+    );
+    return narrowedTo({ ...wide, rgba: made }, width).rgba;
+  }
   // Stretched and sharpened first, then the gamma, the contrast and the brightness. What
   // is clear in part, as the edge of a cut-out, goes over to what the laser leaves: to
   // white, or to the black that becomes it where the greys are inverted.

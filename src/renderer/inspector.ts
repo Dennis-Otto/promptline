@@ -1200,7 +1200,13 @@ function artboardInspection(
             ]),
       // Round a cup, its size is the cup's.
       ...(cup
-        ? []
+        ? [
+            {
+              act: "wrap-picture",
+              label: text("inspector.wrapPicture"),
+              hint: text("hint.wrapPicture"),
+            },
+          ]
         : [
             { act: "swap", label: text("inspector.swap") },
             {
@@ -4540,6 +4546,10 @@ const PROVIDERS = ["chatgpt", "openai", "google", "openrouter"] as const;
  * key of the user's own paid for it, as the inspector says it.
  */
 export function generatedText(generated: Generated, text: Text): string {
+  // The user's own picture, whose ends Promptline joined here.
+  if (generated.provider === "promptline") {
+    return text("inspector.joined");
+  }
   const known = PROVIDERS.find((each) => each === generated.provider);
   const provider = known ? text(`provider.${known}`) : generated.provider;
   const said = generated.model

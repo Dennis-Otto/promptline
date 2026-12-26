@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { boxOf } from "../../shared/document/check.ts";
+import { firstFreeName } from "../../shared/document/free-name.ts";
 import {
   type Generator,
   generatorPath,
@@ -59,7 +60,6 @@ import {
   boxAfter,
   checkFreeName,
   definedOf,
-  firstFreeName,
   fontFamily,
   fontFor,
   GROUPED,

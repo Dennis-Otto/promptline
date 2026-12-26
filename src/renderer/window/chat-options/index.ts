@@ -19,6 +19,7 @@ import { locale, text } from "../../language.ts";
 import { documents } from "../documents/index.ts";
 import { messages } from "../elements/index.ts";
 import { current, settings } from "../state/index.ts";
+import { openWrapSheet } from "../wrap/index.ts";
 
 // The models of the chat: which agent chats, in which model, and what makes pictures.
 const chatModelSelect = document.querySelector(
@@ -129,6 +130,14 @@ pictureModelSelect.addEventListener("change", () => {
 
 pictureStyleSelect.addEventListener("change", () => {
   void window.app.setSettings({ pictureStyle: pictureStyleSelect.value });
+});
+
+// A picture all the way round a cup, in a sheet of its own.
+(
+  document.querySelector("#picture-round") as HTMLButtonElement
+).addEventListener("click", () => {
+  chatOptions.hidePopover();
+  void openWrapSheet();
 });
 
 pictureClearButton.addEventListener("click", () => {

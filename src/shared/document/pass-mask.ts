@@ -6,6 +6,7 @@
  * of typed arrays, so that the main process, the page and the tests make them alike.
  */
 import type { Pixels } from "../png.ts";
+import { round } from "../wrap/pixels.ts";
 import type { Point } from "./path-data.ts";
 import {
   EVEN_INKS,
@@ -21,6 +22,8 @@ export const CLEAR_ALPHA = 15;
 export interface PictureMm {
   readonly width: number;
   readonly height: number;
+  /** Whether it goes all the way round a cup, so that nothing ends at its left and its right edge. */
+  readonly wraps?: true;
 }
 
 /** How far apart two colours lie, in % of the whole range of RGB. */
@@ -119,7 +122,8 @@ function near(
 
 /**
  * The pixels of a colour within a tolerance in %: all of them, or those that the pixel
- * at a point reaches through pixels of the colour, side by side.
+ * at a point reaches through pixels of the colour, side by side, and over the ends of a
+ * picture that goes all the way round a cup.
  */
 export function pickedPixels(
   pixels: Pixels,
@@ -130,6 +134,7 @@ export function pickedPixels(
     readonly tolerance: number;
     readonly connected: boolean;
   },
+  wraps = false,
 ): Uint8Array {
   const { width, height, rgba } = pixels;
   const out = new Uint8Array(width * height);
@@ -155,8 +160,8 @@ export function pickedPixels(
     const at = stack[--top] as number;
     const x = at % width;
     const next = [
-      x > 0 ? at - 1 : -1,
-      x < width - 1 ? at + 1 : -1,
+      x > 0 ? at - 1 : wraps ? at + width - 1 : -1,
+      x < width - 1 ? at + 1 : wraps ? at - x : -1,
       at - width,
       at + width,
     ];
@@ -455,9 +460,84 @@ function stroked(
   }
 }
 
+/** A mask without its small holes and its specks, grown or shrunk and with its edge made round, as its recipe says. */
+function shaped(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  mmX: number,
+  mmY: number,
+  { fillHoles = 0, specks = 0, grow = 0, smooth = 0 }: PassMask,
+): Uint8Array {
+  const pixelArea = mmX * mmY;
+  let out = mask;
+  if (fillHoles > 0) {
+    areas(out, width, 0, (found, edge) => {
+      if (!edge && found.length * pixelArea < fillHoles) {
+        for (const at of found) {
+          out[at] = 1;
+        }
+      }
+    });
+  }
+  if (specks > 0) {
+    areas(out, width, 1, (found) => {
+      if (found.length * pixelArea < specks) {
+        for (const at of found) {
+          out[at] = 0;
+        }
+      }
+    });
+  }
+  if (grow !== 0) {
+    out = grown(out, width, height, mmX, mmY, grow);
+  }
+  if (smooth > 0) {
+    out = smoothed(
+      out,
+      width,
+      height,
+      Math.max(1, Math.round(smooth / mmX)),
+      Math.max(1, Math.round(smooth / mmY)),
+    );
+  }
+  return out;
+}
+
+/** How far beyond the ends of a picture that goes round its mask is made, in mm, so that nothing of its recipe takes them for an edge. */
+function pastEnds({
+  fillHoles = 0,
+  specks = 0,
+  grow = 0,
+  smooth = 0,
+}: PassMask): number {
+  return (
+    Math.abs(grow) + 2 * smooth + 2 * Math.sqrt(Math.max(fillHoles, specks))
+  );
+}
+
+/** Columns of a mask of a picture that goes round, from one of them on, past its ends too. */
+function maskColumns(
+  mask: Uint8Array,
+  width: number,
+  from: number,
+  count: number,
+): Uint8Array {
+  const height = mask.length / width;
+  const out = new Uint8Array(count * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < count; x += 1) {
+      out[y * count + x] = mask[y * width + round(from + x, width)] as number;
+    }
+  }
+  return out;
+}
+
 /**
  * The mask of a pass on the pixels of its picture, 1 where it prints and 0 where not, in
- * the order of a PassMask: start, picks, invert, holes, specks, grow, smooth, strokes.
+ * the order of a PassMask: start, picks, invert, holes, specks, grow, smooth, strokes. A
+ * picture that goes all the way round a cup has no edge at its left and its right, so
+ * that a white that is a little smaller than the colours leaves no line where they meet.
  */
 export function passMask(
   pixels: Pixels,
@@ -467,7 +547,7 @@ export function passMask(
   const { width, height } = pixels;
   const mmX = size.width / width;
   const mmY = size.height / height;
-  const pixelArea = mmX * mmY;
+  const wraps = size.wraps === true;
   const total = width * height;
   let out =
     mask.start === "all"
@@ -476,7 +556,7 @@ export function passMask(
         ? printed(pixels, mask.threshold ?? PAPER_THRESHOLD)
         : new Uint8Array(total);
   for (const pick of mask.picks ?? []) {
-    const picked = pickedPixels(pixels, pick);
+    const picked = pickedPixels(pixels, pick, wraps);
     for (let at = 0; at < total; at += 1) {
       if (picked[at]) {
         out[at] = pick.keep ? 1 : 0;
@@ -489,39 +569,24 @@ export function passMask(
       out[at] = seen[at] && !out[at] ? 1 : 0;
     }
   }
-  const fillHoles = mask.fillHoles ?? 0;
-  if (fillHoles > 0) {
-    areas(out, width, 0, (found, edge) => {
-      if (!edge && found.length * pixelArea < fillHoles) {
-        for (const at of found) {
-          out[at] = 1;
-        }
-      }
-    });
-  }
-  const specks = mask.specks ?? 0;
-  if (specks > 0) {
-    areas(out, width, 1, (found) => {
-      if (found.length * pixelArea < specks) {
-        for (const at of found) {
-          out[at] = 0;
-        }
-      }
-    });
-  }
-  const grow = mask.grow ?? 0;
-  if (grow !== 0) {
-    out = grown(out, width, height, mmX, mmY, grow);
-  }
-  const smooth = mask.smooth ?? 0;
-  if (smooth > 0) {
-    out = smoothed(
-      out,
+  const past = wraps ? Math.ceil(pastEnds(mask) / mmX) : 0;
+  if (past > 0) {
+    const wide = width + 2 * past;
+    out = maskColumns(
+      shaped(
+        maskColumns(out, width, -past, wide),
+        wide,
+        height,
+        mmX,
+        mmY,
+        mask,
+      ),
+      wide,
+      past,
       width,
-      height,
-      Math.max(1, Math.round(smooth / mmX)),
-      Math.max(1, Math.round(smooth / mmY)),
     );
+  } else {
+    out = shaped(out, width, height, mmX, mmY, mask);
   }
   for (const stroke of mask.strokes ?? []) {
     stroked(out, width, height, size, stroke);
@@ -556,7 +621,8 @@ export function keptPassMask(
   if (
     known?.pixels === pixels &&
     known.size.width === size.width &&
-    known.size.height === size.height
+    known.size.height === size.height &&
+    known.size.wraps === size.wraps
   ) {
     return known.made;
   }

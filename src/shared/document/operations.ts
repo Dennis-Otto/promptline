@@ -1223,6 +1223,7 @@ export class Draft {
             key === "passes" ||
             key === "unscaled" ||
             key === "bleed" ||
+            key === "wraps" ||
             key === "model") &&
           object.kind === "image"
         ) &&

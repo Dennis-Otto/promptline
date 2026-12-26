@@ -32,6 +32,7 @@ import {
 } from "../shared/document/sharp-upscale.ts";
 import { srcPixels } from "../shared/document/sharpness.ts";
 import type { Pixels } from "../shared/png.ts";
+import { narrowedTo, widened, widenedTo } from "../shared/wrap/pixels.ts";
 import { answer as ditherAnswer } from "./canvas/ditherer.ts";
 import {
   type CompareRead,
@@ -323,9 +324,14 @@ async function ppiMade(
     return null;
   }
   tools.progress(0, 0);
+  // Round a cup, with what lies beyond its ends, so that they stay joined.
+  const wraps = job.picture.wraps === true;
   const made = await ppiPixels(
-    pixels,
-    { width: job.width, height: job.height },
+    wraps ? widened(pixels) : pixels,
+    {
+      width: wraps ? widenedTo(pixels.width, job.width) : job.width,
+      height: job.height,
+    },
     {
       resize: tools.resize,
       run: job.model ? tools.run : undefined,
@@ -334,7 +340,9 @@ async function ppiMade(
       progress: tools.progress,
     },
   );
-  const encoded = await tools.encode(made.pixels);
+  const encoded = await tools.encode(
+    wraps ? narrowedTo(made.pixels, job.width) : made.pixels,
+  );
   if (!encoded) {
     return null;
   }
@@ -363,17 +371,16 @@ async function upscaleMade(
   if (factor < 2) {
     return null;
   }
+  const from = picture.wraps ? widened(pixels) : pixels;
   const made =
     job.model && tools.run
-      ? await modelUpscale(
-          pixels,
-          factor,
-          tools.run,
-          tools.progress,
-          tools.lanes,
-        )
+      ? await modelUpscale(from, factor, tools.run, tools.progress, tools.lanes)
       : null;
-  const src = pixelsUrl(tools.kit, made ?? sharperUpscale(pixels, factor));
+  const larger = made ?? sharperUpscale(from, factor);
+  const src = pixelsUrl(
+    tools.kit,
+    picture.wraps ? narrowedTo(larger, pixels.width * factor) : larger,
+  );
   return src
     ? { ...remade(tools.kit, picture, src, job.lines), local: !made }
     : null;

@@ -350,6 +350,13 @@ describe("a picture placed by what it shows", () => {
     assert.deepEqual(near([width, height]), [40, 20]);
     assert.deepEqual(transform, photo.transform);
     assert.notEqual(src, dataUrlOf(fox, "image/png"));
+    // One that was made to go round a cup keeps its frame, whose ends meet.
+    const round = chat(
+      { "fox.png": fox },
+      { origin: () => ({ prompt: "a fox", provider: "chatgpt", wraps: true }) },
+    );
+    await round.call("replace_picture", { id: "photo", file: "fox.png" });
+    assert.equal(round.picture("photo").src, dataUrlOf(fox, "image/png"));
   });
 
   it("fits into the place that generate_pictures held for it, in its middle", async () => {

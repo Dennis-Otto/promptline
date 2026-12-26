@@ -39,6 +39,7 @@ import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
 import type { SettingsPart } from "./settings.ts";
 import type { StepsPart } from "./steps.ts";
+import type { WrapsPart } from "./wraps.ts";
 
 /** The port of the MCP server, unless PROMPTLINE_MCP_PORT names another. */
 export const MCP_PORT = DEFAULT_SETTINGS.mcpPort;
@@ -85,6 +86,7 @@ export function startServer(
     offerFile,
   }: PicturesPart,
   { templates, generate, styleSmall, nameOf, named }: PictureWorkPart,
+  { start: startWrap }: WrapsPart,
   { depthModel, depthHost, showDepth, upscaleModel, ppi, liveView }: DepthPart,
   { image3d, readText }: ModelsPart,
   { papercraft, stepHost, offsetTest, deviceTests }: StepsPart,
@@ -153,6 +155,8 @@ export function startServer(
     papercraft,
     // No pictures where the chat says so.
     generate,
+    // A picture all the way round a cup, as the window's sheet makes it.
+    startWrap,
     pictureJobs,
     // The names that the pictures of change_name draw, and a word once one is in its design.
     nameOf,

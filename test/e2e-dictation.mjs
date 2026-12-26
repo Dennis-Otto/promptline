@@ -138,7 +138,7 @@ export async function dictationSteps(
     await page.waitForFunction(
       () =>
         document.querySelector(".dictation-time").textContent === "0:01" &&
-        [...document.querySelectorAll(".dictation-level span")].some(
+        [...document.querySelectorAll(".dictation-bar")].some(
           (bar) => Number(bar.style.getPropertyValue("--level")) > 0.3,
         ),
       null,

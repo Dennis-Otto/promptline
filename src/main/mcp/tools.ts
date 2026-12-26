@@ -57,6 +57,7 @@ import { TEXT_TOOLS } from "./text-tools.ts";
 import { WEB_TOOLS } from "./web-tools.ts";
 import { WINDOW_TOOLS } from "./window-tools.ts";
 import { isToolImage, type Tool, tool } from "./workspace.ts";
+import { WRAP_TOOLS } from "./wrap-tools.ts";
 
 export const TOOLS: readonly Tool[] = [
   ...DOCUMENT_TOOLS,
@@ -88,6 +89,7 @@ export const TOOLS: readonly Tool[] = [
   ...PATH_TOOLS,
   ...PICTURE_TOOLS,
   ...PICTURE_MAKER_TOOLS,
+  ...WRAP_TOOLS,
   ...TRACE_TOOLS,
   stickerFromPicture(() => TOOLS),
   ...PICTURE_PLACE_TOOLS,

@@ -24,8 +24,8 @@ export function frameMatters(
   const { artboard, groups = {} } = document;
   const { id, generated } = picture;
   return (
-    goesRound(picture) ||
-    goesRound(generated) ||
+    picture.wraps === true ||
+    generated?.wraps === true ||
     artboard.cup !== undefined ||
     isRotary(artboard.machine) ||
     [
@@ -45,10 +45,6 @@ export function frameMatters(
         Object.values(groups).some(({ marks }) => marks?.frames.includes(id))))
   );
 }
-
-/** Whether a picture, or the request that made it, has the mark of one that goes round a cup (shared/wrap). */
-const goesRound = (marked: object | undefined): boolean =>
-  (marked as { readonly wraps?: boolean } | undefined)?.wraps === true;
 
 /** A box of the pixels of a picture in mm of the picture, as a crop takes it. */
 export function boxArea(
