@@ -31,6 +31,7 @@ const hint = strip.querySelector(".dictation-hint") as HTMLElement;
 const BARS = 10;
 const bars = Array.from({ length: BARS }, () => {
   const bar = document.createElement("span");
+  bar.className = "dictation-bar";
   levels.append(bar);
   return bar;
 });
