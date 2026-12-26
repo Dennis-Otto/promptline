@@ -346,7 +346,12 @@ describe("the steps in the chat", () => {
         step: 2,
         anyway: "schneid trotzdem",
       }),
-      { opened: false, step: 2, device: "X1" },
+      {
+        opened: false,
+        step: 2,
+        device: "X1",
+        why: "Nothing opened: the user cancelled a question of the window, such as where to save a drawing that has no file yet, or a message there told them why. Say so in one sentence, and call this again only once the user asks for it.",
+      },
     );
     assert.deepEqual(opened, ["0:o1", "0:x1", "0:x1"]);
     // A step of the laser without power and speed goes to no device unasked, while one

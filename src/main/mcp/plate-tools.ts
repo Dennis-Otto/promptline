@@ -419,6 +419,13 @@ async function beforeStart(
       };
 }
 
+/**
+ * What open_in_xtool and open_step_in_xtool say where nothing opened, so that the agent
+ * neither guesses why nor tries again by itself.
+ */
+const NOT_OPENED =
+  "Nothing opened: the user cancelled a question of the window, such as where to save a drawing that has no file yet, or a message there told them why. Say so in one sentence, and call this again only once the user asks for it.";
+
 /** What open_in_xtool, open_step_in_xtool and save_xtool_files say of layers without values. */
 const WITHOUT_VALUES =
   "It hands nothing over while a layer that a laser runs has no power and speed, as xTool Studio would start there with 1 % at 20 mm/s: set_material gives them, else update_layer; where the user said in so many words that they set them in xTool Studio, give those words, quoted, as without_values.";
@@ -884,7 +891,7 @@ export const PLATE_TOOLS: readonly Tool[] = [
         ...(print ? { print } : {}),
         ...(went ? { tab: went.tab } : {}),
         ...(went?.tabs ? { tabs: went.tabs } : {}),
-        ...(went ? wrong : {}),
+        ...(went ? wrong : { why: NOT_OPENED }),
         ...(went?.earlier
           ? {
               note: `xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "${went.tab}". Tell the user once that the new state is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before, where it is still open.`,
@@ -1066,7 +1073,7 @@ export const PLATE_TOOLS: readonly Tool[] = [
         opened: went !== null,
         step: number,
         device: deviceName(chosen.device) || chosen.device,
-        ...(went ? { tab: went.tab, ...wrong } : {}),
+        ...(went ? { tab: went.tab, ...wrong } : { why: NOT_OPENED }),
         ...(went?.earlier
           ? {
               note: `This state of the step went into a new file, which opened in a new tab of xTool Studio, "${went.tab}". Tell the user once that it is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before.`,

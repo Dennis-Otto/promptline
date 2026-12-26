@@ -690,7 +690,7 @@ describe("the parts to build in 3D, from the chat", () => {
     })) as { fit?: string[] };
     assert.ok(
       wrong.fit?.some((text) =>
-        /^Front: \d+ mm of its fingers and edges lie inside another part\.$/.test(
+        /^Front: \d+ mm of its fingers and edges lie inside Bottom\.$/.test(
           text,
         ),
       ),

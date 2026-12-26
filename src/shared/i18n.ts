@@ -3019,7 +3019,7 @@ const EN = {
   "solidcraft.problem.fit-empty":
     "{part}: {length} mm of its slots stay empty, as no finger goes in: it lies turned, mirrored, the wrong way up or in the wrong place.",
   "solidcraft.problem.fit-inside":
-    "{part}: {length} mm of its fingers and edges lie inside another part.",
+    "{part}: {length} mm of its fingers and edges lie inside {into}.",
   "solidcraft.problem.below-floor":
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
@@ -8122,7 +8122,7 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.fit-empty":
     "{part}: {length} mm seiner Schlitze bleiben leer, kein Zinken greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
   "solidcraft.problem.fit-inside":
-    "{part}: {length} mm seiner Zinken und Kanten stecken in einem anderen Teil.",
+    "{part}: {length} mm seiner Zinken und Kanten stecken in {into}.",
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",

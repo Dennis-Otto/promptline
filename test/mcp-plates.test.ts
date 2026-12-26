@@ -849,6 +849,7 @@ describe("the plate that the window shows, from the chat", () => {
       opened: false,
       plate: 3,
       plates: 3,
+      why: "Nothing opened: the user cancelled a question of the window, such as where to save a drawing that has no file yet, or a message there told them why. Say so in one sentence, and call this again only once the user asks for it.",
     });
     assert.deepEqual(opened, [1, 2, 2]);
     assert.deepEqual(shows, [1, 1, 2, 2]);

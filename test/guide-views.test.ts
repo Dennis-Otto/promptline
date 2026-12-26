@@ -763,7 +763,7 @@ describe("the steps of an assembly guide by their views", () => {
     );
     assert.match(
       sunk,
-      /^The guide waits while parts lie wrong, as its pictures would show them and the piece wouldn't go together: Bottom: \d+ mm of its fingers and edges lie inside another part\. Front: \d+ mm of its fingers and edges lie inside another part\. Place them right with place_parts, whose fit says the same without a build\.$/,
+      /^The guide waits while parts lie wrong, as its pictures would show them and the piece wouldn't go together: Bottom: \d+ mm of its fingers and edges lie inside Front\. Front: \d+ mm of its fingers and edges lie inside Bottom\. Place them right with place_parts, whose fit says the same without a build\.$/,
     );
   });
 
