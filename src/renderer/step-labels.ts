@@ -604,6 +604,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Back to (.+)$/, (a) => `Zurück zu ${a}`],
   [/^Restore (.+)$/, (a) => `${a} wiederherstellen`],
   [/^Engrave (.+) \((.+)\)$/, (a, b) => `${a} gravieren (${b})`],
+  [
+    /^Make the round and straight edges of (.+) path\(s\) exact$/,
+    (a) => `Kreise und Geraden von ${a} Pfad(en) exakt machen`,
+  ],
   [/^Vectorize (.+) \(outline\)$/, (a) => `${a} als Umrisse vektorisieren`],
   [
     /^Vectorize (.+) \(centerline\)$/,

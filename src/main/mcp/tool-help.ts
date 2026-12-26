@@ -40,7 +40,7 @@ import {
 } from "../../shared/document/text.ts";
 import { variantsOf } from "../../shared/document/variants.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
-import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import type { GeometryRequest, Traced } from "../../shared/geometry-request.ts";
 import { keptFont, mainFont, parsedOnce } from "../font.ts";
 import { inProcessThread, Nesting } from "../nesting.ts";
 import { PPI_EXPORT_WAIT } from "../picture-ppi.ts";
@@ -551,7 +551,7 @@ export async function geometryStep(
   request: GeometryRequest,
   nothing?: string,
   more?: (after: Document, added: string[]) => readonly Operation[],
-): Promise<{ added: string[]; box?: BoxReport }> {
+): Promise<{ added: string[]; box?: BoxReport; traced?: Traced }> {
   const document = workspace.history.document;
   const ids = idsOf(document, request.ids);
   if (!workspace.geometry) {
@@ -590,7 +590,11 @@ export async function geometryStep(
     return { added };
   }
   const after = step(workspace, answer.label, [...answer.operations, ...extra]);
-  return { added, ...boxAfter(after, added) };
+  return {
+    added,
+    ...boxAfter(after, added),
+    ...(answer.traced ? { traced: answer.traced } : {}),
+  };
 }
 
 /** A box as the chat reads it, in mm to a hundredth. */

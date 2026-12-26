@@ -19,6 +19,7 @@ import {
   withOnly,
 } from "../../shared/document/model.ts";
 import { roundEdit } from "../../shared/document/round.ts";
+import { CORNER_SIDES } from "../../shared/document/round-curves.ts";
 import { SMOOTH_LIMITS } from "../../shared/document/smooth-path.ts";
 import {
   fillHolesEdit,
@@ -33,6 +34,7 @@ import {
 import { inlineWork } from "../work/jobs.ts";
 import {
   DARK_BELOW,
+  exactReport,
   HOLES,
   holesInput,
   SPECKS,
@@ -120,6 +122,39 @@ export const PATH_TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "make_exact",
+    title: "Make round and straight edges exact",
+    description:
+      "Makes the round and straight edges of traced paths exact, named by ids or names or by their groups, such as a sign traced from a picture: a ring drawn a little oval or uneven becomes true circles about one middle, the edges of a bar straight and level lines, a hole a circle, while everything free between them, such as letters, keeps its own curves; where a letter meets the ring or the bar, it goes on in its own direction and is cut hard at the exact edge, without a hook, a sliver or a soft bend. In one step, in place of drawing circles and bars over a trace and combining them. ring sets the width of the ring, bar that of each bar, such as the same as the ring. Returns the circles, the width of the ring and of the bars, how oval the picture drew it, and how far an edge moved at most, in mm.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      ring: mm("The width of the ring, as drawn unless given")
+        .positive()
+        .optional(),
+      bar: mm("The width of each bar, as drawn unless given")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, ring, bar }) => {
+      const made = await madeFor(workspace, (document) => {
+        const named = idsOf(document, ids);
+        return (workspace.work ?? inlineWork).run("exact", {
+          document: leanDocument(withOnly(document, named)),
+          ids: named,
+          options: { ring, bar },
+        });
+      });
+      if (!made) {
+        throw new DocumentError(
+          `Nothing would change: ${ids.join(", ")} has no round or straight edge long enough, such as a ring, a bar or a round hole.`,
+        );
+      }
+      step(workspace, made.label, made.operations);
+      return { ids: made.ids, exact: made.found.map(exactReport) };
+    },
+  }),
+  tool({
     name: "normalize_paths",
     title: "Clean up paths",
     description:
@@ -196,18 +231,34 @@ export const PATH_TOOLS: readonly Tool[] = [
     name: "round_corners",
     title: "Round corners",
     description:
-      "Rounds the sharp corners of the paths named by ids or names, where two straight sides meet, by a radius in mm, as arcs; a radius that the sides can't hold shrinks to fit, and corners at curves and the ends of open paths stay. A polygon or a star becomes a plain path. Returns the ids that changed.",
+      "Rounds the sharp corners of the paths named by ids or names by a radius in mm, as arcs, between lines and between curves alike, all in one step: with side inner only those that point into the material, such as the pointed ends inside traced letters as of an e, an a or an l; with side outer only those that point out of it; with at only the corner nearest each point. A radius that the sides can't hold shrinks to fit, and the ends of open paths stay. A polygon or a star becomes a plain path. Returns the ids that changed and how many corners it rounded.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       radius: mm("The radius of the corners").positive(),
+      side: z
+        .enum(CORNER_SIDES)
+        .optional()
+        .describe(
+          "Which corners: all unless given, inner for those that point into the material, outer for those that point out of it",
+        ),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe(
+          "Points on the artboard in mm: rounds only the corner nearest each",
+        ),
     },
     readOnly: false,
-    run: (workspace, { ids, radius }) => {
+    run: (workspace, { ids, radius, side, at }) => {
       const document = workspace.history.document;
-      const made = roundEdit(document, idsOf(document, ids), radius);
+      const made = roundEdit(document, idsOf(document, ids), radius, {
+        side,
+        near: at?.map(({ x, y }) => [x, y] as const),
+      });
       if (!made) {
         throw new DocumentError(
-          "Nothing would change: none of these is a path with a sharp corner.",
+          "Nothing would change: none of these is a path with such a sharp corner.",
         );
       }
       step(workspace, made.label, made.operations);
@@ -215,6 +266,7 @@ export const PATH_TOOLS: readonly Tool[] = [
         changed: made.operations.map(
           (operation) => (operation as { id: string }).id,
         ),
+        rounded: made.rounded,
       };
     },
   }),
