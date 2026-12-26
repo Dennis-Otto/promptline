@@ -18,7 +18,10 @@ import { modelWorth, ppiEdit } from "../../../shared/document/ppi.ts";
 import type { StampNames } from "../../../shared/document/stamp.ts";
 import { tracedEdit } from "../../../shared/document/trace.ts";
 import { colorTracedEdit } from "../../../shared/document/trace-colors.ts";
-import { vectorizedEdit } from "../../../shared/document/vectorize.ts";
+import {
+  type VectorWork,
+  vectorizedEdit,
+} from "../../../shared/document/vectorize.ts";
 import type { GeometryRequest } from "../../../shared/geometry-request.ts";
 import { answered } from "../../answered.ts";
 import {
@@ -83,7 +86,14 @@ export function traceJob(
   return {
     kind: "vectorize",
     picture,
-    options: { mode: "outline", threshold, smoothness: "fine", speck },
+    // What is dark of it, right where it is: a drawing above the picture.
+    options: {
+      mode: "outline",
+      what: "dark",
+      threshold,
+      smoothness: "fine",
+      speck,
+    },
   };
 }
 
@@ -95,7 +105,10 @@ export function traceJob(
 export async function vectorizeStep(
   asked: Document,
   id: string,
-  options: VectorizeOptions & { readonly keepPicture: boolean },
+  options: VectorizeOptions & {
+    readonly keepPicture: boolean;
+    readonly work?: VectorWork | undefined;
+  },
 ) {
   const picture = asked.objects[id];
   const made =
@@ -105,23 +118,32 @@ export async function vectorizeStep(
           picture,
           options: {
             mode: options.mode,
+            what: options.what,
             threshold: options.threshold,
             smoothness: options.smoothness,
+            exact: options.exact,
             speck: options.speck,
           },
         })
       : null;
-  return made?.d && picture
-    ? vectorizedEdit(asked, id, made.d, {
-        mode: options.mode,
-        keepPicture: options.keepPicture,
-        name: text("vectorize.of", { name: picture.name }),
-        layerName: text(
-          options.mode === "outline"
-            ? "vectorize.layerEngrave"
-            : "vectorize.layerScore",
-        ),
-      })
+  const edit =
+    made?.d && picture
+      ? vectorizedEdit(asked, id, made.d, {
+          mode: options.mode,
+          work: options.work,
+          keepPicture: options.keepPicture,
+          name: text("vectorize.of", { name: picture.name }),
+          layerName: text(
+            options.mode !== "outline"
+              ? "vectorize.layerScore"
+              : options.work === "cut"
+                ? "vectorize.layerCut"
+                : "vectorize.layerEngrave",
+          ),
+        })
+      : null;
+  return made && edit
+    ? { ...edit, traced: { what: made.what, exact: made.exact } }
     : null;
 }
 

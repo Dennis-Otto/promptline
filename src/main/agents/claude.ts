@@ -459,7 +459,7 @@ export function mcpConfig(url: string, token: string): string {
  * a million tokens before they do so themselves: a chat of a day had grown to 800,000,
  * and opening its drawing in xTool Studio alone read five million. The rules and the tools
  * take some 60,000 of them, and what the drawing holds, an agent reads again
- * (docs/decisions/XXXX-an-agent-sums-its-chat-up-at-200000-tokens.md).
+ * (docs/decisions/0795-an-agent-sums-its-chat-up-at-200000-tokens.md).
  */
 export const COMPACT_AT = 200_000;
 

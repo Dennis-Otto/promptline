@@ -45,7 +45,7 @@ Claude Code or Codex runs with your own plan and with the tools of Promptline. T
 - **Steer it.** Write in between while it works, and it reads that at its next step.
 - **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.
 - **Compare.** Ask for variants, and it lays two or three side by side. A click keeps the one you like, and the others go.
-- **At once, without the agent.** A short, clear request about one picture, such as *remove the background* or *as a line drawing*, runs on your computer and costs nothing of your plan.
+- **At once, without the agent.** A short, clear request, such as *remove the background*, *turn it into vectors* or *open it in xTool Studio*, runs on your computer and costs nothing of your plan.
 - **Find it again.** Answers end with buttons for what you'll likely say next, a search finds any word of a long chat, and the pictures and PDFs that it made wait in one sheet.
 - **Your plan in sight.** Under each task, the chat says what it used of the limits of your plan. Where a limit stops a task, it goes on by itself once the limit starts anew, or the other agent takes over.
 
@@ -154,7 +154,7 @@ More: [Several plates](xtool-devices.md#several-plates), [a part larger than the
 
 - **Raster engraving** at the lines per mm of the machine, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others. See every method side by side before you choose.
 - **On your computer:** the background made clear, the subject of a photo cut out by ISNet, one object of several cut out by a right click with SAM, a photo drawn as clean lines by Informative Drawings, and the text of a sign read by Tesseract and written in its place. Each takes what the other made.
-- **For the laser:** vectorizing, depth maps for relief engraving, and pictures cut into layers to stack.
+- **For the laser:** pictures made into vectors with one click in the chat, their circles and straight edges exact, depth maps for relief engraving, and pictures cut into layers to stack.
 - **New pictures** by ChatGPT through Codex, by the OpenAI API or Nano Banana of Google with a key of your own, or through OpenRouter with a sign-in. Each job shows its price, within a budget of the month. They come in a style for the laser, and you change them only where you mark them.
 - **Files.** PDF and Illustrator files come in as vectors. Stickers get a cut contour and registration marks for the C1.
 

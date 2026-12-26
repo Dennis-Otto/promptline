@@ -171,7 +171,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `break_apart` | Breaks a path or a text of several parts into a path for each |
 | `fill_holes` | Fills the holes of paths and texts, all, those at some points or the small ones |
 | `remove_subpaths` | Removes parts of paths, those at some points or the small ones, such as specks |
-| `round_corners` | Rounds the sharp corners of paths by a radius |
+| `make_exact` | Makes the round and straight edges of paths exact, as those traced from a picture: true circles, a ring of one width, straight bars; free curves, such as letters, stay as they are |
+| `round_corners` | Rounds the sharp corners of paths by a radius, between straight sides and curves: all of them, only the inner or the outer ones, or those near a point |
 | `add_contour` | Draws a contour at a distance round shapes or what a picture shows, outside or inside |
 
 ### Constraints and followers
@@ -214,7 +215,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `cut_out_object` | Cuts out the one object at a point of a picture, by SAM here on the computer |
 | `draw_as_lines` | Draws a picture again as clean black lines, here on the computer |
 | `read_text` | Reads the text of a picture by Tesseract here on the computer, and writes it in its place where asked |
-| `vectorize_picture` | Makes a picture a drawing for the laser: filled outlines or middle lines |
+| `vectorize_picture` | Makes a picture a drawing for the laser: outlines to engrave or to cut, its round and straight edges exact, or middle lines |
 | `trace_picture` | Traces a picture into its dark shapes, or into up to 16 colours |
 | `engrave_picture` | Prepares a picture for raster engraving, in grey or in dots ([raster engraving](pictures.md#raster-engraving)) |
 | `compare_engraving` | Shows a picture in every raster method side by side, for the user to choose |

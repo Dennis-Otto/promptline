@@ -8,7 +8,9 @@ import type { SamPart } from "./crystal/segment.ts";
 import type { BackgroundMethod } from "./document/background.ts";
 import type { CarriedDocument } from "./document/carried.ts";
 import type { Raster } from "./document/dither.ts";
+import type { ExactFound } from "./document/exact.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
+import type { TracedWhat } from "./document/ink.ts";
 import type { Inlay } from "./document/inlay.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
@@ -17,7 +19,11 @@ import type { DepthMethod } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 import type { Point } from "./document/path-data.ts";
 import type { Stamp } from "./document/stamp.ts";
-import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
+import type {
+  Smoothness,
+  VectorizeMode,
+  VectorWork,
+} from "./document/vectorize.ts";
 
 export type GeometryRequest =
   | {
@@ -72,9 +78,15 @@ export type GeometryRequest =
       readonly kind: "vectorize";
       readonly ids: readonly string[];
       readonly mode: VectorizeMode;
+      /** What of the picture is traced, as it looks unless given, and what its outlines are for. */
+      readonly what?: TracedWhat | undefined;
+      readonly work?: VectorWork | undefined;
+      /** Whether round and straight edges come out exact; those of a whole shape unless given. */
+      readonly exact?: boolean | undefined;
       /** The grey from 0 to 255 under which a pixel is dark; null as the picture says itself. */
       readonly threshold: number | null;
-      readonly smoothness: Smoothness;
+      /** How smooth the curves are; a whole shape strongly and what is dark medium where null. */
+      readonly smoothness: Smoothness | null;
       /** The area in mm² below which a shape or a hole is a speck and goes; 0 unless given. */
       readonly speck?: number;
       /** Whether the picture stays; else the drawing takes its place. */
@@ -281,4 +293,12 @@ export interface PictureView {
 export type GeometryAnswer = {
   readonly label: string;
   readonly operations: readonly Operation[];
+  /** Of a picture made into a drawing, what of it was traced. */
+  readonly traced?: Traced;
 } | null;
+
+/** What was traced of a picture, and the round and straight edges that were made exact. */
+export interface Traced {
+  readonly what: TracedWhat;
+  readonly exact?: ExactFound | undefined;
+}

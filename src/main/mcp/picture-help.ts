@@ -15,6 +15,7 @@ import {
   objectsShape,
   partShape,
 } from "../../shared/document/clip.ts";
+import type { ExactFound } from "../../shared/document/exact.ts";
 import { isWebp, pictureSize } from "../../shared/document/image.ts";
 import {
   type Document,
@@ -80,6 +81,30 @@ export async function stairsWarning(
       : []),
   ];
   return warnings.length > 0 ? warnings.join(" ") : undefined;
+}
+
+/** What was made exact of a path, for the chat, its numbers to a hundredth of a mm. */
+export function exactReport({
+  circles,
+  lines,
+  ring,
+  bars,
+  oval,
+  moved,
+}: ExactFound) {
+  const tidy = (value: number) => Math.round(value * 100) / 100;
+  return {
+    circles: circles.map(({ cx, cy, r }) => ({
+      x: tidy(cx),
+      y: tidy(cy),
+      diameter: tidy(2 * r),
+    })),
+    straightEdges: lines,
+    ...(ring === undefined ? {} : { ring: tidy(ring) }),
+    ...(bars.length > 0 ? { bars: bars.map(tidy) } : {}),
+    drawnOval: tidy(oval),
+    movedAtMost: tidy(moved),
+  };
 }
 
 /**

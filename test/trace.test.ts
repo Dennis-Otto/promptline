@@ -13,6 +13,7 @@ import {
   type Document,
   type Picture,
 } from "../src/shared/document/model.ts";
+import { parsePath } from "../src/shared/document/path-data.ts";
 import {
   holeMask,
   loopsOf,
@@ -228,7 +229,12 @@ describe("the outline of what a picture shows", () => {
 
 describe("the sticker contour of a picture", () => {
   /** A kit whose picture has a size of its own in pixels, 40 × 20 unless given: 20 per mm across the picture of 2 × 1 mm. */
-  function fakeKit(readable = true, grey = 255, own = [40, 20]) {
+  function fakeKit(
+    readable = true,
+    grey = 255,
+    own = [40, 20],
+    clear: (x: number, y: number) => boolean = () => false,
+  ) {
     const calls: string[] = [];
     class Paint {
       setAntiAlias() {}
@@ -254,9 +260,14 @@ describe("the sticker contour of a picture", () => {
             clear: (color: string) => calls.push(`clear ${color}`),
             drawImageRect: () => {},
           }),
-          // All of it shows, as an opaque picture would.
+          // All of it shows, as an opaque picture would, but what is clear.
           makeImageSnapshot: () => ({
-            readPixels: () => new Uint8Array(width * height * 4).fill(grey),
+            readPixels: () =>
+              new Uint8Array(width * height * 4).map((_, at) => {
+                const pixel = Math.floor(at / 4);
+                const [x, y] = [pixel % width, Math.floor(pixel / width)];
+                return at % 4 < 3 ? grey : clear(x, y) ? 0 : 255;
+              }),
             delete: () => {},
           }),
           delete: () => {},
@@ -303,9 +314,10 @@ describe("the sticker contour of a picture", () => {
     const white = fakeKit();
     assert.deepEqual(pictureVectorized(white.kit, picture, options), {
       d: null,
+      what: "dark",
       threshold: 128,
     });
-    assert.deepEqual(white.calls, ["surface 20 10", "clear #ffffff"]);
+    assert.deepEqual(white.calls, ["surface 20 10", "clear rgba(0,0,0,0)"]);
     assert.equal(
       pictureVectorized(fakeKit(true, 0).kit, picture, options)?.d,
       "M7 5 L7 6 L5 6 L5 5 L7 5 Z",
@@ -338,6 +350,31 @@ describe("the sticker contour of a picture", () => {
     assert.deepEqual(large.calls[0], "surface 2000 2000");
   });
 
+  it("traces the whole shape of a light body, its straight edges exact and strongly smooth", () => {
+    // A light plate on nothing, whose upper edge is a step lower at its right half.
+    const plate = () =>
+      fakeKit(
+        true,
+        200,
+        [2000, 1000],
+        (x, y) =>
+          x < 100 || x >= 1900 || y < (x < 1000 ? 100 : 102) || y >= 900,
+      ).kit;
+    const large = { ...picture, width: 200, height: 100 };
+    const ask = { mode: "outline", threshold: null, smoothness: null } as const;
+    const made = pictureVectorized(plate(), large, ask);
+    assert.equal(made?.what, "shape");
+    assert.equal(made?.threshold, null);
+    assert.equal(made?.exact?.lines, 4);
+    assert.equal(parsePath(made?.d ?? "")?.[0]?.anchors.length, 4);
+    // As drawn where not asked for exact, and nothing where what is dark is asked for.
+    const drawn = pictureVectorized(plate(), large, { ...ask, exact: false });
+    assert.equal(drawn?.exact, undefined);
+    assert.ok(drawn?.d);
+    const dark = { ...ask, what: "dark", threshold: 128 } as const;
+    assert.equal(pictureVectorized(plate(), large, dark)?.d, null);
+  });
+
   it("traces a coarse picture at its own pixels, made larger", () => {
     // 10 × 5 pixels over 2 × 1 mm: 5 per mm, read as they are, then made twice as large.
     const coarse = fakeKit(true, 0, [10, 5]);
@@ -346,7 +383,7 @@ describe("the sticker contour of a picture", () => {
       threshold: 128,
       smoothness: "medium",
     });
-    assert.deepEqual(coarse.calls, ["surface 10 5", "clear #ffffff"]);
+    assert.deepEqual(coarse.calls, ["surface 10 5", "clear rgba(0,0,0,0)"]);
     // Its four sides, straight, with the corners of the picture.
     assert.equal(d?.d, "M7 5 L7 6 L5 6 L5 5 L7 5 Z");
     assert.deepEqual(
