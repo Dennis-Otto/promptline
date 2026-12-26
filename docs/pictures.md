@@ -24,7 +24,9 @@ These models work in Promptline itself. No picture leaves your computer, and non
 | A larger, sharp picture | Real-ESRGAN | 2.5 MB |
 | A 3D model, for a crystal or papercraft | [TripoSR](https://github.com/VAST-AI-Research/TripoSR) | 485 MB |
 
-They use the graphics card where they can, and the processor otherwise, which takes longer.
+What you say to the chat is written down here in the same way, by Whisper ([dictate a message](check-and-chat.md#dictate-a-message)).
+
+The models use the graphics card where they can, and the processor otherwise, which takes longer.
 
 What one of them made, the next takes as it is. A picture whose background is clear already keeps it: *Remove Background* changes nothing, the silhouette of *Vectorize* comes from its own clear pixels, and the 3D model, the line drawing, the sticker and the papercraft start from it. [Decision 0640](decisions/0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) says why these come before a model that you pay for.
 

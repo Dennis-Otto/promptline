@@ -87,6 +87,7 @@ export const MENU_COMMANDS = [
   "phone",
   "chat-find",
   "chat-media",
+  "dictate",
   "tab-close",
   "tab-close-others",
   "tab-duplicate",

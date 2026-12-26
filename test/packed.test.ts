@@ -57,6 +57,40 @@ function taken(): (file: string) => boolean {
     });
 }
 
+describe("the installer for macOS", () => {
+  it("says what the microphone is for, and lets the app and its helpers hear it", () => {
+    const config = readFileSync(
+      path.join(ROOT, "electron-builder.yml"),
+      "utf8",
+    );
+    assert.match(config, /NSMicrophoneUsageDescription: \S/);
+    const files = [
+      ...config.matchAll(/^ {2}(entitlements|entitlementsInherit): (\S+)$/gm),
+    ];
+    assert.deepEqual(
+      files.map((each) => each[1]),
+      ["entitlements", "entitlementsInherit"],
+    );
+    for (const [, , file] of files) {
+      const allowed = readFileSync(path.join(ROOT, file as string), "utf8");
+      for (const each of [
+        "cs.allow-jit",
+        "cs.allow-unsigned-executable-memory",
+        "cs.disable-library-validation",
+        "device.audio-input",
+      ]) {
+        assert.ok(
+          allowed.includes(
+            `<key>com.apple.security.${each}</key>\n    <true/>`,
+          ),
+          each,
+        );
+      }
+      assert.ok(!allowed.includes("device.camera"));
+    }
+  });
+});
+
 /** What the main process and its threads load besides their own code, by package. */
 async function loaded(): Promise<Set<string>> {
   const names = new Set<string>();

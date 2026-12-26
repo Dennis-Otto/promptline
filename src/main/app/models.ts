@@ -1,6 +1,6 @@
 /**
  * The larger models that the window runs: a picture as a model in 3D, its subject cut out, its
- * lines and its text, each downloaded at its first use.
+ * lines and its text, and what the user says to the chat, each downloaded at its first use.
  */
 
 import { dataUrlBytes } from "../../shared/base64.ts";
@@ -11,6 +11,7 @@ import {
   TEXT_LONGEST,
   TEXT_QUIET,
 } from "../../shared/document/text-read.ts";
+import { type SpeechKind, speechKind } from "../../shared/speech/kinds.ts";
 import { falModel, falQueue } from "../fal.ts";
 import {
   FAL_PIXELS,
@@ -36,6 +37,7 @@ import {
 } from "../image3d-model.ts";
 import type { Workspace } from "../mcp/workspace.ts";
 import { askPage } from "../page.ts";
+import { SpeechModel, speechMegabytes, speechSpec } from "../speech-model.ts";
 import type { Work } from "../work/jobs.ts";
 import type { AsksPart } from "./asks.ts";
 import type { DepthPart } from "./depth.ts";
@@ -96,6 +98,21 @@ export function startModels(
         (url) => net.fetch(url),
         () => textSpec(environment),
       )
+    : undefined;
+  // The two Whispers, which write down what the user says to the chat: the page takes the
+  // larger where the graphics card runs it, downloaded once the user said yes.
+  const whisper = (kind: SpeechKind, folder: string) =>
+    new SpeechModel(
+      kind,
+      folder,
+      (url) => net.fetch(url),
+      () => speechSpec(kind, environment),
+    );
+  current.speech = modelFolder
+    ? {
+        turbo: whisper("turbo", modelFolder),
+        small: whisper("small", modelFolder),
+      }
     : undefined;
   // The window's text of a picture, which it says every few seconds that it reads.
   const askText = askPage<{ src: string }, ReadText>(
@@ -216,6 +233,49 @@ export function startModels(
         }),
       );
       return current.languageData.addresses();
+    } catch (error) {
+      return { why: (error as Error).message };
+    }
+  });
+  /** The files of a Whisper, downloaded where they aren't there, as the bar shows. */
+  const whisperFiles = (model: SpeechModel) =>
+    model.files((received, total) =>
+      showDepth({ kind: "model3d-download", model: "speech", received, total }),
+    );
+  // Whether the user can dictate now: "here" where the Whisper that the page takes is
+  // there, "fetched" where it downloaded just now, after they said yes to its size, and
+  // "declined" where they said no; why not where it doesn't come, as the bar says too.
+  ipcMain.handle("speech-offer", async (_event, asked: unknown) => {
+    const kind = speechKind(asked);
+    const model = kind && current.speech?.[kind];
+    if (!model) {
+      return { why: "this app keeps no folder of models" };
+    }
+    if (model.here()) {
+      return "here";
+    }
+    if (!(await current.dialogs.speechModel(speechMegabytes(kind)))) {
+      return "declined";
+    }
+    try {
+      await whisperFiles(model);
+      showDepth({ kind: "speech-ready" });
+      return "fetched";
+    } catch (error) {
+      return { why: (error as Error).message };
+    }
+  });
+  // The files of a Whisper for the window's worker, each checked first; why not where
+  // one doesn't come.
+  ipcMain.handle("speech-model", async (_event, asked: unknown) => {
+    const kind = speechKind(asked);
+    const model = kind && current.speech?.[kind];
+    if (!model) {
+      return { why: "this app keeps no folder of models" };
+    }
+    try {
+      await whisperFiles(model);
+      return model.addresses();
     } catch (error) {
       return { why: (error as Error).message };
     }

@@ -78,6 +78,11 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.send("text-answer", id, answer),
     textProgress: (id: number): void => ipcRenderer.send("text-progress", id),
     textModel: (): Promise<unknown> => ipcRenderer.invoke("text-model"),
+    // What the user says to the chat: whether Whisper is there or comes, and its files.
+    speechOffer: (kind: string): Promise<unknown> =>
+        ipcRenderer.invoke("speech-offer", kind),
+    speechModel: (kind: string): Promise<unknown> =>
+        ipcRenderer.invoke("speech-model", kind),
     readTextHere: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("read-text", id),
     pictureModel3d: (id: string, method: string): Promise<unknown> =>

@@ -39,6 +39,7 @@ import {
   stampSteps,
 } from "./e2e-codes.mjs";
 import { deviceTestSteps } from "./e2e-device-test.mjs";
+import { dictationSteps } from "./e2e-dictation.mjs";
 import {
   cleanUpSteps,
   fillRuleSteps,
@@ -684,6 +685,11 @@ const WALK = [
   [
     "text",
     (page, app) => textSteps(page, app, { expect, mcpClient, callTool }),
+  ],
+  [
+    "dictation",
+    (page, app) =>
+      dictationSteps(page, app, { expect, menuCommand, protoField }),
   ],
   ["incremental-solidcraft", incrementalSolidcraftSteps],
   [

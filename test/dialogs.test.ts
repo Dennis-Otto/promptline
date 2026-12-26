@@ -165,6 +165,21 @@ describe("the dialogs of the project", () => {
     });
   });
 
+  it("ask before Whisper downloads, with its size and that nothing said leaves the computer", async () => {
+    for (const [response, answer] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(dialog, () => null, textOf("de"));
+      assert.equal(await dialogs.speechModel(565), answer);
+      const asked = calls[0]?.[0] as { detail: string; buttons: string[] };
+      assert.match(asked.detail, /565 MB von huggingface\.co/);
+      assert.match(asked.detail, /verlässt den Computer/);
+      assert.deepEqual(asked.buttons, ["Herunterladen", "Abbrechen"]);
+    }
+  });
+
   it("ask before a job without power and speed goes to xTool Studio, Cancel first", async () => {
     for (const [saving, button] of [
       [false, "Open All the Same"],

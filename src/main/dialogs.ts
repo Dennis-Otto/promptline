@@ -175,6 +175,11 @@ export function electronDialogs(
    */
   stepFirst(question: string): Promise<boolean>;
   /**
+   * Asks whether Whisper, which writes down what the user says to the chat, may download,
+   * of so many MB.
+   */
+  speechModel(megabytes: number): Promise<boolean>;
+  /**
    * Asks whether the work that still runs may stop, as the window closes: that of the
    * agent, pictures being made, which may cost the user's money, or a device whose head
    * moves, which ends that and brings its head home first.
@@ -223,6 +228,15 @@ export function electronDialogs(
         detail: text("steps.waitDetail"),
         buttons: [text("steps.anyway"), text("steps.cancel")],
         defaultId: 1,
+        cancelId: 1,
+      })) === 0,
+    speechModel: async (megabytes) =>
+      (await ask({
+        kind: "warning",
+        message: text("speech.ask"),
+        detail: text("speech.askDetail", { megabytes }),
+        buttons: [text("speech.askLoad"), text("file.cancel")],
+        defaultId: 0,
         cancelId: 1,
       })) === 0,
     stopWork: async ({ agent, pictures, device }) =>

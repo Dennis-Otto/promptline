@@ -341,6 +341,40 @@ describe("the bar of a 3D model of a picture", () => {
     );
   });
 
+  it("says how the dictation stands: that it can start, that nobody spoke, and why not", () => {
+    const look = (each: Parameters<typeof depthLookText>[0]) =>
+      depthLookText(each, "de", 0);
+    assert.match(
+      look({
+        kind: "model3d-download",
+        model: "speech",
+        received: 1e6,
+        total: 5e6,
+      }).title,
+      /^Whisper, die Spracherkennung, wird geladen/,
+    );
+    assert.equal(
+      look({ kind: "speech-ready" }).title,
+      "Du kannst jetzt diktieren",
+    );
+    assert.equal(look({ kind: "speech-nothing" }).title, "Nichts gehört");
+    for (const [reason, said] of [
+      ["denied", /Datenschutzeinstellungen/],
+      ["missing", /kein Mikrofon angeschlossen/],
+      ["busy", /anderes Programm/],
+      ["broke", /^no memory$/],
+    ] as const) {
+      const { title, detail, busy } = look({
+        kind: "speech-failed",
+        reason,
+        why: "no memory",
+      });
+      assert.equal(title, "Nichts aufgeschrieben");
+      assert.match(detail, said);
+      assert.equal(busy, false);
+    }
+  });
+
   it("shows TripoSR's stages, and where it runs", () => {
     assert.deepEqual(
       depthLookText(

@@ -23,6 +23,7 @@ import {
   Magnet,
   Menu,
   MessageSquare,
+  Mic,
   MousePointer2,
   Palette,
   PanelRight,
@@ -88,6 +89,7 @@ declare global {
 createIcons({
   icons: {
     Send,
+    Mic,
     Smartphone,
     ChevronDown,
     ChevronUp,

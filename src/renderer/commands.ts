@@ -659,6 +659,11 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.chatFind",
   }),
+  menu("dictate", "menu.dictate", "view", {
+    accelerator: "Shift+CmdOrCtrl+D",
+    always: true,
+    words: "words.dictate",
+  }),
   menu("chat-media", "menu.chatMedia", "view", {
     always: true,
     words: "words.chatMedia",

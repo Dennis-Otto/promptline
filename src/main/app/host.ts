@@ -15,6 +15,7 @@ import type { Locale, Text } from "../../shared/i18n.ts";
 import type { PhoneLiveAsk, PhoneWaiting } from "../../shared/phone.ts";
 import type { Recipe } from "../../shared/recipes.ts";
 import type { Settings } from "../../shared/settings.ts";
+import type { SpeechKind } from "../../shared/speech/kinds.ts";
 import type { ClaudeChat, Spawn } from "../agents/claude.ts";
 import type { SetupStep } from "../agents/setup.ts";
 import type { Steering } from "../agents/steer.ts";
@@ -45,6 +46,7 @@ import type { ChatHolder, Project } from "../project.ts";
 import type { ProviderKeys } from "../provider-keys.ts";
 import type { RecoveryStore } from "../recovery.ts";
 import type { SolidcraftHost } from "../solidcraft/build.ts";
+import type { SpeechModel } from "../speech-model.ts";
 import type { Updater } from "../updates.ts";
 import type { webBrowser } from "../web/browser.ts";
 import type { Work } from "../work/jobs.ts";
@@ -238,6 +240,8 @@ export interface Current {
   sam: SamModel | undefined;
   /** The languages that Tesseract reads, as TripoSR. */
   languageData: TextModel | undefined;
+  /** The two Whispers, which write down what the user says, as TripoSR. */
+  speech: Readonly<Record<SpeechKind, SpeechModel>> | undefined;
   /** The settings of the user: from their file, applied, and changed by the page. */
   settings: Settings;
   /** The language of the texts of the main process, as the settings or the system say. */
