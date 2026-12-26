@@ -182,7 +182,7 @@ A picture for a cup, a glass or a tumbler has no left and no right edge: its end
 
 With a handle, the ends lie on both sides of it and never meet; the motif lies across from it. Where the print is more than twice as high as the cup is round, as on a pen, the way is too short for the picture model to paint between the ends, so they are joined here alone.
 
-[Decision 0799](decisions/0799-a-picture-round-a-cup-is-joined-here-first-and-measured.md) says why it works so. [Round a cup](xtool-devices.md#round-a-cup) says how the O1 and the X1 take it.
+[Decision 0800](decisions/0800-a-picture-round-a-cup-is-joined-here-first-and-measured.md) says why it works so. [Round a cup](xtool-devices.md#round-a-cup) says how the O1 and the X1 take it.
 
 ## Where the pictures are kept
 
