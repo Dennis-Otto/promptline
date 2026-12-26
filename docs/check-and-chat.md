@@ -7,7 +7,7 @@ description: "How Promptline checks a design before it goes to xTool Studio: fin
 Promptline checks the design for your machine as you draw, and the chat works with what it finds.
 
 - **The check:** [what it finds, and where](#findings-with-their-places), [leaving a finding as it is](#leaving-a-finding-as-it-is), [keeping an area free](#areas-kept-free)
-- **The chat:** [looking things up on the web](#research-on-the-web), [drafts to choose from](#drafts-to-choose-from), [an agent that says nothing](#a-turn-that-hangs)
+- **The chat:** [looking things up on the web](#research-on-the-web), [mirrored for an engraving from behind](#mirrored-for-an-engraving-from-behind), [drafts to choose from](#drafts-to-choose-from), [an agent that says nothing](#a-turn-that-hangs)
 - **Your plan:** [what a task costs](#what-a-task-costs), [what happens at a limit](#when-a-limit-stops-the-agent)
 
 ## Findings with their places
@@ -138,6 +138,14 @@ Send a link, or ask the chat to look something up: *How large is the hole of a n
 - **Off.** *Assistant uses the web* in the settings, under *Chat*, keeps the chat off it. Links that you write are still loaded.
 
 The search is that of Claude Code or Codex, on your own plan, without a key. Promptline reads the pages itself, in a session without your sign-ins, so a page behind one stays closed. It opens only addresses from your messages, from a search and from pages that it read, and never one of your home network, where the X1, the C1 and the O1 are ([decision 0713](decisions/0713-the-chat-searches-by-its-agent-and-promptline-reads-the-pages.md)).
+
+## Mirrored, for an engraving from behind
+
+What you engrave on the back of clear acrylic or glass is read through the sheet, so it has to be mirrored on the plate.
+
+- **Say it.** *Mirror it*, *I need it mirrored* or *spiegeln* runs at once on your computer, without the agent and its quota. What you selected turns over side to side about its common middle, or a single object or group that you name. With nothing selected, all that shows on the plate does. It is one step, and **Undo** takes it back.
+- **What stays.** Locked objects and layers, alignment marks, the area of a clamp and an outline traced on a photo lie where something real lies, so they stay, and the answer says how many.
+- **Or click it.** Where the material of the drawing may be clear and a text is engraved the right way round, *Mirror (engraved from behind)* stands first among the buttons over the field of the chat. Nothing is mirrored by itself, and the check says nothing about it: most engravings on acrylic are made from the front.
 
 ## Drafts to choose from
 

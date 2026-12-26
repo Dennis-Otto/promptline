@@ -827,6 +827,11 @@ const EN = {
     "The plate got three alignment marks for the laser or the cutter that comes after the print.",
   "chat.localBeforeStart":
     "Before you start the machine: the check finds {count} {count:error|errors}, on {objects}. The panel Check shows where.",
+  "chat.localMirrored":
+    "Mirrored side to side about the common middle, without the agent and its quota: {names}.",
+  "chat.localAndMore": "{names} and {count} more",
+  "chat.localMirrorLeft":
+    "{count} {count:object|objects} of the plate stayed as {count:it is|they are}: what is locked, marks and what stands for something real, such as a clamp.",
   "local.remove_background": "Background of {name} removed",
   "local.draw_as_lines": "{name} drawn as lines",
   "local.make_depth_map": "Depth map of {name} made",
@@ -4285,6 +4290,8 @@ const EN = {
   "quick.check": "Check for the laser",
   "quick.check.prompt":
     "Check the drawing for the laser and fix what is wrong.",
+  "quick.mirror": "Mirror (engraved from behind)",
+  "quick.mirror.prompt": "Mirror it, it is engraved from behind.",
   "quick.nestAll": "Nest on the sheet",
   "quick.nestAll.prompt": "Nest all parts tightly on the artboard.",
   "quick.price": "Price of 10 pieces",
@@ -6094,6 +6101,11 @@ const DE: Record<MessageKey, string> = {
     "Die Platte hat drei Passermarken bekommen, für den Laser oder den Schneider nach dem Druck.",
   "chat.localBeforeStart":
     "Bevor du die Maschine startest: Die Prüfung findet {count} {count:Fehler|Fehler} an {objects}. Wo, zeigt der Bereich Prüfung.",
+  "chat.localMirrored":
+    "Waagerecht um die gemeinsame Mitte gespiegelt, ohne Agent und ohne Kontingent: {names}.",
+  "chat.localAndMore": "{names} und {count} weitere",
+  "chat.localMirrorLeft":
+    "{count} {count:Objekt|Objekte} der Platte {count:blieb|blieben}, wie {count:es ist|sie sind}: Gesperrtes, Passermarken und was für etwas Echtes steht, etwa eine Klemme.",
   "local.remove_background": "Hintergrund von {name} entfernt",
   "local.draw_as_lines": "{name} als Strichzeichnung gezeichnet",
   "local.make_depth_map": "Tiefenkarte von {name} erstellt",
@@ -9604,6 +9616,8 @@ const DE: Record<MessageKey, string> = {
   "quick.check": "Für den Laser prüfen",
   "quick.check.prompt":
     "Prüfe die Zeichnung für den Laser und behebe, was falsch ist.",
+  "quick.mirror": "Spiegeln (von hinten graviert)",
+  "quick.mirror.prompt": "Spiegeln, es wird von hinten graviert.",
   "quick.nestAll": "Auf der Platte verschachteln",
   "quick.nestAll.prompt": "Verschachtle alle Teile eng auf der Arbeitsfläche.",
   "quick.price": "Preis für 10 Stück",

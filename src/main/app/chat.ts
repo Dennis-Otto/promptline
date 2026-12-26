@@ -67,6 +67,7 @@ import { retryMessage, STALL_AFTER, watchdog } from "../agents/watchdog.ts";
 import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
+import { mirrorRequestOf } from "../local-mirror.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -180,9 +181,15 @@ export function startChat(
           ) ??
           (sent || chosen
             ? null
-            : nameRequestOf(prompt, history.document, references, () =>
+            : (mirrorRequestOf(
+                prompt,
+                history.document,
+                references,
+                current.opened.plate,
+              ) ??
+              nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
-              ))
+              )))
         );
       };
       const local =
