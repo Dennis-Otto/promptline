@@ -7246,7 +7246,7 @@ svg.setup-step-icon {
   margin-top: 10px;
 }
 
-:is(#vector-sheet, #layered-sheet, #laser-sheet) .settings-group {
+:is(#layered-sheet, #laser-sheet) .settings-group {
   margin-top: 10px;
 }
 
@@ -8276,14 +8276,34 @@ svg.setup-step-icon {
 }
 
 /* The drawing of a vectorized picture over the picture, which shows faintly below it, on
-   the white that the tracing takes for the paper, in any colours of the window. */
+   the white that the tracing takes for the paper, in any colours of the window. It stands
+   beside the settings, which are too many to stand below it in a window of 800 pixels. */
+#vector-sheet {
+  width: min(820px, calc(100vw - 48px));
+}
+
+#vector-sheet .vector-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  #vector-sheet .vector-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
 #vector-sheet .vector-preview {
   /* How many times as wide as high the picture is, which the page says. */
   --shape: 1;
   position: relative;
   /* As high as the window leaves it, so that the buttons of the sheet stay in sight. */
-  width: min(100%, clamp(120px, 100vh - 560px, 260px) * var(--shape));
-  margin: 12px auto 0;
+  width: min(100%, clamp(120px, 100vh - 360px, 400px) * var(--shape));
+  margin: 0 auto;
   overflow: hidden;
   border-radius: var(--radius-control);
   background: #ffffff;
