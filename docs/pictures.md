@@ -41,6 +41,12 @@ What one of them made, the next takes as it is. A picture whose background is cl
 
 In the chat these are `remove_background` and `cut_out_object`. A picture of few pixels can be made up to four times larger first.
 
+## Cover a whole area
+
+*Print this photo over the whole canvas* lays the picture onto the piece of material that the photo of the bed found, from edge to edge. It also covers a plate, a shape or a box in mm. The picture keeps its proportions, and what reaches beyond is cut off, half at each end unless you say otherwise; the chat says how much went at which end.
+
+If it cuts off the wrong end, say so: *cut it at the top, not at the bottom*. A picture from the chat is laid anew from its file, at the same place, in one step. To crop by hand, use *Crop* in the inspector and drag over the part that stays.
+
 ## Make lines of it
 
 - **From the chat, with one click.** Attach a picture, and the buttons over the field offer *Turn into vectors* and *Vectors for cutting*. The new pictures of the chat have the same button under them, as has each picture that you open large. Promptline lays the picture onto the drawing and traces it in a second or two, here on the computer.

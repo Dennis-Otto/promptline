@@ -68,6 +68,7 @@ import { inlayShown } from "../inlay.ts";
 import { upscalePicture } from "../upscale-pictures.ts";
 import { stillAsked, stillAsRead, whyEnded } from "./asked.ts";
 import { materialById, materialFor, modulesHere } from "./material-help.ts";
+import { fillBox, filledWith, fillInput, keepInput } from "./picture-fill.ts";
 import { picturePpi } from "./reading.ts";
 import {
   boxAfter,
@@ -357,16 +358,18 @@ export const PICTURE_TOOLS: readonly Tool[] = [
     name: "crop_picture",
     title: "Crop a picture",
     description:
-      "Cuts a picture, named by its id or name, to a part of it: x, y from its top left corner, and the width and the height of the part, all in mm of the picture as get_document gives its size; the part stays where it was on the artboard. An engraved picture is engraved again from the part. Returns the id.",
+      "Cuts a picture, named by its id or name, to a part of it: x, y from its top left corner, and the width and the height of the part, all in mm of the picture as get_document gives its size; the part stays where it was on the artboard. With fill in place of them, the picture covers a whole area, such as the material, the plate or a shape, as large as it takes in its proportions, and what reaches beyond is cut off, at the end that keep doesn't name. What is cut off is gone: for a picture of the chat that is to be cut otherwise than it was, call replace_picture with its file and keep. An engraved picture is engraved again from the part. Returns the id and the box in mm, and with fill how much was cut off at which end.",
     input: {
       id: z.string(),
-      x: mm("From the left edge of the picture").nonnegative(),
-      y: mm("From the top edge of the picture").nonnegative(),
-      width: mm("The width of the part").positive(),
-      height: mm("The height of the part").positive(),
+      x: mm("From the left edge of the picture").nonnegative().optional(),
+      y: mm("From the top edge of the picture").nonnegative().optional(),
+      width: mm("The width of the part").positive().optional(),
+      height: mm("The height of the part").positive().optional(),
+      fill: fillInput.optional(),
+      keep: keepInput.optional(),
     },
     readOnly: false,
-    run: async (workspace, { id, ...area }) => {
+    run: async (workspace, { id, fill, keep, x, y, width, height }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -374,7 +377,31 @@ export const PICTURE_TOOLS: readonly Tool[] = [
           `${picture.name} is no picture; only a picture is cropped.`,
         );
       }
-      const part = withinPicture(picture, area);
+      if (fill !== undefined) {
+        const { operations, report } = await filledWith(
+          workspace,
+          picture.id,
+          fillBox(workspace, fill),
+          keep,
+        );
+        const after = step(workspace, `Crop ${picture.name}`, [...operations]);
+        return {
+          id: picture.id,
+          ...boxAfter(after, [picture.id]),
+          ...(report.cut ? { cut: report.cut } : {}),
+        };
+      }
+      if (
+        x === undefined ||
+        y === undefined ||
+        width === undefined ||
+        height === undefined
+      ) {
+        throw new DocumentError(
+          "Give the part that stays by x, y, width and height, or what the picture fills with fill.",
+        );
+      }
+      const part = withinPicture(picture, { x, y, width, height });
       if (!part) {
         throw new DocumentError(
           `The part leaves less than 0.5 mm of ${picture.name}, which is ${picture.width} × ${picture.height} mm.`,
@@ -385,7 +412,10 @@ export const PICTURE_TOOLS: readonly Tool[] = [
         { kind: "crop", ids: [picture.id], area: part },
         `${picture.name} couldn't be cropped.`,
       );
-      return { id: picture.id };
+      return {
+        id: picture.id,
+        ...boxAfter(workspace.history.document, [picture.id]),
+      };
     },
   }),
   tool({

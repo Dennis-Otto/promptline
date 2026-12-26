@@ -7,6 +7,7 @@ import { z } from "zod";
 import { BACKGROUND_TOLERANCE } from "../../shared/document/background.ts";
 import { placeOnPart } from "../../shared/document/clip.ts";
 import { engravingRaster, type Raster } from "../../shared/document/dither.ts";
+import type { Keep } from "../../shared/document/fill-box.ts";
 import type { Transaction } from "../../shared/document/history.ts";
 import {
   type PictureSize,
@@ -36,6 +37,13 @@ import {
 } from "../../shared/document/vectorize.ts";
 import { placedUrl, type ToPlace, withoutRim } from "../without-rim.ts";
 import { stillAsRead, whyEnded } from "./asked.ts";
+import {
+  type Filled,
+  fillBox,
+  filledWith,
+  fillInput,
+  keepInput,
+} from "./picture-fill.ts";
 import {
   bleedInput,
   chatPicture,
@@ -71,7 +79,14 @@ async function replacePicture(
   workspace: Workspace,
   id: string,
   file: string,
-): Promise<{ id: string; width: number; height: number; engraved?: string }> {
+  keep?: Keep,
+): Promise<{
+  id: string;
+  width: number;
+  height: number;
+  cut?: Filled["report"]["cut"];
+  engraved?: string;
+}> {
   const document = workspace.history.document;
   const picture = document.objects[objectId(document, id)] as DrawObject;
   if (picture.kind !== "image") {
@@ -106,18 +121,27 @@ async function replacePicture(
       ...(picture.wraps || generated?.wraps ? { wraps: generated?.wraps } : {}),
     },
   };
+  // The whole area of the old one, cut anew at the end that the user says.
+  const { operations, report } = keep
+    ? await filledWith(
+        workspace,
+        picture.id,
+        boxOfIds(document, [picture.id]) as Bounds,
+        keep,
+        [replace],
+      )
+    : { operations: [replace], report: { width: picture.width, height } };
   const engraving = picture.raster
-    ? await engravedAnew(workspace, document, replace, picture.raster)
+    ? await engravedAnew(workspace, document, operations, picture)
     : [];
   stillAsRead(workspace, document, [picture.id]);
   step(workspace, `Replace the picture of ${picture.name}`, [
-    replace,
+    ...operations,
     ...engraving,
   ]);
   return {
     id: picture.id,
-    width: picture.width,
-    height,
+    ...report,
     ...(picture.raster ? { engraved: picture.raster.mode } : {}),
   };
 }
@@ -126,8 +150,8 @@ async function replacePicture(
 async function engravedAnew(
   workspace: Workspace,
   document: Document,
-  replace: Extract<Operation, { type: "update-object" }>,
-  raster: Raster,
+  operations: readonly Operation[],
+  { id, raster }: Picture,
 ): Promise<readonly Operation[]> {
   if (!workspace.geometry) {
     throw new DocumentError(
@@ -135,8 +159,8 @@ async function engravedAnew(
     );
   }
   const answer = await workspace.geometry(
-    { kind: "engrave", ids: [replace.id], raster },
-    applyAll(document, [replace]).document,
+    { kind: "engrave", ids: [id], raster: raster as Raster },
+    applyAll(document, [...operations]).document,
   );
   if (answer && "unavailable" in answer) {
     throw new DocumentError(
@@ -387,19 +411,20 @@ export const TRACE_TOOLS: readonly Tool[] = [
     name: "replace_picture",
     title: "Replace a picture",
     description:
-      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, without its clear rim, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes in, unless the user named one in the chat, whose words said then gives; else the call is refused. Returns the size in mm, and engraved with the mode where it is engraved.",
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, without its clear rim, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. With keep, it covers exactly the area of the old one instead, and what reaches beyond is cut off at the other end: so a picture that was cropped, whose rest is gone, is cut anew in one call with its own file, as for 'cut it at the top, not at the bottom' with keep bottom. The step shows before and after in the chat like any other. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes in, unless the user named one in the chat, whose words said then gives; else the call is refused. Returns the size in mm, and engraved with the mode where it is engraved.",
     input: {
       id: z.string().describe("The id or the name of the picture to replace"),
       file: z
         .string()
         .min(1)
         .describe("The path of the new picture, as the chat names it"),
+      keep: keepInput.optional(),
       said: saidPicture,
     },
     readOnly: false,
-    run: async (workspace, { id, file, said }) => {
+    run: async (workspace, { id, file, keep, said }) => {
       noUnchosenPicture(workspace, file, said);
-      return replacePicture(workspace, id, file);
+      return replacePicture(workspace, id, file, keep);
     },
   }),
 ];
@@ -649,7 +674,7 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
     name: "add_picture",
     title: "Place a picture",
     description:
-      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. The clear rim round what a PNG shows is cut off as it is placed, which rim then says, so that its place and its size are those of what one sees; keep_rim leaves it. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed, and of the new pictures of a slideshow only the one that the user chose with Use This One, unless the user named one in the chat, whose words said then gives; else the call is refused. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
+      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. For a print or an engraving over a whole area, such as 'print this over the whole canvas', give fill in place of x, y and the size, with 'material' for the piece on the bed: the picture covers it and what reaches beyond is cut off, at the end that keep doesn't name, which cut then says. The clear rim round what a PNG shows is cut off as it is placed, which rim then says, so that its place and its size are those of what one sees; keep_rim leaves it. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed, and of the new pictures of a slideshow only the one that the user chose with Use This One, unless the user named one in the chat, whose words said then gives; else the call is refused. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
     input: {
       file: z
         .string()
@@ -657,10 +682,12 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
         .describe(
           "The path of the picture, as the message of the chat names it",
         ),
-      x: mm("The left edge"),
-      y: mm("The top edge"),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
+      fill: fillInput.optional(),
+      keep: keepInput.optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
       keep_rim: z
@@ -678,6 +705,13 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
           "This client can place no pictures: only the chat of Promptline sends them.",
         );
       }
+      const { x, y, fill } = args;
+      if (fill === undefined && (x === undefined || y === undefined)) {
+        throw new DocumentError(
+          "Give the place by x and y, or what the picture fills with fill.",
+        );
+      }
+      const area = fill === undefined ? null : fillBox(workspace, fill);
       const picture = chatPicture(workspace, args.file);
       // A generated picture keeps its prompt and its provider.
       const generated = workspace.origin?.(args.file);
@@ -708,8 +742,8 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
           document,
           {
             name,
-            x: args.x,
-            y: args.y,
+            x: x ?? 0,
+            y: y ?? 0,
             width,
             height,
             src: placedUrl(shown, picture.url),
@@ -717,14 +751,20 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
             layer: args.layer,
           },
         );
-        step(workspace, `Place ${name}`, operations);
-        return {
-          id,
-          layer,
-          width,
-          height,
-          ...(shown.cut ? { rim: "cut off" } : {}),
+        const placed = (made: Omit<Filled, "operations">, all = operations) => {
+          step(workspace, `Place ${name}`, all);
+          return {
+            id,
+            layer,
+            ...made.report,
+            ...(shown.cut ? { rim: "cut off" } : {}),
+          };
         };
+        return area
+          ? filledWith(workspace, id, area, args.keep, operations).then(
+              (filled) => placed(filled, [...filled.operations]),
+            )
+          : placed({ report: { width, height } });
       };
       // What it shows takes the size and the place, not the clear rim round it.
       return then(
