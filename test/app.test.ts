@@ -3586,6 +3586,9 @@ describe("the chat of the app", () => {
     );
     const line = (event: object) => `${JSON.stringify(event)}\n`;
     const weeks = [1.5, 2];
+    // The week starts anew after the test: at a fixed time, the share used before it
+    // counted as none from that time on.
+    const resets = new Date(Date.now() + 86_400_000).toISOString();
     const agents: AgentHost = {
       attachments: () => [],
       configFile: () => "mcp.json",
@@ -3631,7 +3634,7 @@ describe("the chat of the app", () => {
                             rate_limits: {
                               seven_day: {
                                 utilization_precise: weeks.shift() ?? 2,
-                                resets_at: "2026-12-26T18:00:00Z",
+                                resets_at: resets,
                               },
                             },
                           },
@@ -11393,13 +11396,19 @@ describe("the library of materials in the app", () => {
     );
     assert.equal(call("material-delete", "slate").restorable, true);
     assert.equal(
+      call("materials-restore", "acrylic-3").materials.some(
+        ({ id }) => id === "slate",
+      ),
+      false,
+    );
+    assert.equal(
       call("materials-restore").materials.some(({ id }) => id === "slate"),
       true,
     );
     // Each window heard of each change.
     assert.equal(
       fake.sent.filter(([channel]) => channel === "materials").length,
-      6,
+      7,
     );
   });
 
