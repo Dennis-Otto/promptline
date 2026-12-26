@@ -124,9 +124,26 @@ export async function dictationSteps(
     // Allowed, Whisper downloads, and the user starts anew once they want to.
     await page.click(".composer .dictate");
     await page.waitForSelector("#alert[open]");
+    // Kept as they come: the tiny model of this test can be there before a look at them.
+    await page.evaluate(() => {
+      const strip = document.querySelector(".dictation");
+      globalThis.voice.passed = [];
+      globalThis.voice.watch = new MutationObserver(() => {
+        globalThis.voice.passed.push(
+          strip.hidden ? "idle" : strip.dataset.state,
+        );
+      });
+      globalThis.voice.watch.observe(strip, {
+        attributeFilter: ["hidden", "data-state"],
+      });
+    });
     await page.click('#alert button[data-answer="0"]');
-    await reaches("starting");
-    await reaches("idle");
+    await page.waitForFunction(
+      () => globalThis.voice.passed.join() === "starting,idle",
+      null,
+      { timeout: 60_000 },
+    );
+    await page.evaluate(() => globalThis.voice.watch.disconnect());
     expect(
       (await page.evaluate(() => globalThis.voice.asked.length)) === 0,
       "The microphone was asked for before the user started a dictation.",
