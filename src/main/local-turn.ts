@@ -1,15 +1,23 @@
 /**
  * A message of the chat that Promptline answers here on the computer, without the agent
- * and its quota: one short, clear request about one picture, such as "stell das frei",
- * "als Strichzeichnung", "make a depth map" or "lies den Text", which runs the tool that the agent would
- * call, at once. A message that asks for more, names something else or is unclear goes
- * to the agent, as does one whose local tool fails, with why.
+ * and its quota: one short, clear request about one picture, of the drawing or sent with
+ * the message, such as "stell das frei", "mach daraus einen Vektor, 290 mm breit", "make
+ * a depth map" or "lies den Text", or to open the drawing in xTool Studio, which runs the
+ * tool that the agent would call, at once. A message that asks for more, names something
+ * else or is unclear goes to the agent, as does one whose local tool fails, with why.
  */
 import type { ObjectReference } from "../shared/attachments.ts";
+import { freeName } from "../shared/document/copies.ts";
 import type { Document } from "../shared/document/model.ts";
-import type { Text } from "../shared/i18n.ts";
+import { MANY_SHAPES } from "../shared/document/vectorize.ts";
+import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import { pickedPlace } from "./pictures.ts";
 
-/** What a message asks of the tools here: the tool, its input, and the picture. */
+/**
+ * What a message asks of the tools here: the tool, its input besides the picture, and
+ * the picture that it works on: one of the drawing, or without an id the one that came
+ * with the message, which is placed first; none where the tool takes none.
+ */
 export interface LocalRequest {
   readonly tool:
     | "remove_background"
@@ -17,9 +25,65 @@ export interface LocalRequest {
     | "make_depth_map"
     | "vectorize_picture"
     | "add_3d_model"
-    | "read_text";
+    | "read_text"
+    | "open_in_xtool";
   readonly input: Readonly<Record<string, unknown>>;
-  readonly picture: { readonly id: string; readonly name: string };
+  readonly picture: { readonly id?: string; readonly name: string } | null;
+}
+
+/** The input of the tool of a request, with its picture by its id in the drawing. */
+export function localInput(
+  { tool, input }: LocalRequest,
+  id?: string,
+): Readonly<Record<string, unknown>> {
+  return id === undefined
+    ? input
+    : { [tool === "add_3d_model" ? "picture" : "id"]: id, ...input };
+}
+
+/**
+ * How add_picture places a picture that came with the message, before its tool runs: in
+ * the middle of the artboard, as large as the message says the drawing gets, else as the
+ * button of the slideshow does, under its own name, with a number where that is taken.
+ */
+export function sentPlace(
+  document: Document,
+  file: string,
+  bytes: Uint8Array,
+  { input, picture }: LocalRequest,
+): Readonly<Record<string, unknown>> {
+  const { artboard } = document;
+  const spot = pickedPlace(bytes, artboard);
+  if (!spot) {
+    throw new Error("The file is no picture that Promptline reads.");
+  }
+  const { width, height, diameter } = input as {
+    width?: number;
+    height?: number;
+    diameter?: number;
+  };
+  const across =
+    width ??
+    diameter ??
+    (height === undefined ? spot.width : (spot.width * height) / spot.height);
+  const down = (across * spot.height) / spot.width;
+  const { name } = picture as { name: string };
+  const taken = [
+    ...Object.values(document.objects),
+    ...Object.values(document.groups ?? {}),
+  ].some((each) => each.name === name);
+  return {
+    file,
+    x: (artboard.width - across) / 2,
+    y: (artboard.height - down) / 2,
+    width: across,
+    name: taken ? freeName(document, name) : name,
+  };
+}
+
+/** The name of a picture sent with a message, from its file. */
+export function sentName(file: string): string {
+  return file.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "") || file;
 }
 
 /** The most words that a message here has, so that a longer one goes to the agent. */
@@ -50,6 +114,9 @@ const FILLERS = new Set([
   "einer",
   "einem",
   "einen",
+  "dieses",
+  "diesem",
+  "diesen",
   "ihn",
   "sie",
   "daraus",
@@ -63,6 +130,7 @@ const FILLERS = new Set([
   "als",
   "hier",
   "bild",
+  "bildes",
   "foto",
   "mach",
   "mache",
@@ -77,6 +145,10 @@ const FILLERS = new Set([
   "umwandeln",
   "verwandle",
   "um",
+  "umformen",
+  "forme",
+  "mit",
+  "bilder",
   "please",
   "can",
   "could",
@@ -101,7 +173,56 @@ const FILLERS = new Set([
   "draw",
   "turn",
   "convert",
+  "to",
+  "with",
+  "at",
 ]);
+
+/** What a drawing made of a picture is for, by the words that say so. */
+const WORKS: Readonly<Record<string, "cut" | "engrave">> = {
+  schneiden: "cut",
+  ausschneiden: "cut",
+  zuschneiden: "cut",
+  cutting: "cut",
+  gravieren: "engrave",
+  gravur: "engrave",
+  engraving: "engrave",
+};
+
+/** The words round what a drawing is for. */
+const FOR = new Set(["zum", "für", "for"]);
+
+/** A size in a message, such as "290 mm breit", "Breite 290 mm" or "29 cm in diameter". */
+const SIZE =
+  /(?:(breite|höhe|durchmesser|width|height|diameter)\s+(?:von\s+|of\s+)?)?(\d+(?:[.,]\d+)?)\s*(mm|cm)(?![\p{L}])(?:\s+(?:in\s+)?(breit|breite|wide|width|hoch|höhe|high|tall|height|durchmesser|diameter)(?![\p{L}]))?/giu;
+
+/** What a size is of, by its word; across, where it has none. */
+const SIZED: Readonly<Record<string, "height" | "diameter">> = {
+  hoch: "height",
+  höhe: "height",
+  high: "height",
+  tall: "height",
+  height: "height",
+  durchmesser: "diameter",
+  diameter: "diameter",
+};
+
+/** The one size in a message, in mm, and the message without it; none where it has none, or several. */
+function sizeIn(prompt: string): {
+  rest: string;
+  size: Readonly<Record<string, number>>;
+} {
+  const [found, second] = [...prompt.matchAll(SIZE)];
+  if (!found || second) {
+    return { rest: prompt, size: {} };
+  }
+  const [whole, before, amount, unit, after] = found;
+  const mm =
+    Number((amount as string).replace(",", ".")) *
+    ((unit as string).toLowerCase() === "cm" ? 10 : 1);
+  const of = SIZED[(before ?? after ?? "").toLowerCase()] ?? "width";
+  return { rest: prompt.replace(whole, " "), size: { [of]: mm } };
+}
 
 /**
  * Requests that mean the picture only after one of these words: "draw it as lines"
@@ -153,7 +274,35 @@ const REQUESTS: readonly {
   {
     tool: "vectorize_picture",
     input: {},
-    words: [["vektorisieren"], ["vektorisiere"], ["vectorize"], ["vectorise"]],
+    words: [
+      ["vektorisieren"],
+      ["vektorisiere"],
+      ["vektor"],
+      ["vektoren"],
+      ["vektorgrafik"],
+      ["vektorform"],
+      ["svg"],
+      ["nachzeichnen"],
+      ["vectorize"],
+      ["vectorise"],
+      ["vector"],
+      ["vectors"],
+      ["trace"],
+    ],
+  },
+  {
+    tool: "open_in_xtool",
+    input: {},
+    words: [
+      ["xtool", "studio", "öffnen"],
+      ["xtool", "studio", "öffne"],
+      ["xtool-studio", "öffnen"],
+      ["xtool-studio", "öffne"],
+      ["xtool", "öffnen"],
+      ["xtool", "öffne"],
+      ["xtool", "studio", "open"],
+      ["xtool", "open"],
+    ],
   },
   {
     tool: "add_3d_model",
@@ -179,16 +328,88 @@ const REQUESTS: readonly {
   },
 ];
 
+/** What the chat says of a picture that was made into a drawing here: its shapes, its size and what is exact. */
+function vectorAnswer(locale: Locale, name: string, result: unknown): string {
+  const text = textOf(locale);
+  const mm = (value: number) =>
+    formatNumber(locale, Math.round(value * 10) / 10);
+  const { shapes, points, box, exact } = result as {
+    shapes: number;
+    points: number;
+    box: { width: number; height: number };
+    exact?: { circles: { diameter: number }[]; ring?: number };
+  };
+  const across = Math.max(
+    0,
+    ...(exact?.circles ?? []).map(({ diameter }) => diameter),
+  );
+  return [
+    text("chat.localVector", { name }),
+    `${text("vectorize.size", { shapes, points })} ${text("chat.localSize", {
+      width: mm(box.width),
+      height: mm(box.height),
+    })}`,
+    ...(exact
+      ? [
+          exact.ring !== undefined
+            ? text("chat.localRing", {
+                diameter: mm(across),
+                ring: mm(exact.ring),
+              })
+            : text("chat.localExact"),
+        ]
+      : []),
+    ...(shapes > MANY_SHAPES ? [text("chat.localManyShapes")] : []),
+  ].join("\n\n");
+}
+
+/** What the chat says of a drawing that opened in xTool Studio, with what the check found before the start. */
+function openedAnswer(locale: Locale, result: unknown): string {
+  const text = textOf(locale);
+  const { opened, tab, beforeStart, marks } = result as {
+    opened: boolean;
+    tab: string;
+    beforeStart?: { errors: { objects: string }[] };
+    marks?: string;
+  };
+  if (!opened) {
+    return text("chat.localNotOpened");
+  }
+  const errors = beforeStart?.errors ?? [];
+  return [
+    text("chat.localOpened", { tab }),
+    ...(marks ? [text("chat.localMarks")] : []),
+    ...(errors.length > 0
+      ? [
+          text("chat.localBeforeStart", {
+            count: errors.length,
+            objects: [...new Set(errors.map((each) => each.objects))].join(
+              ", ",
+            ),
+          }),
+        ]
+      : []),
+  ].join("\n\n");
+}
+
 /**
  * What the chat says of a request that ran here: the text that Tesseract read, where it
- * read one, and otherwise what was made, with a word that more goes to the agent.
+ * read one, what became of a picture made into a drawing, and otherwise what was made,
+ * with a word that more goes to the agent.
  */
 export function localAnswer(
-  text: Text,
+  locale: Locale,
   local: LocalRequest,
   result: unknown,
 ): string {
-  const name = local.picture.name;
+  if (local.tool === "open_in_xtool") {
+    return openedAnswer(locale, result);
+  }
+  const text = textOf(locale);
+  const { name } = local.picture as { name: string };
+  if (local.tool === "vectorize_picture") {
+    return vectorAnswer(locale, name, result);
+  }
   if (local.tool === "read_text") {
     const read = ((result ?? {}) as { text?: unknown }).text;
     return typeof read === "string" && read.trim() !== ""
@@ -228,16 +449,19 @@ function wordsOf(prompt: string): string[] {
 
 /**
  * What a message asks of the tools here, where it asks one thing of one picture: the
- * picture that it names, else the one picture that it points to, else the one picture
- * of the drawing; null where it asks for more, or for no picture, or the picture is
- * unclear, so that the agent answers it. A model of 3D only in a crystal.
+ * one that came with the message, by its name, else the picture that it names, else the
+ * one picture that it points to, else the one picture of the drawing; or to open the
+ * drawing in xTool Studio. Null where it asks for more, or for no picture, or the
+ * picture is unclear, so that the agent answers it. A model of 3D only in a crystal.
  */
 export function localRequestOf(
   prompt: string,
   document: Document,
   references: readonly ObjectReference[],
+  sent: string | null = null,
 ): LocalRequest | null {
-  const words = wordsOf(prompt);
+  const { rest, size } = sizeIn(prompt);
+  const words = wordsOf(rest);
   if (words.length === 0 || words.length > MOST_WORDS) {
     return null;
   }
@@ -256,16 +480,55 @@ export function localRequestOf(
   const asking = words.filter(
     (word) => !FILLERS.has(word) && !nameWords.has(word),
   );
-  const key = [...new Set(asking)].sort().join(" ");
+  const keyOf = (asked: readonly string[]) =>
+    [...new Set(asked)].sort().join(" ");
+  // A drawing of a picture may say how large it gets, and what it is for.
+  const works = [...new Set(asking.flatMap((word) => WORKS[word] ?? []))];
+  const key = keyOf(
+    works.length > 0
+      ? asking.filter((word) => !(WORKS[word] || FOR.has(word)))
+      : asking,
+  );
   const request = REQUESTS.find((each) =>
-    each.words.some((set) => [...set].sort().join(" ") === key),
+    each.words.some((set) => keyOf(set) === key),
   );
   const after = ONLY_AFTER[key];
   if (!request || (after && !words.some((word) => after.includes(word)))) {
     return null;
   }
-  if (request.tool === "add_3d_model" && !document.artboard.crystal) {
+  const more = works.length + Object.keys(size).length;
+  if (
+    works.length > 1 ||
+    (more > 0 && request.tool !== "vectorize_picture") ||
+    (request.tool === "add_3d_model" && !document.artboard.crystal)
+  ) {
     return null;
+  }
+  if (request.tool === "open_in_xtool") {
+    // The plate that the window shows, or what the user points to alone.
+    return sent === null
+      ? {
+          tool: request.tool,
+          input:
+            references.length > 0
+              ? { ids: references.map(({ id }) => id) }
+              : {},
+          picture: null,
+        }
+      : null;
+  }
+  const input = {
+    ...request.input,
+    ...size,
+    ...(works[0] ? { work: works[0] } : {}),
+  };
+  if (sent !== null) {
+    // The text of a picture that isn't in the drawing the agent reads, which sees it.
+    return named.length === 0 &&
+      references.length === 0 &&
+      request.tool !== "read_text"
+      ? { tool: request.tool, input, picture: { name: sent } }
+      : null;
   }
   const pointed = references.filter((reference) => reference.kind === "image");
   const picture =
@@ -276,12 +539,5 @@ export function localRequestOf(
         : named.length === 0 && pointed.length === 0 && pictures.length === 1
           ? pictures[0]
           : undefined;
-  if (!picture) {
-    return null;
-  }
-  const input =
-    request.tool === "add_3d_model"
-      ? { picture: picture.id, ...request.input }
-      : { id: picture.id, ...request.input };
-  return { tool: request.tool, input, picture };
+  return picture ? { tool: request.tool, input, picture } : null;
 }

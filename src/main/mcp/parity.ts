@@ -210,6 +210,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:join": ["join_paths"],
   "command:normalize-paths": ["normalize_paths"],
   "command:smooth-paths": ["smooth_path"],
+  "command:exact-paths": ["make_exact"],
   ...same(
     [
       "command:act:textAlign:left",

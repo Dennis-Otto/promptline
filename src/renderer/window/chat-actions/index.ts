@@ -27,9 +27,9 @@ import { openSetup } from "../setup/index.ts";
 /**
  * The user's choice of a picture of a slideshow: the slideshow folds to it, and the
  * chat goes on at once with the message that names it, which the agent carries on
- * with.
+ * with, or with another message about it, such as to make it a drawing.
  */
-export async function chooseSlide(file: string) {
+export async function chooseSlide(file: string, prompt?: string) {
   const slideshow = slideshowOf(file);
   const files = slideshow
     ? [...slideshow.querySelectorAll<HTMLElement>(".slide-files [data-path]")]
@@ -54,9 +54,10 @@ export async function chooseSlide(file: string) {
   const thumb = await smallPicture(shown.dataset.url ?? "");
   showPanel("chat");
   void send(
-    files.length > 1
-      ? text("chat.choicePrompt", { number: at + 1 })
-      : text("chat.choicePromptOne"),
+    prompt ??
+      (files.length > 1
+        ? text("chat.choicePrompt", { number: at + 1 })
+        : text("chat.choicePromptOne")),
     [],
     thumb ? { path: file, thumb } : { path: file },
   );
@@ -105,6 +106,11 @@ export function wireChatActions(): void {
       }
       if (pick.dataset.pick === "choose") {
         void chooseSlide(file);
+        return;
+      }
+      // The picture made into a drawing, here on the computer.
+      if (pick.dataset.pick === "vector") {
+        void chooseSlide(file, text("quick.vector.prompt"));
         return;
       }
       // One spot of the picture changed, the rest kept.

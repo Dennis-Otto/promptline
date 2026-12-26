@@ -8,7 +8,7 @@ A photo, a sketch or a logo is often where a design starts. This page says how y
 
 - **Bring one in.** Drop it onto the canvas, paste it, choose *Import…* in the menu, or send it in the chat. PNG, JPEG and WebP work.
 - **Work on it.** Select it: the inspector shows the few buttons that a picture needs most, and *More…* the rest. The context menu of a right click has *Remove Background*, *Cut Out the Object Here*, *Recognize Text*, *Make Depth Map* and *Compare Raster Methods…*.
-- **Or ask for it.** A short, clear request about one picture, such as *remove the background*, *as a line drawing*, *make a depth map*, *read the text* or *vectorize it*, runs at once on your computer, without the agent and its quota. Anything longer goes to the agent.
+- **Or ask for it.** A short, clear request about one picture, such as *remove the background*, *as a line drawing*, *make a depth map*, *read the text* or *turn it into vectors, 290 mm wide*, runs at once on your computer, without the agent and its quota. The picture may lie on the drawing, or come with the message. Anything longer goes to the agent.
 
 ## What runs on your computer
 
@@ -39,7 +39,10 @@ In the chat these are `remove_background` and `cut_out_object`. A picture of few
 
 ## Make lines of it
 
-- **Vectorize.** *Vectorize for the Laser…* turns the dark shapes of a picture into filled outlines to engrave or cut, or into the middle lines of its strokes to score. *Prepare with AI* first makes it a line drawing or a silhouette, here on the computer, and only where that model can't come by the picture model of the chat.
+- **From the chat, with one click.** Attach a picture, and the buttons over the field offer *Turn into vectors* and *Vectors for cutting*. The new pictures of the chat have the same button under them, as has each picture that you open large. Promptline lays the picture onto the drawing and traces it in a second or two, here on the computer.
+- **Vectorize.** *Vectorize for the Laser…* turns the shapes of a picture into filled outlines to engrave, into lines to cut, or into the middle lines of its strokes to score. *Prepare with AI* first makes it a line drawing or a silhouette, here on the computer, and only where that model can't come by the picture model of the chat.
+- **True to the picture.** The edges are found between the pixels, by how dark each one is, so that a drawing of a few hundred pixels comes out smooth. A sign, a silhouette or a letter of one colour on a clear or plain background is traced as the whole shape, also where it is light, such as wood; anything else by what is dark. *Trace* in the sheet takes the other way.
+- **Circles and straight lines are exact.** A round edge becomes a true circle and a straight one a true line, also where the picture shows a ring a little oval, as those of a picture model often are: the ring then has one width all round, with its holes where they were. Letters and leaves keep their own curves. *Make Circles and Lines Exact* in the menu of the paths does it for any path, and *Round Corners* rounds the corners between curves too, such as only the inner tips of a lettering.
 - **You see it first.** The sheet shows the drawing over the picture as it will be, and how many shapes it has; it follows each change. *Dark below* starts halfway between the ink and the paper of the picture itself, so that a faint pencil sketch and a sheet photographed in the light of a room come out as they are; the slider takes another grey, and *Automatic* brings the first back.
 - **A scan or a photo with grain.** *Leave out specks up to (mm²)* drops the small shapes and holes that a laser would burn as dots, one after the other. Above 2,000 shapes, the sheet and the chat say what helps. Middle lines leave out the hairs and the pinholes of a rough stroke by themselves, and are straight and sharp where the pen was.
 - **Line drawing.** The chat draws a photo again as clean black lines on white with `draw_as_lines`, as for engraving it as a drawing or for a colouring page.

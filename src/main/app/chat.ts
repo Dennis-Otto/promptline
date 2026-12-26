@@ -57,13 +57,26 @@ import {
 } from "../agents/codex-chat.ts";
 import { agentReadiness } from "../agents/readiness.ts";
 import { sessionLost, setupNeed } from "../agents/setup.ts";
-import { type MessageBlock, Steering, steerPrompt } from "../agents/steer.ts";
+import {
+  isPicture,
+  type MessageBlock,
+  Steering,
+  steerPrompt,
+} from "../agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "../agents/watchdog.ts";
 import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
-import { localAnswer, localRequestOf, untilStopped } from "../local-turn.ts";
+import {
+  localAnswer,
+  localInput,
+  localRequestOf,
+  sentName,
+  sentPlace,
+  untilStopped,
+} from "../local-turn.ts";
 import { askedNow } from "../mcp/asked.ts";
+import type { Workspace } from "../mcp/workspace.ts";
 import { reviewPrompt } from "../review.ts";
 import { readableFiles } from "../webp.ts";
 import type { AsksPart } from "./asks.ts";
@@ -125,47 +138,104 @@ export function startChat(
         current.writing = writingAfter(current.writing, raw);
         current.phones?.update();
       };
-      // A short, clear request about one picture runs here first, as the button would,
-      // without the agent and its quota; where its tool fails, the agent reads why
-      // with the message, and where it works, the agent reads of it with the next.
+      // A short, clear request about one picture, of the drawing or sent with the
+      // message, runs here first, as the button would, without the agent and its quota;
+      // where its tool fails, the agent reads why with the message, and where it works,
+      // the agent reads of it with the next.
+      const [sent, ...more] = Array.isArray(files) ? files : [];
+      const alone =
+        more.length === 0 && !(sent && (chosen || !isPicture(sent.name)));
       const local =
-        Array.isArray(files) &&
-        files.length === 0 &&
-        !chosen &&
-        limitAtEnd(current.chatLog.entries) < 0
-          ? localRequestOf(prompt, history.document, references)
+        Array.isArray(files) && alone && limitAtEnd(current.chatLog.entries) < 0
+          ? localRequestOf(
+              prompt,
+              history.document,
+              references,
+              sent ? sentName(sent.name) : (chosen?.chip.name ?? null),
+            )
           : null;
       let triedNote = "";
       if (local) {
         current.openTurn = null;
         const { TOOLS } = await import("../mcp/tools.ts");
-        const tool = TOOLS.find(
-          (each) => each.name === local.tool,
-        ) as (typeof TOOLS)[number];
         const before = new Set(history.steps);
+        // On the drawing that is open now, also where the user goes to another tab.
+        const workspace = askedNow<Workspace>(
+          {
+            ...workHere(stopping.signal),
+            machines: () => current.settings.machines,
+            bedCell: () => current.settings.bedCell,
+            attachment: attached.read,
+            origin: attached.origin,
+            openInXtool: (plate, ids, print) =>
+              current.opened.openInXtool(plate, ids, print),
+          },
+          stopping.signal,
+        );
+        const run = async (name: string, input: object) =>
+          (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number])
+            // The tools check what they are given, so that the types end here.
+            .run(workspace, input as never);
+        // The picture sent or chosen lies on the drawing first: its id there.
+        let placed: string | undefined;
+        const place = async (file: string) => {
+          const spot = sentPlace(
+            history.document,
+            file,
+            attached.read(file),
+            local,
+          );
+          ({ id: placed } = (await run("add_picture", spot)) as { id: string });
+          return placed;
+        };
+        const sentFile = async () => {
+          if (!sent) {
+            return chosen?.file;
+          }
+          const [saved] = agents.attachments(
+            await readableFiles([sent], convertWebp),
+          ) as [string];
+          attached.add(saved);
+          return saved;
+        };
         const saidHere = () => {
           current.chatLog = logged(current.chatLog, {
             type: "user",
             local: true,
             prompt: prompt.trim(),
-            chips: references.map(({ name, kind }) => ({ name, kind })),
+            chips: [
+              ...references.map(({ name, kind }) => ({ name, kind })),
+              ...(sent
+                ? [
+                    {
+                      name: sent.name,
+                      thumb: sent.thumb,
+                      key: fileKey(sent.data),
+                    },
+                  ]
+                : []),
+              ...(chosen ? [chosen.chip] : []),
+            ],
           });
+          if (chosen) {
+            keepStyle(chosen.file);
+            current.chatLog = withChosen(current.chatLog, chosen.choice);
+          }
           showTitles();
         };
         try {
-          const result = await untilStopped(
-            Promise.resolve(
-              // On the drawing that is open now, also where the user goes to another tab.
-              tool.run(
-                askedNow(workHere(stopping.signal), stopping.signal),
-                local.input as never,
-              ),
-            ),
-            stopping.signal,
-          );
+          const here = async () => {
+            const file = local.picture?.id ? undefined : await sentFile();
+            const input = localInput(
+              local,
+              file ? await place(file) : local.picture?.id,
+            );
+            return { input, result: await run(local.tool, input) };
+          };
+          const { input, result } = await untilStopped(here(), stopping.signal);
           saidHere();
           const id = `local-${Date.now().toString(36)}`;
-          emit({ type: "tool", id, name: local.tool, input: local.input });
+          emit({ type: "tool", id, name: local.tool, input });
           emit({
             type: "tool-result",
             id,
@@ -174,7 +244,7 @@ export function startChat(
           });
           emit({
             type: "text",
-            text: localAnswer(text, local, result),
+            text: localAnswer(current.locale, local, result),
           });
           // What the user drew meanwhile is no step of the answer.
           const made = history.steps.filter(
@@ -196,7 +266,7 @@ export function startChat(
             emit({ type: "done", ok: false, text: "" });
             return;
           }
-          triedNote = `\n\nPromptline ran ${local.tool} on ${local.picture.name} here on the computer first, for this message, which failed: ${(error as Error).message}`;
+          triedNote = `\n\nPromptline ran ${local.tool}${local.picture ? ` on ${local.picture.name}` : ""} here on the computer first, for this message, which failed: ${(error as Error).message}${placed ? ` The picture lies on the drawing already, as ${placed}.` : ""}`;
         }
       }
       // The agent of this message, and what it missed while the other answered.

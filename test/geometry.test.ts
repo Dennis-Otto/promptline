@@ -118,12 +118,17 @@ describe("the geometry of the window", () => {
     fake.answer(fake.webContents, 1, step);
     assert.deepEqual(await asked, step);
     assert.equal(fake.answers.size, 0);
+    // What was traced of a picture comes with the step.
+    const traced = { ...step, traced: { what: "shape" } };
+    const tracing = ask(request, document);
+    fake.answer(fake.webContents, 2, traced);
+    assert.deepEqual(await tracing, traced);
     // An answer of another shape counts as nothing to change; why not, in the page's words.
     const again = ask(request, document);
-    fake.answer(fake.webContents, 2, { label: 3 });
+    fake.answer(fake.webContents, 3, { label: 3 });
     assert.equal(await again, null);
     const refused = ask(request, document);
-    fake.answer(fake.webContents, 3, { unavailable: "ISNet didn't come" });
+    fake.answer(fake.webContents, 4, { unavailable: "ISNet didn't come" });
     assert.deepEqual(await refused, { unavailable: "ISNet didn't come" });
   });
 

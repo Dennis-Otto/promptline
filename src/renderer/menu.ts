@@ -38,6 +38,7 @@ export const MENU_COMMANDS = [
   "join",
   "normalize-paths",
   "smooth-paths",
+  "exact-paths",
   "remove-background",
   "cut-out-object",
   "read-text",
@@ -250,7 +251,7 @@ export function contextMenu(
       ...where(state.holes, "fill-holes"),
       ...where(state.partHere, "remove-subpath-here"),
       ...where(state.joinable, "join"),
-      ...where(state.paths, "normalize-paths", "smooth-paths"),
+      ...where(state.paths, "normalize-paths", "smooth-paths", "exact-paths"),
       ...where(state.stretchable, "stretch"),
       ...where(state.paths, "keep-slots"),
       // A part bent at a line: the cuts of a living hinge across it.

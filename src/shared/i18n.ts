@@ -338,6 +338,7 @@ const EN = {
   "chat.tool.read_text": "Read the text",
   "chat.tool.make_depth_map": "Make a depth map",
   "chat.tool.round_corners": "Round corners",
+  "chat.tool.make_exact": "Make circles and straight edges exact",
   "chat.tool.break_apart": "Break apart",
   "chat.tool.fill_holes": "Fill holes",
   "chat.tool.remove_subpaths": "Remove parts of paths",
@@ -777,10 +778,25 @@ const EN = {
     "Tesseract found no text in {name}, here on the computer. For anything more, write what you want.",
   "chat.localDone":
     "{what}, here on the computer, without the agent and its quota. For anything more, write what you want.",
+  "chat.localVector":
+    "{name} is a vector drawing now, made here on the computer, without the agent and its quota.",
+  "chat.localSize": "{width} × {height} mm.",
+  "chat.localRing":
+    "Circles and straight edges are exact: the ring is {diameter} mm across and {ring} mm wide. Everything free between them keeps its own curves.",
+  "chat.localExact":
+    "Circles and straight edges are exact. Everything free between them keeps its own curves.",
+  "chat.localManyShapes":
+    "That is a lot for the laser, as of a photo: undo it and write “draw it as lines” first, or engrave the picture as it is.",
+  "chat.localOpened":
+    "Open in xTool Studio, in the tab “{tab}”, without the agent and its quota.",
+  "chat.localNotOpened": "Nothing was opened in xTool Studio.",
+  "chat.localMarks":
+    "The plate got three alignment marks for the laser or the cutter that comes after the print.",
+  "chat.localBeforeStart":
+    "Before you start the machine: the check finds {count} {count:error|errors}, on {objects}. The panel Check shows where.",
   "local.remove_background": "Background of {name} removed",
   "local.draw_as_lines": "{name} drawn as lines",
   "local.make_depth_map": "Depth map of {name} made",
-  "local.vectorize_picture": "{name} vectorized",
   "local.add_3d_model": "3D model of {name} made",
   "local.read_text": "Text of {name} read",
   "depth.look.estimating": "Computing the depth map…",
@@ -1289,6 +1305,9 @@ const EN = {
   "menu.join": "Join Paths",
   "menu.normalizePaths": "Clean Up Paths",
   "menu.smoothPaths": "Smooth Paths",
+  "menu.exactPaths": "Make Circles and Lines Exact",
+  "exact.none":
+    "The selection has no ring, bar or round hole whose edge could be made exact.",
   "menu.removeBackground": "Remove Background",
   "menu.compareEngraving": "Compare Raster Methods…",
   "menu.series": "Series of Names…",
@@ -2634,6 +2653,17 @@ const EN = {
   "vectorize.prepareSilhouette": "As a silhouette",
   "vectorize.prepareHint":
     "The window makes a silhouette itself with ISNet and a line drawing with a model of line drawings, both here on the computer; the assistant of the chat makes them with the picture model only where those can't",
+  "vectorize.work": "For",
+  "vectorize.workEngrave": "Engraving the area",
+  "vectorize.workCut": "Cutting along the outline",
+  "vectorize.what": "Trace",
+  "vectorize.whatDark": "What is dark",
+  "vectorize.whatShape": "The whole shape",
+  "vectorize.whatHint":
+    "Automatic traces what is dark of line art, and the whole shape of a sign or a silhouette on a clear or plain background, light wood too.",
+  "vectorize.exact": "Circles and lines exact",
+  "vectorize.exactHint":
+    "A ring that the picture drew oval becomes a true circle, the edges of a bar straight lines. Letters keep their curves.",
   "vectorize.smoothness": "Smoothness",
   "vectorize.fine": "Fine",
   "vectorize.medium": "Medium",
@@ -2664,6 +2694,7 @@ const EN = {
   "vectorize.refusedSpeck": "Specks are 0 to {most} mm² large.",
   "vectorize.of": "Vector of {name}",
   "vectorize.layerEngrave": "Vector engraving",
+  "vectorize.layerCut": "Cut",
   "vectorize.layerScore": "Lines",
   "vectorize.ask":
     "Prepare the picture {name} {how} with the picture model, then vectorize it for the laser with vectorize_picture: {options}.",
@@ -4096,6 +4127,7 @@ const EN = {
   "words.boolean": "combine, merge, cut out",
   "words.edit-points": "nodes, points",
   "words.join": "close path, connect",
+  "words.exact": "circle, round, straight, ring, oval, trace, true",
   "words.engrave": "dither, raster, grey",
   "words.vectorize": "vector, trace, outline, svg",
   "words.layered": "layers, stack, 3d, shadow box",
@@ -4139,9 +4171,12 @@ const EN = {
   "add.build": "Construction",
   "add.test": "Tests",
   "add.insert": "Insert",
+  "quick.vector": "Turn into vectors",
+  "quick.vector.prompt": "Turn this picture into vectors.",
+  "quick.vectorCut": "Vectors for cutting",
+  "quick.vectorCut.prompt": "Turn this picture into vectors for cutting.",
   "quick.background": "Remove the background",
-  "quick.background.prompt":
-    "Remove the background of this picture with remove_background, here on the computer: ISNet cuts the subject of a photo out.",
+  "quick.background.prompt": "Remove the background of this picture.",
   "quick.engrave": "Optimise for engraving",
   "quick.engrave.prompt":
     "Optimise this picture for engraving on the material of the layers.",
@@ -5397,6 +5432,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_text": "Text lesen",
   "chat.tool.make_depth_map": "Tiefenkarte erstellen",
   "chat.tool.round_corners": "Ecken abrunden",
+  "chat.tool.make_exact": "Kreise und Geraden exakt machen",
   "chat.tool.break_apart": "Zerlegen",
   "chat.tool.fill_holes": "Löcher füllen",
   "chat.tool.remove_subpaths": "Teile von Pfaden entfernen",
@@ -5843,10 +5879,25 @@ const DE: Record<MessageKey, string> = {
     "Tesseract hat in {name} keinen Text gefunden, hier auf dem Computer. Für mehr schreib einfach, was du möchtest.",
   "chat.localDone":
     "{what}, hier auf dem Computer, ohne Agent und ohne Kontingent. Für mehr schreib einfach, was du möchtest.",
+  "chat.localVector":
+    "{name} ist jetzt eine Vektorzeichnung, hier auf dem Computer gemacht, ohne Agent und ohne Kontingent.",
+  "chat.localSize": "{width} × {height} mm.",
+  "chat.localRing":
+    "Kreise und Geraden sind exakt: Der Ring hat {diameter} mm Durchmesser und ist {ring} mm breit. Alles Freie dazwischen behält seine eigenen Kurven.",
+  "chat.localExact":
+    "Kreise und Geraden sind exakt. Alles Freie dazwischen behält seine eigenen Kurven.",
+  "chat.localManyShapes":
+    "Das ist viel für den Laser, wie bei einem Foto: Mach es rückgängig und schreib zuerst „als Strichzeichnung“, oder graviere das Bild, wie es ist.",
+  "chat.localOpened":
+    "In xTool Studio geöffnet, im Tab „{tab}“, ohne Agent und ohne Kontingent.",
+  "chat.localNotOpened": "In xTool Studio wurde nichts geöffnet.",
+  "chat.localMarks":
+    "Die Platte hat drei Passermarken bekommen, für den Laser oder den Schneider nach dem Druck.",
+  "chat.localBeforeStart":
+    "Bevor du die Maschine startest: Die Prüfung findet {count} {count:Fehler|Fehler} an {objects}. Wo, zeigt der Bereich Prüfung.",
   "local.remove_background": "Hintergrund von {name} entfernt",
   "local.draw_as_lines": "{name} als Strichzeichnung gezeichnet",
   "local.make_depth_map": "Tiefenkarte von {name} erstellt",
-  "local.vectorize_picture": "{name} vektorisiert",
   "local.add_3d_model": "3D-Modell von {name} gemacht",
   "local.read_text": "Text von {name} gelesen",
   "depth.look.estimating": "Tiefenkarte wird berechnet …",
@@ -6352,6 +6403,9 @@ const DE: Record<MessageKey, string> = {
   "menu.join": "Pfade verbinden",
   "menu.normalizePaths": "Pfade bereinigen",
   "menu.smoothPaths": "Pfade glätten",
+  "menu.exactPaths": "Kreise und Geraden exakt machen",
+  "exact.none":
+    "In der Auswahl ist kein Ring, kein Balken und kein rundes Loch, dessen Kante exakt werden könnte.",
   "menu.removeBackground": "Hintergrund entfernen",
   "menu.compareEngraving": "Rastermethoden vergleichen …",
   "menu.series": "Serie mit Namen …",
@@ -7725,6 +7779,17 @@ const DE: Record<MessageKey, string> = {
   "vectorize.prepareSilhouette": "Als Silhouette",
   "vectorize.prepareHint":
     "Eine Silhouette macht das Fenster selbst mit ISNet, eine Strichzeichnung mit einem Modell für Strichzeichnungen, beides hier auf dem Computer; nur wo das nicht geht, macht sie der Assistent im Chat mit dem Bildmodell",
+  "vectorize.work": "Zum",
+  "vectorize.workEngrave": "Gravieren der Fläche",
+  "vectorize.workCut": "Schneiden am Umriss",
+  "vectorize.what": "Nachzeichnen",
+  "vectorize.whatDark": "Was dunkel ist",
+  "vectorize.whatShape": "Die ganze Form",
+  "vectorize.whatHint":
+    "Automatisch nimmt bei Strichzeichnungen, was dunkel ist, und bei einem Schild oder einer Silhouette auf klarem oder einfarbigem Grund die ganze Form, auch helles Holz.",
+  "vectorize.exact": "Kreise und Geraden exakt",
+  "vectorize.exactHint":
+    "Ein Ring, den das Bild oval zeichnet, wird ein echter Kreis, die Kanten eines Balkens werden gerade. Buchstaben behalten ihre Kurven.",
   "vectorize.smoothness": "Glättung",
   "vectorize.fine": "Fein",
   "vectorize.medium": "Mittel",
@@ -7755,6 +7820,7 @@ const DE: Record<MessageKey, string> = {
   "vectorize.refusedSpeck": "Krümel sind 0 bis {most} mm² groß.",
   "vectorize.of": "Vektor von {name}",
   "vectorize.layerEngrave": "Vektorgravur",
+  "vectorize.layerCut": "Schneiden",
   "vectorize.layerScore": "Linien",
   "vectorize.ask":
     "Bereite das Bild {name} {how} mit dem Bildmodell vor und vektorisiere es dann für den Laser mit vectorize_picture: {options}.",
@@ -9209,6 +9275,7 @@ const DE: Record<MessageKey, string> = {
   "words.boolean": "kombinieren, zusammenfügen, ausschneiden",
   "words.edit-points": "Knoten, Punkte",
   "words.join": "Pfad schließen, verbinden",
+  "words.exact": "Kreis, rund, gerade, Ring, oval, begradigen, Balken",
   "words.engrave": "Rastern, Dithering, Graustufen",
   "words.vectorize": "Vektor, vektorisieren, nachzeichnen",
   "words.layered": "Schichten, stapeln, 3D",
@@ -9253,9 +9320,12 @@ const DE: Record<MessageKey, string> = {
   "add.build": "Konstruktion",
   "add.test": "Testen",
   "add.insert": "Einfügen",
+  "quick.vector": "In Vektor umwandeln",
+  "quick.vector.prompt": "Mach aus diesem Bild einen Vektor.",
+  "quick.vectorCut": "Vektor zum Schneiden",
+  "quick.vectorCut.prompt": "Mach aus diesem Bild einen Vektor zum Schneiden.",
   "quick.background": "Hintergrund entfernen",
-  "quick.background.prompt":
-    "Entferne den Hintergrund dieses Bildes mit remove_background, hier auf dem Computer: ISNet stellt das Motiv eines Fotos frei.",
+  "quick.background.prompt": "Entferne den Hintergrund dieses Bildes.",
   "quick.engrave": "Für Gravur optimieren",
   "quick.engrave.prompt":
     "Optimiere dieses Bild für die Gravur auf dem Material der Ebenen.",

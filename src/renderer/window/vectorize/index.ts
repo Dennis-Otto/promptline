@@ -42,10 +42,14 @@ const vectorForm = document.querySelector("#vector-form") as HTMLFormElement;
 
 let vectorPicture = "";
 
+/** Whether the user said if edges come out exact, else as the picture looks. */
+let saidExact = false;
+
 /** What the sheet asks for, from its fields and its button of the threshold. */
 function vectorChoice() {
   const values: Record<string, string | boolean> = {
     automatic: saysItself(),
+    exactly: saidExact,
   };
   for (const field of vectorForm.querySelectorAll<
     HTMLInputElement | HTMLSelectElement
@@ -112,12 +116,16 @@ const showVectorPreview = oneAtATime(async () => {
     return;
   }
   // The slider stays where the user put it meanwhile.
-  if (choice.threshold === null && saysItself()) {
+  if (choice.threshold === null && saysItself() && made.threshold !== null) {
     showVectorThreshold(made.threshold);
+  }
+  if (!saidExact) {
+    (vectorForm.elements.namedItem("exact") as HTMLInputElement).checked =
+      made.exact !== undefined;
   }
   (preview.lastElementChild as Element).outerHTML = vectorPreviewSvg(
     made.d ?? "",
-    choice.mode,
+    choice.mode === "outline" && choice.work === "cut" ? "cut" : choice.mode,
     picture.width,
     picture.height,
   );
@@ -172,6 +180,7 @@ export function openVectorSheet(
     return;
   }
   vectorPicture = id;
+  saidExact = false;
   vectorForm.innerHTML = vectorizeSheetHtml(threshold, locale, result);
   const preview = vectorForm.querySelector(".vector-preview") as HTMLElement;
   preview.style.aspectRatio = `${picture.width} / ${picture.height}`;
@@ -189,6 +198,8 @@ vectorForm.addEventListener("input", (event) => {
     vectorAutomatic().setAttribute("aria-pressed", "false");
   } else if (field.name === "colors") {
     showVectorThreshold(Number(field.value), "colors");
+  } else if (field.name === "exact") {
+    saidExact = true;
   } else if (field.name === "mode") {
     showVectorRows();
   }

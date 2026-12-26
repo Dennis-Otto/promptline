@@ -478,7 +478,7 @@ export function darkThreshold(
 }
 
 /** The grey of a pixel, from 0 for black to 255 for white. */
-function greyAt(rgba: Uint8Array, at: number): number {
+export function greyAt(rgba: Uint8Array, at: number): number {
   return (
     0.299 * (rgba[at * 4] as number) +
     0.587 * (rgba[at * 4 + 1] as number) +

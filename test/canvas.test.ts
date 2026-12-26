@@ -3664,7 +3664,7 @@ describe("the chat", () => {
     );
     assert.match(
       html,
-      /<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region"><svg[\s\S]*?<\/svg>Change only this<\/button><button type="button" class="slide-quiet" data-pick="style"><svg[\s\S]*?<\/svg>As style of the project<\/button><\/div><\/li>$/,
+      /<div class="slide-after"><button type="button" class="slide-quiet" data-pick="vector"><svg[\s\S]*?<\/svg>Turn into vectors<\/button><button type="button" class="slide-quiet" data-pick="region"><svg[\s\S]*?<\/svg>Change only this<\/button><button type="button" class="slide-quiet" data-pick="style"><svg[\s\S]*?<\/svg>As style of the project<\/button><\/div><\/li>$/,
     );
     const chosen =
       chatEventHtml({ type: "pictures", pictures, chosen: 1 }, textOf("de")) ??
