@@ -7,7 +7,7 @@
 import type { DrawObject, Matrix } from "./model.ts";
 import { type Anchor, type Draft, type Point, parsePath } from "./path-data.ts";
 import { type Bounds, boundsOf } from "./region.ts";
-import { tabbedPath } from "./tabs.ts";
+import { gapped } from "./tab-curves.ts";
 
 /** How far a curve goes round at most for an arc, in degrees: an eighth of a circle, which it follows to a hundredth of a µm for each cm of its radius. */
 const ROUND = 45;
@@ -39,12 +39,8 @@ function arc(
   });
 }
 
-/** The outline of an object in its own coordinates, with the gaps of its holding tabs in short lines; null without one. */
-function draftsOf(object: DrawObject): Draft[] | null {
-  const tabbed = object.tabs ? tabbedPath(object, object.tabs) : null;
-  if (tabbed) {
-    return parsePath(tabbed);
-  }
+/** The outline of an object in its own coordinates, without the gaps of its holding tabs; null without one. */
+function wholeOf(object: DrawObject): Draft[] | null {
   if (object.kind === "ellipse") {
     const round = arc([0, 0], [object.radiusX, object.radiusY], 0, 360);
     // The last point is the first again, with the handle to it.
@@ -62,6 +58,10 @@ function draftsOf(object: DrawObject): Draft[] | null {
       [w - r, h - r, 0],
       [r, h - r, 90],
     ];
+    if (object.tabs && r > 0) {
+      // The gaps count from the end of the top side, where the canvas starts round corners.
+      corners.push(...corners.splice(0, 1));
+    }
     return [
       {
         closed: true,
@@ -73,6 +73,15 @@ function draftsOf(object: DrawObject): Draft[] | null {
   }
   const d = object.kind === "image" ? undefined : object.d;
   return d ? parsePath(d) : null;
+}
+
+/** The outline of an object in its own coordinates, with the gaps of its holding tabs; null without one. */
+function draftsOf(object: DrawObject): Draft[] | null {
+  const { tabs } = object;
+  const drafts = wholeOf(object);
+  return drafts && tabs
+    ? drafts.flatMap((draft) => gapped(draft, tabs))
+    : drafts;
 }
 
 /** A curve or a line from one point to the next: its handles, those of a line none. */
