@@ -5,7 +5,13 @@
  * without the chat.
  */
 import type { ObjectReference } from "../shared/attachments.ts";
-import type { Document, DrawObject, Id } from "../shared/document/model.ts";
+import { ironsMirrored } from "../shared/document/c1-tools.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  layerHolding,
+} from "../shared/document/model.ts";
 import { plateObjects } from "../shared/document/plates.ts";
 import { REGISTRATION_LAYERS } from "../shared/document/print-cut.ts";
 import { membersOf } from "../shared/document/refs.ts";
@@ -133,6 +139,21 @@ function onPlate(
   return { units: [...units.values()], left: shown.length - open.length };
 }
 
+/**
+ * Whether something of a unit goes to the machine mirrored already, as a print on the back
+ * of acrylic or vinyl ironed on: turned over as well, it would come out the wrong way.
+ */
+function goesMirrored(document: Document, { id }: Unit): boolean {
+  const ids = document.objects[id] ? [id] : membersOf(document, id);
+  return ids.some((each) => {
+    const object = document.objects[each];
+    return (
+      (object?.kind === "image" && object.passes?.mirror === true) ||
+      ironsMirrored(layerHolding(document, each).ironOn)
+    );
+  });
+}
+
 /** The one object or group whose name a message says; null for several, undefined for none. */
 function namedIn(
   document: Document,
@@ -156,7 +177,8 @@ function namedIn(
 /**
  * What a message asks where it asks to mirror and nothing more: what it names, the
  * picture that it means, what the user points to, or else all that shows on the plate;
- * null for any other, or where what it means isn't clear, which the agent answers.
+ * null for any other, or where what it means isn't clear or goes to the machine mirrored
+ * already, which the agent answers.
  */
 export function mirrorRequestOf(
   prompt: string,
@@ -181,12 +203,15 @@ export function mirrorRequestOf(
   ) {
     return null;
   }
-  const mirrored = (units: readonly Unit[], left = 0): LocalRequest => ({
-    tool: "transform_objects",
-    input: { ids: units.map(({ id }) => id), mirror: "horizontal" },
-    picture: null,
-    about: { names: units.map(({ name }) => name), left },
-  });
+  const mirrored = (units: readonly Unit[], left = 0): LocalRequest | null =>
+    units.some((unit) => goesMirrored(document, unit))
+      ? null
+      : {
+          tool: "transform_objects",
+          input: { ids: units.map(({ id }) => id), mirror: "horizontal" },
+          picture: null,
+          about: { names: units.map(({ name }) => name), left },
+        };
   if (named) {
     return mirrored([named]);
   }

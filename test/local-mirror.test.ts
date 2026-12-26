@@ -194,6 +194,34 @@ describe("a message that asks to mirror", () => {
     assert.equal(asked("Spiegle das Bild"), null);
   });
 
+  it("leaves to the agent what goes to the machine mirrored already", () => {
+    const print = (mirror: boolean) =>
+      applyAll(
+        sign(),
+        add("layer-1", {
+          ...rect("print", 150, { group: "tag" }),
+          kind: "image",
+          src: "data:image/png;base64,AAAA",
+          passes: {
+            passes: [{ ink: "color", mask: { start: "all" } }],
+            ...(mirror ? { mirror } : {}),
+          },
+        } as never),
+      ).document;
+    assert.ok(asked("Spiegeln", print(false)));
+    assert.equal(asked("Spiegeln", print(true)), null);
+    assert.equal(asked("Spiegle das Bild", print(true)), null);
+    const vinyl = (ironOn: string) => {
+      const document = sign();
+      return {
+        ...document,
+        layers: document.layers.map((each) => ({ ...each, ironOn })),
+      } as Document;
+    };
+    assert.equal(asked("Spiegeln", vinyl("vinyl")), null);
+    assert.ok(asked("Spiegeln", vinyl("dark-paper")));
+  });
+
   it("turns the sign over about its middle in one step, and says what", () => {
     const history = new History(sign());
     const local = asked("Spiegeln");

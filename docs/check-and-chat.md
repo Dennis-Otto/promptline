@@ -144,7 +144,7 @@ The search is that of Claude Code or Codex, on your own plan, without a key. Pro
 What you engrave on the back of clear acrylic or glass is read through the sheet, so it has to be mirrored on the plate.
 
 - **Say it.** *Mirror it*, *I need it mirrored* or *spiegeln* runs at once on your computer, without the agent and its quota. What you selected turns over side to side about its common middle, or a single object or group that you name. With nothing selected, all that shows on the plate does. It is one step, and **Undo** takes it back.
-- **What stays.** Locked objects and layers, alignment marks, the area of a clamp and an outline traced on a photo lie where something real lies, so they stay, and the answer says how many.
+- **What stays.** Locked objects and layers, alignment marks, the area of a clamp and an outline traced on a photo lie where something real lies, so they stay, and the answer says how many. A print on the back of acrylic and vinyl to iron on go to the machine mirrored already, so those the agent answers.
 - **Or click it.** Where the material of the drawing may be clear and a text is engraved the right way round, *Mirror (engraved from behind)* stands first among the buttons over the field of the chat. Nothing is mirrored by itself, and the check says nothing about it: most engravings on acrylic are made from the front.
 
 ## Drafts to choose from
