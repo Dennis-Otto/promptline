@@ -3631,7 +3631,10 @@ describe("the chat of the app", () => {
                             rate_limits: {
                               seven_day: {
                                 utilization_precise: weeks.shift() ?? 2,
-                                resets_at: "2026-12-26T18:00:00Z",
+                                // Ahead of now, as the week that is used up counts anew.
+                                resets_at: new Date(
+                                  Date.now() + 86_400_000,
+                                ).toISOString(),
                               },
                             },
                           },
