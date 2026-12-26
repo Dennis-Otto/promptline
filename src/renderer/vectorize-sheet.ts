@@ -141,9 +141,10 @@ export function vectorizeSheetHtml(
   const shown = threshold ?? PLAIN_THRESHOLD;
   return (
     `<p class="hint">${escapeHtml(text("vectorize.hint"))}</p>` +
+    `<div class="vector-columns"><div class="vector-look">` +
     `<div class="vector-preview" role="img" aria-label="${escapeHtml(text("vectorize.preview"))}"><img alt=""><svg class="vector-drawing" aria-hidden="true"></svg></div>` +
     `<ul class="vector-swatches" aria-label="${escapeHtml(text("vectorize.swatches"))}"${only("colors")}></ul>` +
-    `<p class="hint vector-size" role="status"></p>` +
+    `<p class="hint vector-size" role="status"></p></div>` +
     `<div class="settings-group">` +
     select(
       "mode",
@@ -193,7 +194,7 @@ export function vectorizeSheetHtml(
     `<label class="setting"><span title="${escapeHtml(text("vectorize.speckHint"))}">${escapeHtml(text("vectorize.speck"))}</span><input name="speck" value="0" inputmode="decimal" autocomplete="off" class="short"></label>` +
     check("keepPicture", "vectorize.keep", result === "colors") +
     check("svg", "vectorize.svg") +
-    `</div><p class="refusal" role="alert" hidden></p>` +
+    `</div></div><p class="refusal" role="alert" hidden></p>` +
     `<div class="sheet-buttons"><button type="button" value="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="primary">${escapeHtml(text("vectorize.make"))}</button></div>`
   );
