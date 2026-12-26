@@ -3882,7 +3882,7 @@ body.resizing-sidebar {
   display: none;
 }
 
-.dictation-level span {
+.dictation-bar {
   width: 2px;
   height: calc(2px + 16px * var(--level, 0));
   border-radius: 1px;
@@ -11078,7 +11078,7 @@ body.device-testing #step-bar {
 @media (forced-colors: active) {
   /* What only its color shows: that the dictation listens, and how loud. */
   .dictation[data-state] .dictation-dot,
-  .dictation-level span {
+  .dictation-bar {
     background: CanvasText;
   }
 
