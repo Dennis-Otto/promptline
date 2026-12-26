@@ -744,12 +744,19 @@ describe("the marks that turn with a part placed anew", () => {
     assert.equal(markAnswer(many, chosen).turned, undefined);
     const lock = scene(
       car(true),
-      [{ ...text("Digit", 215, 103), group: "lock" }],
+      [
+        { ...text("Digit", 205, 103, 10), group: "lock" },
+        text("Word", 230, 103, 10),
+      ],
       {
         groups: { lock: { id: "lock", name: "Lock", mechanism: {} } },
       } as unknown as Partial<Document>,
     );
-    assert.deepEqual(turnedIn(lock, car(false)), []);
+    // The digit stays with its lock; the word beside it turned.
+    assert.deepEqual(
+      turnedIn(lock, car(false)).map(({ mark }) => mark),
+      ["Word"],
+    );
     // Round the middle of a disc, the tops point outwards.
     const wheel = (half: boolean): Record<string, Part> => ({
       ...HOUSE,

@@ -705,6 +705,8 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
           "This client can place no pictures: only the chat of Promptline sends them.",
         );
       }
+      // First what the file is: a PDF goes to import_pdf, whatever its place.
+      const picture = chatPicture(workspace, args.file);
       const { x, y, fill } = args;
       if (fill === undefined && (x === undefined || y === undefined)) {
         throw new DocumentError(
@@ -712,7 +714,6 @@ export const PICTURE_PLACE_TOOLS: readonly Tool[] = [
         );
       }
       const area = fill === undefined ? null : fillBox(workspace, fill);
-      const picture = chatPicture(workspace, args.file);
       // A generated picture keeps its prompt and its provider.
       const generated = workspace.origin?.(args.file);
       if (generated?.frame) {

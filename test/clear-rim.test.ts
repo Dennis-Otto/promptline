@@ -136,6 +136,8 @@ describe("the clear rim round what a picture shows", () => {
     // Nothing goes where there is no rim, or the pixels can't be read.
     assert.equal(trimmedPng(encodePng(motif(4, 4, [0, 0, 4, 4], 200))), null);
     assert.equal(trimmedPng(png.subarray(0, 60)), null);
+    // A JPEG has no clear rim, and nobody reads its pixels for it.
+    assert.equal(trimmedPng(Uint8Array.of(255, 216, 255)), null);
   });
 
   it("can be only in a PNG with an alpha channel or clear colours, which its head says", () => {
