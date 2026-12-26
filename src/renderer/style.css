@@ -9327,6 +9327,41 @@ svg.sheet-font-icon {
   background: var(--fill);
 }
 
+/* Promptline's materials that were deleted, below the list, each with its way back. */
+.materials-deleted {
+  flex: none;
+  max-height: 108px;
+  margin-top: 8px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+.materials-deleted-title {
+  margin: 2px 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.material-deleted {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  padding-left: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.material-back {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
 .material-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;

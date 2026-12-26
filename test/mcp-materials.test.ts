@@ -161,7 +161,7 @@ describe("the tools of the materials", () => {
           "The library has no material plywood-6. It is Promptline's plywood-6 (",
         ) &&
         error.message.includes(
-          "deleted from the user's library: tell the user so, and use restore_materials only where the user agrees",
+          'bring back it alone with restore_materials and ids: ["plywood-6"], which leaves every other material as it is',
         ) &&
         /As thick, 6 mm: [^.]*poplar-6 \(/.test(error.message) &&
         !/As thick, 6 mm: [^.]*plywood-6/.test(error.message),
@@ -496,6 +496,18 @@ describe("the tools of the materials", () => {
     assert.deepEqual(call("remove_material", { id: "own-pappe" }), {
       removed: "own-pappe",
     });
+    // The one that the user works with comes back alone, by its name too.
+    call("remove_material", { id: "acrylic-3" });
+    assert.deepEqual(
+      call("restore_materials", { ids: [" acrylglas gegossen 3 mm"] }),
+      { restored: ["acrylic-3"], materials: MATERIALS.length },
+    );
+    assert.equal(store.find("slate").thickness, 6);
+    assert.throws(() => store.find("plywood-6"), /no material plywood-6/);
+    assert.throws(
+      () => call("restore_materials", { ids: ["own-filz"] }),
+      /own-filz is none of Promptline's materials: plywood-3, /,
+    );
     assert.deepEqual(call("restore_materials"), {
       materials: MATERIALS.length + 1,
     });

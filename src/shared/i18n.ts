@@ -4406,6 +4406,8 @@ const EN = {
   "materials.new": "New Material",
   "materials.newName": "New material",
   "materials.delete": "Delete",
+  "materials.deleted": "Deleted from Promptline's",
+  "materials.bringBack": "Bring {name} back",
   "materials.restore": "Restore Defaults",
   "materials.restoreAsk": "Restore Promptline's materials?",
   "materials.restoreDetail":
@@ -4414,7 +4416,7 @@ const EN = {
   "materials.deleteOwn":
     "Its presets and example photos go with it. Drawings that use it keep their values.",
   "materials.deleteBuiltIn":
-    "Restore Defaults brings it back. Drawings that use it keep their values.",
+    "The list below the materials brings it back. Drawings that use it keep their values.",
   "materials.done": "Done",
   "materials.name": "Name",
   "materials.thickness": "Thickness",
@@ -9535,6 +9537,8 @@ const DE: Record<MessageKey, string> = {
   "materials.new": "Neues Material",
   "materials.newName": "Neues Material",
   "materials.delete": "Löschen",
+  "materials.deleted": "Gelöscht von Promptline",
+  "materials.bringBack": "{name} zurückholen",
   "materials.restore": "Standard wiederherstellen",
   "materials.restoreAsk": "Die Materialien von Promptline wiederherstellen?",
   "materials.restoreDetail":
@@ -9543,7 +9547,7 @@ const DE: Record<MessageKey, string> = {
   "materials.deleteOwn":
     "Seine Presets und Beispielfotos gehen mit. Zeichnungen damit behalten ihre Werte.",
   "materials.deleteBuiltIn":
-    "„Standard wiederherstellen“ holt es zurück. Zeichnungen damit behalten ihre Werte.",
+    "Die Liste unter den Materialien holt es zurück. Zeichnungen damit behalten ihre Werte.",
   "materials.done": "Fertig",
   "materials.name": "Name",
   "materials.thickness": "Dicke",

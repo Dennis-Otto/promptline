@@ -46,12 +46,7 @@ export function materialById(workspace: Workspace, id: string): Material {
     );
   if (!material) {
     // One of Promptline's that the library hides, as it was deleted from it.
-    const hidden = MATERIALS.find(
-      (each) =>
-        each.id === wanted ||
-        each.name.en.toLowerCase() === wanted ||
-        each.name.de.toLowerCase() === wanted,
-    );
+    const hidden = promptlinesMaterial(id);
     const alike = hidden
       ? library.filter((each) => each.thickness === hidden.thickness)
       : [];
@@ -60,7 +55,7 @@ export function materialById(workspace: Workspace, id: string): Material {
         `The library has no material ${id}.`,
         ...(hidden
           ? [
-              `It is Promptline's ${hidden.id} (${hidden.name.en}), deleted from the user's library: tell the user so, and use restore_materials only where the user agrees, as it also takes back the user's changes to Promptline's materials.`,
+              `It is Promptline's ${hidden.id} (${hidden.name.en}), deleted from the user's library: where the user says that this is their material, or asked for it, bring back it alone with restore_materials and ids: ["${hidden.id}"], which leaves every other material as it is; else tell the user so and ask.`,
               ...(alike.length > 0
                 ? [
                     `As thick, ${hidden.thickness} mm: ${alike.map((each) => `${each.id} (${each.name.en})`).join(", ")}.`,
@@ -75,6 +70,17 @@ export function materialById(workspace: Workspace, id: string): Material {
     );
   }
   return material;
+}
+
+/** One of Promptline's materials by its id or its name in either language, deleted from the library or not; undefined for none. */
+export function promptlinesMaterial(id: string): Material | undefined {
+  const wanted = id.trim().toLowerCase();
+  return MATERIALS.find(
+    (each) =>
+      each.id === wanted ||
+      each.name.en.toLowerCase() === wanted ||
+      each.name.de.toLowerCase() === wanted,
+  );
 }
 
 /**

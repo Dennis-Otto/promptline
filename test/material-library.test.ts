@@ -351,6 +351,9 @@ describe("the library of materials", () => {
       ["edited", "own"],
     );
     assert.equal(view.restorable, true);
+    assert.deepEqual(view.deleted, [
+      { id: "slate", name: { en: "Slate", de: "Schiefer" } },
+    ]);
     assert.equal(
       libraryView({ materials: [], hidden: ["slate"] }).restorable,
       true,
@@ -379,6 +382,16 @@ describe("the library of materials", () => {
       hidden: ["plywood-6"],
     });
     stored = withMaterial(stored, cork());
+    // One alone: every other stays deleted or changed, and the user's own stay his.
+    stored = withoutMaterial(stored, "acrylic-3");
+    assert.deepEqual(restoredLibrary(stored, ["plywood-6", "own-cork"]), {
+      ...stored,
+      hidden: ["acrylic-3"],
+    });
+    assert.deepEqual(restoredLibrary(stored, ["slate"]), {
+      materials: [cork()],
+      hidden: ["plywood-6", "acrylic-3"],
+    });
     assert.deepEqual(restoredLibrary(stored), {
       materials: [cork()],
       hidden: [],
