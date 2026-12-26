@@ -39,7 +39,14 @@ function rect(
 function printThenCut(more: Operation[] = []): Document {
   const empty = createDocument({ width: 330, height: 420, machine: "o1" });
   return applyAll(empty, [
-    { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+    {
+      type: "update-layer",
+      id: "layer-1",
+      patch: {
+        process: "cut",
+        laser: { power: 60, speed: 10, passes: 1 },
+      },
+    },
     {
       type: "add-object",
       layer: "layer-1",
@@ -342,6 +349,15 @@ describe("the steps in the chat", () => {
       { opened: false, step: 2, device: "X1" },
     );
     assert.deepEqual(opened, ["0:o1", "0:x1", "0:x1"]);
+    // A step of the laser without power and speed goes to no device unasked, while one
+    // of the O1, which prints, takes none.
+    await call("update_layer", { id: "layer-1", laser: null });
+    await assert.rejects(
+      async () =>
+        call("open_step_in_xtool", { step: 2, anyway: "schneid trotzdem" }),
+      /have no power and speed, .*: Layer 1 \(cut, 1 object\(s\)\)\. The drawing names no material/,
+    );
+    await call("open_step_in_xtool", { step: 1 });
     // Without the window, nothing opens; a step of no machine goes to no device.
     await assert.rejects(
       async () =>
@@ -371,7 +387,14 @@ describe("the steps in the chat", () => {
     // A machine of the user's own opens by its id.
     const own = workspace(
       applyAll(createDocument({ width: 400, height: 300, machine: "own-1" }), [
-        { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: {
+            process: "cut",
+            laser: { power: 60, speed: 10, passes: 1 },
+          },
+        },
         {
           type: "add-object",
           layer: "layer-1",

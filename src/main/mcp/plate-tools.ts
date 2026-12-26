@@ -25,7 +25,10 @@ import {
   isO1,
   machineOf,
 } from "../../shared/document/machines.ts";
-import { modulesEdit } from "../../shared/document/material-library.ts";
+import {
+  modulesEdit,
+  ownWork,
+} from "../../shared/document/material-library.ts";
 import {
   LASER_MODULES,
   MODULE_KINDS,
@@ -87,13 +90,19 @@ import {
   stepTitle,
   waitingFor,
 } from "../../shared/document/steps.ts";
+import { workWithoutValues } from "../../shared/document/without-values.ts";
 import { modulesOn } from "../../shared/document/x1-rotary.ts";
 import { textOf } from "../../shared/i18n.ts";
 import { solidParts } from "../../shared/solid/parts.ts";
 import { plateSheets } from "../../shared/solid/sheets.ts";
 import type { MarksPlacedNote } from "../project.ts";
 import { inlineWork } from "../work/jobs.ts";
-import { libraryOf, modulesIn, NO_VINYL } from "./material-help.ts";
+import {
+  libraryOf,
+  modulesHere,
+  modulesIn,
+  NO_VINYL,
+} from "./material-help.ts";
 import {
   definedOf,
   idsOf,
@@ -408,6 +417,57 @@ async function beforeStart(
           say: "The check calls this an error on what just opened. Tell the user before they start the machine, fix it, or have them say that it is meant so, and open it again: check_document gives the places.",
         },
       };
+}
+
+/** What open_in_xtool, open_step_in_xtool and save_xtool_files say of layers without values. */
+const WITHOUT_VALUES =
+  "It hands nothing over while a layer that a laser runs has no power and speed, as xTool Studio would start there with 1 % at 20 mm/s: set_material gives them, else update_layer; where the user said in so many words that they set them in xTool Studio, give those words, quoted, as without_values.";
+
+/** The words of the user that let a job go without values. */
+const withoutValuesInput = z
+  .string()
+  .optional()
+  .describe(
+    "The user's own words that they set the power and the speed in xTool Studio themselves, quoted, where a layer has none",
+  );
+
+/**
+ * Refuses a job for xTool Studio with work of a laser that has no power and speed, on a
+ * machine by its id, unless the user said that they set them there, which `words`
+ * quotes: it went out with 1 % at 20 mm/s before, and nobody heard of it. Whether the
+ * user said so, for the window, which asks them otherwise.
+ */
+function valuesThere(
+  workspace: Workspace,
+  ids: readonly Id[] | undefined,
+  machine: string | undefined,
+  words: string | undefined,
+): boolean {
+  const document = workspace.history.document;
+  const missing = workWithoutValues(
+    document,
+    ownWork(document, modulesHere(workspace), libraryOf(workspace)),
+    ids,
+    machine,
+  );
+  if (missing.length === 0) {
+    return false;
+  }
+  if (words !== undefined && workspace.said?.(words)) {
+    return true;
+  }
+  const { material } = document;
+  throw new DocumentError(
+    [
+      `These layers have no power and speed, so xTool Studio would start there with 1 % at 20 mm/s, which hardly marks anything: ${missing.map((work) => `${work.name} (${work.process}, ${work.ids.length} object(s))`).join(", ")}.`,
+      material
+        ? `The drawing's material, ${material.name}, gave them none: set_material with it again gives each layer its values, where the library has them for the process; else ask the user for them and set them with update_layer and laser.`
+        : "The drawing names no material: ask the user which one lies on the bed (list_materials has those of the library), and set_material gives each layer its values.",
+      words === undefined
+        ? "Only where the user says in so many words that they set them in xTool Studio, give those words as without_values."
+        : `The user didn't write "${words}" in the chat.`,
+    ].join(" "),
+  );
 }
 
 /**
@@ -734,7 +794,8 @@ export const PLATE_TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a part of it lies on a holder that the photo of the bed found, such as a clamp, or on an area kept free, or nearer to either than the gap, or where a laser would cut vinyl. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, a note where it is a new tab beside the one before, and beforeStart: the errors of the check on it, to tell the user before they start.',
+      'Opens the drawing in xTool Studio, where the user starts the laser: one plate at a time, the one that the window shows unless another is named, as each is a job of its own; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, on layers that show. The file goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opens its file again, as xTool Studio or the user left it. A changed one goes into a new file, such as "Box (2)", which opens in a new tab, as xTool Studio never reads a file again that it has open; then tell the user, once, that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a part of it lies on a holder that the photo of the bed found, such as a clamp, or on an area kept free, or nearer to either than the gap, or where a laser would cut vinyl. ' +
+      `${WITHOUT_VALUES} Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, a note where it is a new tab beside the one before, and beforeStart: the errors of the check on it, to tell the user before they start.`,
     input: {
       plate: plateInput
         .optional()
@@ -757,9 +818,13 @@ export const PLATE_TOOLS: readonly Tool[] = [
         .describe(
           'On a plate of the O1 whose pictures have print passes (list_print_passes): only this print, counted from 1, each a project of its own on the same place, named as "Box – Print 2 (White)", its inks set so that the user changes nothing in xTool Studio; without it every print opens, each in a tab of its own, in the order they print. On a plate that several devices make, each print is a step of its own, which open_step_in_xtool opens',
         ),
+      without_values: withoutValuesInput,
     },
     readOnly: false,
-    run: async (workspace, { plate, ids: refs, print }) => {
+    run: async (
+      workspace,
+      { plate, ids: refs, print, without_values: words },
+    ) => {
       const open = workspace.openInXtool;
       if (!open) {
         throw new DocumentError(
@@ -799,15 +864,16 @@ export const PLATE_TOOLS: readonly Tool[] = [
         );
       }
       const job = ids ?? plateObjects(document, at);
-      noVinylOnLaser(
-        document,
-        job,
-        machineOf(plateArtboard(document, at), workspace.machines?.())?.id,
-      );
+      const machine = machineOf(
+        plateArtboard(document, at),
+        workspace.machines?.(),
+      )?.id;
+      noVinylOnLaser(document, job, machine);
+      const anyway = valuesThere(workspace, job, machine, words);
       await noPartsOnHolders(workspace, job);
       showPlateIn(workspace, at);
       const [went, wrong] = await Promise.all([
-        open(at, ids, print === undefined ? undefined : print - 1),
+        open(at, ids, print === undefined ? undefined : print - 1, anyway),
         beforeStart(workspace, at, ids),
       ]);
       return {
@@ -951,7 +1017,8 @@ export const PLATE_TOOLS: readonly Tool[] = [
     name: "open_step_in_xtool",
     title: "Open a step in xTool Studio",
     description:
-      "Opens one step of a project made on several devices in xTool Studio, as its button on the bar of the steps does: only the objects of that step, on the working area of its device, such as the print of the O1 alone, then the cut of the X1 alone, which the offset kept for the pair of devices moves (measure_device_offset), so that the cut lands on the print. It marks the step opened. It refuses a step whose material goes through a step before it that isn't done, as the X1 cuts out what the O1 printed only once it is printed: the user ticks the step before done in the window, or says so and set_step sets it; where the user said in so many words that it opens all the same, give those words, quoted, as anyway. The file goes beside the project, named after the plate and the step; Promptline starts no job, the user starts it in xTool Studio. Returns whether it opened, the step, its device, the tab of xTool Studio that shows it a note where it is a new tab beside the one of the state before, and beforeStart, as open_in_xtool does.",
+      "Opens one step of a project made on several devices in xTool Studio, as its button on the bar of the steps does: only the objects of that step, on the working area of its device, such as the print of the O1 alone, then the cut of the X1 alone, which the offset kept for the pair of devices moves (measure_device_offset), so that the cut lands on the print. It marks the step opened. It refuses a step whose material goes through a step before it that isn't done, as the X1 cuts out what the O1 printed only once it is printed: the user ticks the step before done in the window, or says so and set_step sets it; where the user said in so many words that it opens all the same, give those words, quoted, as anyway. The file goes beside the project, named after the plate and the step; Promptline starts no job, the user starts it in xTool Studio. " +
+      `${WITHOUT_VALUES} Returns whether it opened, the step, its device, the tab of xTool Studio that shows it, a note where it is a new tab beside the one of the state before, and beforeStart, as open_in_xtool does.`,
     input: {
       step: z
         .number()
@@ -964,9 +1031,10 @@ export const PLATE_TOOLS: readonly Tool[] = [
         .describe(
           "The user's own words that the step opens before the steps before it, quoted",
         ),
+      without_values: withoutValuesInput,
     },
     readOnly: false,
-    run: async (workspace, { step: number, anyway }) => {
+    run: async (workspace, { step: number, anyway, without_values: words }) => {
       const open = workspace.openStep;
       if (!open) {
         throw new DocumentError(
@@ -982,10 +1050,16 @@ export const PLATE_TOOLS: readonly Tool[] = [
       }
       waitedFor(workspace, projectSteps(document), chosen, anyway);
       noVinylOnLaser(document, chosen.ids, chosen.device);
+      const valueless = valuesThere(
+        workspace,
+        chosen.ids,
+        chosen.device,
+        words,
+      );
       await noPartsOnHolders(workspace, chosen.ids);
       showPlateIn(workspace, chosen.plate);
       const [went, wrong] = await Promise.all([
-        open(chosen.key),
+        open(chosen.key, valueless),
         beforeStart(workspace, chosen.plate, chosen.ids),
       ]);
       return {
@@ -1089,17 +1163,26 @@ export const XTOOL_FILE_TOOLS: readonly Tool[] = [
   tool({
     name: "save_xtool_files",
     title: "Save the files for xTool Studio",
-    description:
-      "Saves the drawing for xTool Studio, a file for each plate that holds something, in a folder that the user chooses in a dialog, and shows it. Returns how many files were saved, or that the user cancelled.",
-    input: {},
+    description: `Saves the drawing for xTool Studio, a file for each plate that holds something, in a folder that the user chooses in a dialog, and shows it. ${WITHOUT_VALUES} Returns how many files were saved, or that the user cancelled.`,
+    input: { without_values: withoutValuesInput },
     readOnly: true,
-    run: async (workspace) => {
+    run: async (workspace, { without_values: words }) => {
       if (!workspace.saveXtool) {
         throw new DocumentError(
           "This client saves no files for xTool Studio: only the window of Promptline does.",
         );
       }
-      const saved = await workspace.saveXtool();
+      const document = workspace.history.document;
+      // Plate by plate, as each may be made on a machine of its own.
+      const said = Array.from({ length: platesOf(document) }, (_, at) =>
+        valuesThere(
+          workspace,
+          plateObjects(document, at),
+          machineOf(plateArtboard(document, at), workspace.machines?.())?.id,
+          words,
+        ),
+      ).some(Boolean);
+      const saved = await workspace.saveXtool(said);
       return saved === null ? { cancelled: true } : { saved };
     },
   }),

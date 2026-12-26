@@ -10397,6 +10397,12 @@ describe("the files of an order", () => {
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
     const plate = JSON.parse(JSON.stringify(welcomeDocument()));
+    // No material gave its layers power and speed: the window asks before it saves, and
+    // nothing is saved where the user goes back to choose one.
+    fake.answer(0);
+    assert.equal(await call("order-files", [plate, plate]), null);
+    assert.equal(readdirSync(folder).length, 0);
+    fake.answer(1);
     assert.equal(await call("order-files", [plate, plate]), 2);
     const saved = readdirSync(folder).sort();
     assert.equal(saved.length, 2);
@@ -10556,6 +10562,12 @@ describe("Open in xTool Studio", () => {
           (event as { type: string }).type === "note",
       );
     const opened = () => readFileSync(standIn, "utf8").split("\n");
+    // No layer has power and speed: the window asks, and opens nothing where the user
+    // goes back to choose the material.
+    fake.answer(0);
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    assert.equal(existsSync(standIn), false);
+    fake.answer(1);
     // Saved first, then the same design twice: its file and its tab, and no word.
     assert.equal(await call("project", "open-in-xtool"), "Box");
     assert.equal(await call("project", "open-in-xtool"), "Box");
@@ -10812,6 +10824,7 @@ describe("a project on several devices in the app", () => {
           visible: true,
           locked: false,
           process: "cut",
+          laser: { power: 60, speed: 10, passes: 1 },
           objects: ["art", "outline"],
         },
       ],

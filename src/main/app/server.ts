@@ -184,7 +184,7 @@ export function startServer(
     },
     // A project made on several devices: each step alone in xTool Studio, the
     // offsets between the devices in the settings, and the parts of their test.
-    openStep: (key) => openStep(stepHost(), key),
+    openStep: (key, anyway) => openStep(stepHost(), key, anyway),
     deviceOffsets: {
       get: () => current.settings.deviceOffsets,
       set: (offsets) => {
@@ -301,8 +301,8 @@ export function startServer(
     // The drawing of a picture saved where the user chooses, as the selection is.
     saveSvg: (ids) => current.opened.export(ids),
     // A plate into xTool Studio, and a file for each, as the menu File does.
-    openInXtool: (plate, ids, print) =>
-      current.opened.openInXtool(plate, ids, print),
+    openInXtool: (plate, ids, print, anyway) =>
+      current.opened.openInXtool(plate, ids, print, anyway),
     // The pixels of a picture for the masks of the print passes of the O1.
     decodePicture: (src) => current.opened.decodePicture(src),
     shownPlate: () => current.opened.plate,
@@ -319,8 +319,8 @@ export function startServer(
         window.webContents.send("plate-shown", current.opened.plate);
       }
     },
-    saveXtool: async () => {
-      const files = await current.opened.saveXtool();
+    saveXtool: async (anyway) => {
+      const files = await current.opened.saveXtool(anyway);
       if (files) {
         electron.shell.showItemInFolder(files[0] as string);
       }

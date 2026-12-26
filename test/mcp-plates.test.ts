@@ -489,25 +489,73 @@ describe("plates from the chat", () => {
   it("opens a plate in xTool Studio and saves the files, where the window does", async () => {
     const opened: number[] = [];
     const parts: (readonly string[] | undefined)[] = [];
+    const anyways: (boolean | undefined)[] = [];
     const { call, space } = workspace(5, {
-      openInXtool: async (plate, ids) => {
+      openInXtool: async (plate, ids, _print, anyway) => {
         opened.push(plate);
         parts.push(ids);
+        anyways.push(anyway);
         return { tab: `Plate ${plate + 1}` };
       },
-      saveXtool: async () => 2,
+      saveXtool: async (anyway) => {
+        anyways.push(anyway);
+        return 2;
+      },
+      said: (words) => words === "stelle ich selbst ein",
     });
     await call("nest_objects", {
       ids: ["s0", "s1", "s2", "s3", "s4"],
       gap: 2,
       margin: 0,
     });
+    // Without a material nothing has power and speed: it says which layers and what to
+    // choose, and goes on where the user said that they set them in xTool Studio.
+    const name = space.history.document.layers[0]?.name as string;
+    for (const tool of ["open_in_xtool", "save_xtool_files"]) {
+      await assert.rejects(
+        async () => call(tool),
+        (error: Error) =>
+          error.message.includes(`: ${name} (`) &&
+          /The drawing names no material: ask the user which one lies on the bed .* give those words as without_values\.$/.test(
+            error.message,
+          ),
+      );
+      await assert.rejects(
+        async () => call(tool, { without_values: "egal" }),
+        /The user didn't write "egal" in the chat\.$/,
+      );
+      await call(tool, { without_values: "stelle ich selbst ein" });
+    }
+    assert.deepEqual(anyways, [true, true]);
+    space.history.commit({
+      label: "Material",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "set-material",
+          material: { id: "poplar-3", name: "Poplar" },
+        },
+      ],
+    });
+    await assert.rejects(
+      async () => call("open_in_xtool"),
+      /The drawing's material, Poplar, gave them none: set_material with it again/,
+    );
+    for (const { id } of space.history.document.layers) {
+      await call("update_layer", {
+        id,
+        laser: { power: 60, speed: 10, passes: 1 },
+      });
+    }
+    opened.length = 0;
+    parts.length = 0;
     assert.deepEqual(await call("open_in_xtool"), {
       opened: true,
       plate: 1,
       plates: 2,
       tab: "Plate 1",
     });
+    assert.equal(anyways.at(-1), false);
     assert.deepEqual(await call("open_in_xtool", { plate: 2 }), {
       opened: true,
       plate: 2,
@@ -586,7 +634,7 @@ describe("plates from the chat", () => {
       /s0 lie\(s\) on a hidden layer, which xTool Studio doesn't get/,
     );
     assert.deepEqual(await call("save_xtool_files"), { saved: 2 });
-    const cancelled = workspace(1, { saveXtool: async () => null });
+    const cancelled = workspace(0, { saveXtool: async () => null });
     assert.deepEqual(await cancelled.call("save_xtool_files"), {
       cancelled: true,
     });

@@ -1082,7 +1082,9 @@ const EN = {
   "job.title": "What the machine does",
   "job.values": "{power} %, {speed} mm/s",
   "job.noMaterial":
-    "No material is chosen, so xTool Studio starts with values of its own.",
+    "No material is chosen, so nothing has a power and a speed: xTool Studio would start with 1 % at 20 mm/s.",
+  "job.noValues":
+    "No power and no speed: {layers}. Choose the material again, or type them at the layer.",
   "job.choose": "Choose a material",
   "work.laser": "Laser",
   "work.cutter": "Cutter",
@@ -3566,6 +3568,12 @@ const EN = {
     "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
+  "xtool.noValues":
+    "{count} {count:layer has|layers have} no power and no speed.",
+  "xtool.noValuesWhy":
+    "Without values: {layers}. xTool Studio would start there with 1 % of the power at 20 mm/s, which hardly marks anything. Choose the material above the layers, which sets both, or type them at the layer. Go on only where you set them in xTool Studio yourself.",
+  "xtool.openAnyway": "Open All the Same",
+  "xtool.saveAnyway": "Save All the Same",
   "xtool.left": "xTool Studio got all but {count} {count:object|objects}.",
   "xtool.leftWhy":
     "xTool Studio takes no picture that can't be read, and no text without an outline: {names}.",
@@ -6150,7 +6158,9 @@ const DE: Record<MessageKey, string> = {
   "job.title": "Das macht die Maschine",
   "job.values": "{power} %, {speed} mm/s",
   "job.noMaterial":
-    "Es ist kein Material gewählt, also beginnt xTool Studio mit eigenen Werten.",
+    "Es ist kein Material gewählt, also fehlen Leistung und Geschwindigkeit: xTool Studio würde mit 1 % bei 20 mm/s beginnen.",
+  "job.noValues":
+    "Ohne Leistung und Geschwindigkeit: {layers}. Wähl das Material noch einmal oder gib sie an der Ebene ein.",
   "job.choose": "Material wählen",
   "work.laser": "Laser",
   "work.cutter": "Plotter",
@@ -8671,6 +8681,12 @@ const DE: Record<MessageKey, string> = {
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":
     "xTool Studio zeigt den neuen Stand in einem neuen Tab, „{tab}“. Den Tab „{earlier}“ mit dem alten Stand kannst du schließen, falls er noch offen ist.",
+  "xtool.noValues":
+    "{count} {count:Ebene hat|Ebenen haben} keine Leistung und keine Geschwindigkeit.",
+  "xtool.noValuesWhy":
+    "Ohne Werte: {layers}. xTool Studio würde dort mit 1 % Leistung bei 20 mm/s beginnen, was kaum etwas markiert. Wähl das Material über den Ebenen, das beides setzt, oder gib die Werte an der Ebene ein. Mach nur weiter, wenn du sie selbst in xTool Studio einstellst.",
+  "xtool.openAnyway": "Trotzdem öffnen",
+  "xtool.saveAnyway": "Trotzdem speichern",
   "xtool.left":
     "xTool Studio hat alles bis auf {count} {count:Objekt|Objekte} bekommen.",
   "xtool.leftWhy":

@@ -32,6 +32,7 @@ function dialogs(folder: string, name = "Box") {
     failed: async (message: string, detail: string) => {
       told.push(`${message} ${detail}`);
     },
+    withoutValues: async () => true,
     warned: async () => {},
   } as unknown as Dialogs;
   return { fake, told };

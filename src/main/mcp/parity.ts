@@ -919,6 +919,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-preset-delete": ["rename_preset"],
   "click:data-sample-delete": ["add_material_sample"],
   "click:data-materials-act": MATERIALS,
+  "click:data-material-back": ["restore_materials"],
   ...same(
     ["click:data-restore", "click:data-accept"],
     ["acknowledge_findings"],

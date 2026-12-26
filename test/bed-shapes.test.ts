@@ -902,6 +902,7 @@ describe("the tools of the chat", () => {
       layers: base.layers.map((layer) => ({
         ...layer,
         process: "cut",
+        laser: { power: 60, speed: 10, passes: 1 },
         objects: ["part"],
       })),
       objects: { part },
@@ -980,6 +981,7 @@ describe("the tools of the chat", () => {
         ...layer,
         locked: true,
         process: "cut",
+        laser: { power: 60, speed: 10, passes: 1 },
         objects: Object.keys(objects),
       })),
       objects,

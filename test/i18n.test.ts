@@ -434,6 +434,7 @@ describe("the main process in German", () => {
         earlier: async () => false,
         rest: async () => false,
         exportTo: async () => null,
+        withoutValues: async () => true,
         warned: async () => {},
         importFrom: async () => null,
         recover: async () => false,
