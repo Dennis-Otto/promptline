@@ -638,6 +638,11 @@ describe("plates from the chat", () => {
     assert.deepEqual(await cancelled.call("save_xtool_files"), {
       cancelled: true,
     });
+    // On the bed of a machine too.
+    cancelled.call("set_artboard", { machine: "x1" });
+    assert.deepEqual(await cancelled.call("save_xtool_files"), {
+      cancelled: true,
+    });
     // A client without the window opens and saves nothing.
     const bare = workspace(1);
     await assert.rejects(
