@@ -7,5 +7,6 @@
 
 ### Bug fixes
 
+- Where the chat turns a part of an assembled piece round, it now hears which texts on it read from behind afterwards, so that it can turn them back at once.
 - Round parts with holding tabs go to xTool Studio as curves, not as hundreds of short lines, so their circles are exact and the project stays small.
 - Nesting no longer takes a material test, a jig, a folding box, vinyl with its weeding lines or an engraved word apart where it is the only group you nest, and moves a group whole where you named only a piece of it.

@@ -779,6 +779,22 @@ const SIDES: readonly { readonly side: Side; readonly way: Vector }[] = [
   { side: "right", way: [1, 0, 0] },
 ];
 
+/**
+ * The side of the world that a mark of a lying face reads from, by where its top points
+ * on the face's plate; null for one that reads slanting, from no side, by design.
+ */
+export function readsFrom(
+  face: Pick<PartFace, "direction">,
+  top: readonly [number, number],
+): Side | null {
+  const up = face.direction(top[0], top[1]);
+  const bottom = scaled(up, -1 / Math.hypot(...up));
+  const reads = SIDES.reduce((best, each) =>
+    dot(each.way, bottom) > dot(best.way, bottom) ? each : best,
+  );
+  return dot(reads.way, bottom) < Math.cos(Math.PI / 6) ? null : reads.side;
+}
+
 /** The ways from which one looks at a lying face from a side: low, half and steep, straight and a little to each hand. */
 function fromSide(way: Vector): Vector[] {
   const hand: Vector = [-way[1], way[0], 0];
@@ -1137,13 +1153,8 @@ export function markProblems(
       if (Math.abs(face.normal[2]) <= WALL_LEAN) {
         continue;
       }
-      const up = face.direction(top[0], top[1]);
-      const bottom = scaled(up, -1 / Math.hypot(...up));
-      const reads = SIDES.reduce((best, each) =>
-        dot(each.way, bottom) > dot(best.way, bottom) ? each : best,
-      );
-      // A text that reads slanting, from no side, stands so by design.
-      if (dot(reads.way, bottom) < Math.cos(Math.PI / 6)) {
+      const reads = readsFrom(face, top);
+      if (!reads) {
         continue;
       }
       // Read from where no part covers it; one that a part covers whole is covered.
@@ -1157,7 +1168,7 @@ export function markProblems(
         face,
         mark,
         top,
-        reads: reads.side,
+        reads,
         seen:
           face.normal[2] > 0
             ? (side, enough) =>
@@ -1357,7 +1368,7 @@ export interface MarkNote {
 }
 
 /** The sides of the world in the words of place_parts, with the way along its axes. */
-const SIDE_WORDS: Readonly<Record<Side, string>> = {
+export const SIDE_WORDS: Readonly<Record<Side, string>> = {
   front: "the front (-y)",
   back: "the back (+y)",
   left: "the left (-x)",

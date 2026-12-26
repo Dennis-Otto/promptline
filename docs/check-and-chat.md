@@ -49,6 +49,8 @@ The check looks at the parts of all layers at once. A part is a group, or an obj
 
   Marks to build by are left out, by their name or that of their layer, such as glue, assembly or part numbers and the letter that `label_parts` scores on each part where the assembled piece hides it, and so are an outline that the part lying on it covers, a pattern over a whole face, a mark in a hole of its part, the digits round a dial, slanting texts, and the marks of Promptline's own hinges, latches and locks. The agent hears of these marks in the answers of `place_parts`, `assemble_parts` and `offer_3d_view` and after its turn, and lets one stand that is meant so.
 
+  Where a part is placed anew the other way round, such as an axle turned to meet its frame, the texts and pictures that lie on it turn with it and then read from behind. The answers of `place_parts` and `assemble_parts` name them at once, so that the agent turns them back. The check doesn't: a loading bed reads from the tail and a bonnet from the front, so which side is right only you know.
+
 Every finding has its places: the ids of the objects and the point in mm where they meet. Choosing a finding in the list of the check selects its objects and zooms to its place, with a red ring around it; the next click on the same finding goes on to its next place, and the list stays open, so that the user can step through them. A finding of a layer, such as a hidden layer, opens the layers instead.
 
 Each finding says what is wrong and what to do about it. Where that takes no eye for the design, a button beside it does it, as one step that undo takes back:
