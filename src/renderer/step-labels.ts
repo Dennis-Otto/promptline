@@ -12,6 +12,7 @@ const EXACT: Record<string, string> = {
   Welcome: "Willkommen",
   "Changes of the answer": "Änderungen der Antwort",
   "Write a text": "Text schreiben",
+  "Take the mark of the name away": "Markierung des Namens entfernen",
   "Draw a path": "Pfad zeichnen",
   "Draw a rectangle": "Rechteck zeichnen",
   "Draw an ellipse": "Ellipse zeichnen",
@@ -549,6 +550,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   ],
   [/^Add (.+)$/, (a) => `${a} hinzufügen`],
   [/^Change the layer (.+)$/, (a) => `Ebene ${a} ändern`],
+  [/^Change the name to (.+)$/, (a) => `Den Namen in ${a} ändern`],
   [/^Change the (.+)$/, (a) => `${field(a)} ändern`],
   [/^Change (.+)$/, (a) => `${a} ändern`],
   [
@@ -608,6 +610,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     /^Make the round and straight edges of (.+) path\(s\) exact$/,
     (a) => `Kreise und Geraden von ${a} Pfad(en) exakt machen`,
   ],
+  [/^Mark the name (.+)$/, (a) => `Den Namen ${a} markieren`],
   [/^Vectorize (.+) \(outline\)$/, (a) => `${a} als Umrisse vektorisieren`],
   [
     /^Vectorize (.+) \(centerline\)$/,

@@ -1211,7 +1211,9 @@ export class Draft {
         key !== "centres" &&
         !((key === "along" || key === "arcFrom") && object.kind === "text") &&
         !(
-          (key === "generator" || key === "constraints") &&
+          (key === "generator" ||
+            key === "constraints" ||
+            key === "lettering") &&
           object.kind === "path"
         ) &&
         !(

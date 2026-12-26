@@ -10,6 +10,7 @@ import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Framed } from "../shared/document/clip.ts";
 import { isWebp, pictureMm, pictureSize } from "../shared/document/image.ts";
+import type { LetteringDraft } from "../shared/document/lettering.ts";
 import type { Generated } from "../shared/document/model.ts";
 import type { RegionEdit } from "../shared/drafts.ts";
 import { PICTURE_CATALOG } from "../shared/picture-models.ts";
@@ -46,6 +47,8 @@ export interface PictureRequest {
   readonly style?: PictureStyle | undefined;
   /** One region of the first picture to remake, the rest kept exactly. */
   readonly region?: RegionEdit | undefined;
+  /** The object that the pictures draw with another name, which the chat puts into it. */
+  readonly lettering?: LetteringDraft | undefined;
 }
 
 /**
@@ -57,6 +60,7 @@ export interface PictureOptions {
   readonly clear?: boolean | undefined;
   readonly style?: PictureStyle | undefined;
   readonly region?: RegionEdit | undefined;
+  readonly lettering?: LetteringDraft | undefined;
   readonly run?: JobRun | undefined;
 }
 
@@ -78,6 +82,7 @@ export function pictureRequest(
     ...(options.clear ? { clear: true } : {}),
     ...(options.style ? { style: options.style } : {}),
     ...(options.region ? { region: options.region } : {}),
+    ...(options.lettering ? { lettering: options.lettering } : {}),
   };
 }
 
@@ -155,6 +160,8 @@ function referenceFiles(folder: string, from: readonly string[]): string[] {
 export interface ShownPicture {
   readonly path: string;
   readonly url: string;
+  /** The object that it draws with another name, where it was made for one. */
+  readonly lettering?: LetteringDraft;
 }
 
 /** What a request for pictures needs of the app. */
@@ -335,7 +342,7 @@ async function drafts(
         }
         all.push(...files);
         if (run) {
-          shown(host, files, run.id);
+          shown(host, files, run.id, request.lettering);
           run.landed(files);
         }
         return { files, ...paid };
@@ -353,7 +360,7 @@ async function drafts(
     return { why: why ?? "No picture came.", ...cost };
   }
   if (!run) {
-    shown(host, all);
+    shown(host, all, undefined, request.lettering);
   }
   // Drafts that a cancelled job ended are no news.
   const missing =
@@ -606,11 +613,13 @@ function shown(
   host: PictureHost,
   files: readonly string[],
   job?: string,
+  lettering?: LetteringDraft,
 ): void {
   host.show(
     files.map((file) => ({
       path: file,
       url: pictureUrl(host.attached.read(file)),
+      ...(lettering ? { lettering } : {}),
     })),
     job,
   );

@@ -75,6 +75,7 @@ import { openIconSheet } from "../icons/index.ts";
 import { openInlaySheet } from "../inlay/index.ts";
 import { PUZZLE_DEFAULTS, puzzleEdit, sheetsLoaded } from "../later/index.ts";
 import { layerList } from "../layers/index.ts";
+import { openLetteringSheet } from "../lettering/index.ts";
 import { liveButton } from "../live-video/index.ts";
 import { openLivingSheet } from "../living-hinge/index.ts";
 import { selectionFrame } from "../marks/index.ts";
@@ -460,6 +461,9 @@ export async function run(command: MenuCommand) {
       }
       return;
     }
+    case "name-in-design":
+      openLetteringSheet(stillThere(current, selection)[0]);
+      return;
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {

@@ -149,7 +149,7 @@ export function startPictures(
     // The new pictures go into the chat, which keeps each by its file, its key and a
     // small preview, for the slideshow of each window and of the phone.
     show: (pictures, job) => {
-      const shown = pictures.map(({ path: file }) => {
+      const shown = pictures.map(({ path: file, lettering }) => {
         const bytes = attached.read(file);
         const small = shrink(bytes, SLIDE_PIXELS);
         return {
@@ -161,6 +161,7 @@ export function startPictures(
                 thumb: `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`,
               }
             : {}),
+          ...(lettering ? { lettering } : {}),
         };
       });
       // The pictures of a job join its slideshow, which grows as each comes, in the

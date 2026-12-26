@@ -68,9 +68,12 @@ import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
 import {
+  type LocalRequest,
   localAnswer,
   localInput,
   localRequestOf,
+  namedTemplate,
+  nameRequestOf,
   sentName,
   sentPlace,
   untilStopped,
@@ -98,8 +101,15 @@ export function startChat(
   { text }: SettingsPart,
   { showTitles, showTurns }: DrawingPart,
   { convertWebp, codexToken }: AsksPart,
-  { webTrail, pictureHost, attached, shownPictures, processes }: PicturesPart,
-  { keepStyle }: PictureWorkPart,
+  {
+    webTrail,
+    pictureHost,
+    pictureJobs,
+    attached,
+    shownPictures,
+    processes,
+  }: PicturesPart,
+  { keepStyle, templates, generate, nameOf, named }: PictureWorkPart,
   { workHere }: ModelsPart,
   { served }: ServerPart,
   {
@@ -145,14 +155,37 @@ export function startChat(
       const [sent, ...more] = Array.isArray(files) ? files : [];
       const alone =
         more.length === 0 && !(sent && (chosen || !isPicture(sent.name)));
+      const askedHere = (): LocalRequest | null => {
+        if (chosen?.choice.lettering) {
+          // A picture of another name that the user took goes into its design at once;
+          // with more than that asked, the agent reads what the picture is for.
+          return prompt.trim() === text("chat.choicePromptOne") ||
+            prompt.trim() ===
+              text("chat.choicePrompt", { number: chosen.choice.number })
+            ? {
+                tool: "change_name",
+                input: { picture: chosen.file },
+                picture: null,
+              }
+            : null;
+        }
+        return (
+          localRequestOf(
+            prompt,
+            history.document,
+            references,
+            sent ? sentName(sent.name) : (chosen?.chip.name ?? null),
+          ) ??
+          (sent || chosen
+            ? null
+            : nameRequestOf(prompt, history.document, references, () =>
+                templates.list().map(namedTemplate),
+              ))
+        );
+      };
       const local =
         Array.isArray(files) && alone && limitAtEnd(current.chatLog.entries) < 0
-          ? localRequestOf(
-              prompt,
-              history.document,
-              references,
-              sent ? sentName(sent.name) : (chosen?.chip.name ?? null),
-            )
+          ? askedHere()
           : null;
       let triedNote = "";
       if (local) {
@@ -169,6 +202,11 @@ export function startChat(
             origin: attached.origin,
             openInXtool: (plate, ids, print) =>
               current.opened.openInXtool(plate, ids, print),
+            generate,
+            pictureJobs,
+            templates,
+            nameOf,
+            named,
           },
           stopping.signal,
         );
@@ -225,7 +263,8 @@ export function startChat(
         };
         try {
           const here = async () => {
-            const file = local.picture?.id ? undefined : await sentFile();
+            const file =
+              local.picture && !local.picture.id ? await sentFile() : undefined;
             const input = localInput(
               local,
               file ? await place(file) : local.picture?.id,

@@ -146,6 +146,7 @@ The buttons of the status bar switch the views; the same are in the context menu
 ## Templates and recipes
 
 - **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template. The bin deletes it for good, and saving under a name that a template has already replaces that one; both ask first.
+- **A name drawn into the design** can change too, such as that of a family in a round sign, without a font: [the name in a design](pictures.md#another-name-in-a-design) says how. A template asks for it as the field *Name*.
 - **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
 
 ## Projects, tabs and files

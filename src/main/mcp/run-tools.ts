@@ -71,6 +71,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
     "it stops a job of pictures, which run_tools couldn't start again: call it on its own",
   personalize_picture: PICTURES,
   change_picture_region: PICTURES,
+  change_name: PICTURES,
   upscale_picture:
     "it makes a picture sharp for minutes, tile by tile: call it on its own",
   cut_out_object:

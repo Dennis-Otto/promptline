@@ -442,6 +442,11 @@ export interface AppApi {
     mask: Uint8Array;
     prompt: string;
   }): Promise<{ job: string } | { problem: string }>;
+  /** Draws another name in a design that holds one, in the same look: its job, or why none. */
+  changeName(
+    id: string,
+    text: string,
+  ): Promise<{ job: string } | { refused: string }>;
   /**
    * Changes the style reference of the project: another picture of the chat, on or off
    * for new pictures, or taken away. Whether it changed.

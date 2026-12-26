@@ -211,6 +211,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:normalize-paths": ["normalize_paths"],
   "command:smooth-paths": ["smooth_path"],
   "command:exact-paths": ["make_exact"],
+  "command:name-in-design": ["mark_name", "change_name"],
   ...same(
     [
       "command:act:textAlign:left",
@@ -549,6 +550,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:papercraft-sheet": ["unfold_model"],
   "sheet:flat-sheet": ["make_flat_parts"],
   "sheet:icon-sheet": ["search_icons", "add_icon"],
+  "sheet:lettering-sheet": ["mark_name", "change_name", "save_template"],
+  "click:data-lettering": ["mark_name", "change_name", "save_template"],
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],

@@ -14,7 +14,11 @@ import { actionOf } from "../src/main/phone/server.ts";
 import { PictureJobs } from "../src/main/picture-jobs.ts";
 import { slideshowHtml } from "../src/renderer/page.ts";
 import { phoneChatHtml } from "../src/renderer/phone/view.ts";
-import { type ChatLog, entryFrom } from "../src/shared/chat-log.ts";
+import {
+  type ChatEntry,
+  type ChatLog,
+  entryFrom,
+} from "../src/shared/chat-log.ts";
 import { History } from "../src/shared/document/history.ts";
 import { DocumentError } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -22,6 +26,7 @@ import { textOf } from "../src/shared/i18n.ts";
 import { phoneChat } from "../src/shared/phone.ts";
 import {
   chosenInChat,
+  type SlideChoice,
   slideOf,
   withChoice,
   withChosen,
@@ -133,6 +138,26 @@ describe("the choice of a picture of a slideshow", () => {
     assert.match(said, /replace_picture/);
     assert.match(said, /show_pictures/);
     assert.match(said, /Don't ask which picture again/);
+    // One that draws another name in a design goes into that design, and nowhere else.
+    const box = { x: 0, y: 0, width: 10, height: 10 };
+    const lettering = { id: "sign", text: "Sommer", area: box, frame: box };
+    const named: ChatLog = {
+      session: null,
+      entries: [
+        entryFrom({
+          type: "pictures",
+          pictures: [{ path: "/codex/name.png", key: "name", lettering }],
+        }) as ChatEntry,
+      ],
+    };
+    const name = slideOf(named, { key: "name" });
+    assert.deepEqual(name?.lettering, lettering);
+    const toDesign = withChoice("Take it, larger.", name as SlideChoice);
+    assert.match(
+      toDesign,
+      /It draws the name Sommer in the design sign: change_name with this file as picture/,
+    );
+    assert.doesNotMatch(toDesign, /add_picture/);
     // One picture alone, given to the agent as another file, such as its preview.
     const one = withChoice(
       "Take this picture.",

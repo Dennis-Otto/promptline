@@ -12,6 +12,7 @@ import { TOOLS } from "../src/main/mcp/tools.ts";
 import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { TemplateLibrary } from "../src/main/templates.ts";
 import {
+  asksForFields,
   svgSource,
   templateFieldsHtml,
   templateGridHtml,
@@ -23,6 +24,7 @@ import {
   createDocument,
   type Document,
   type Layer,
+  type Path,
   type Text as TextObject,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
@@ -36,6 +38,7 @@ import {
   templateView,
 } from "../src/shared/document/templates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { signDocument } from "./lettering-fixtures.ts";
 import { tempFolder } from "./temp.ts";
 
 /**
@@ -212,12 +215,72 @@ describe("a template of a drawing", () => {
   it("has the placeholders of its texts and its parameters that are numbers as fields", () => {
     assert.deepEqual(templateFields(templateOf(sign(), [])), {
       texts: ["Name"],
+      names: [],
       parameters: [{ name: "Breite", value: "80" }],
     });
     assert.deepEqual(templateFields(templateOf(welcomeDocument(), [])), {
       texts: [],
+      names: [],
       parameters: [],
     });
+  });
+
+  it("are the names within its outlines too, which come in as they are and are drawn anew", () => {
+    // The sign twice, with a text beside it that says its name as well.
+    const signs = applyAll(signDocument(), [
+      {
+        type: "add-object",
+        layer: signDocument().layers[0]?.id as string,
+        index: 1,
+        object: { ...(signDocument().objects.sign as Path), id: "second" },
+      },
+      {
+        type: "add-object",
+        layer: signDocument().layers[0]?.id as string,
+        index: 2,
+        object: {
+          ...(plate().objects.title as TextObject),
+          id: "words",
+          group: null,
+        },
+      },
+    ]).document;
+    assert.deepEqual(templateFields(signs), {
+      texts: ["Ort"],
+      names: [
+        { name: "Name", value: "Muster", id: "sign" },
+        { name: "Name 2", value: "Muster", id: "second" },
+      ],
+      parameters: [],
+    });
+    const target = createDocument({ width: 400, height: 300 });
+    const same = inserted(target, signs, { Name: "Muster", "Name 2": " " });
+    assert.deepEqual(same.names, []);
+    const { names, operations } = inserted(target, signs, {
+      Name: " Sommer ",
+      Ort: "Probe",
+    });
+    const document = applyAll(target, operations).document;
+    assert.equal(names.length, 1);
+    assert.equal(names[0]?.text, "Sommer");
+    // The outline still has the name of the template, for the picture model to change.
+    const path = document.objects[names[0]?.id as string] as Path;
+    assert.equal(path.lettering?.text, "Muster");
+    assert.ok(
+      Object.values(document.objects).some(
+        (object) =>
+          object.kind === "text" && object.text === "Sommer aus Probe",
+      ),
+    );
+    assert.equal(
+      insertTemplateEdit(
+        target,
+        { name: "Schild", document: signs },
+        { "Name 2": "M".repeat(61) },
+        outline,
+      ),
+      "Name 2: a name has at most 60 characters.",
+    );
   });
 
   it("draws a picture of its objects that fills it, each line a pixel wide", () => {
@@ -243,7 +306,11 @@ describe("a template of a drawing", () => {
       name: "Muster",
       document: templateOf(sign(), ["title"]),
     });
-    assert.deepEqual(view.fields, { texts: ["Name"], parameters: [] });
+    assert.deepEqual(view.fields, {
+      texts: ["Name"],
+      names: [],
+      parameters: [],
+    });
     assert.match(view.preview, /^<\?xml/);
     assert.equal(view.name, "Muster");
   });
@@ -975,6 +1042,18 @@ describe("the sheet of templates", () => {
         "de",
       ),
       '<p class="template-note">„Stern“ hat keine Felder; sie kommt, wie sie ist.</p>',
+    );
+    // A name within an outline stands in its field, and what drawing another takes is said.
+    const named = view("t3", "Familie", signDocument());
+    const asked = templateFieldsHtml(named, "de");
+    assert.ok(
+      asked.includes('name="field:Name" value="Muster" placeholder="Muster"'),
+    );
+    assert.match(asked, /class="template-note">Ein anderer Name wird als Bild/);
+    assert.equal(asksForFields(named), true);
+    assert.equal(
+      asksForFields(view("t2", "Stern", templateOf(sign(), ["star"]))),
+      false,
     );
     assert.deepEqual(
       templateValues([

@@ -3,9 +3,15 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { type JobEvent, PictureJobs } from "../src/main/picture-jobs.ts";
-import { keyPictures, type PictureHost } from "../src/main/pictures.ts";
+import {
+  keyPictures,
+  type PictureHost,
+  pictureRequest,
+  type ShownPicture,
+} from "../src/main/pictures.ts";
 import { startRegionEdit } from "../src/main/region-job.ts";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
+import { letteringLaid } from "../src/shared/document/lettering-picture.ts";
 import { finishedDraft, regionFiles } from "../src/shared/drafts.ts";
 import { decodePng, encodePng, type Pixels } from "../src/shared/png.ts";
 import {
@@ -127,6 +133,32 @@ describe("a new picture as its request wants it", () => {
         mask: encodePng(apiMask(region, SIDE, SIDE), true),
       },
     });
+  });
+
+  it("of a design whose name changes is laid into the room of the name, and shown with what it is for", async () => {
+    const edit = { original: disc([0, 0, 0]), region, lettering: true };
+    const made = finishedDraft(encodePng(disc([12, 12, 12])), false, edit);
+    assert.deepEqual(
+      decodePng(made as Uint8Array)?.rgba,
+      letteringLaid(edit.original, region, disc([12, 12, 12])).rgba,
+    );
+    const { fetcher } = api(encodePng(disc([12, 12, 12])));
+    const box = { x: 0, y: 0, width: 10, height: 10 };
+    const lettering = { id: "sign", text: "Sommer", area: box, frame: box };
+    const pictures: ShownPicture[] = [];
+    await keyPictures(
+      {
+        ...hostOf(tempFolder("promptline-drafts-")),
+        show: (all) => pictures.push(...all),
+      },
+      "key",
+      fetcher,
+      pictureRequest("a name", 1, [], undefined, { region: edit, lettering }),
+    );
+    assert.deepEqual(
+      pictures.map((each) => each.lettering),
+      [lettering],
+    );
   });
 
   it("has its pixels worked on by the threads, never by the main process", async () => {

@@ -12,6 +12,7 @@ import { recipeFields, recipePrompts } from "../../../shared/recipes.ts";
 import { askPage } from "../../alerts/index.ts";
 import { locale, text } from "../../language.ts";
 import {
+  asksForFields,
   templateFieldsHtml,
   templateGridHtml,
   templateSheetHtml,
@@ -19,6 +20,7 @@ import {
 } from "../../template-sheet.ts";
 import { stillThere } from "../../tools/select.ts";
 import { bytesOfUrl, fontFor, fonts, parsedFont } from "../fonts/index.ts";
+import { drawAnotherName } from "../lettering/index.ts";
 import { sendAll } from "../recipes/index.ts";
 import { pointer } from "../rulers/index.ts";
 import { current, recipes, selection, setSelection } from "../state/index.ts";
@@ -191,10 +193,10 @@ async function readTemplateFonts(
   }
 }
 
-/** Puts the chosen template in with the values of its fields, and closes the sheet. */
 /**
  * Puts a template into the drawing with the values of its fields, where it was or at a
- * point, selected as one step of the user: its objects, why not, or null without a drawing.
+ * point, selected as one step of the user: its objects, why not, or null without a
+ * drawing. Another name in its design is drawn once the template is there.
  */
 async function placeTemplate(
   template: TemplateView,
@@ -220,11 +222,18 @@ async function placeTemplate(
   );
   if (typeof made !== "string") {
     setSelection(made.ids);
-    void commit({ label: made.label, operations: made.operations });
+    void commit({ label: made.label, operations: made.operations }).then(
+      async () => {
+        for (const { id, text: name } of made.names) {
+          await drawAnotherName(id, name);
+        }
+      },
+    );
   }
   return made;
 }
 
+/** Puts the chosen template in with the values of its fields, and closes the sheet. */
 async function insertTemplate() {
   const template = templatesShown.find((each) => each.id === templateChosen);
   if (!(current && template)) {
@@ -274,9 +283,8 @@ templateForm.addEventListener("click", (event) => {
   } else if (tile) {
     templateChosen = tile;
     const chosen = templatesShown.find((each) => each.id === tile);
-    const { texts, parameters } = (chosen as TemplateView).fields;
     // One without fields comes in at once; one with fields shows them first.
-    if (texts.length + parameters.length === 0) {
+    if (!asksForFields(chosen as TemplateView)) {
       void insertTemplate();
       return;
     }

@@ -68,14 +68,24 @@ export function templateGridHtml(
     .join("");
 }
 
-/** The fields of a template to fill in: a field for each placeholder and each parameter. */
+/** Whether a template has fields to fill in, else it comes in as it is. */
+export function asksForFields({ fields }: TemplateView): boolean {
+  return (
+    fields.texts.length + fields.names.length + fields.parameters.length > 0
+  );
+}
+
+/**
+ * The fields of a template to fill in: one for each placeholder, each name that stands
+ * in a design and each parameter.
+ */
 export function templateFieldsHtml(
   template: TemplateView,
   locale: Locale,
 ): string {
   const text = textOf(locale);
-  const { texts, parameters } = template.fields;
-  if (texts.length === 0 && parameters.length === 0) {
+  const { texts, parameters, names } = template.fields;
+  if (!asksForFields(template)) {
     return `<p class="template-note">${escapeHtml(text("templates.noFields", { name: template.name }))}</p>`;
   }
   const field = (name: string, value: string, placeholder: string) =>
@@ -83,11 +93,12 @@ export function templateFieldsHtml(
   return (
     `<h3>${escapeHtml(text("templates.fields", { name: template.name }))}</h3>` +
     texts.map((name) => field(name, "", `{${name}}`)).join("") +
-    parameters
-      .map((parameter) =>
-        field(parameter.name, parameter.value, parameter.value),
-      )
-      .join("")
+    [...names, ...parameters]
+      .map(({ name, value }) => field(name, value, value))
+      .join("") +
+    (names.length > 0
+      ? `<p class="template-note">${escapeHtml(text("templates.drawn"))}</p>`
+      : "")
   );
 }
 

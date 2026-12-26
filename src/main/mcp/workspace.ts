@@ -23,6 +23,7 @@ import type {
 } from "../../shared/document/device-offset.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Icon } from "../../shared/document/icons.ts";
+import type { LetteringDraft } from "../../shared/document/lettering.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { ProcessModules } from "../../shared/document/materials.ts";
 import type { Document, Generated } from "../../shared/document/model.ts";
@@ -45,6 +46,7 @@ import type { OffsetPart } from "../device-steps.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { KeptGuide, ReadGuide } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
+import type { LetteringTold } from "../lettering-job.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
@@ -417,6 +419,10 @@ export interface Workspace {
   readonly papercraft?: PaperParts | undefined;
   /** The icons of the library, read once they are first asked for; without them, the client finds none. */
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
+  /** The name that a picture of the chat draws in a design, where change_name made it. */
+  readonly nameOf?: ((file: string) => LetteringDraft | undefined) | undefined;
+  /** Hears that another name is in its design, or that it didn't come there, for a word in the chat. */
+  readonly named?: LetteringTold["done"] | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">

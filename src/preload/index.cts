@@ -197,6 +197,11 @@ contextBridge.exposeInMainWorld("app", {
         prompt: string;
     }): Promise<{ job: string } | { problem: string }> =>
         ipcRenderer.invoke("region-edit", ask),
+    changeName: (
+        id: string,
+        text: string,
+    ): Promise<{ job: string } | { refused: string }> =>
+        ipcRenderer.invoke("change-name", { id, text }),
     styleReference: (change: unknown): Promise<boolean> =>
         ipcRenderer.invoke("style-reference", change),
     // A project made on several devices: a step, or a part of the offset test, opened

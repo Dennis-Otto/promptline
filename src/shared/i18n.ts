@@ -319,6 +319,8 @@ const EN = {
   "chat.tool.list_templates": "List my templates",
   "chat.tool.insert_template": "Insert a template",
   "chat.tool.save_template": "Save a template",
+  "chat.tool.mark_name": "Mark the name in a design",
+  "chat.tool.change_name": "Draw another name in a design",
   "chat.tool.rename_template": "Rename a template",
   "chat.tool.start_variants": "Start variants",
   "chat.tool.put_in_variant": "Put into a variant",
@@ -790,6 +792,14 @@ const EN = {
   "chat.localOpened":
     "Open in xTool Studio, in the tab “{tab}”, without the agent and its quota.",
   "chat.localNotOpened": "Nothing was opened in xTool Studio.",
+  "chat.localNameStarts":
+    "The picture model draws the name “{name}” in your design, {count} {count:time|times}, without the chat's agent. The best picture takes its place on its own; the others stay in the slideshow below.",
+  "chat.nameDone":
+    "The name “{name}” is in the design, the rest as it was. Please read it once letter by letter before you cut.",
+  "chat.namePieces":
+    "The design now falls into {count} pieces: a part of the name has no hold. Take another picture of the slideshow or ask for new ones.",
+  "chat.nameNowhere":
+    "None of these pictures could be laid into the design, which stays as it was.",
   "chat.localMarks":
     "The plate got three alignment marks for the laser or the cutter that comes after the print.",
   "chat.localBeforeStart":
@@ -1311,6 +1321,7 @@ const EN = {
   "menu.removeBackground": "Remove Background",
   "menu.compareEngraving": "Compare Raster Methods…",
   "menu.series": "Series of Names…",
+  "menu.nameInDesign": "Name in the Design…",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.mechanism": "Hinge, Latch or Lock…",
@@ -1677,6 +1688,27 @@ const EN = {
   "templates.fields": "{name} with",
   "templates.noFields": "{name} has no fields; it comes in as it is.",
   "templates.nameFirst": "Give the template a name first.",
+  "templates.drawn":
+    "Another name is drawn as a picture in the look of the design and made into its outline; that takes a few minutes and a picture of your plan.",
+  "lettering.title": "Name in the Design",
+  "lettering.hint":
+    "Draw a frame round the name, with room above and below for tall letters. Another name is drawn as a picture in the same look and made into the outline, so no font is needed; all outside the frame stays as it is.",
+  "lettering.paper":
+    "The design with the frame round its name; drag to draw it, move it with the arrow keys and size it with Shift and the arrow keys",
+  "lettering.now": "Stands there now",
+  "lettering.nowHint": "As it is written in the design",
+  "lettering.new": "New name",
+  "lettering.newHint": "Empty: only mark the name",
+  "lettering.template": "Save as template",
+  "lettering.templateHint": "Its name, such as Family Sign",
+  "lettering.keep": "Save",
+  "lettering.draw": "Draw New Name",
+  "lettering.remove": "Remove Mark",
+  "lettering.change": "Change Name…",
+  "lettering.none": "Select the design that holds the name first, as one path.",
+  "lettering.textFirst": "Say first which name stands there now.",
+  "lettering.saved":
+    "“{name}” is in My Templates and asks for the name from now on.",
   "variants.title": "Variants",
   "variants.take": "Take Variant {name}",
   "variants.hint": "Keeps this variant on the artboard; the others go.",
@@ -2306,6 +2338,8 @@ const EN = {
   "hint.topperBar": "Join the letters along a bar on the line they stand on",
   "hint.outlineStroke":
     "Turn the line into a shape of its width, so that the laser cuts its outline",
+  "hint.lettering":
+    "Another name in the same look, drawn as a picture and made into the outline",
   "hint.code":
     "Change what the code says, its kind, its size or its options; a double click opens it too",
   "hint.boxLid": "Add a lid as a seventh panel",
@@ -4128,6 +4162,8 @@ const EN = {
   "words.edit-points": "nodes, points",
   "words.join": "close path, connect",
   "words.exact": "circle, round, straight, ring, oval, trace, true",
+  "words.nameInDesign":
+    "family name, lettering, sign, swap, change, template, surname",
   "words.engrave": "dither, raster, grey",
   "words.vectorize": "vector, trace, outline, svg",
   "words.layered": "layers, stack, 3d, shadow box",
@@ -5413,6 +5449,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.list_templates": "Meine Vorlagen auflisten",
   "chat.tool.insert_template": "Vorlage einfügen",
   "chat.tool.save_template": "Vorlage sichern",
+  "chat.tool.mark_name": "Namen im Motiv markieren",
+  "chat.tool.change_name": "Anderen Namen ins Motiv zeichnen",
   "chat.tool.rename_template": "Vorlage umbenennen",
   "chat.tool.start_variants": "Varianten beginnen",
   "chat.tool.put_in_variant": "In eine Variante legen",
@@ -5891,6 +5929,14 @@ const DE: Record<MessageKey, string> = {
   "chat.localOpened":
     "In xTool Studio geöffnet, im Tab „{tab}“, ohne Agent und ohne Kontingent.",
   "chat.localNotOpened": "In xTool Studio wurde nichts geöffnet.",
+  "chat.localNameStarts":
+    "Das Bildmodell zeichnet den Namen „{name}“ in dein Motiv, {count} {count:Mal|Mal}, ohne den Agenten des Chats. Das beste Bild kommt von selbst an seinen Platz; die anderen bleiben unten in der Diashow.",
+  "chat.nameDone":
+    "Der Name „{name}“ steht im Motiv, der Rest ist geblieben, wie er war. Bitte lies ihn vor dem Schneiden einmal Buchstabe für Buchstabe.",
+  "chat.namePieces":
+    "Das Motiv zerfällt jetzt in {count} Teile: Ein Teil des Namens hat keinen Halt. Nimm ein anderes Bild der Diashow oder lass neue zeichnen.",
+  "chat.nameNowhere":
+    "Keines dieser Bilder ließ sich in das Motiv legen; es ist geblieben, wie es war.",
   "chat.localMarks":
     "Die Platte hat drei Passermarken bekommen, für den Laser oder den Schneider nach dem Druck.",
   "chat.localBeforeStart":
@@ -6409,6 +6455,7 @@ const DE: Record<MessageKey, string> = {
   "menu.removeBackground": "Hintergrund entfernen",
   "menu.compareEngraving": "Rastermethoden vergleichen …",
   "menu.series": "Serie mit Namen …",
+  "menu.nameInDesign": "Name im Motiv …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.mechanism": "Scharnier, Riegel oder Schloss …",
@@ -6785,6 +6832,28 @@ const DE: Record<MessageKey, string> = {
   "templates.fields": "„{name}“ mit",
   "templates.noFields": "„{name}“ hat keine Felder; sie kommt, wie sie ist.",
   "templates.nameFirst": "Gib der Vorlage zuerst einen Namen.",
+  "templates.drawn":
+    "Ein anderer Name wird als Bild im Stil des Motivs gezeichnet und zum Umriss gemacht; das dauert ein paar Minuten und kostet ein Bild deines Kontingents.",
+  "lettering.title": "Name im Motiv",
+  "lettering.hint":
+    "Zieh einen Rahmen um den Namen, mit Platz darüber und darunter für hohe Buchstaben. Ein anderer Name wird im selben Stil als Bild gezeichnet und zum Umriss gemacht, es braucht also keine Schrift; alles außerhalb des Rahmens bleibt, wie es ist.",
+  "lettering.paper":
+    "Das Motiv mit dem Rahmen um seinen Namen; ziehen zeichnet ihn, die Pfeiltasten verschieben ihn, mit Umschalt ändern sie seine Größe",
+  "lettering.now": "Steht jetzt da",
+  "lettering.nowHint": "So wie er im Motiv geschrieben ist",
+  "lettering.new": "Neuer Name",
+  "lettering.newHint": "Leer: den Namen nur markieren",
+  "lettering.template": "Als Vorlage sichern",
+  "lettering.templateHint": "Ihr Name, etwa Familienschild",
+  "lettering.keep": "Sichern",
+  "lettering.draw": "Neuen Namen zeichnen",
+  "lettering.remove": "Markierung entfernen",
+  "lettering.change": "Namen ändern …",
+  "lettering.none":
+    "Wähle zuerst das Motiv mit dem Namen aus, als einen einzigen Pfad.",
+  "lettering.textFirst": "Sag zuerst, welcher Name jetzt da steht.",
+  "lettering.saved":
+    "„{name}“ liegt in Meine Vorlagen und fragt ab jetzt nach dem Namen.",
   "variants.title": "Varianten",
   "variants.take": "Variante {name} nehmen",
   "variants.hint":
@@ -7430,6 +7499,8 @@ const DE: Record<MessageKey, string> = {
     "Die Buchstaben über eine Leiste auf ihrer Grundlinie verbinden",
   "hint.outlineStroke":
     "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
+  "hint.lettering":
+    "Ein anderer Name im selben Stil, als Bild gezeichnet und zum Umriss gemacht",
   "hint.code":
     "Inhalt, Art, Größe oder Optionen des Codes ändern; ein Doppelklick öffnet ihn ebenso",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",
@@ -9276,6 +9347,8 @@ const DE: Record<MessageKey, string> = {
   "words.edit-points": "Knoten, Punkte",
   "words.join": "Pfad schließen, verbinden",
   "words.exact": "Kreis, rund, gerade, Ring, oval, begradigen, Balken",
+  "words.nameInDesign":
+    "Familienname, Nachname, Schriftzug, Schild, tauschen, ändern, Vorlage",
   "words.engrave": "Rastern, Dithering, Graustufen",
   "words.vectorize": "Vektor, vektorisieren, nachzeichnen",
   "words.layered": "Schichten, stapeln, 3D",

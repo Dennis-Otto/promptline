@@ -84,7 +84,7 @@ export function startServer(
     keptGuideOf,
     offerFile,
   }: PicturesPart,
-  { templates, generate, styleSmall }: PictureWorkPart,
+  { templates, generate, styleSmall, nameOf, named }: PictureWorkPart,
   { depthModel, depthHost, showDepth, upscaleModel, ppi, liveView }: DepthPart,
   { image3d, readText }: ModelsPart,
   { papercraft, stepHost, offsetTest, deviceTests }: StepsPart,
@@ -154,6 +154,9 @@ export function startServer(
     // No pictures where the chat says so.
     generate,
     pictureJobs,
+    // The names that the pictures of change_name draw, and a word once one is in its design.
+    nameOf,
+    named,
     // The style reference of the project, small.
     styleSmall,
     // The style and the background that the user chose under the chat.

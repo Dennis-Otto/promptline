@@ -2,13 +2,17 @@
  * A message of the chat that Promptline answers here on the computer, without the agent
  * and its quota: one short, clear request about one picture, of the drawing or sent with
  * the message, such as "stell das frei", "mach daraus einen Vektor, 290 mm breit", "make
- * a depth map" or "lies den Text", or to open the drawing in xTool Studio, which runs the
- * tool that the agent would call, at once. A message that asks for more, names something
+ * a depth map" or "lies den Text", to open the drawing in xTool Studio, or to draw
+ * another name in a design or a template of the user's, which runs the tool that the
+ * agent would call, at once. A message that asks for more, names something
  * else or is unclear goes to the agent, as does one whose local tool fails, with why.
  */
 import type { ObjectReference } from "../shared/attachments.ts";
 import { freeName } from "../shared/document/copies.ts";
+import { letteringText, MAX_LETTERING } from "../shared/document/lettering.ts";
+import { letterings } from "../shared/document/lettering-edit.ts";
 import type { Document } from "../shared/document/model.ts";
+import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { pickedPlace } from "./pictures.ts";
@@ -26,7 +30,9 @@ export interface LocalRequest {
     | "vectorize_picture"
     | "add_3d_model"
     | "read_text"
-    | "open_in_xtool";
+    | "open_in_xtool"
+    | "change_name"
+    | "insert_template";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
 }
@@ -405,6 +411,9 @@ export function localAnswer(
   if (local.tool === "open_in_xtool") {
     return openedAnswer(locale, result);
   }
+  if (local.tool === "change_name" || local.tool === "insert_template") {
+    return nameAnswer(locale, result);
+  }
   const text = textOf(locale);
   const { name } = local.picture as { name: string };
   if (local.tool === "vectorize_picture") {
@@ -419,6 +428,26 @@ export function localAnswer(
   return text("chat.localDone", {
     what: text(`local.${local.tool}`, { name }),
   });
+}
+
+/** What the chat says of another name in a design: that it is drawn now, or that a draft of it is in the design. */
+function nameAnswer(locale: Locale, result: unknown): string {
+  const text = textOf(locale);
+  const { names, job, name, drafts, pieces } = result as {
+    names?: { name: string; drafts: number }[];
+    job?: string;
+    name: string;
+    drafts: number;
+    text: string;
+    pieces: number;
+  };
+  const [drawn] = names ?? (job ? [{ name, drafts }] : []);
+  return drawn
+    ? text("chat.localNameStarts", { name: drawn.name, count: drawn.drafts })
+    : [
+        text("chat.nameDone", { name: (result as { text: string }).text }),
+        ...(pieces > 1 ? [text("chat.namePieces", { count: pieces })] : []),
+      ].join("\n\n");
 }
 
 /** What a tool here gives, or a refusal as soon as the signal ends it, however long it takes. */
@@ -540,4 +569,109 @@ export function localRequestOf(
           ? pictures[0]
           : undefined;
   return picture ? { tool: request.tool, input, picture } : null;
+}
+
+/** A template of the user's as a message may name it: whether another name is all that it asks for. */
+export interface NamedTemplate {
+  readonly name: string;
+  /** The one field that it has, a name within its outline; null for a template with others or none. */
+  readonly field: string | null;
+}
+
+/** A template of the user's, by its fields: one with a name within an outline alone asks for that. */
+export function namedTemplate(template: Template): NamedTemplate {
+  const { texts, names, parameters } = templateFields(template.document);
+  const [only = null, ...more] = names;
+  return {
+    name: template.name,
+    field:
+      only && texts.length + parameters.length + more.length === 0
+        ? only.name
+        : null,
+  };
+}
+
+/** Politeness round a request for a name, which asks nothing of its own. */
+const POLITE = String.raw`(?:(?:bitte|mal|doch|jetzt|nun|please|now)\s+)*`;
+
+/** The name in a design, as a message calls it. */
+const THE_NAME = String.raw`(?:(?:den|der|die|das|the)\s+)?(?:family\s+|last\s+|first\s+)?(?:familien|nach|vor)?namen?`;
+
+/** Messages that ask for another name in the design of the drawing, such as "ändere den Namen in Muster". */
+const NAME_ASKS: readonly RegExp[] = [
+  new RegExp(
+    String.raw`^${POLITE}(?:ändere?|aendere?|tausche?|ersetze?|wechs(?:le|el)|change|swap|replace|set)\s+${POLITE}${THE_NAME}\s+(?:in|zu|auf|durch|gegen|mit|to|into|for|with|by)\s+(?<name>.+)$`,
+    "iu",
+  ),
+  new RegExp(
+    String.raw`^${POLITE}(?:mit|with)\s+(?:dem\s+|the\s+)?(?:familien|nach|vor)?namen?\s+(?<name>.+)$`,
+    "iu",
+  ),
+];
+
+/** A message that asks for a template with another name, such as "nimm die Vorlage Türschild mit dem Namen Muster". */
+const TEMPLATE_ASK = new RegExp(
+  String.raw`^${POLITE}(?:nimm|nehme|füge|setze?|hole?|lade|insert|take|use|add)\s+${POLITE}(?:(?:meine|die|my|the)\s+)?(?:vorlage|template)\s+(?<template>.+?)\s+(?:mit|für|with|for)\s+(?:dem\s+|den\s+|the\s+)?(?:(?:familien|nach|vor)?namen?\s+)?(?<name>.+?)(?:\s+ein)?$`,
+  "iu",
+);
+
+/** The most words of a name in such a message: with more, it asks for more than a name. */
+const NAME_WORDS = 3;
+
+/** A name as a message writes it, without its quotes and its full stop; null for what is none. */
+function writtenName(raw: string): string | null {
+  const name = letteringText(
+    raw
+      .replace(/\s+(?:um|aus|bitte|please)?[.!?]*$/iu, "")
+      .replace(/^["„“”'‚‘’«»]+|["„“”'‚‘’«»]+$/gu, ""),
+  );
+  return name.length <= MAX_LETTERING &&
+    name.split(" ").filter((word) => word !== "&").length <= NAME_WORDS &&
+    /^\p{L}[\p{L}\p{M}\p{N}&' .-]*$/u.test(name) &&
+    !/(?:^|\s)(?:und|oder|and|or)(?:\s|$)/iu.test(name)
+    ? name
+    : null;
+}
+
+/**
+ * What a message asks where it asks for another name alone, in the one design of the
+ * drawing, or of those that it points to, whose name can change, or in a template of the
+ * user's; null for any other, which the agent answers.
+ */
+export function nameRequestOf(
+  prompt: string,
+  document: Document,
+  references: readonly ObjectReference[],
+  templates: () => readonly NamedTemplate[],
+): LocalRequest | null {
+  const said = prompt.trim().replace(/\s+/g, " ");
+  const asked = TEMPLATE_ASK.exec(said)?.groups;
+  if (asked) {
+    const wanted = (asked.template as string)
+      .replace(/^["„“”'‚‘’«»]+|["„“”'‚‘’«»]+$/gu, "")
+      .toLowerCase();
+    const template = templates().find(
+      (each) => each.name.toLowerCase() === wanted,
+    );
+    const name = writtenName(asked.name as string);
+    return template?.field && name
+      ? {
+          tool: "insert_template",
+          input: { name: template.name, values: { [template.field]: name } },
+          picture: null,
+        }
+      : null;
+  }
+  const found = NAME_ASKS.map((ask) => ask.exec(said)?.groups?.name).find(
+    Boolean,
+  );
+  const name = found ? writtenName(found) : null;
+  const designs = letterings(
+    document,
+    references.length > 0 ? references.map(({ id }) => id) : undefined,
+  );
+  const [design] = designs;
+  return name && design && designs.length === 1
+    ? { tool: "change_name", input: { id: design.id, name }, picture: null }
+    : null;
 }

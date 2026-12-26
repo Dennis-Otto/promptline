@@ -84,6 +84,7 @@ import {
   newestDocumentSteps,
   speedSteps,
 } from "./e2e-large.mjs";
+import { letteringSteps } from "./e2e-lettering.mjs";
 import { lettersSteps, textAndArtboardSteps } from "./e2e-letters.mjs";
 import { liveSteps, phoneLiveSteps } from "./e2e-live.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
@@ -716,6 +717,10 @@ const WALK = [
   ["material-test", materialTestSteps],
   ["photo", photoSteps],
   ["codes", codesSteps],
+  [
+    "lettering",
+    (page, app) => letteringSteps(page, app, { expect, menuCommand }),
+  ],
   ["stamp", stampSteps],
   ["inlay", inlaySteps],
   ["personalize", personalizeSteps],

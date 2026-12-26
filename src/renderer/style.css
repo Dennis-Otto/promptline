@@ -3183,6 +3183,8 @@ dialog.previews::backdrop {
 #template-sheet .template-tile [data-template] {
   grid-column: 1 / -1;
   display: grid;
+  /* Of its own height, so that a tall picture shrinks into it. */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   height: 84px;
   padding: 6px;
@@ -3266,6 +3268,71 @@ dialog.previews::backdrop {
   gap: 8px;
   margin-top: 6px;
   font-size: 12px;
+}
+
+#lettering-sheet {
+  width: min(560px, calc(100vw - 48px));
+}
+
+#lettering-sheet .lettering-hint {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#lettering-sheet .lettering-paper {
+  display: grid;
+  place-items: center;
+  margin-bottom: 12px;
+  border-radius: var(--radius-control);
+  /* The design stays on the light of the artboard in either look. */
+  background: #f4f4f5;
+}
+
+#lettering-sheet .lettering-paper svg {
+  display: block;
+  width: 100%;
+  height: min(46vh, 380px);
+  border-radius: var(--radius-control);
+  cursor: var(--cursor-cross);
+  touch-action: none;
+}
+
+#lettering-sheet .lettering-paper path {
+  fill: #3a3a3c;
+}
+
+#lettering-sheet .lettering-paper rect {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: var(--accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+#lettering-sheet .lettering-field {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#lettering-sheet input[name] {
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+#lettering-sheet .lettering-remove {
+  margin-inline-end: auto;
 }
 
 #template-sheet .template-field-name {
@@ -5796,6 +5863,9 @@ body.device-testing #start-page {
 }
 
 #panel-chat .slideshow .slide-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
@@ -5862,12 +5932,6 @@ body.device-testing #start-page {
 #panel-chat .picture:hover .picture-download,
 #panel-chat .picture-download[data-done] {
   opacity: 1;
-}
-
-#panel-chat .slideshow .slide-download {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 /* A file that the chat offers, such as an assembly guide as a PDF: its kind, its name
@@ -6235,12 +6299,6 @@ body.device-testing #start-page {
 
 .slideshow[data-chosen]:not(.open) .slide-after {
   display: flex;
-}
-
-#panel-chat .slideshow .slide-after .slide-quiet {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
 
 #panel-chat .slideshow .slide-after .slide-quiet[data-done] {

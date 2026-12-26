@@ -7,6 +7,7 @@
  */
 import { type TaskCost, taskCostFrom } from "./agent-usage.ts";
 import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
+import { type LetteringDraft, letteringDraftOf } from "./document/lettering.ts";
 import { isVouched } from "./document/vouched.ts";
 import {
   type LimitStop,
@@ -54,6 +55,8 @@ export interface SlidePicture {
   readonly key: string;
   /** A JPEG or a PNG in a data URL, a few hundred pixels on its longer side. */
   readonly thumb?: string;
+  /** The object that the picture draws with another name, which it takes the place in once chosen. */
+  readonly lettering?: LetteringDraft;
 }
 
 function slidePictureFrom(raw: unknown): SlidePicture[] {
@@ -69,7 +72,15 @@ function slidePictureFrom(raw: unknown): SlidePicture[] {
       /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(picture.thumb))
       ? picture.thumb
       : null;
-  return [{ path: picture.path, key, ...(thumb ? { thumb } : {}) }];
+  const lettering = letteringDraftOf(picture.lettering);
+  return [
+    {
+      path: picture.path,
+      key,
+      ...(thumb ? { thumb } : {}),
+      ...(lettering ? { lettering } : {}),
+    },
+  ];
 }
 
 /** The agents of the chat: Claude Code, or Codex with the user's ChatGPT. */
