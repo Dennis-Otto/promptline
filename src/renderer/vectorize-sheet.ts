@@ -8,6 +8,7 @@
  * of the chat, which has the picture model. Plain functions, so that the tests run them
  * without a page.
  */
+import { TRACED_WHATS, type TracedWhat } from "../shared/document/ink.ts";
 import { MAX_SPECK, PLAIN_THRESHOLD } from "../shared/document/trace.ts";
 import {
   MAX_TRACE_COLORS,
@@ -18,8 +19,10 @@ import {
   MANY_SHAPES,
   SMOOTHNESS,
   type Smoothness,
+  VECTOR_WORKS,
   VECTORIZE_MODES,
   type VectorizeMode,
+  type VectorWork,
 } from "../shared/document/vectorize.ts";
 import {
   formatNumber,
@@ -55,7 +58,14 @@ export interface ColorsChoice {
 export interface VectorizeChoice {
   readonly mode: VectorizeMode;
   readonly prepare: Preparation;
-  readonly smoothness: Smoothness;
+  /** What of the picture is traced: what is dark, its whole shape, or as it looks. */
+  readonly what: TracedWhat;
+  /** What the outlines are for: to engrave the area, or to cut along them. */
+  readonly work: VectorWork;
+  /** Whether round and straight edges come out exact; as the picture looks where undefined. */
+  readonly exact: boolean | undefined;
+  /** Null as the picture looks. */
+  readonly smoothness: Smoothness | null;
   /** The grey under which a pixel is dark; null as the picture says itself. */
   readonly threshold: number | null;
   /** The area in mm² below which a shape or a hole is a speck and stays out. */
@@ -73,6 +83,16 @@ const PREPARE_KEYS: Record<Preparation, MessageKey> = {
   none: "vectorize.prepareNone",
   "line-art": "vectorize.prepareLineArt",
   silhouette: "vectorize.prepareSilhouette",
+};
+
+const WHAT_KEYS: Record<TracedWhat, MessageKey> = {
+  auto: "vectorize.automatic",
+  dark: "vectorize.whatDark",
+  shape: "vectorize.whatShape",
+};
+const WORK_KEYS: Record<VectorWork, MessageKey> = {
+  engrave: "vectorize.workEngrave",
+  cut: "vectorize.workCut",
 };
 
 /** Whether a row of the sheet is for a result: how dark, how smooth and the AI are for one drawing, the count for colours. */
@@ -133,6 +153,21 @@ export function vectorizeSheetHtml(
     `<div class="setting"${only("colors")}><span title="${escapeHtml(text("vectorize.colorsHint"))}">${count}</span>` +
     `<span class="vector-dark"><input type="range" name="colors" min="${MIN_TRACE_COLORS}" max="${MAX_TRACE_COLORS}" step="1" value="${TRACE_COLORS}" aria-label="${count}"><output class="vector-value">${TRACE_COLORS}</output></span></div>` +
     select(
+      "work",
+      "vectorize.work",
+      options(VECTOR_WORKS, (work) => text(WORK_KEYS[work]), "engrave"),
+      "",
+      only("drawing"),
+    ) +
+    select(
+      "what",
+      "vectorize.what",
+      options(TRACED_WHATS, (what) => text(WHAT_KEYS[what]), "auto"),
+      text("vectorize.whatHint"),
+      only("drawing"),
+    ) +
+    `<label class="setting"${only("drawing")}><span title="${escapeHtml(text("vectorize.exactHint"))}">${escapeHtml(text("vectorize.exact"))}</span><input type="checkbox" name="exact"></label>` +
+    select(
       "prepare",
       "vectorize.prepare",
       options(PREPARATIONS, (each) => text(PREPARE_KEYS[each]), "none"),
@@ -143,9 +178,9 @@ export function vectorizeSheetHtml(
       "smoothness",
       "vectorize.smoothness",
       options(
-        Object.keys(SMOOTHNESS) as Smoothness[],
+        ["automatic", ...(Object.keys(SMOOTHNESS) as Smoothness[])] as const,
         (each) => text(`vectorize.${each}`),
-        "medium",
+        "automatic",
       ),
       "",
       only("drawing"),
@@ -164,15 +199,19 @@ export function vectorizeSheetHtml(
 
 /**
  * What the sheet asks for, from the values of its form, or why it can't be; `automatic`
- * says that the picture gives the threshold itself.
+ * says that the picture gives the threshold itself, and `exactly` that the user set
+ * whether edges come out exact.
  */
 export function readVectorizeSheet(
   values: Readonly<Record<string, string | boolean>>,
   locale: Locale = "en",
 ): VectorizeChoice | ColorsChoice | string {
   const text = textOf(locale);
-  const pick = <T extends string>(all: readonly T[], value: unknown, or: T) =>
-    all.includes(value as T) ? (value as T) : or;
+  const pick = <T extends string | null>(
+    all: readonly T[],
+    value: unknown,
+    or: T,
+  ) => (all.includes(value as T) ? (value as T) : or);
   const number = (value: string | boolean | undefined) =>
     Number(String(value ?? "").replace(",", ".") || Number.NaN);
   const speck = values.speck === undefined ? 0 : number(values.speck);
@@ -203,10 +242,13 @@ export function readVectorizeSheet(
   return {
     mode: pick(VECTORIZE_MODES, values.mode, "outline"),
     prepare: pick(PREPARATIONS, values.prepare, "none"),
+    what: pick(TRACED_WHATS, values.what, "auto"),
+    work: pick(VECTOR_WORKS, values.work, "engrave"),
+    exact: values.exactly === true ? values.exact === true : undefined,
     smoothness: pick(
-      Object.keys(SMOOTHNESS) as Smoothness[],
+      [...(Object.keys(SMOOTHNESS) as Smoothness[]), null],
       values.smoothness,
-      "medium",
+      null,
     ),
     threshold: automatic ? null : threshold,
     speck,
@@ -218,7 +260,7 @@ export function readVectorizeSheet(
 /** The drawing over the picture as SVG, in the mm of the picture: filled where it is engraved, else as lines. */
 export function vectorPreviewSvg(
   d: string,
-  mode: VectorizeMode,
+  mode: VectorizeMode | "cut",
   width: number,
   height: number,
 ): string {
@@ -322,7 +364,10 @@ export function vectorizeAsk(
     ),
     options: [
       `mode ${choice.mode}`,
-      `smoothness ${choice.smoothness}`,
+      `work ${choice.work}`,
+      `what ${choice.what}`,
+      ...(choice.exact === undefined ? [] : [`exact ${choice.exact}`]),
+      ...(choice.smoothness ? [`smoothness ${choice.smoothness}`] : []),
       ...(choice.threshold === null ? [] : [`threshold ${choice.threshold}`]),
       ...(choice.speck > 0 ? [`specks ${choice.speck}`] : []),
       `keepPicture ${choice.keepPicture}`,

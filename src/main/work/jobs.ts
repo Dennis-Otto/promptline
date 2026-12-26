@@ -98,6 +98,7 @@ import {
 import { bySteps, type InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { importDxf } from "../../shared/document/dxf-import.ts";
+import { type ExactOptions, exactEdit } from "../../shared/document/exact.ts";
 import {
   type LeftBehind,
   packProject,
@@ -805,6 +806,16 @@ export const JOBS = {
     ids: readonly Id[];
     tolerance: number | undefined;
   }) => smoothEdit(document, ids, tolerance),
+  /** The step that makes round and straight edges exact, as exactEdit; null where there is none. */
+  exact: ({
+    document,
+    ids,
+    options,
+  }: {
+    document: Document;
+    ids: readonly Id[];
+    options: ExactOptions;
+  }) => exactEdit(document, ids, options),
   /** The step that cleans up paths, as normalizeEdit; null where nothing would change. */
   normalize: ({ document, ids, tolerance }: PathsAsk) =>
     normalizeEdit(document, ids, tolerance),

@@ -9,6 +9,7 @@ import {
   pieceOutlinesEdit,
 } from "../../../shared/document/bed-shapes.ts";
 import { breakApartEdit } from "../../../shared/document/break.ts";
+import { exactEdit } from "../../../shared/document/exact.ts";
 import { pointOnPicture } from "../../../shared/document/image.ts";
 import { joinEdit } from "../../../shared/document/join.ts";
 import { canvasBed } from "../../../shared/document/model.ts";
@@ -68,6 +69,7 @@ import { openLaserSheet } from "../devices/index.ts";
 import { documents } from "../documents/index.ts";
 import { comingIn, takeFiles } from "../dropped-files/index.ts";
 import { bedShapeNames, keepHolders, removePhoto } from "../edits/index.ts";
+import { note } from "../elements/index.ts";
 import { openFoldingSheet } from "../folding/index.ts";
 import { openIconSheet } from "../icons/index.ts";
 import { openInlaySheet } from "../inlay/index.ts";
@@ -446,6 +448,16 @@ export async function run(command: MenuCommand) {
     case "smooth-paths": {
       // The steps of pixels and jagged lines become curves, within a tolerance from their steps.
       await smoothPaths(current, stillThere(current, selection));
+      return;
+    }
+    case "exact-paths": {
+      // A ring drawn a little oval becomes a circle, the edges of a bar straight lines.
+      const exact = exactEdit(current, stillThere(current, selection));
+      if (exact) {
+        await commit(exact);
+      } else {
+        note(text("exact.none"));
+      }
       return;
     }
     case "edit-points": {

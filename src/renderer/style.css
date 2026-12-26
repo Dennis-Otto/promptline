@@ -8305,6 +8305,11 @@ svg.setup-step-icon {
   fill: #1c1c1e;
 }
 
+#vector-sheet .vector-drawing .cut {
+  fill: none;
+  stroke: #e03131;
+}
+
 #vector-sheet .vector-drawing .centerline {
   fill: none;
   stroke: #d6336c;

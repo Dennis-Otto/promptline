@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { localRequestOf } from "../src/main/local-turn.ts";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import { readRecipes, writeRecipes } from "../src/main/recipe-file.ts";
 import { addMenu, contextMenu } from "../src/renderer/menu.ts";
@@ -17,6 +18,7 @@ import {
 import {
   quickActions,
   quickActionsHtml,
+  sentActions,
 } from "../src/renderer/quick-actions.ts";
 import {
   START_IDEAS,
@@ -227,6 +229,7 @@ describe("the quick actions", () => {
     const ids = (document: Document, selection: string[]) =>
       quickActions(document, selection, "de").map((action) => action.id);
     assert.deepEqual(ids(withPhoto(), ["photo"]), [
+      "vector",
       "background",
       "engrave",
       "cartoon",
@@ -247,19 +250,61 @@ describe("the quick actions", () => {
     assert.deepEqual(ids(createDocument(), []), []);
     // An object that is gone counts as none selected.
     assert.deepEqual(ids(withPhoto(), ["gone"]), ["check", "nestAll", "price"]);
-    const [background] = quickActions(withPhoto(), ["photo"], "de");
-    assert.deepEqual(background, {
-      id: "background",
-      label: "Hintergrund entfernen",
-      prompt:
-        "Entferne den Hintergrund dieses Bildes mit remove_background, hier auf dem Computer: ISNet stellt das Motiv eines Fotos frei.",
+    const [vector] = quickActions(withPhoto(), ["photo"], "de");
+    assert.deepEqual(vector, {
+      id: "vector",
+      label: "In Vektor umwandeln",
+      prompt: "Mach aus diesem Bild einen Vektor.",
       withSelection: true,
     });
     assert.equal(quickActions(withPhoto(), [], "de")[0]?.withSelection, false);
     assert.match(
       quickActionsHtml(quickActions(withPhoto(), ["photo"])),
-      /^<button type="button" class="quick" data-quick="background" title="Remove the background of this picture/,
+      /^<button type="button" class="quick" data-quick="vector" title="Turn this picture into vectors\."/,
     );
+  });
+
+  it("offer for a picture that waits to be sent what Promptline makes of it here", () => {
+    const ids = (types: string[]) =>
+      sentActions(types.map((type) => ({ type }))).map(({ id }) => id);
+    assert.deepEqual(ids(["image/png"]), ["vector", "vectorCut", "background"]);
+    assert.deepEqual(ids(["image/webp"]).length, 3);
+    // None for several, another file, or none at all.
+    for (const types of [
+      ["image/png", "image/png"],
+      ["image/gif"],
+      ["application/pdf"],
+      [],
+    ]) {
+      assert.deepEqual(ids(types), []);
+    }
+    assert.equal(
+      sentActions([{ type: "image/jpeg" }], "de")[1]?.label,
+      "Vektor zum Schneiden",
+    );
+  });
+
+  it("ask for what runs here in words that need no agent", () => {
+    // A quick action whose tool is free of the agent stays free of it.
+    for (const locale of ["de", "en"] as const) {
+      const photo = { id: "photo", name: "Photo", kind: "image" } as const;
+      for (const { id, prompt } of [
+        ...quickActions(withPhoto(), ["photo"], locale),
+        ...sentActions([{ type: "image/png" }], locale),
+      ]) {
+        const local = localRequestOf(prompt, withPhoto(), [photo]);
+        assert.equal(
+          local?.tool,
+          id.startsWith("vector")
+            ? "vectorize_picture"
+            : id === "background"
+              ? "remove_background"
+              : undefined,
+          prompt,
+        );
+        assert.equal(local?.input.work, id === "vectorCut" ? "cut" : undefined);
+      }
+    }
   });
 });
 

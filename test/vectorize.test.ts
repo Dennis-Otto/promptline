@@ -13,6 +13,7 @@ import {
   vectorSizeText,
 } from "../src/renderer/vectorize-sheet.ts";
 import { History } from "../src/shared/document/history.ts";
+import { darkInk } from "../src/shared/document/ink.ts";
 import { strokesOf, thinned } from "../src/shared/document/middle-lines.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
@@ -24,13 +25,37 @@ import {
   fitRun,
   MANY_SHAPES,
   type Segment,
-  vectorized,
   vectorizedEdit,
+  vectorized as vectorizedInk,
 } from "../src/shared/document/vectorize.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
 import { cpuClock } from "./cpu-time.ts";
 
 type Point = readonly [number, number];
+
+/** What is dark of a picture in RGBA as a drawing, below a threshold, its own unless given. */
+function vectorized(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  widthMm: number,
+  heightMm: number,
+  transform: Parameters<typeof vectorizedInk>[5],
+  {
+    threshold,
+    ...options
+  }: Parameters<typeof vectorizedInk>[6] & { readonly threshold?: number },
+): string | null {
+  return vectorizedInk(
+    darkInk(rgba, width, height, threshold),
+    width,
+    height,
+    widthMm,
+    heightMm,
+    transform,
+    options,
+  );
+}
 
 /** A picture of pixels in RGBA, dark where a test of its pixel centres says so. */
 function picture(
@@ -808,6 +833,21 @@ describe("the step of a drawing for the laser", () => {
       keepPicture: true,
     });
     assert.equal(second?.operations[0]?.type, "add-object");
+    // Outlines to cut are lines on a layer that cuts, without a fill.
+    const cut = vectorizedEdit(document, "photo", "M0 0 Z", {
+      ...options,
+      layerName: "Cut",
+      mode: "outline",
+      work: "cut",
+      keepPicture: false,
+    });
+    assert.ok(cut);
+    const cutOut = applyAll(document, cut.operations).document;
+    assert.equal(
+      cutOut.layers.find((each) => each.objects.includes(cut.id))?.process,
+      "cut",
+    );
+    assert.equal(cutOut.objects[cut.id]?.style.fill, null);
     // The drawing of a picture in a group stays in it, as the picture goes.
     const grouped = applyAll(onLayer, [
       { type: "add-group", group: { id: "badge", name: "Badge" } },
@@ -840,7 +880,13 @@ describe("the sheet of vectorizing", () => {
     assert.match(html, /<option value="outline" selected>Umrisse/);
     assert.match(html, /<option value="centerline">Mittellinien/);
     assert.match(html, /<option value="line-art">Als Strichzeichnung/);
-    assert.match(html, /<option value="medium" selected>Mittel/);
+    assert.match(
+      html,
+      /<option value="automatic" selected>Automatisch<\/option><option value="fine">/,
+    );
+    assert.match(html, /<option value="shape">Die ganze Form/);
+    assert.match(html, /<option value="cut">Schneiden am Umriss/);
+    assert.match(html, /<input type="checkbox" name="exact">/);
     assert.match(
       html,
       /name="threshold"[^>]* value="140"[^>]*><output class="vector-value">140</,
@@ -861,6 +907,10 @@ describe("the sheet of vectorizing", () => {
       readVectorizeSheet({
         mode: "centerline",
         prepare: "silhouette",
+        what: "shape",
+        work: "cut",
+        exactly: true,
+        exact: false,
         smoothness: "fine",
         threshold: "100",
         speck: "0,5",
@@ -870,6 +920,9 @@ describe("the sheet of vectorizing", () => {
       {
         mode: "centerline",
         prepare: "silhouette",
+        what: "shape",
+        work: "cut",
+        exact: false,
         smoothness: "fine",
         threshold: 100,
         speck: 0.5,
@@ -882,7 +935,10 @@ describe("the sheet of vectorizing", () => {
       {
         mode: "outline",
         prepare: "none",
-        smoothness: "medium",
+        what: "auto",
+        work: "engrave",
+        exact: undefined,
+        smoothness: null,
         threshold: null,
         speck: 0,
         keepPicture: false,
@@ -905,7 +961,10 @@ describe("the sheet of vectorizing", () => {
       {
         mode: "outline",
         prepare: "line-art",
-        smoothness: "medium",
+        what: "auto",
+        work: "engrave",
+        exact: undefined,
+        smoothness: null,
         threshold: null,
         speck: 0,
         keepPicture: false,
@@ -916,19 +975,22 @@ describe("the sheet of vectorizing", () => {
     assert.match(ask, /Photo als saubere schwarze Strichzeichnung/);
     assert.match(
       ask,
-      /vectorize_picture: mode outline, smoothness medium, keepPicture false, saveSvg true\.$/,
+      /vectorize_picture: mode outline, work engrave, what auto, keepPicture false, saveSvg true\.$/,
     );
     assert.match(
       vectorizeAsk("Photo", {
         mode: "centerline",
         prepare: "silhouette",
+        what: "shape",
+        work: "cut",
+        exact: true,
         smoothness: "strong",
         threshold: 90,
         speck: 0.5,
         keepPicture: true,
         svg: false,
       }),
-      /as a solid black silhouette.* threshold 90, specks 0\.5, keepPicture true/,
+      /as a solid black silhouette.* work cut, what shape, exact true, smoothness strong, threshold 90, specks 0\.5, keepPicture true/,
     );
   });
 
@@ -1051,6 +1113,13 @@ describe("vectorizing from the chat", () => {
     ],
   });
 
+  /** What the answer says of the drawing that the window made. */
+  const traced = {
+    shapes: 1,
+    points: 2,
+    box: { x: 0, y: 0, width: 1, height: 1 },
+  };
+
   it("asks the window with the defaults, and saves an SVG where asked", async () => {
     const saved: string[][] = [];
     const { call, asked } = space(drawing, {
@@ -1061,6 +1130,7 @@ describe("vectorizing from the chat", () => {
     });
     assert.deepEqual(await call({ id: "Photo", saveSvg: true }), {
       id: "path-1",
+      ...traced,
       svgSaved: true,
     });
     assert.deepEqual(asked, [
@@ -1068,8 +1138,11 @@ describe("vectorizing from the chat", () => {
         kind: "vectorize",
         ids: ["photo"],
         mode: "outline",
+        work: undefined,
+        what: undefined,
+        exact: undefined,
         threshold: null,
-        smoothness: "medium",
+        smoothness: null,
         keepPicture: false,
       },
     ]);
@@ -1078,12 +1151,57 @@ describe("vectorizing from the chat", () => {
       kind: "vectorize",
       ids: ["photo"],
       mode: "outline",
+      work: undefined,
+      what: undefined,
+      exact: undefined,
       threshold: 90,
       speck: 0.5,
-      smoothness: "medium",
+      smoothness: null,
       keepPicture: true,
     });
     assert.deepEqual(saved, [["path-1"]]);
+  });
+
+  it("says what was traced and made exact, for the laser to cut", async () => {
+    const exact = {
+      circles: [{ cx: 50.004, cy: 50, r: 40.0021 }],
+      lines: 3,
+      bars: [],
+      oval: 1.251,
+      moved: 0.62,
+    };
+    const { call, asked } = space(() => ({
+      ...drawing(),
+      traced: { what: "shape", exact },
+    }));
+    const report = {
+      circles: [{ x: 50, y: 50, diameter: 80 }],
+      straightEdges: 3,
+      drawnOval: 1.25,
+      movedAtMost: 0.62,
+    };
+    assert.deepEqual(
+      await call({ id: "photo", work: "cut", what: "shape", exact: true }),
+      { id: "path-1", ...traced, traced: "shape", exact: report },
+    );
+    assert.deepEqual(
+      [asked[0]].map((each) =>
+        each?.kind === "vectorize" ? [each.work, each.what, each.exact] : null,
+      ),
+      [["cut", "shape", true]],
+    );
+    // A ring with a bar in it.
+    const ring = space(() => ({
+      ...drawing(),
+      traced: {
+        what: "dark",
+        exact: { ...exact, ring: 12.488, bars: [8.914] },
+      },
+    }));
+    assert.deepEqual(
+      ((await ring.call({ id: "photo" })) as { exact: object }).exact,
+      { ...report, ring: 12.49, bars: [8.91] },
+    );
   });
 
   it("makes a silhouette here with ISNet, in its own step before the drawing", async () => {
@@ -1111,6 +1229,7 @@ describe("vectorizing from the chat", () => {
     );
     assert.deepEqual(await call({ id: "photo", prepare: "silhouette" }), {
       id: "path-1",
+      ...traced,
       prepared: "silhouette",
       preparedBy: "ISNet",
     });
@@ -1158,6 +1277,7 @@ describe("vectorizing from the chat", () => {
       await call({ id: "photo", prepare: "line-art", mode: "centerline" }),
       {
         id: "path-1",
+        ...traced,
         prepared: "line-art",
         preparedBy: "model of line drawings",
       },
@@ -1198,6 +1318,7 @@ describe("vectorizing from the chat", () => {
       }),
       {
         id: "path-1",
+        ...traced,
         prepared: "silhouette",
         preparedBy: "picture model",
       },
@@ -1306,6 +1427,7 @@ describe("vectorizing from the chat", () => {
     const { call, workspace } = space(drawing);
     const steps = workspace.history.steps.length;
     assert.deepEqual(await call({ id: "photo", width: 50 }), {
+      ...traced,
       id: "path-1",
       box: { x: 0, y: 0, width: 50, height: 50 },
     });
@@ -1376,7 +1498,7 @@ describe("vectorizing from the chat", () => {
     const made = (await plain.call({ id: "photo", saveSvg: true })) as {
       id: string;
     };
-    assert.deepEqual(Object.keys(made), ["id"]);
+    assert.deepEqual(Object.keys(made), ["id", "shapes", "points", "box"]);
     await assert.rejects(
       plain.call({ id: made.id }),
       /only a picture is vectorized/,

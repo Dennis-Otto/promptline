@@ -21,12 +21,44 @@ export interface QuickAction {
 
 /** The quick actions of each kind of selection, by their names in the dictionary. */
 const ACTIONS = {
-  picture: ["background", "engrave", "cartoon", "sticker"],
+  picture: ["vector", "background", "engrave", "cartoon", "sticker"],
   text: ["arc", "series", "font"],
   shapes: ["round", "contour", "dimensions"],
   several: ["distribute", "union", "nest"],
   drawing: ["check", "nestAll", "price"],
 } as const;
+
+/** The quick actions of one picture that waits to go with the next message. */
+const SENT = ["vector", "vectorCut", "background"] as const;
+
+/** A quick action by its name in the dictionary. */
+function actionOf(
+  id: string,
+  withSelection: boolean,
+  locale: Locale,
+): QuickAction {
+  const text = textOf(locale);
+  return {
+    id,
+    label: text(`quick.${id}` as MessageKey),
+    prompt: text(`quick.${id}.prompt` as MessageKey),
+    withSelection,
+  };
+}
+
+/**
+ * The quick actions of what waits to go with the next message, where it is one picture
+ * alone: what Promptline does with it here on the computer, a click each; else none.
+ */
+export function sentActions(
+  files: readonly { readonly type: string }[],
+  locale: Locale = "en",
+): QuickAction[] {
+  const [file, ...more] = files;
+  return file && more.length === 0 && /^image\/(png|jpeg|webp)$/.test(file.type)
+    ? SENT.map((id) => actionOf(id, false, locale))
+    : [];
+}
 
 /** The quick actions that fit the selection; those of the whole drawing without one, none on an empty artboard. */
 export function quickActions(
@@ -35,7 +67,6 @@ export function quickActions(
   locale: Locale = "en",
   own: readonly Machine[] = [],
 ): QuickAction[] {
-  const text = textOf(locale);
   const objects = selection.flatMap((id) => {
     const object = document.objects[id];
     return object ? [object] : [];
@@ -61,13 +92,8 @@ export function quickActions(
     kind === "drawing" ? Object.keys(document.objects) : selection,
     own,
   );
-  return [...(large.length > 0 ? ["split"] : []), ...ACTIONS[kind]].map(
-    (id) => ({
-      id,
-      label: text(`quick.${id}` as MessageKey),
-      prompt: text(`quick.${id}.prompt` as MessageKey),
-      withSelection: kind !== "drawing",
-    }),
+  return [...(large.length > 0 ? ["split"] : []), ...ACTIONS[kind]].map((id) =>
+    actionOf(id, kind !== "drawing", locale),
   );
 }
 
