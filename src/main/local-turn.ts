@@ -15,6 +15,8 @@ import type { Document } from "../shared/document/model.ts";
 import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import { mirrorAnswer } from "./local-mirror.ts";
+import { MOST_WORDS, wordsOf } from "./local-words.ts";
 import { pickedPlace } from "./pictures.ts";
 
 /**
@@ -32,9 +34,12 @@ export interface LocalRequest {
     | "read_text"
     | "open_in_xtool"
     | "change_name"
-    | "insert_template";
+    | "insert_template"
+    | "transform_objects";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
+  /** What it mirrors, by name, and how many objects of the plate stay as they are, for its answer. */
+  readonly about?: { readonly names: readonly string[]; readonly left: number };
 }
 
 /** The input of the tool of a request, with its picture by its id in the drawing. */
@@ -91,9 +96,6 @@ export function sentPlace(
 export function sentName(file: string): string {
   return file.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "") || file;
 }
-
-/** The most words that a message here has, so that a longer one goes to the agent. */
-const MOST_WORDS = 9;
 
 /**
  * Words that ask nothing of their own, which a request may have round it: politeness,
@@ -414,6 +416,12 @@ export function localAnswer(
   if (local.tool === "change_name" || local.tool === "insert_template") {
     return nameAnswer(locale, result);
   }
+  if (local.tool === "transform_objects") {
+    return mirrorAnswer(
+      locale,
+      local.about as NonNullable<LocalRequest["about"]>,
+    );
+  }
   const text = textOf(locale);
   const { name } = local.picture as { name: string };
   if (local.tool === "vectorize_picture") {
@@ -465,15 +473,6 @@ export async function untilStopped<Result>(
       signal.addEventListener("abort", stop, { once: true });
     }),
   ]);
-}
-
-/** The words of a message, in small letters, without its punctuation. */
-function wordsOf(prompt: string): string[] {
-  return prompt
-    .toLowerCase()
-    .replace(/[.,!?;:"„“”'’()]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
 }
 
 /**

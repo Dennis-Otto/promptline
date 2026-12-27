@@ -68,7 +68,7 @@ describe("cropping from the chat", () => {
       tool.run(space, args as never) as Promise<unknown>;
     assert.deepEqual(
       await call({ id: "Photo", x: 1, y: 2, width: 5, height: 5 }),
-      { id: "photo" },
+      { id: "photo", box: { x: 0, y: 0, width: 5, height: 5 } },
     );
     assert.deepEqual(asked, [
       {

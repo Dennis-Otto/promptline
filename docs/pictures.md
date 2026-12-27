@@ -28,7 +28,7 @@ What you say to the chat is written down here in the same way, by Whisper ([dict
 
 The models use the graphics card where they can, and the processor otherwise, which takes longer.
 
-What one of them made, the next takes as it is. A picture whose background is clear already keeps it: *Remove Background* changes nothing, the silhouette of *Vectorize* comes from its own clear pixels, and the 3D model, the line drawing, the sticker and the papercraft start from it. [Decision 0640](decisions/0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) says why these come before a model that you pay for.
+What one of them made, the next takes as it is. A picture whose background is clear already keeps it: *Remove Background* cuts nothing out again, the silhouette of *Vectorize* comes from its own clear pixels, and the 3D model, the line drawing, the sticker and the papercraft start from it. [Decision 0640](decisions/0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) says why these come before a model that you pay for.
 
 ## Cut something out
 
@@ -37,7 +37,15 @@ What one of them made, the next takes as it is. A picture whose background is cl
 - ***Crop*** keeps a rectangle that you drag.
 - **Onto a part.** The chat lays a picture onto a part of your design and cuts it to the part's outline, in its holes too, with `put_picture_on_part`, so that the laser burns nothing outside it.
 
+**What you see is what counts.** The empty rim round what is left goes too, and the motif stays exactly where it was. So *100 mm wide* is the width of the motif, *centred* its middle, and it takes no more room on the plate than it needs. The same goes for a logo or a cut-out with a clear background that you import or that the chat places; the chat can leave the rim where you want it. Promptline keeps the frame by itself where it means something: round a cup, for a depth map, for prints of the O1 on top of each other, for a picture cut to a part, and where something else goes by the picture, such as a hole that stays in its middle.
+
 In the chat these are `remove_background` and `cut_out_object`. A picture of few pixels can be made up to four times larger first.
+
+## Cover a whole area
+
+*Print this photo over the whole canvas* lays the picture onto the piece of material that the photo of the bed found, from edge to edge. It also covers a plate, a shape or a box in mm. The picture keeps its proportions, and what reaches beyond is cut off, half at each end unless you say otherwise; the chat says how much went at which end.
+
+If it cuts off the wrong end, say so: *cut it at the top, not at the bottom*. A picture from the chat is laid anew from its file, at the same place, in one step. To crop by hand, use *Crop* in the inspector and drag over the part that stays.
 
 ## Make lines of it
 

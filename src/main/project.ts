@@ -19,12 +19,14 @@ import { leanDocument, seedBoxes } from "../shared/document/check.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
 import { EXTENSION, type LeftBehind } from "../shared/document/file.ts";
+import { boxArea } from "../shared/document/frame-matters.ts";
 import type { History } from "../shared/document/history.ts";
 import {
   isWebp,
   needsWindow,
   type PictureSize,
   pictureSize,
+  placeOf,
   startMm,
 } from "../shared/document/image.ts";
 import {
@@ -49,6 +51,7 @@ import {
   type DocumentError,
   type DrawObject,
   MAX_PLATES,
+  type Matrix,
   newId,
   plateArtboard,
   withOnly,
@@ -103,6 +106,7 @@ import { restText } from "./rest-text.ts";
 import { SeenFile } from "./seen-file.ts";
 import { NO_VERSIONS, type Version, type Versions } from "./versions.ts";
 import type { ConvertWebp } from "./webp.ts";
+import { type ToPlace, withoutRim } from "./without-rim.ts";
 import { inlineWork, type Work, type XsMade } from "./work/jobs.ts";
 import { SIDE_THREADS } from "./work/thread.ts";
 import { writeNew, writeWhole } from "./write-whole.ts";
@@ -537,7 +541,11 @@ export class Project {
    * engraving, in the middle of the plate that shows, no larger than it and as sharp as
    * an engraving has to be.
    */
-  #importPicture(name: string, data: Uint8Array, size: PictureSize): boolean {
+  #importPicture(
+    name: string,
+    size: PictureSize,
+    { bytes, cut }: ToPlace,
+  ): boolean {
     const document = this.#history.document;
     const layer = newId(document, "layer");
     const id = newId(document, "image");
@@ -547,6 +555,10 @@ export class Project {
       Math.round((room - taken) * 50) / 100;
     const x = plateLeft(document, this.plate) + middle(artboard.width, width);
     const y = plateTop(document, this.plate) + middle(artboard.height, height);
+    // Without its clear rim, what it shows stays where the whole picture showed it, so
+    // that pictures of one frame still lie on each other.
+    const frame = { width, height, transform: [1, 0, 0, 1, x, y] as Matrix };
+    const placed = cut ? placeOf(frame, boxArea(frame, cut.box, cut)) : frame;
     this.#history.commit({
       label: `Import ${name}`,
       author: { kind: "user" },
@@ -571,12 +583,10 @@ export class Project {
             id,
             kind: "image",
             name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
-            transform: [1, 0, 0, 1, x, y],
+            ...placed,
             style: { fill: null, stroke: null, strokeWidth: 0 },
             process: null,
-            width,
-            height,
-            src: `data:image/${size.type};base64,${Buffer.from(data).toString("base64")}`,
+            src: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
           },
         },
       ],
@@ -625,8 +635,14 @@ export class Project {
       }
       const picture = pictureSize(bytes);
       if (picture) {
+        const shown = await withoutRim(
+          this.#work,
+          this.#history.document,
+          bytes,
+          {},
+        );
         return own === this.#own
-          ? this.#importPicture(name, bytes, picture)
+          ? this.#importPicture(name, picture, shown)
           : fail(this.#text("file.otherTab"));
       }
       // Read in the thread of the work, as a traced picture of 20 MB takes a second.

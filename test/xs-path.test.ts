@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { polylines } from "../src/shared/document/dxf.ts";
 import type { DrawObject, Matrix } from "../src/shared/document/model.ts";
+import { tabbedPolylines } from "../src/shared/document/tabs.ts";
 import { xsOutline } from "../src/shared/document/xs-path.ts";
 
 const shape = (own: object, transform: Matrix = [1, 0, 0, 1, 0, 0]) =>
@@ -96,16 +97,74 @@ describe("the outline of an object for xTool Studio", () => {
       shape({ ...circle, tabs: { count: 4, width: 2 } }),
     );
     assert.deepEqual([tabbed?.closed, tabbed?.parts], [false, 4]);
-    assert.doesNotMatch(tabbed?.d as string, /C/);
+    // Two curves in each of the four, about the point of the circle between its gaps.
+    assert.equal(tabbed?.d.match(/C/g)?.length, 8);
+    assert.doesNotMatch(tabbed?.d as string, /[LZ]/);
     const small = xsOutline(
       shape({ ...circle, tabs: { count: 4, width: 40 } }),
     );
     assert.equal(small?.d.match(/C/g)?.length, 8);
   });
 
+  it("leaves the gaps where the canvas shows them, round any shape, a hole and an open line as they are", () => {
+    const tabs = { count: 3, width: 2 };
+    const arch = "M0 0 C0 -20 30 -20 30 0 L30 25 L0 25 Z";
+    const drop = "M0 0 C40 40 -40 40 0 0 Z";
+    for (const own of [
+      { kind: "ellipse", radiusX: 30, radiusY: 12 },
+      { kind: "rect", width: 40, height: 20, cornerRadius: 0 },
+      { kind: "rect", width: 40, height: 20, cornerRadius: 5 },
+      { kind: "rect", width: 40, height: 20, cornerRadius: 30 },
+      { kind: "path", d: arch },
+      { kind: "path", d: drop },
+      {
+        kind: "path",
+        d: `${arch} M10 5 L12 5 L12 7 Z M40 0 C50 10 60 -10 70 0`,
+      },
+    ]) {
+      const object = shape({ ...own, tabs });
+      const made = xsOutline(object);
+      assert.ok(made);
+      const shown = (tabbedPolylines(object, tabs) ?? []).map(
+        ({ points }) => points,
+      );
+      const { x, y } = made.box;
+      const cut = pointsAt(made.d, x, y);
+      assert.equal(cut.length, shown.length, JSON.stringify(own));
+      shown.forEach((points, part) => {
+        for (const end of [0, -1]) {
+          const [is, should] = [cut[part]?.at(end), points.at(end)];
+          assert.ok(is && should);
+          const off = Math.hypot(is[0] - should[0], is[1] - should[1]);
+          assert.ok(off < 0.1, `${JSON.stringify(own)}: ${off} mm off`);
+        }
+      });
+    }
+  });
+
+  it("is short with tabs too, however large the circle is", () => {
+    const made = xsOutline(
+      shape({
+        kind: "ellipse",
+        radiusX: 145.75,
+        radiusY: 145.75,
+        tabs: { count: 8, width: 1 },
+      }),
+    );
+    assert.ok((made?.d.length ?? 0) > 0 && (made?.d.length ?? 0) < 1200);
+    for (const [px, py] of pointsAt(
+      made?.d as string,
+      made?.box.x as number,
+      made?.box.y as number,
+    ).flat()) {
+      assert.ok(Math.abs(Math.hypot(px, py) - 145.75) < 0.001);
+    }
+  });
+
   it("is none for a picture, a text without its outline, a point alone and data that is no path", () => {
     for (const own of [
       { kind: "image", width: 10, height: 10 },
+      { kind: "image", width: 10, height: 10, tabs: { count: 2, width: 1 } },
       { kind: "text", text: "A" },
       { kind: "path", d: "M5 5" },
       { kind: "path", d: "M5 5 L5 5 Z" },

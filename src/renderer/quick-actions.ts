@@ -5,6 +5,7 @@
  * chat. After an answer of the agent, the answers that it offered take their place
  * (src/shared/replies.ts). Plain functions, so that the tests run them without a page.
  */
+import { mayNeedMirror } from "../shared/document/from-behind.ts";
 import type { Machine } from "../shared/document/machines.ts";
 import type { Document, Id } from "../shared/document/model.ts";
 import { largeParts } from "../shared/document/split-ask.ts";
@@ -92,9 +93,13 @@ export function quickActions(
     kind === "drawing" ? Object.keys(document.objects) : selection,
     own,
   );
-  return [...(large.length > 0 ? ["split"] : []), ...ACTIONS[kind]].map((id) =>
-    actionOf(id, kind !== "drawing", locale),
-  );
+  return [
+    ...(large.length > 0 ? ["split"] : []),
+    // Letters on a sheet that may be clear, which are read through it where they are
+    // engraved from behind.
+    ...(mayNeedMirror(document, selection) ? ["mirror"] : []),
+    ...ACTIONS[kind],
+  ].map((id) => actionOf(id, kind !== "drawing", locale));
 }
 
 /** The answers that the agent offered to its last message, as chips like those of the quick actions. */

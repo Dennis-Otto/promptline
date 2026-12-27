@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import {
+  type Assembly,
   MAX_ASSEMBLY_PARTS,
   MAX_JOINTS,
 } from "../../shared/document/assembly.ts";
@@ -27,6 +28,7 @@ import {
 import {
   markProblems,
   markProblemText,
+  SIDE_WORDS,
 } from "../../shared/solid/mark-check.ts";
 import { type SolidModel, solidModel } from "../../shared/solid/model.ts";
 import { moveProblems } from "../../shared/solid/moves.ts";
@@ -37,6 +39,7 @@ import {
   stillOrder,
   stillPlan,
 } from "../../shared/solid/stills.ts";
+import { turnedMarks } from "../../shared/solid/turned-marks.ts";
 import { LOOKS, type Look } from "../../shared/solid/views.ts";
 import {
   buildThickness,
@@ -555,11 +558,43 @@ function assembledMarks(
   ).map((problem) => markProblemText(problem, named));
 }
 
-/** The marks of the assembled piece for the answer of a tool: none where all show. */
+/** The most marks that turned with their parts that an answer names, and how many more. */
+const TURNED_NAMED = 20;
+
+/**
+ * The marks of the assembled piece for the answer of a tool: none where all show. With
+ * the parts as they were placed before, also those that turned half round with a part.
+ */
 export function markAnswer(
   document: Document,
   chosen?: readonly ChosenPart[],
-): { marks?: string[] } {
+  before?: Assembly["parts"],
+): { marks?: string[]; turned?: string[] } {
   const marks = assembledMarks(document, chosen);
-  return marks.length > 0 ? { marks } : {};
+  const turned = before
+    ? turnedMarks(
+        document,
+        before,
+        chosen ?? buildParts(solidParts(document), document.assembly, 0),
+      )
+    : [];
+  const named = (id: string) =>
+    `${(document.objects[id] as DrawObject).name} (${id})`;
+  const more = turned.length - TURNED_NAMED;
+  return {
+    ...(marks.length > 0 ? { marks } : {}),
+    ...(turned.length > 0
+      ? {
+          turned: [
+            ...turned
+              .slice(0, TURNED_NAMED)
+              .map(
+                (each) =>
+                  `${named(each.mark)} on ${named(each.part)} turned with its part and reads from ${SIDE_WORDS[each.reads]} now, from ${SIDE_WORDS[each.before]} before: turn it half round (transform_objects rotate: 180) unless it should`,
+              ),
+            ...(more > 0 ? [`and ${more} more`] : []),
+          ],
+        }
+      : {}),
+  };
 }

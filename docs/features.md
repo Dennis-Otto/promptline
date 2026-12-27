@@ -46,7 +46,7 @@ Claude Code or Codex runs with your own plan and with the tools of Promptline. T
 - **Steer it.** Write in between while it works, and it reads that at its next step.
 - **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.
 - **Compare.** Ask for variants, and it lays two or three side by side. A click keeps the one you like, and the others go.
-- **At once, without the agent.** A short, clear request, such as *remove the background*, *turn it into vectors* or *open it in xTool Studio*, runs on your computer and costs nothing of your plan.
+- **At once, without the agent.** A short, clear request, such as *remove the background*, *turn it into vectors*, *mirror it* or *open it in xTool Studio*, runs on your computer and costs nothing of your plan.
 - **Find it again.** Answers end with buttons for what you'll likely say next, a search finds any word of a long chat, and the pictures and PDFs that it made wait in one sheet.
 - **Your plan in sight.** Under each task, the chat says what it used of the limits of your plan. Where a limit stops a task, it goes on by itself once the limit starts anew, or the other agent takes over.
 

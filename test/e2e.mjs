@@ -94,6 +94,7 @@ import {
   materialsSteps,
   materialTestSteps,
 } from "./e2e-materials.mjs";
+import { mirrorSteps } from "./e2e-mirror.mjs";
 import {
   depthSteps,
   NO_KEY_CHECK,
@@ -734,6 +735,7 @@ const WALK = [
     "lettering",
     (page, app) => letteringSteps(page, app, { expect, menuCommand }),
   ],
+  ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],
   ["inlay", inlaySteps],
   ["personalize", personalizeSteps],

@@ -2566,6 +2566,15 @@ describe("the chat of the app", () => {
       readFileSync(standIn, "utf8").split("\n")[0],
       path.join(folder, "Sign.xs"),
     );
+    // Mirrored without the agent as well, in one step of the plate that shows.
+    const steps = history.steps.length;
+    await say("I need it mirrored");
+    assert.equal(runs.length, ran + 3);
+    assert.equal(history.steps.length, steps + 1);
+    assert.match(
+      events.findLast((each) => each.type === "text")?.text ?? "",
+      /^Mirrored side to side about the common middle, .*: Draft 2, Sign\.$/,
+    );
     // What is refused goes to the agent, which reads why.
     const layer = history.document.layers.find((each) =>
       each.objects.includes("path-0"),

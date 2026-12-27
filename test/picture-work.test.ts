@@ -32,13 +32,15 @@ import {
   pictureWork,
   pictureWorkDone,
 } from "../src/renderer/picture-work.ts";
+import { dataUrlBytes } from "../src/shared/base64.ts";
 import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import {
   bledPatch,
   bleedPixels,
   bleedReach,
 } from "../src/shared/document/bleed.ts";
-import { engrave } from "../src/shared/document/dither.ts";
+import { engrave, engravingRaster } from "../src/shared/document/dither.ts";
+import { pictureSize } from "../src/shared/document/image.ts";
 import type { Picture } from "../src/shared/document/model.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import {
@@ -321,6 +323,50 @@ describe("the work on pictures, off the page", () => {
       ),
       null,
     );
+    // Without its clear rim where asked: what it shows, and where that lay in it, in mm.
+    const byMask = {
+      kind: "background",
+      tolerance: 0.12,
+      upscale: 1,
+      lines: undefined,
+      mask,
+      trim: true,
+    } as const;
+    for (const raster of [undefined, engravingRaster()]) {
+      const cutOut = {
+        ...cutAlready,
+        ...(raster ? { raster, original: cutAlready.src } : {}),
+      };
+      for (const job of [
+        { ...byMask, picture: cutOut },
+        {
+          kind: "kept",
+          picture: cutOut,
+          silhouette: false,
+          lines: undefined,
+          trim: true,
+        },
+      ] as const) {
+        const made = await pictureWorkDone(job, tools());
+        assert.ok(made && made !== "clear");
+        const [across, down] = [cutOut.width / 40, cutOut.height / 20];
+        assert.deepEqual(made.area, {
+          x: 11 * across,
+          y: 6 * down,
+          width: 19 * across,
+          height: 9 * down,
+        });
+        const size = pictureSize(dataUrlBytes(made.src));
+        assert.deepEqual([size?.width, size?.height], [19, 9]);
+        assert.equal(made.engraved !== null, raster !== undefined);
+      }
+    }
+    // Less than a crop keeps stays in the whole picture.
+    const tiny = await pictureWorkDone(
+      { ...byMask, picture: { ...cutAlready, width: 0.8, height: 0.4 } },
+      tools(),
+    );
+    assert.equal(tiny?.area, undefined);
     // A line drawing in its place, engraved again where it is engraved.
     const lines = {
       width: 2,

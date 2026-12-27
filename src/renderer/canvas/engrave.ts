@@ -6,6 +6,7 @@
  */
 
 import { bytesBase64, dataUrlBytes } from "../../shared/base64.ts";
+import { pixelsIn, shownBox } from "../../shared/clear-rim.ts";
 import { cutOut, silhouetteOf } from "../../shared/crystal/cutout.ts";
 import { clearedBackground } from "../../shared/document/background.ts";
 import { clipPixels, pictureLoops } from "../../shared/document/clip.ts";
@@ -33,7 +34,12 @@ import {
   type RasterMode,
 } from "../../shared/document/dither.ts";
 import { type ExactFound, exactParts } from "../../shared/document/exact.ts";
-import { pictureSize } from "../../shared/document/image.ts";
+import { boxArea } from "../../shared/document/frame-matters.ts";
+import {
+  type CropArea,
+  pictureSize,
+  withinPicture,
+} from "../../shared/document/image.ts";
 import { type Ink, inkOf, type TracedWhat } from "../../shared/document/ink.ts";
 import {
   type LayeredOptions,
@@ -205,14 +211,15 @@ export function croppedPicture(
  * A picture as it came with its plain background made clear within a tolerance, made a
  * whole factor larger first where asked, up to MOST_TRACE_PIXELS pixels, as a data URL
  * of PNG, and the share of its pixels that went; null where CanvasKit can't, or where
- * its edge shows no plain background.
+ * its edge shows no plain background. With `trim`, without its clear rim, as shownOf.
  */
 export function clearedPicture(
   kit: Kit,
   picture: Picture,
   tolerance: number,
   factor: number,
-): { src: string; share: number } | null {
+  trim = false,
+): (Shown & { share: number }) | null {
   const made = largerPixels(kit, picture, factor);
   if (!made) {
     return null;
@@ -224,10 +231,33 @@ export function clearedPicture(
     tolerance,
     picture.wraps === true,
   );
-  const src = cleared
-    ? engravedUrl(kit, cleared.rgba, made.width, made.height)
+  const shown = cleared
+    ? shownOf(kit, picture, { ...made, rgba: cleared.rgba }, trim)
     : null;
-  return cleared && src ? { src, share: cleared.share } : null;
+  return cleared && shown ? { ...shown, share: cleared.share } : null;
+}
+
+/** A picture made anew, and the part of the picture that it is, in its mm, where its clear rim went. */
+export interface Shown {
+  readonly src: string;
+  readonly area?: CropArea;
+}
+
+/**
+ * Pixels of a picture as a data URL of PNG, where asked without the clear rim round
+ * what they show, so that the frame of the picture is the motif; whole where they have
+ * none, or less than a crop keeps would stay. Null where CanvasKit can't.
+ */
+function shownOf(
+  kit: Kit,
+  picture: Picture,
+  pixels: PicturePixels,
+  trim: boolean,
+): Shown | null {
+  const box = trim ? shownBox(pixels) : null;
+  const area = box && withinPicture(picture, boxArea(picture, box, pixels));
+  const src = pixelsUrl(kit, box && area ? pixelsIn(pixels, box) : pixels);
+  return src ? { src, ...(area ? { area } : {}) } : null;
 }
 
 /**
@@ -257,7 +287,7 @@ function largerPixels(
  * A picture as it came with its subject alone, by the mask that ISNet made of it, made
  * a whole factor larger first where asked, as a data URL of PNG; as one solid black
  * silhouette on white where asked. Null where CanvasKit can't, or no pixel is of the
- * subject.
+ * subject. With `trim`, without its clear rim, as shownOf, which a silhouette has none of.
  */
 export function subjectPicture(
   kit: Kit,
@@ -265,35 +295,41 @@ export function subjectPicture(
   mask: Float32Array,
   factor: number,
   silhouette: boolean,
-): { src: string } | null {
+  trim = false,
+): Shown | null {
   const made = largerPixels(kit, picture, factor);
   const subject = made && cutOut(made, mask);
   if (!subject) {
     return null;
   }
-  const src = pixelsUrl(kit, silhouette ? silhouetteOf(subject) : subject);
-  return src ? { src } : null;
+  return shownOf(
+    kit,
+    picture,
+    silhouette ? silhouetteOf(subject) : subject,
+    trim,
+  );
 }
 
 /**
  * A picture whose background is clear already, as SAM, ISNet or a PNG left it, kept as
  * it is: true, or one solid black silhouette on white of its own clear pixels where
- * asked; null where its background isn't clear, or CanvasKit can't.
+ * asked, or without its clear rim with `trim` where it has one; null where its
+ * background isn't clear, or CanvasKit can't.
  */
 export function keptPicture(
   kit: Kit,
   picture: Picture,
   silhouette: boolean,
-): { src: string } | true | null {
+  trim = false,
+): Shown | true | null {
   const own = ownPixels(kit, picture);
   if (!own || !hasClearBackground(own)) {
     return null;
   }
-  if (!silhouette) {
+  if (!silhouette && !(trim && shownBox(own))) {
     return true;
   }
-  const src = pixelsUrl(kit, silhouetteOf(own));
-  return src ? { src } : null;
+  return shownOf(kit, picture, silhouette ? silhouetteOf(own) : own, trim);
 }
 
 /**

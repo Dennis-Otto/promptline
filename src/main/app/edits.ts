@@ -9,9 +9,8 @@ import type { PersonalResult } from "../../shared/document/personal-job.ts";
 import { personalRequest } from "../../shared/document/personalize.ts";
 import {
   looseParts,
-  nestParts,
+  partsToNest,
   platesOf,
-  withWhatLiesOn,
 } from "../../shared/document/plates.ts";
 import {
   drawingSheet,
@@ -80,18 +79,15 @@ export function startEdits(
         ? value
         : undefined;
     const document = history.document;
-    // A locked object stays where it is, as for the chat, and keeps its room.
     const found = (Array.isArray(ids) ? ids : []).filter(
-      (id): id is Id =>
-        typeof id === "string" &&
-        id in document.objects &&
-        !document.objects[id]?.locked,
+      (id): id is Id => typeof id === "string" && id in document.objects,
     );
     // Within the sheet that the O1 and the cutter of the drawing both take.
     const shared = sheet === true ? drawingSheet(document) : undefined;
+    // A locked object stays where it is, as for the chat, and keeps its room.
     const { parts, kept } = looseParts(
       document,
-      withWhatLiesOn(document, nestParts(document, found), space(margin)),
+      partsToNest(document, found, { margin: space(margin) }).parts,
     );
     if (parts.length === 0) {
       return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;

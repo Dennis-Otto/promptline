@@ -68,8 +68,10 @@ import { inlayShown } from "../inlay.ts";
 import { upscalePicture } from "../upscale-pictures.ts";
 import { stillAsked, stillAsRead, whyEnded } from "./asked.ts";
 import { materialById, materialFor, modulesHere } from "./material-help.ts";
+import { fillBox, filledWith, fillInput, keepInput } from "./picture-fill.ts";
 import { picturePpi } from "./reading.ts";
 import {
+  boxAfter,
   fontFamily,
   fontFor,
   GROUPED,
@@ -356,16 +358,18 @@ export const PICTURE_TOOLS: readonly Tool[] = [
     name: "crop_picture",
     title: "Crop a picture",
     description:
-      "Cuts a picture, named by its id or name, to a part of it: x, y from its top left corner, and the width and the height of the part, all in mm of the picture as get_document gives its size; the part stays where it was on the artboard. An engraved picture is engraved again from the part. Returns the id.",
+      "Cuts a picture, named by its id or name, to a part of it: x, y from its top left corner, and the width and the height of the part, all in mm of the picture as get_document gives its size; the part stays where it was on the artboard. With fill in place of them, the picture covers a whole area, such as the material, the plate or a shape, as large as it takes in its proportions, and what reaches beyond is cut off, at the end that keep doesn't name. What is cut off is gone: for a picture of the chat that is to be cut otherwise than it was, call replace_picture with its file and keep. An engraved picture is engraved again from the part. Returns the id and the box in mm, and with fill how much was cut off at which end.",
     input: {
       id: z.string(),
-      x: mm("From the left edge of the picture").nonnegative(),
-      y: mm("From the top edge of the picture").nonnegative(),
-      width: mm("The width of the part").positive(),
-      height: mm("The height of the part").positive(),
+      x: mm("From the left edge of the picture").nonnegative().optional(),
+      y: mm("From the top edge of the picture").nonnegative().optional(),
+      width: mm("The width of the part").positive().optional(),
+      height: mm("The height of the part").positive().optional(),
+      fill: fillInput.optional(),
+      keep: keepInput.optional(),
     },
     readOnly: false,
-    run: async (workspace, { id, ...area }) => {
+    run: async (workspace, { id, fill, keep, x, y, width, height }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -373,7 +377,31 @@ export const PICTURE_TOOLS: readonly Tool[] = [
           `${picture.name} is no picture; only a picture is cropped.`,
         );
       }
-      const part = withinPicture(picture, area);
+      if (fill !== undefined) {
+        const { operations, report } = await filledWith(
+          workspace,
+          picture.id,
+          fillBox(workspace, fill),
+          keep,
+        );
+        const after = step(workspace, `Crop ${picture.name}`, [...operations]);
+        return {
+          id: picture.id,
+          ...boxAfter(after, [picture.id]),
+          ...(report.cut ? { cut: report.cut } : {}),
+        };
+      }
+      if (
+        x === undefined ||
+        y === undefined ||
+        width === undefined ||
+        height === undefined
+      ) {
+        throw new DocumentError(
+          "Give the part that stays by x, y, width and height, or what the picture fills with fill.",
+        );
+      }
+      const part = withinPicture(picture, { x, y, width, height });
       if (!part) {
         throw new DocumentError(
           `The part leaves less than 0.5 mm of ${picture.name}, which is ${picture.width} × ${picture.height} mm.`,
@@ -384,13 +412,16 @@ export const PICTURE_TOOLS: readonly Tool[] = [
         { kind: "crop", ids: [picture.id], area: part },
         `${picture.name} couldn't be cropped.`,
       );
-      return { id: picture.id };
+      return {
+        id: picture.id,
+        ...boxAfter(workspace.history.document, [picture.id]),
+      };
     },
   }),
   tool({
     name: "remove_background",
     title: "Remove a background",
-    description: `Makes the background of a picture, named by its id or name, clear, here on the computer, without the picture model, its quota or an upload. method auto, the default, clears a plain background at once and has ISNet cut the subject of any other out, as of a photo; plain clears only the colour of its edge; subject has ISNet cut the subject out whatever the background, such as a product on a white table with its shadow, or a person before a wall. A picture whose background is clear already, as cut_out_object or ISNet left it, keeps it whatever the method: nothing is cut out again, and no step is made. A plain background is the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. ISNet downloads once (${ISNET_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a second on the graphics card or some on the processor, and keeps the edge of the subject soft. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. Only where ISNet can't come, or the user asks for it, generate_pictures frees the subject with the picture model. Returns the id.`,
+    description: `Makes the background of a picture, named by its id or name, clear, here on the computer, without the picture model, its quota or an upload. method auto, the default, clears a plain background at once and has ISNet cut the subject of any other out, as of a photo; plain clears only the colour of its edge; subject has ISNet cut the subject out whatever the background, such as a product on a white table with its shadow, or a person before a wall. A picture whose background is clear already, as cut_out_object or ISNet left it, keeps it whatever the method: nothing is cut out again, and no step is made unless its clear rim goes. A plain background is the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. ISNet downloads once (${ISNET_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a second on the graphics card or some on the processor, and keeps the edge of the subject soft. upscale makes a picture of few pixels up to four times larger first, smoothly. The clear rim round what is left goes too, unless something goes by the frame of the picture, such as a print of the O1 or a hole that keeps its middle: what the picture shows stays exactly where it was, and its size and its middle are now those of what one sees. An engraved picture is engraved again. One step. Only where ISNet can't come, or the user asks for it, generate_pictures frees the subject with the picture model. Returns the id and its box in mm.`,
     input: {
       id: z.string(),
       tolerance: z
@@ -439,13 +470,16 @@ export const PICTURE_TOOLS: readonly Tool[] = [
           ? `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already; method subject has ISNet cut its subject out.`
           : `${picture.name} couldn't be read, so nothing of it was cut out.`,
       );
-      return { id: picture.id };
+      return {
+        id: picture.id,
+        ...boxAfter(workspace.history.document, [picture.id]),
+      };
     },
   }),
   tool({
     name: "cut_out_object",
     title: "Cut out the object at a point",
-    description: `Cuts out the object at a point of a picture, named by its id or name, here on the computer, without the picture model, its quota or an upload: SAM (Segment Anything, as SlimSAM) finds the object at the point and makes the rest of the picture clear, so that one of several things on a photo stays, such as one cup of a table, one person of a group, or one flower of a bunch, where remove_background would keep them all. x and y are the point in mm on the artboard, as get_document gives positions: on the middle of the object, not its edge. part takes the whole object (the default), a part of it, or a detail, as SAM sees three sizes of what lies there. SAM downloads once (${SAM_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then sees the picture in a few seconds. An engraved picture is engraved again. One step; the user's right click on a selected picture offers the same, Cut Out the Object Here. Returns the id.`,
+    description: `Cuts out the object at a point of a picture, named by its id or name, here on the computer, without the picture model, its quota or an upload: SAM (Segment Anything, as SlimSAM) finds the object at the point and makes the rest of the picture clear, so that one of several things on a photo stays, such as one cup of a table, one person of a group, or one flower of a bunch, where remove_background would keep them all. x and y are the point in mm on the artboard, as get_document gives positions: on the middle of the object, not its edge. part takes the whole object (the default), a part of it, or a detail, as SAM sees three sizes of what lies there. SAM downloads once (${SAM_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then sees the picture in a few seconds. The clear rim round the object goes too, as remove_background says, and the object stays where it was. An engraved picture is engraved again. One step; the user's right click on a selected picture offers the same, Cut Out the Object Here. Returns the id and its box in mm.`,
     input: {
       id: z.string().describe("The id or the name of the picture"),
       x: mm("The point across, on the artboard"),
@@ -477,7 +511,10 @@ export const PICTURE_TOOLS: readonly Tool[] = [
         { kind: "object", ids: [picture.id], point, part: part ?? "whole" },
         `${picture.name} couldn't be read, so nothing of it was cut out.`,
       );
-      return { id: picture.id };
+      return {
+        id: picture.id,
+        ...boxAfter(workspace.history.document, [picture.id]),
+      };
     },
   }),
   tool({

@@ -12,11 +12,13 @@ import {
   PICTURE_SHAPES,
   referenceFrame,
 } from "../../shared/document/clip.ts";
+import { frameMatters } from "../../shared/document/frame-matters.ts";
 import {
   isWebp,
   type PictureSize,
   pictureMm,
   pictureSize,
+  placeOf,
 } from "../../shared/document/image.ts";
 import {
   type Document,
@@ -36,6 +38,7 @@ import { NO_PICTURE_DEFAULTS, pictureAsk } from "../picture-ask.ts";
 import type { JobRun, Made } from "../picture-jobs.ts";
 import { REGION_PROBLEMS } from "../region-job.ts";
 import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
+import { placedUrl, type ToPlace, trimmedPicture } from "../without-rim.ts";
 import { whyEnded } from "./asked.ts";
 import {
   chatPicture,
@@ -216,7 +219,8 @@ export const PLACEHOLDER_URL =
 
 /**
  * Puts the first picture that a job made in place of the placeholder that held its
- * place, as wide as it was and as high as the picture's proportions ask; where the job
+ * place, as wide as it was and as high as the picture's proportions ask, or, where its
+ * clear rim went, as large as what it shows fits in that place, in its middle; where the job
  * made none, the placeholder goes, with its layer where nothing else lies on it. A
  * placeholder that the user took back or changed is left as it is, and so is one of
  * another drawing, which may have the same id.
@@ -225,6 +229,7 @@ export function fillPlaceholder(
   workspace: Workspace,
   id: string,
   made: Made,
+  trimmed?: ToPlace,
 ): void {
   const document = workspace.history.document;
   const holder = document.objects[id];
@@ -250,7 +255,27 @@ export function fillPlaceholder(
     return;
   }
   const picture = chatPicture(workspace, file);
-  const natural = pictureMm(pictureSize(picture.bytes) as PictureSize);
+  const shown =
+    trimmed && !frameMatters(document, holder)
+      ? trimmed
+      : { bytes: picture.bytes };
+  const natural = pictureMm(pictureSize(shown.bytes) as PictureSize);
+  const src = placedUrl(shown, picture.url);
+  const heightOf = (width: number) => (width * natural.height) / natural.width;
+  // What it shows without its rim fits into the place, whatever its proportions.
+  const width = Math.min(
+    holder.width,
+    (holder.height * natural.width) / natural.height,
+  );
+  const height = heightOf(width);
+  const place = shown.cut
+    ? placeOf(holder, {
+        x: (holder.width - width) / 2,
+        y: (holder.height - height) / 2,
+        width,
+        height,
+      })
+    : { height: heightOf(holder.width) };
   // A generated picture keeps its prompt and its provider, which only a new object takes.
   const generated = workspace.origin?.(file);
   step(workspace, `Place ${holder.name}`, [
@@ -261,9 +286,9 @@ export function fillPlaceholder(
       index: layer.objects.indexOf(id),
       object: {
         ...holder,
-        src: picture.url,
-        height: (holder.width * natural.height) / natural.width,
-        ...(generated ? { generated, unscaled: picture.url } : {}),
+        ...place,
+        src,
+        ...(generated ? { generated, unscaled: src } : {}),
       },
     },
   ]);
@@ -301,7 +326,7 @@ export const PICTURE_MAKER_TOOLS: readonly Tool[] = [
         })
         .optional()
         .describe(
-          "Where the first picture goes on the drawing when it is ready: its top left corner, its width, and the height that it will take, which its placeholder holds meanwhile",
+          "Where the first picture goes on the drawing when it is ready: its top left corner, its width, and the height that it will take, which its placeholder holds meanwhile; what a picture on a clear background shows fits into it, without its clear rim",
         ),
       format: z
         .enum(["square", "landscape", "portrait"])
@@ -410,8 +435,35 @@ export const PICTURE_MAKER_TOOLS: readonly Tool[] = [
         ...(ask.clear ? { clear: true } : {}),
         ...(ask.style ? { style: ask.style } : {}),
       };
-      const make = (run?: JobRun) =>
-        generate(ask.prompt, count ?? 1, sources, framed, { ...options, run });
+      // The first picture without its clear rim, once for the job: it fills the
+      // placeholder at once, as the drawing may be another by the time it is read.
+      let trimmed: ToPlace | undefined;
+      let trimming: Promise<void> | undefined;
+      const trimmedFirst = async (file: string) => {
+        try {
+          const { bytes } = chatPicture(workspace, file);
+          trimmed = await trimmedPicture(workspace.work, bytes);
+        } catch {
+          // One that can't be read says so as it is placed.
+        }
+      };
+      const trim = ([file]: readonly string[]): Promise<void> => {
+        if (placeholder && file) {
+          trimming ??= trimmedFirst(file);
+        }
+        return trimming ?? Promise.resolve();
+      };
+      const make = async (run?: JobRun) => {
+        const made = await generate(ask.prompt, count ?? 1, sources, framed, {
+          ...options,
+          run: run && {
+            ...run,
+            landed: (files) => void trim(files).then(() => run.landed(files)),
+          },
+        });
+        await trim("files" in made ? made.files : []);
+        return made;
+      };
       // A placeholder holds the place of the first picture until it is there, in the
       // proportions of the format asked.
       let placeholder: string | undefined;
@@ -430,7 +482,7 @@ export const PICTURE_MAKER_TOOLS: readonly Tool[] = [
       }
       const fill = (made: Made) => {
         if (placeholder) {
-          fillPlaceholder(workspace, placeholder, made);
+          fillPlaceholder(workspace, placeholder, made, trimmed);
         }
       };
       const held = {

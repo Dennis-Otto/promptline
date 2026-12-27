@@ -8,6 +8,7 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  type Group,
   type Id,
   type Matrix,
   type Process,
@@ -20,6 +21,7 @@ import {
 import {
   HOLE_CLEARANCE,
   nestParts,
+  partsToNest,
   withWhatLiesOn,
 } from "../src/shared/document/nest-parts.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
@@ -379,5 +381,130 @@ describe("a group that a nesting moves as one", () => {
     const after = applyAll(blank, made.operations).document;
     const [square, hole] = made.members as [Id, Id];
     assert.deepEqual(apart(after, square, hole), [18, 18]);
+  });
+});
+
+describe("the parts of a nesting", () => {
+  const of = (
+    document: Document,
+    ids = Object.keys(document.objects),
+    ask = {},
+  ) => partsToNest(document, ids, ask);
+  /** The drawing with more said of one of its groups. */
+  const made = (
+    document: Document,
+    id: Id,
+    more: Partial<Group>,
+  ): Document => ({
+    ...document,
+    groups: {
+      ...document.groups,
+      [id]: { ...(document.groups?.[id] as Group), ...more },
+    },
+  });
+  /** Three cut squares of a group, as those of a test of the kerf, and one beside them. */
+  const grouped = drawn({
+    one: { group: "set" },
+    two: { at: [20, 0], group: "set" },
+    three: { at: [40, 0], group: "set" },
+    loose: { at: [60, 0] },
+  });
+
+  it("take a group apart only where it is all there is, and no one thing", () => {
+    const set = ["one", "two", "three"];
+    assert.deepEqual(of(grouped, set).parts, [["one"], ["two"], ["three"]]);
+    assert.deepEqual(of(grouped).parts, [set, ["loose"]]);
+    assert.deepEqual(of(grouped, set, { whole: new Set(["set"]) }).parts, [
+      set,
+    ]);
+    for (const thing of [
+      { test: {} },
+      { jig: {} },
+      { marks: {} },
+      { measures: [] },
+      { weeding: {} },
+      { folding: {} },
+      { topper: {} },
+      { inlay: {} },
+      { piece: {} },
+    ]) {
+      const document = made(grouped, "set", thing as never);
+      assert.deepEqual(of(document, set).parts, [set], Object.keys(thing)[0]);
+      // One of its pieces alone takes the others with it.
+      assert.deepEqual(of(document, ["two"]).parts, [set]);
+    }
+    // The panels of a box are parts of their own, whatever they are named with.
+    const box = made(grouped, "set", { box: {} as never });
+    assert.deepEqual(of(box, ["one", "loose"]).parts, [["one"], ["loose"]]);
+  });
+
+  it("take the rest of a group with a piece of it, named beside something else", () => {
+    assert.deepEqual(of(grouped, ["two", "loose"]).parts, [
+      ["one", "two", "three"],
+      ["loose"],
+    ]);
+    // Of one group alone, those named are spread, and the others stay.
+    assert.deepEqual(of(grouped, ["one", "two"]).parts, [["one"], ["two"]]);
+    assert.deepEqual(of(grouped, ["gone"]), { parts: [], locked: [] });
+  });
+
+  it("keep what is only engraved in one piece, as the letters of a word", () => {
+    const word = drawn({
+      a: { group: "word", process: "engrave-vector" },
+      b: { at: [12, 0], group: "word", process: "engrave-vector" },
+    });
+    assert.deepEqual(of(word).parts, [["a", "b"]]);
+    // A plate with its name beside it is one drawing too; two plates are two parts.
+    const plate = drawn({
+      plate: { d: rectangle(40, 30), group: "sign" },
+      name: { at: [50, 0], group: "sign", process: "score" },
+    });
+    assert.deepEqual(of(plate).parts, [["plate", "name"]]);
+    const plates = drawn({
+      left: { d: rectangle(40, 30), group: "sign" },
+      right: { d: rectangle(40, 30), at: [50, 0], group: "sign" },
+      name: { at: [100, 0], group: "sign", process: "score" },
+    });
+    assert.deepEqual(of(plates).parts, [["left"], ["right"], ["name"]]);
+  });
+
+  it("leave a group that moves as one where it is once a piece of it is locked", () => {
+    const { document } = applyAll(grouped, [
+      { type: "update-object", id: "two", patch: { locked: true } },
+    ]);
+    assert.deepEqual(of(document), { parts: [["loose"]], locked: ["two"] });
+    assert.deepEqual(of(document, ["one", "two", "three"]), {
+      parts: [["one"], ["three"]],
+      locked: ["two"],
+    });
+    assert.deepEqual(of(document, undefined, { together: true }), {
+      parts: [],
+      locked: ["two"],
+    });
+  });
+
+  it("are one where all of it moves together, as a test sheet onto an offcut", async () => {
+    assert.deepEqual(of(grouped, undefined, { together: true }).parts, [
+      ["one", "two", "three", "loose"],
+    ]);
+    assert.deepEqual(of(grouped, [], { together: true }).parts, []);
+    const space: Workspace = {
+      history: new History(grouped),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "nest_objects");
+    const done = (await tool?.run(space, {
+      ids: ["one", "loose"],
+      together: true,
+      margin: 10,
+    } as never)) as { parts: { x: number; y: number }[] };
+    assert.deepEqual(
+      done.parts.map(({ x, y }) => [x, y]),
+      [[10, 10]],
+    );
+    const { document } = space.history;
+    assert.deepEqual(apart(document, "one", "three"), [40, 0]);
+    assert.deepEqual(apart(document, "one", "loose"), [60, 0]);
   });
 });

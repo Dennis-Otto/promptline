@@ -386,6 +386,27 @@ export function withinPicture(
     : { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** The size and the place of a part of a picture, so that it stays where it is on the artboard. */
+export function placeOf(
+  picture: Pick<Picture, "transform">,
+  area: CropArea,
+): Pick<Picture, "width" | "height" | "transform"> {
+  const [a, b, c, d, e, f] = picture.transform;
+  const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
+  return {
+    width: tidy(area.width),
+    height: tidy(area.height),
+    transform: [
+      a,
+      b,
+      c,
+      d,
+      tidy(e + a * area.x + c * area.y),
+      tidy(f + b * area.x + d * area.y),
+    ],
+  };
+}
+
 /**
  * The step that keeps a part of a picture, in its place on the artboard: the part as
  * it came, and engraved where the picture was engraved and the page could make it;
@@ -402,8 +423,6 @@ export function cropEdit(
   if (picture?.kind !== "image") {
     return null;
   }
-  const [a, b, c, d, e, f] = picture.transform;
-  const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
   const kept = picture.raster && engraved !== null;
   return {
     label: `Crop ${picture.name}`,
@@ -412,16 +431,7 @@ export function cropEdit(
         type: "update-object",
         id,
         patch: {
-          width: tidy(area.width),
-          height: tidy(area.height),
-          transform: [
-            a,
-            b,
-            c,
-            d,
-            tidy(e + a * area.x + c * area.y),
-            tidy(f + b * area.x + d * area.y),
-          ],
+          ...placeOf(picture, area),
           src: kept ? engraved : cropped,
           original: kept ? cropped : undefined,
           raster: kept ? picture.raster : undefined,
@@ -433,14 +443,16 @@ export function cropEdit(
 
 /**
  * The step that gives a picture its background made clear, as a data URL of PNG: an
- * engraved picture engraved again from it where it could be, else as it is now; null
- * where it is no picture.
+ * engraved picture engraved again from it where it could be, else as it is now; with
+ * an area, only that part of it, in its place, as its clear rim went. Null where it is
+ * no picture.
  */
 export function backgroundEdit(
   document: Document,
   id: Id,
   cleared: string,
   engraved: string | null,
+  area?: CropArea,
 ): { label: string; operations: Operation[] } | null {
   const picture = document.objects[id];
   if (picture?.kind !== "image") {
@@ -454,6 +466,7 @@ export function backgroundEdit(
         type: "update-object",
         id,
         patch: {
+          ...(area ? placeOf(picture, area) : {}),
           src: kept ? engraved : cleared,
           original: kept ? cleared : undefined,
           raster: kept ? picture.raster : undefined,
@@ -472,8 +485,9 @@ export function objectEdit(
   id: Id,
   cleared: string,
   engraved: string | null,
+  area?: CropArea,
 ): { label: string; operations: Operation[] } | null {
-  const edit = backgroundEdit(document, id, cleared, engraved);
+  const edit = backgroundEdit(document, id, cleared, engraved, area);
   return (
     edit && {
       label: `Cut out an object of ${document.objects[id]?.name}`,

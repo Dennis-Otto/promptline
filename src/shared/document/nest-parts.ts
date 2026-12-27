@@ -13,6 +13,7 @@ import { boxOf } from "./check.ts";
 import {
   type Document,
   type DrawObject,
+  type Group,
   type Id,
   plateArtboard,
   platesOf,
@@ -20,6 +21,7 @@ import {
 } from "./model.ts";
 import { NEST_MARGIN } from "./nest.ts";
 import type { Point } from "./path-data.ts";
+import { membersOf } from "./refs.ts";
 import {
   type Bounds,
   gridOf,
@@ -62,6 +64,105 @@ export function nestParts(
     !whole.has(only as Id)
     ? (all[0] as Id[]).map((id) => [id])
     : all;
+}
+
+/**
+ * Whether a group is one thing by what Promptline made it as, which loses its sense once
+ * its pieces lie apart: a material test, a jig, alignment marks, dimension lines, vinyl
+ * with the lines that weed it, a folding box with its folds, a cake topper, one part of
+ * an inlay, or a piece of a part that was split.
+ */
+export function isOneThing(group: Group | undefined): boolean {
+  return Boolean(
+    group &&
+      (group.test ||
+        group.jig ||
+        group.marks ||
+        group.measures ||
+        group.weeding ||
+        group.folding ||
+        group.topper ||
+        group.inlay ||
+        group.piece),
+  );
+}
+
+/** How the parts of a nesting are told apart. */
+export interface PartsAsk {
+  /** The groups that move as one, also one that is all there is, as the chat names them. */
+  readonly whole?: ReadonlySet<Id> | undefined;
+  /** Whether all of it moves as one part, in groups or not, as a whole test sheet onto an offcut. */
+  readonly together?: boolean | undefined;
+  /** How far from the edges of a plate the parts keep, in mm. */
+  readonly margin?: number | undefined;
+}
+
+/**
+ * What a nesting of these objects moves, each part with what lies on it, and the locked
+ * objects that stay where they are. No group comes apart that is one thing: an object
+ * takes the rest of its group with it, unless all of them are of one group; that one
+ * comes apart only into pieces that are cut out, two at least, and never where it is one
+ * thing by what it was made as. A group that would move as one stays where it is whole
+ * where any of it is locked.
+ */
+export function partsToNest(
+  document: Document,
+  ids: readonly Id[],
+  { whole = new Set(), together = false, margin }: PartsAsk = {},
+): { parts: Id[][]; locked: Id[] } {
+  const groups = document.groups ?? {};
+  const known = ids.filter((id) => document.objects[id]);
+  const groupOf = (id: Id) => {
+    const { group } = document.objects[id] as DrawObject;
+    return group && groups[group] && !groups[group].box ? group : undefined;
+  };
+  const touched = new Set(known.map(groupOf));
+  const [first] = touched;
+  /** The one group that all of it is of, which may come apart. */
+  const only =
+    !together &&
+    touched.size === 1 &&
+    first !== undefined &&
+    !whole.has(first) &&
+    !isOneThing(groups[first])
+      ? first
+      : undefined;
+  const all =
+    only === undefined
+      ? [
+          ...new Set(
+            known.flatMap((id) => {
+              const group = groupOf(id);
+              return group === undefined ? [id] : membersOf(document, group);
+            }),
+          ),
+        ]
+      : known;
+  const isLocked = (id: Id) => document.objects[id]?.locked === true;
+  const open = (parts: readonly (readonly Id[])[]) => {
+    const free = parts.filter((part) => !part.some(isLocked));
+    return withWhatLiesOn(document, free, margin);
+  };
+  const locked = all.filter(isLocked);
+  if (together) {
+    return {
+      parts: locked.length > 0 || all.length === 0 ? [] : [all],
+      locked,
+    };
+  }
+  const asOne = new Set([...whole, ...touched].filter((id) => id !== only));
+  const parts = open(nestParts(document, all, asOne as Set<Id>));
+  // Marks beside each other, such as the letters of a word to engrave, are one drawing.
+  const cutOut = parts.filter((part) =>
+    part.some((id) => cutting(document, id)),
+  ).length;
+  return {
+    parts:
+      only !== undefined && parts.length > 1 && cutOut < 2
+        ? [parts.flat()]
+        : parts,
+    locked,
+  };
 }
 
 /**

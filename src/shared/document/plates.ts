@@ -49,7 +49,7 @@ import {
 import { isTwoSided, sideJob } from "./sides.ts";
 import { variantShift, variantsOf } from "./variants.ts";
 
-export { nestParts, withWhatLiesOn } from "./nest-parts.ts";
+export { nestParts, partsToNest } from "./nest-parts.ts";
 export { plateAt, plateLeft, plateObjects, plateOf, platesOf, plateTop };
 
 /**

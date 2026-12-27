@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { markAnswer } from "../src/main/mcp/model-stills.ts";
 import type { Placement } from "../src/shared/document/assembly.ts";
 import { checkReport } from "../src/shared/document/check.ts";
 import {
@@ -18,6 +19,7 @@ import {
   markProblemText,
 } from "../src/shared/solid/mark-check.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
+import { turnedMarks } from "../src/shared/solid/turned-marks.ts";
 import { clockwise, median, wallMarks } from "../src/shared/solid/upright.ts";
 
 /** The thickness of the plywood, in mm. */
@@ -664,6 +666,114 @@ describe("the marks of the assembled piece", () => {
       ),
       [],
     );
+  });
+});
+
+describe("the marks that turn with a part placed anew", () => {
+  /** An axle that lies in front of the house, and one behind it, each with its word. */
+  const axle = (id: string, y: number, at: number, half = false): Part => ({
+    object: rect(id, 200, y, 60, 12),
+    placement: half
+      ? { at: [80, at - 12, 9], facing: "up", turn: 180 }
+      : { at: [20, at, 9], facing: "up", turn: 0 },
+  });
+  const words = [
+    text("VORNE", 215, 103, 30, 6),
+    text("HINTEN", 215, 123, 30, 6),
+    // Slanting it reads from no side, and glue only helps to build.
+    text("Slant", 205, 103, 4, 2, [0.7, 0.7, -0.7, 0.7, 208, 105]),
+    text("Glue", 250, 103, 6, 3),
+  ];
+  const car = (half: boolean): Record<string, Part> => ({
+    ...HOUSE,
+    first: axle("first", 100, 20, half),
+    last: axle("last", 120, 50),
+  });
+  const placementsOf = (parts: Record<string, Part>) =>
+    scene(parts, []).assembly?.parts ?? {};
+  const turnedIn = (after: Document, before: Record<string, Part>) =>
+    turnedMarks(
+      after,
+      placementsOf(before),
+      buildParts(solidParts(after), after.assembly, T),
+    );
+
+  it("are its lying texts, with the side that they read from now and before", () => {
+    const after = scene(car(true), words);
+    assert.deepEqual(turnedIn(after, car(false)), [
+      { mark: "VORNE", part: "first", reads: "back", before: "front" },
+    ]);
+    // Nothing turned, or the part lay nowhere before.
+    assert.deepEqual(turnedIn(after, car(true)), []);
+    assert.deepEqual(turnedIn(after, HOUSE), []);
+  });
+
+  it("are none of a piece turned whole, nor of a wall, whose texts stay upright", () => {
+    const { floor, front } = HOUSE as Record<string, Part>;
+    const around: Record<string, Part> = {
+      floor: {
+        object: (floor as Part).object,
+        placement: { at: [100, 0, 3], facing: "up", turn: 180 },
+      },
+      front: {
+        object: (front as Part).object,
+        placement: { at: [100, 60, 43], facing: "back", turn: 0 },
+      },
+    };
+    const lying = text("Floor", 30, 20);
+    assert.deepEqual(turnedIn(scene(around, [lying]), HOUSE), []);
+    const wall = { ...HOUSE, front: around.front as Part };
+    assert.deepEqual(turnedIn(scene(wall, [...WALL_TEXTS]), HOUSE), []);
+  });
+
+  it("are none of a dial or of a mechanism, and the answer names the first of many", () => {
+    const names = Array.from({ length: 22 }, (_, at) =>
+      text(`N${at}`, 202 + (at % 11) * 5, 102 + Math.floor(at / 11) * 4, 3, 2),
+    );
+    const before = placementsOf(car(false));
+    const many = scene(car(true), names);
+    const { turned: said } = markAnswer(many, undefined, before);
+    assert.equal(said?.length, 21);
+    assert.equal(
+      said?.[0],
+      "N0 (N0) on first (first) turned with its part and reads from the back (+y) now, from the front (-y) before: turn it half round (transform_objects rotate: 180) unless it should",
+    );
+    assert.equal(said?.[20], "and 2 more");
+    const chosen = buildParts(solidParts(many), many.assembly, T);
+    assert.equal(markAnswer(many, chosen, before).turned?.length, 21);
+    assert.equal(markAnswer(many, chosen).turned, undefined);
+    const lock = scene(
+      car(true),
+      [
+        { ...text("Digit", 205, 103, 10), group: "lock" },
+        text("Word", 230, 103, 10),
+      ],
+      {
+        groups: { lock: { id: "lock", name: "Lock", mechanism: {} } },
+      } as unknown as Partial<Document>,
+    );
+    // The digit stays with its lock; the word beside it turned.
+    assert.deepEqual(
+      turnedIn(lock, car(false)).map(({ mark }) => mark),
+      ["Word"],
+    );
+    // Round the middle of a disc, the tops point outwards.
+    const wheel = (half: boolean): Record<string, Part> => ({
+      ...HOUSE,
+      disc: {
+        object: rect("disc", 300, 100, 40, 40),
+        placement: half
+          ? { at: [80, 10, 9], facing: "up", turn: 180 }
+          : { at: [40, 50, 9], facing: "up", turn: 0 },
+      },
+    });
+    const digits = [
+      text("1", 318, 102, 4, 4),
+      turned("2", 334, 118, 1, 4, 4),
+      turned("3", 318, 134, 2, 4, 4),
+      turned("4", 302, 118, 3, 4, 4),
+    ];
+    assert.deepEqual(turnedIn(scene(wheel(true), digits), wheel(false)), []);
   });
 });
 
