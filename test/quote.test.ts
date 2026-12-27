@@ -35,9 +35,9 @@ import {
   toCents,
   WASTE_MARGIN,
 } from "../src/shared/document/quote.ts";
+import { paperDate } from "../src/shared/paper.ts";
 import {
   needText,
-  quoteDate,
   quoteFileName,
   quotePage,
   quoteTables,
@@ -801,8 +801,8 @@ describe("a quote as the user reads it", () => {
     assert.match(page, /Gesamt inkl\. USt\./);
     assert.equal(quoteFileName("Clock: kit/2", "en"), "Quote Clock- kit-2.pdf");
     assert.equal(quoteFileName("  ", "de"), "Angebot Ohne Titel.pdf");
-    assert.equal(quoteDate(new Date(2026, 11, 19), "de"), "19. Dezember 2026");
-    assert.equal(quoteDate(new Date(2026, 11, 19), "en"), "19 December 2026");
+    assert.equal(paperDate(new Date(2026, 11, 19), "de"), "19. Dezember 2026");
+    assert.equal(paperDate(new Date(2026, 11, 19), "en"), "19 December 2026");
   });
 });
 

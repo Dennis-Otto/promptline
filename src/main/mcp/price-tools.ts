@@ -21,19 +21,15 @@ import {
 } from "../../shared/document/quote.ts";
 import { deviceSaid } from "../../shared/document/steps.ts";
 import { textOf } from "../../shared/i18n.ts";
-import {
-  needText,
-  quoteDate,
-  quoteFileName,
-  quotePage,
-} from "../../shared/quote-page.ts";
+import { paperDate } from "../../shared/paper.ts";
+import { needText, quoteFileName, quotePage } from "../../shared/quote-page.ts";
 import { DEFAULT_SETTINGS } from "../../shared/settings.ts";
 import { inlineWork } from "../work/jobs.ts";
 import { libraryOf } from "./material-help.ts";
 import { type Tool, tool, type Workspace } from "./workspace.ts";
 
 /** The time of the newest assembly guide of the chat that names one, in minutes, with the guide and its words. */
-function guideTime(workspace: Workspace): GuideTime | null {
+export function guideTime(workspace: Workspace): GuideTime | null {
   const guides = workspace.guides;
   return guides
     ? newestGuideTime(
@@ -300,7 +296,11 @@ export const PRICE_TOOLS: readonly Tool[] = [
       const file = await workspace.offerQuote(
         quotePage(
           quote,
-          { design: name, date: quoteDate(new Date(), locale) },
+          {
+            design: name,
+            date: paperDate(new Date(), locale),
+            workshop: workspace.workshop?.(),
+          },
           locale,
         ),
         quoteFileName(name, locale),

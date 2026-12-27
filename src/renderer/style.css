@@ -7366,6 +7366,214 @@ svg.setup-step-icon {
   font-size: 13px;
 }
 
+/* The product picture and the page to approve: what they look like at the left, their
+   fields at the right. */
+#product-sheet {
+  width: min(860px, calc(100vw - 48px));
+}
+
+#approval-sheet {
+  width: min(980px, calc(100vw - 48px));
+}
+
+:is(#product-sheet, #approval-sheet) .product-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 20px;
+  margin-top: 10px;
+}
+
+#product-sheet .product-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: min(62vh, 500px);
+  margin: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+#product-sheet .product-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 6px;
+}
+
+/* The picture has a ground of its own. */
+#product-sheet .product-stage:has(img:not([hidden])) {
+  background: none;
+}
+
+#product-sheet .product-stage img[hidden] {
+  display: none;
+}
+
+/* What is being drawn dims while the next one comes. */
+:is(#product-sheet, #approval-sheet)
+  [data-waiting]
+  :is(.product-stage img, .approval-page) {
+  opacity: 0.55;
+  transition: opacity 0.2s 0.35s;
+}
+
+:is(#product-sheet, #approval-sheet) .product-wait {
+  margin: 0;
+  padding: 0 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+:is(#product-sheet, #approval-sheet) .product-wait:empty {
+  display: none;
+}
+
+/* Over what shows already, at its foot. */
+#approval-sheet .approval-stage .product-wait,
+#product-sheet .product-stage img:not([hidden]) + .product-wait {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: var(--material-solid);
+  transform: translateX(-50%);
+}
+
+:is(#product-sheet, #approval-sheet) .product-fields {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  font-size: 13px;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field.wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field[hidden] {
+  display: none;
+}
+
+:is(#product-sheet, #approval-sheet)
+  .product-field
+  :is(select, input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field textarea {
+  resize: vertical;
+  user-select: text;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field .with-unit {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field .product-turn {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+:is(#product-sheet, #approval-sheet) .product-field .product-turn button {
+  flex: none;
+  min-width: 78px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--fill);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(#product-sheet, #approval-sheet) .product-status {
+  min-height: 18px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+#product-sheet .sheet-buttons,
+#approval-sheet .sheet-buttons {
+  margin-top: 8px;
+}
+
+#approval-sheet .approval-stage {
+  position: relative;
+  min-width: 0;
+}
+
+/* The page on its table, at the size that its place gives it. */
+#approval-sheet .approval-page {
+  height: min(68vh, 640px);
+  padding: 4px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+:is(#product-sheet, #approval-sheet) .product-change {
+  justify-self: start;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#approval-sheet .approval-warning {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-size: 13px;
+}
+
+#approval-sheet .approval-warning[hidden] {
+  display: none;
+}
+
+#approval-sheet .approval-workshop {
+  margin: 0;
+}
+
+/* A picture among the settings, such as the logo of the workshop, with its buttons. */
+#settings .setting-picture {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-self: end;
+}
+
+#settings .setting-picture img {
+  max-width: 120px;
+  max-height: 36px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: #fff;
+  object-fit: contain;
+}
+
+#settings .setting .setting-picture button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--fill);
+}
+
 /* Whether the lines go onto the pieces that the camera found, with how many there are. */
 #series-sheet .series-pieces {
   display: flex;

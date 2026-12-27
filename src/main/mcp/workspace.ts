@@ -33,6 +33,7 @@ import type { ReadText } from "../../shared/document/text-read.ts";
 import type { Progress } from "../../shared/limit-stop.ts";
 import type { LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import type { Workshop } from "../../shared/paper.ts";
 import type {
   NoView,
   WindowAsk,
@@ -50,6 +51,7 @@ import type { LetteringTold } from "../lettering-job.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
+import type { PaperFormat } from "../paper-print.ts";
 import type { PaperParts } from "../papercraft-ipc.ts";
 import type { PictureDefaults } from "../picture-ask.ts";
 import type { JobHooks, Made, PictureJobs } from "../picture-jobs.ts";
@@ -227,6 +229,15 @@ export interface Workspace {
    */
   readonly offerQuote?:
     | ((html: string, name: string) => Promise<string>)
+    | undefined;
+  /** Who makes the products, for the papers of the business; no one named without it. */
+  readonly workshop?: (() => Workshop) | undefined;
+  /**
+   * Makes a page of HTML into a file on paper, a PDF or a picture of the page. Without
+   * it, the client makes no sheet to approve.
+   */
+  readonly printPaper?:
+    | ((html: string, format: PaperFormat) => Promise<Uint8Array>)
     | undefined;
   /**
    * SolidCraft, which builds the design in 3D in its window, part by part, as the user

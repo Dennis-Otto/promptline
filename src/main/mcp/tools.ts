@@ -7,6 +7,7 @@
  * that runs several of them. server.ts serves them over MCP.
  */
 import { z } from "zod";
+import { APPROVAL_TOOLS } from "./approval-tools.ts";
 import { ARRANGE_TOOLS, GROUP_TOOLS } from "./arrange-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
 import { atommTools } from "./atomm-tools.ts";
@@ -69,6 +70,7 @@ export const TOOLS: readonly Tool[] = [
   ...NAME_TOOLS,
   ...STICKER_TOOLS,
   ...PRICE_TOOLS,
+  ...APPROVAL_TOOLS,
   ...PART_TOOLS,
   ...SPLIT_TOOLS,
   ...KERF_TOOLS,

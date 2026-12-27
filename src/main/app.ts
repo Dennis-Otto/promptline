@@ -44,6 +44,7 @@ import { startWindow } from "./app/opening.ts";
 import { startPhone } from "./app/phone.ts";
 import { startPictureWork } from "./app/picture-work.ts";
 import { startPictures } from "./app/pictures.ts";
+import { startProducts } from "./app/products.ts";
 import { startProject } from "./app/project.ts";
 import { startServer } from "./app/server.ts";
 import { startSettings } from "./app/settings.ts";
@@ -361,6 +362,7 @@ export function startApp(
       wrapsPart,
     );
     startGuides(host, settingsPart, asksPart, picturesPart, modelsPart);
+    startProducts(host, settingsPart, drawingPart, picturesPart);
     const turnPart = startTurn(
       host,
       settingsPart,

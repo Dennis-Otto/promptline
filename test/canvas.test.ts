@@ -3040,6 +3040,9 @@ describe("mount", () => {
     modelProductProgress: () => {},
     modelProductFrame: () => {},
     productPicture: async () => ({ error: "No window" }),
+    productPreview: async () => ({ error: "No window" }),
+    approval: async () => ({ error: "No window" }),
+    approvalSave: async () => null,
     onCompare: () => {},
     answerCompare: () => {},
     laser: {

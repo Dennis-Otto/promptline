@@ -104,6 +104,7 @@ import {
 import { plateShown } from "../plates/index.ts";
 import { startPoints } from "../points/index.ts";
 import { openProblemSheet } from "../problem/index.ts";
+import { openApprovalSheet, openProductSheet } from "../product/index.ts";
 import { openQuoteSheet } from "../quote/index.ts";
 import { pointer } from "../rulers/index.ts";
 import { openSeriesSheet } from "../series/index.ts";
@@ -514,6 +515,12 @@ export async function run(command: MenuCommand) {
       return;
     case "quote":
       openQuoteSheet();
+      return;
+    case "product-picture":
+      openProductSheet();
+      return;
+    case "approval":
+      openApprovalSheet();
       return;
     case "device-offset":
       openOffsetSheet();

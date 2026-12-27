@@ -52,6 +52,7 @@ import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { goneFileSteps } from "./e2e-gone-file.mjs";
+import { goodsSteps } from "./e2e-goods.mjs";
 import {
   agentSays,
   callTool,
@@ -734,6 +735,11 @@ const WALK = [
   [
     "lettering",
     (page, app) => letteringSteps(page, app, { expect, menuCommand }),
+  ],
+  [
+    "goods",
+    (page, app) =>
+      goodsSteps(page, app, { expect, mcpClient, callTool, menuCommand }),
   ],
   ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],

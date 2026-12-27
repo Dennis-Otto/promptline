@@ -19,6 +19,7 @@ import type {
 } from "../../../shared/keys.ts";
 import {
   bedViewOf,
+  MAX_LOGO,
   MODULE_SETTINGS,
   modulesOf,
   type Settings,
@@ -376,8 +377,98 @@ shortcutsSheet
 
 settingsForm.addEventListener("submit", (event) => event.preventDefault());
 
+// The largest side of a logo in pixels: sharp on paper, and small in the settings.
+const LOGO_PIXELS = 900;
+
+/** A picture that the user chose as a data URL that the settings keep: a small PNG, or a JPEG where that is large. */
+async function smallPicture(file: File): Promise<string> {
+  const picture = new Image();
+  const source = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  picture.src = source;
+  await picture.decode();
+  // A drawing of vectors may name no size of its own.
+  const [width, height] = [
+    picture.naturalWidth || LOGO_PIXELS,
+    picture.naturalHeight || LOGO_PIXELS,
+  ];
+  const vectors = file.type === "image/svg+xml";
+  const scale = Math.min(
+    vectors ? Number.POSITIVE_INFINITY : 1,
+    LOGO_PIXELS / Math.max(width, height),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const drawing = canvas.getContext("2d") as CanvasRenderingContext2D;
+  drawing.imageSmoothingQuality = "high";
+  drawing.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL("image/png");
+  if (png.length <= MAX_LOGO) {
+    return png;
+  }
+  // A photo is large as a PNG; on paper its clear parts are white.
+  drawing.globalCompositeOperation = "destination-over";
+  drawing.fillStyle = "#fff";
+  drawing.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.88);
+}
+
+/** Keeps a picture of the settings, or none, and shows its row anew, or why it can't be one. */
+async function keepPicture(row: HTMLElement, file: File | null) {
+  const key = row.dataset.setting as "workshopLogo";
+  const refusal = row.querySelector(".refusal") as HTMLElement;
+  let why = "";
+  try {
+    const picture = file ? await smallPicture(file) : "";
+    const { refused } = await window.app.setSettings({ [key]: picture });
+    why = refused.map((each) => refusalText(each, locale)).join(" ");
+    if (why === "") {
+      const rows = document.createElement("template");
+      rows.innerHTML = settingsHtml({ ...settings, [key]: picture }, locale);
+      const next = rows.content.querySelector(`[data-setting="${key}"]`);
+      if (next) {
+        row.replaceWith(next);
+        next.querySelector("button")?.focus();
+      }
+      return;
+    }
+  } catch {
+    why = text("settings.logoFailed");
+  }
+  refusal.textContent = why;
+  refusal.hidden = false;
+}
+
+settingsForm.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLElement>(
+    "[data-picture]",
+  );
+  const row = button?.closest<HTMLElement>(".setting");
+  if (button && row) {
+    if (button.dataset.picture === "choose") {
+      row.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+    } else {
+      void keepPicture(row, null);
+    }
+  }
+});
+
 settingsForm.addEventListener("change", async (event) => {
   const control = event.target as HTMLInputElement;
+  if (control.type === "file") {
+    const file = control.files?.[0];
+    const picked = control.closest<HTMLElement>(".setting");
+    control.value = "";
+    if (file && picked) {
+      await keepPicture(picked, file);
+    }
+    return;
+  }
   const row = control.closest<HTMLElement>(".setting");
   const refusal = row?.querySelector<HTMLElement>(".refusal");
   // A module of the settings runs the layers of its process in the open drawing at

@@ -55,6 +55,13 @@ function workspace(
   return { call, asked, offered, space };
 }
 
+/** The plates put together of a request, with their look. */
+function platesOf(request: Parameters<AskProduct>[0] | undefined) {
+  const scene = request?.scene;
+  assert.ok(scene?.kind === "plates");
+  return scene;
+}
+
 describe("product pictures and animations, from the chat", () => {
   it("draws a picture on white in a square, in the colours of the wood, its engravings burnt in, and offers it to download", async () => {
     const { call, asked, offered } = workspace();
@@ -70,10 +77,10 @@ describe("product pictures and animations, from the chat", () => {
       ["jpeg", "white", SHOWN_PIXELS.picture, SHOWN_PIXELS.picture],
     );
     assert.equal(request.plan.frames.length, 1);
-    assert.equal(request.look.wood, LOOKS["plywood-3"]?.sheet);
+    assert.equal(platesOf(request).look.wood, LOOKS["plywood-3"]?.sheet);
     // The mark on the front burnt in, in the colour of the burn of plywood.
     assert.ok(
-      request.model.parts.some((part) =>
+      platesOf(request).model.parts.some((part) =>
         part.front?.some(
           (layer) =>
             layer.kind === "svg" &&
@@ -133,7 +140,7 @@ describe("product pictures and animations, from the chat", () => {
     });
     await call({ title: "Bare", bare: words });
     assert.ok(
-      asked[0]?.model.parts.every(
+      platesOf(asked[0]).model.parts.every(
         (part) => part.front === null && part.back === null,
       ),
     );

@@ -23,7 +23,9 @@ import {
 import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
 import type { GuideDraft, GuidePictureChoice } from "../main/guide-edit.ts";
+import type { MadeApproval } from "../main/mcp/approval-tools.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
+import type { ProductPreview } from "../main/mcp/product-pictures.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SeriesCalls } from "../main/o1/series-ipc.ts";
 import type { QuoteAsked, WindowQuote } from "../main/quote.ts";
@@ -743,6 +745,19 @@ export interface AppApi {
   productPicture(
     asked: Readonly<Record<string, unknown>>,
   ): Promise<{ file: string; name: string } | { error: string }>;
+  /** A small product picture for the sheet of the window, with what the design is made into, or why there is none. */
+  productPreview(
+    asked: Readonly<Record<string, unknown>>,
+  ): Promise<ProductPreview | { error: string }>;
+  /** What the page of the sheet to approve says, with its pictures, or why there is none. */
+  approval(
+    asked: Readonly<Record<string, unknown>>,
+  ): Promise<MadeApproval | { error: string }>;
+  /** Saves the sheet to approve as a PDF or a picture where the user chooses: the name of its file, or why it couldn't be written; null where the user cancelled. */
+  approvalSave(
+    asked: Readonly<Record<string, unknown>>,
+    format: "pdf" | "jpeg",
+  ): Promise<{ readonly name: string } | { readonly problem: string } | null>;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (

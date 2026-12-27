@@ -100,6 +100,10 @@ export interface McpOptions {
   readonly quoteRates?: Workspace["quoteRates"];
   /** A quote as a PDF that the chat offers to download, for quote_price. */
   readonly offerQuote?: Workspace["offerQuote"];
+  /** Who makes the products, for quote_price and make_approval_sheet. */
+  readonly workshop?: Workspace["workshop"];
+  /** A page made into a PDF or a picture, for make_approval_sheet. */
+  readonly printPaper?: Workspace["printPaper"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
   readonly machines?: Workspace["machines"];
   /** How wide a cell of the user's bed is, for check_document. */
@@ -532,6 +536,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         rates: options.rates,
         quoteRates: options.quoteRates,
         offerQuote: options.offerQuote,
+        workshop: options.workshop,
+        printPaper: options.printPaper,
         machines: options.machines,
         bedCell: options.bedCell,
         modules: options.modules,

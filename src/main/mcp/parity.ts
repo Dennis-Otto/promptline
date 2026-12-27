@@ -280,6 +280,9 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:prepare-order": ORDER,
   // The quote of the design, and its PDF.
   "command:quote": ["quote_price"],
+  // The product as a photo before it is made, and the page that a customer approves.
+  "command:product-picture": ["render_product"],
+  "command:approval": ["make_approval_sheet"],
   "command:undo": ["undo"],
   "command:redo": ["redo"],
   "command:cut": ["duplicate_objects", "remove_objects"],
@@ -574,10 +577,14 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:split-sheet": ["split_part"],
   "sheet:order-sheet": ORDER,
   "sheet:quote-sheet": ["quote_price"],
+  "sheet:product-sheet": ["render_product"],
+  "sheet:approval-sheet": ["make_approval_sheet"],
   "sheet:series-sheet": ["make_series"],
   "sheet:box-sheet": ["add_finger_box", "update_box"],
   // The editor of a guide, and the swap of a picture of one of its steps.
   "sheet:guide-editor": ["edit_assembly_guide"],
+  // The logo of the workshop, among the settings.
+  "click:data-picture": "app",
   "click:data-swap": ["edit_assembly_guide"],
   "sheet:topper-sheet": ["add_cake_topper", "update_cake_topper"],
   "sheet:mechanism-sheet": ["add_mechanism", "update_mechanism"],
