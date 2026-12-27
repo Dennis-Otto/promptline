@@ -53,6 +53,11 @@ export interface PictureRequest {
    * doesn't show it.
    */
   readonly step?: boolean | undefined;
+  /**
+   * Whether the pictures belong to a list that a sheet of its own shows, such as one of
+   * names: they come finished and count in their job, and the chat shows none of them.
+   */
+  readonly quiet?: boolean | undefined;
   /** The object that the pictures draw with another name, which the chat puts into it. */
   readonly lettering?: LetteringDraft | undefined;
 }
@@ -68,6 +73,8 @@ export interface PictureOptions {
   readonly region?: RegionEdit | undefined;
   /** Whether it is a step of a longer work, which the chat doesn't show. */
   readonly step?: boolean | undefined;
+  /** Whether a sheet of its own shows them, not the chat. */
+  readonly quiet?: boolean | undefined;
   readonly lettering?: LetteringDraft | undefined;
   readonly run?: JobRun | undefined;
 }
@@ -91,6 +98,7 @@ export function pictureRequest(
     ...(options.style ? { style: options.style } : {}),
     ...(options.region ? { region: options.region } : {}),
     ...(options.step ? { step: true } : {}),
+    ...(options.quiet ? { quiet: true } : {}),
     ...(options.lettering ? { lettering: options.lettering } : {}),
   };
 }
@@ -351,7 +359,9 @@ async function drafts(
         }
         all.push(...files);
         if (run && !request.step) {
-          shown(host, files, run.id, request.lettering);
+          if (!request.quiet) {
+            shown(host, files, run.id, request.lettering);
+          }
           run.landed(files);
         }
         return { files, ...paid };

@@ -423,6 +423,10 @@ export const COMMANDS: readonly Command[] = [
     acts: ["lettering"],
     words: "words.nameInDesign",
   }),
+  menu("names-list", "menu.namesList", "make", {
+    acts: ["names"],
+    words: "words.namesList",
+  }),
   ...(["left", "center", "right"] as const).map((side) =>
     act(`textAlign:${side}`, "command.textAlign", "shape", {
       of: `textAlign.${side}`,

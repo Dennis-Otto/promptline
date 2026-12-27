@@ -81,6 +81,21 @@ describe("the context menu", () => {
     );
   });
 
+  it("offers a list of names where the selection holds a marked one", () => {
+    const ids = (lettered: boolean) =>
+      contextMenu({
+        selected: 1,
+        canPaste: false,
+        gridShown: true,
+        snapping: true,
+        stretchable: true,
+        lettered,
+      }).flatMap((item) => ("separator" in item ? [] : [item.id]));
+    assert.equal(ids(false).includes("names-list"), false);
+    const all = ids(true);
+    assert.equal(all.indexOf("names-list"), all.indexOf("name-in-design") + 1);
+  });
+
   it("offers those of the canvas without one, with the grid and snapping as they are", () => {
     const items = contextMenu({
       selected: 0,

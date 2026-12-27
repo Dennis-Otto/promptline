@@ -8,6 +8,11 @@ import {
   unreadFont,
 } from "../src/renderer/order-sheet.ts";
 import { boxOf } from "../src/shared/document/check.ts";
+import {
+  drawnNames,
+  newFamily,
+  withDrafts,
+} from "../src/shared/document/drawn-names.ts";
 import { documentFrom } from "../src/shared/document/file.ts";
 import {
   type Document,
@@ -24,6 +29,7 @@ import {
 } from "../src/shared/document/order.ts";
 import { MAX_SERIES } from "../src/shared/document/series.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { MARKED, SIGN, signDocument } from "./lettering-fixtures.ts";
 
 const RATES = { hourlyRate: 60, setupCost: 5, materialPrice: 25, margin: 20 };
 
@@ -315,6 +321,39 @@ describe("the sheet that prepares an order", () => {
       orderOf(tagOn(30.5, 30), ["tag"], form, outline, RATES, "de"),
       "Das Design ist größer als eine Platte von 30,5 × 30 mm.",
     );
+  });
+
+  it("takes the names that are drawn into the design, and says which aren't drawn yet", () => {
+    const document = signDocument();
+    const family = withDrafts(
+      newFamily("one", { d: SIGN, lettering: MARKED }),
+      "Anna",
+      [{ d: SIGN.replaceAll("55", "54"), pieces: 1 }],
+    );
+    const drawn = drawnNames(family, "sign");
+    const order = (rows: string, locale: "de" | "en" = "en") =>
+      orderOf(
+        document,
+        ["sign"],
+        { ...form, rows },
+        outline,
+        RATES,
+        locale,
+        drawn,
+      );
+    const made = order("Name;Anzahl\nAnna;2\nMuster;1");
+    assert.ok(typeof made !== "string");
+    assert.deepEqual(
+      made.plates.flatMap((plate) =>
+        Object.values(plate.document.objects).map((object) => object.name),
+      ),
+      ["Anna", "Anna", "Muster"],
+    );
+    assert.match(order("Anna\nBen") as string, /Ben/);
+    assert.doesNotMatch(order("Anna\nBen") as string, /Anna/);
+    const many = "Ben\nClara\nEmil\nFrida\nGreta\nHanna\nIda";
+    assert.match(order(many, "de") as string, /Greta, .*2/);
+    assert.doesNotMatch(order(many, "de") as string, /Hanna/);
   });
 
   it("refuses a font it can't read, leaves faults to the report, and reads files of Excel", () => {

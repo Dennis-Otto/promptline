@@ -48,6 +48,7 @@ import type { KeptGuide, ReadGuide } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
 import type { LetteringTold } from "../lettering-job.ts";
 import type { MaterialStore } from "../material-store.ts";
+import type { NameLists } from "../name-lists.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
 import type { PaperParts } from "../papercraft-ipc.ts";
@@ -439,6 +440,8 @@ export interface Workspace {
   readonly nameOf?: ((file: string) => LetteringDraft | undefined) | undefined;
   /** Hears that another name is in its design, or that it didn't come there, for a word in the chat. */
   readonly named?: LetteringTold["done"] | undefined;
+  /** The lists of names that are drawn into a design, each name by itself; without them, the client draws none. */
+  readonly nameLists?: NameLists | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">

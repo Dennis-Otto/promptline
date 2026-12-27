@@ -6,6 +6,10 @@
  * agent ask alike. Plain functions, so that the tests run them without Electron.
  */
 
+import type {
+  LetteredOutline,
+  withName,
+} from "../shared/document/drawn-names.ts";
 import type { LetteringDraft } from "../shared/document/lettering.ts";
 import {
   askedLettering,
@@ -22,12 +26,13 @@ import {
   type Id,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import { NAME_DRAFTS } from "../shared/name-look.ts";
 import type { JobHooks, JobRun, Made } from "./picture-jobs.ts";
 import type { PictureOptions } from "./pictures.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 
 /** How many pictures a name is drawn in unless asked otherwise. */
-export const LETTERING_DRAFTS = 2;
+export const LETTERING_DRAFTS = NAME_DRAFTS;
 
 /** What a new name needs of the app. */
 export interface LetteringHost {
@@ -47,7 +52,14 @@ export interface LetteringHost {
   readonly work?: Work | undefined;
   /** Takes a step in the drawing. */
   step(label: string, operations: Operation[]): void;
+  /** Keeps the drafts of a name with its design, so that a list of names has it already; none without it. */
+  readonly keep?:
+    | ((outline: LetteredOutline, drawn: DrawnDrafts) => void)
+    | undefined;
 }
+
+/** The drafts of a name as they were drawn: in how many pieces the design was before, and how long they took. */
+export type DrawnDrafts = Parameters<typeof withName>[2];
 
 /** What came of a new name: its outline in the drawing, or why it isn't there. */
 export interface LetteringDone {
@@ -74,10 +86,10 @@ export interface LetteringAsk {
 }
 
 /** The outline of a picture of a name, traced off the main process; null for one without a shape. */
-async function tracedOf(
+export async function tracedOf(
   host: Pick<LetteringHost, "read" | "work">,
   file: string,
-  draft: LetteringDraft,
+  draft: Pick<LetteringDraft, "frame">,
 ): Promise<LetteringPath | null> {
   return (host.work ?? inlineWork).run("letteringPath", {
     bytes: host.read(file),
@@ -117,6 +129,7 @@ export async function letteringAsk(
   return {
     count,
     make: async (run) => {
+      const from = Date.now();
       const made = await host.generate(
         letteringPrompt(path.lettering.text, text),
         count,
@@ -140,6 +153,11 @@ export async function letteringAsk(
           each && (!first || each.pieces < first.pieces) ? each : first,
         null,
       );
+      const drafts = traced.filter((each) => each !== null);
+      if (drafts.length > 0) {
+        const seconds = Math.round((Date.now() - from) / 1000);
+        host.keep?.(path, { text, drafts, before, seconds });
+      }
       return made;
     },
     hooks: {

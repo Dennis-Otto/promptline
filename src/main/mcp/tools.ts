@@ -22,6 +22,7 @@ import { GUIDE_TOOLS } from "./guide-tools.ts";
 import { HISTORY_TOOLS } from "./history-tools.ts";
 import { KERF_TOOLS } from "./kerf-tools.ts";
 import { MATERIAL_TOOLS } from "./material-tools.ts";
+import { NAME_LIST_TOOLS } from "./name-list-tools.ts";
 import { NAME_TOOLS } from "./name-tools.ts";
 import { OBJECT_TOOLS } from "./object-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
@@ -67,6 +68,7 @@ export const TOOLS: readonly Tool[] = [
   ...MATERIAL_TOOLS,
   ...SERIES_TOOLS,
   ...NAME_TOOLS,
+  ...NAME_LIST_TOOLS,
   ...STICKER_TOOLS,
   ...PRICE_TOOLS,
   ...PART_TOOLS,

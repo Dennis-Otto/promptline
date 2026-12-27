@@ -68,7 +68,7 @@ import {
 } from "./workspace.ts";
 
 /** The library of templates of the workspace; a DocumentError where there is none. */
-function templatesOf(
+export function templatesOf(
   workspace: Workspace,
 ): Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove"> {
   if (!workspace.templates) {
@@ -80,7 +80,7 @@ function templatesOf(
 }
 
 /** A template of the library by its name, in any case; a DocumentError that names those there are. */
-function templateNamed(
+export function templateNamed(
   library: Pick<TemplateLibrary, "list" | "find">,
   name: string,
 ): Template {

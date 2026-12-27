@@ -40,6 +40,7 @@ describe("the sheet of the name in a design", () => {
       inspect(signDocument(marked), ["sign"], () => null, "de").actions ?? [];
     assert.deepEqual(acts(MARKED), [
       { act: "lettering", label: "Namen ändern …" },
+      { act: "names", label: "Namen aus einer Liste …" },
     ]);
     assert.deepEqual(acts(null), []);
   });

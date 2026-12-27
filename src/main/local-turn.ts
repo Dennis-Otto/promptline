@@ -9,14 +9,14 @@
  */
 import type { ObjectReference } from "../shared/attachments.ts";
 import { freeName } from "../shared/document/copies.ts";
-import { letteringText, MAX_LETTERING } from "../shared/document/lettering.ts";
 import { letterings } from "../shared/document/lettering-edit.ts";
 import type { Document } from "../shared/document/model.ts";
 import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { mirrorAnswer } from "./local-mirror.ts";
-import { MOST_WORDS, wordsOf } from "./local-words.ts";
+import { type DrawnAnswer, namesAnswer } from "./local-names.ts";
+import { MOST_WORDS, POLITE, wordsOf, writtenName } from "./local-words.ts";
 import { pickedPlace } from "./pictures.ts";
 
 /**
@@ -35,6 +35,7 @@ export interface LocalRequest {
     | "open_in_xtool"
     | "change_name"
     | "insert_template"
+    | "draw_names"
     | "transform_objects";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
@@ -416,6 +417,9 @@ export function localAnswer(
   if (local.tool === "change_name" || local.tool === "insert_template") {
     return nameAnswer(locale, result);
   }
+  if (local.tool === "draw_names") {
+    return namesAnswer(locale, result as DrawnAnswer);
+  }
   if (local.tool === "transform_objects") {
     return mirrorAnswer(
       locale,
@@ -590,9 +594,6 @@ export function namedTemplate(template: Template): NamedTemplate {
   };
 }
 
-/** Politeness round a request for a name, which asks nothing of its own. */
-const POLITE = String.raw`(?:(?:bitte|mal|doch|jetzt|nun|please|now)\s+)*`;
-
 /** The name in a design, as a message calls it. */
 const THE_NAME = String.raw`(?:(?:den|der|die|das|the)\s+)?(?:family\s+|last\s+|first\s+)?(?:familien|nach|vor)?namen?`;
 
@@ -613,24 +614,6 @@ const TEMPLATE_ASK = new RegExp(
   String.raw`^${POLITE}(?:nimm|nehme|füge|setze?|hole?|lade|insert|take|use|add)\s+${POLITE}(?:(?:meine|die|my|the)\s+)?(?:vorlage|template)\s+(?<template>.+?)\s+(?:mit|für|with|for)\s+(?:dem\s+|den\s+|the\s+)?(?:(?:familien|nach|vor)?namen?\s+)?(?<name>.+?)(?:\s+ein)?$`,
   "iu",
 );
-
-/** The most words of a name in such a message: with more, it asks for more than a name. */
-const NAME_WORDS = 3;
-
-/** A name as a message writes it, without its quotes and its full stop; null for what is none. */
-function writtenName(raw: string): string | null {
-  const name = letteringText(
-    raw
-      .replace(/\s+(?:um|aus|bitte|please)?[.!?]*$/iu, "")
-      .replace(/^["„“”'‚‘’«»]+|["„“”'‚‘’«»]+$/gu, ""),
-  );
-  return name.length <= MAX_LETTERING &&
-    name.split(" ").filter((word) => word !== "&").length <= NAME_WORDS &&
-    /^\p{L}[\p{L}\p{M}\p{N}&' .-]*$/u.test(name) &&
-    !/(?:^|\s)(?:und|oder|and|or)(?:\s|$)/iu.test(name)
-    ? name
-    : null;
-}
 
 /**
  * What a message asks where it asks for another name alone, in the one design of the

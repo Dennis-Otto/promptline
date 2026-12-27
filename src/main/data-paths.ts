@@ -30,6 +30,7 @@ export function dataPaths(data: string): DataPaths {
     shelves: inData("shelves"),
     sharing: inData("sharing.json"),
     sharingAside: inData("sharing-aside"),
+    drawnNames: inData("drawn-names"),
     models: inData("models"),
     recovery: inData("recovery.promptline"),
     versions: inData("versions"),

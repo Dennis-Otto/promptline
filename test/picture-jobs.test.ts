@@ -246,6 +246,58 @@ describe("the pictures that are made in the background", () => {
     assert.deepEqual(handed, [{ files: ["e.png"] }]);
   });
 
+  it("grows while it runs, and only says that it is done where its list says how it ended", async () => {
+    const told: JobEvent[] = [];
+    const jobs = new PictureJobs(
+      (event) => told.push(event),
+      1000,
+      () => 7,
+      (count) => count * 0.1,
+    );
+    let run: JobRun | undefined;
+    let finish: (made: Made) => void = () => {};
+    const start = () =>
+      jobs.start(
+        2,
+        (each) =>
+          new Promise<Made>((resolve) => {
+            run = each;
+            finish = resolve;
+          }),
+        { said: true },
+      );
+    const id = start();
+    run?.landed(["a.png"]);
+    jobs.more(id, 2);
+    assert.deepEqual(told.at(-1), {
+      type: "picture-job",
+      id,
+      state: "running",
+      count: 4,
+      started: 7,
+      ready: 1,
+      estimate: 0.4,
+    });
+    assert.equal(jobs.running()[0]?.count, 4);
+    finish({ why: "The limit is reached.", cost: 0.1 });
+    assert.deepEqual(await jobs.wait(id), {
+      why: "The limit is reached.",
+      cost: 0.1,
+    });
+    const done = { type: "picture-job", state: "done", count: 1 };
+    assert.deepEqual(told.at(-1), { ...done, id, cost: 0.1 });
+    // A job that ended, or that there is not, makes no more.
+    const before = told.length;
+    jobs.more(id, 2);
+    jobs.more("pictures-9", 2);
+    assert.equal(told.length, before);
+    const cancelled = start();
+    jobs.cancel(cancelled);
+    finish({ files: [] });
+    assert.equal((await jobs.wait(cancelled))?.cancelled, true);
+    assert.deepEqual(told.at(-1), { ...done, id: cancelled, count: 0 });
+  });
+
   it("cancels a job that runs, keeps the pictures that came before, and says so", async () => {
     const told: JobEvent[] = [];
     const jobs = new PictureJobs((event) => told.push(event));

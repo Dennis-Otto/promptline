@@ -79,6 +79,20 @@ What lies outside the frame stays exactly as it was, so that rings, bars, holes 
 
 **Read the name before you cut.** A picture model can misspell. The chat reminds you, and says so when the design would fall into several pieces because a letter or a dot has no hold.
 
+## Many names in a design
+
+A dozen cake toppers, baubles or signs that differ in their names come from one design and a list.
+
+1. **Give the list.** Mark the name once, as above, and choose *Names from a List…* in the context menu of the design, or below the fields of a template in *My Templates…*. Type one name per line, or paste a table or load a CSV with a column *Quantity*. Where the design has texts with `{Date}` or the like, further columns fill them.
+2. **See what it takes.** The sheet says how many names are new, how many pictures of your plan they take, or what they cost with a key of your own, and about how long. A name that comes twice is drawn once. A name that you had drawn into this design before costs nothing.
+3. **Draw them with one click.** One name after the other is drawn in the background, about a minute each, while you work on. The sheet and the chat show how far they are. A name that fails doesn't stop the others. Where the limit of your plan is reached, you stop the list or close Promptline, what is drawn stays, and one click draws the rest later.
+4. **Read them.** Each name stands in letters above the design that has it, large on a click. Take another draft, have a name drawn again, or leave it out. A name with a part that nothing holds has a mark. Promptline doesn't check the spelling for you: the text recognition on the computer reads such letterings too badly to be a help.
+5. **Lay them out.** *Lay on Plates* makes a piece of each name, as often as the list says, and nests them on as many plates as they need, in one step that undo takes back. Each piece is one path, named after its name. *Prepare an Order…* takes the same list to the files for each plate, the time and the price.
+
+In the chat, *Mach das für Anna, Ben und Clara* or *Nimm die Vorlage Kuchenstecker für diese Namen: …* starts the list at once, up to ten names; for more, the chat says first what they take. The agents use `draw_names`, `review_names` and `lay_out_names`.
+
+A list takes a design with one marked name. Where a design has two, such as those of a couple, mark both in one frame as one name, such as *Anna & Ben*.
+
 ## Read its text
 
 *Recognize Text* in the context menu, or `read_text` in the chat, reads the text of a photo of a sign, a scanned label or a sketch with words, in German and English, line by line with how sure it is. It takes a few seconds.

@@ -216,6 +216,21 @@ contextBridge.exposeInMainWorld("app", {
         text: string,
     ): Promise<{ job: string } | { refused: string }> =>
         ipcRenderer.invoke("change-name", { id, text }),
+    // A list of names for a design: how it stands, the names drawn, one of them drawn
+    // again, taken in another draft or left out, and the pieces laid onto the plates.
+    namesLook: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("names-look", ask),
+    namesDraw: (ask: unknown, again?: string): Promise<unknown> =>
+        ipcRenderer.invoke("names-draw", ask, again),
+    namesChange: (ask: unknown, name: string, act: string): Promise<unknown> =>
+        ipcRenderer.invoke("names-change", ask, name, act),
+    namesDrawn: (ids: readonly string[]): Promise<unknown> =>
+        ipcRenderer.invoke("names-drawn", ids),
+    namesLay: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("names-lay", ask),
+    onNamesChanged: (listener: () => void): void => {
+        ipcRenderer.on("names-changed", () => listener());
+    },
     styleReference: (change: unknown): Promise<boolean> =>
         ipcRenderer.invoke("style-reference", change),
     // A project made on several devices: a step, or a part of the offset test, opened

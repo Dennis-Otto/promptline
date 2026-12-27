@@ -143,6 +143,7 @@ More: [The tools of the C1](xtool-devices.md#the-tools-of-the-c1), [prints on to
 </picture>
 
 - **Series.** A copy for each name of a list or each row of a table, the name fitted into the design.
+- **Names drawn into a design.** Where the name is part of the outline, as in a cake topper, the picture model draws each name of a list in the same hand. You read them side by side before they go onto the plates ([many names in a design](pictures.md#many-names-in-a-design)).
 - **Orders.** *Prepare an Order* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
 - **Nesting** packs the parts by their real outlines, turned by the degree where they may, and keeps the largest rest of the sheet for the next job. You watch it try each layout.
 - **Plates** lie in rows on the canvas, each with its number and a name of your own, such as *Oak*. The bar of the plates says what lies on each and how long it takes.

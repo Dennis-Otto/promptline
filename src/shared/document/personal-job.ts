@@ -53,8 +53,12 @@ export interface PersonalResult {
   readonly label: string;
   readonly operations: Operation[];
   readonly lines: readonly PersonalLine[];
-  /** Each copy made: its name, and the id of its group. */
-  readonly copies: readonly { readonly name: string; readonly group: Id }[];
+  /** Each copy made: its name, and the id of its group, or of its object where it is one alone. */
+  readonly copies: readonly {
+    readonly name: string;
+    readonly group?: Id;
+    readonly id?: Id;
+  }[];
   /** How many copies no plate took; on pieces, how many names found no piece. */
   readonly left: number;
   /** How many plates the drawing takes after it. */
@@ -118,10 +122,14 @@ export function* personalJob(
   );
   const label = personalLabel(rows.length);
   const lines = made.lines;
-  const copies = made.copies.map((ids, at) => ({
-    name: (lines[at] as PersonalLine).name,
-    group: made.working.objects[ids[0] as Id]?.group as Id,
-  }));
+  const copies = made.copies.map((ids, at) => {
+    const id = ids[0] as Id;
+    const group = made.working.objects[id]?.group;
+    return {
+      name: (lines[at] as PersonalLine).name,
+      ...(typeof group === "string" ? { group } : { id }),
+    };
+  });
   if (pieces) {
     const laid = laidOnPieces(
       document,

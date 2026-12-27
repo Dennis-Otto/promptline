@@ -267,7 +267,8 @@ function sameJob(one: Layer, other: Layer): boolean {
  * placeholders, their outlines drawn anew; its left edge at x and its top edge at y
  * where given, else where it was. A name within an outline stays the one that it is,
  * and the names asked for in its place come with the ids of their objects, for the
- * picture model to draw. Why not where a value isn't one.
+ * picture model to draw. With `grouped` false, a template of one object comes in without
+ * a group round it, as a series makes a piece of it. Why not where a value isn't one.
  */
 export function insertTemplateEdit(
   target: Document,
@@ -275,6 +276,7 @@ export function insertTemplateEdit(
   values: Readonly<Record<string, string>>,
   outline: (text: TextObject, words: string) => string | null,
   at: { readonly x?: number | undefined; readonly y?: number | undefined } = {},
+  grouped = true,
 ):
   | {
       label: string;
@@ -367,7 +369,10 @@ export function insertTemplateEdit(
   // Its groups, or one of all its objects under its name.
   const own = Object.values(source.groups ?? {});
   const groups = new Map(own.map((group) => [group.id, fresh.next("group")]));
-  const whole = groups.size === 0 ? fresh.next("group") : undefined;
+  const whole =
+    groups.size === 0 && (grouped || ids.size > 1)
+      ? fresh.next("group")
+      : undefined;
   operations.push(
     ...(whole
       ? [{ id: whole, name: template.name }]

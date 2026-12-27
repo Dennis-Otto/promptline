@@ -72,6 +72,7 @@ const SOLIDCRAFT = [
   "make_assembly_guide",
 ];
 const ORDER = ["personalize_design", "make_series", "save_xtool_files"];
+const NAME_LISTS = ["draw_names", "review_names", "lay_out_names"];
 const IMPORT = ["import_svg", "add_picture", "import_xs"];
 const TEMPLATES = [
   "list_templates",
@@ -213,6 +214,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:smooth-paths": ["smooth_path"],
   "command:exact-paths": ["make_exact"],
   "command:name-in-design": ["mark_name", "change_name"],
+  "command:names-list": NAME_LISTS,
   ...same(
     [
       "command:act:textAlign:left",
@@ -561,6 +563,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:icon-sheet": ["search_icons", "add_icon"],
   "sheet:lettering-sheet": ["mark_name", "change_name", "save_template"],
   "click:data-lettering": ["mark_name", "change_name", "save_template"],
+  "sheet:names-sheet": NAME_LISTS,
+  "click:data-names": NAME_LISTS,
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],

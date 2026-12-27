@@ -353,6 +353,47 @@ describe("the pictures of Codex", () => {
       await generatePictures(codex([], { code: null }).spawn, job, "/t", "/h"),
       { why: "Codex made no picture (-1)." },
     );
+    // A turn that a limit of the plan ended says so in its events, before its last words.
+    const limit = "You've hit your usage limit.";
+    const events = (...each: object[]) =>
+      codex([
+        started,
+        said("I'll draw it."),
+        ...each.map((event) => JSON.stringify(event)),
+      ]).spawn;
+    assert.deepEqual(
+      await generatePictures(
+        events(
+          { type: "error", message: "Reconnecting" },
+          { type: "error" },
+          { type: "turn.failed", error: { message: limit } },
+        ),
+        job,
+        "/t",
+        "/h",
+        () => [],
+      ),
+      { why: limit },
+    );
+    assert.deepEqual(
+      await generatePictures(
+        events({ type: "turn.failed" }),
+        job,
+        "/t",
+        "/h",
+        () => [],
+      ),
+      { why: "I'll draw it." },
+    );
+    assert.deepEqual(
+      await generatePictures(
+        codex([JSON.stringify({ type: "error", message: limit })]).spawn,
+        job,
+        "/t",
+        "/h",
+      ),
+      { why: limit },
+    );
     // The stop of the chat ends it.
     const stopped = codex([started]);
     const signal = new AbortController();

@@ -12,6 +12,7 @@
  */
 import { alongOutline, curveOf, straightLayout } from "./along.ts";
 import { boxOf } from "./check.ts";
+import { type DrawnNames, drawnPatch } from "./drawn-names.ts";
 import { closedShape, fitTextEdit, fittableText } from "./fit-text.ts";
 import {
   type Document,
@@ -78,12 +79,14 @@ export interface NameTable {
 export interface PersonalRequest {
   /** The objects of the design. */
   readonly design: readonly Id[];
-  /** The text that takes the names: each copy and its group are named by it, and the fit into a shape is for it. */
+  /** The text that takes the names, or the outline that takes drawn ones: each copy and its group are named by it, and the fit into a shape is for it. */
   readonly text: Id;
   /** The column that each text of the design takes, by the id of the text. */
   readonly texts: Readonly<Record<Id, string>>;
   readonly rows: readonly SeriesRow[];
   readonly fit: PersonalFit;
+  /** The names that were drawn into an outline of the design, where it holds one (drawn-series.ts). */
+  readonly drawn?: DrawnNames;
 }
 
 /** What the window or the chat asks, before personalRequest checks it and fills in what it leaves out. */
@@ -613,8 +616,9 @@ function widthOf(
 }
 
 /**
- * What becomes of the design for a row: the change of each text that the row changes,
- * and the line of the plan. A DocumentError where the font of a text can't be read.
+ * What becomes of the design for a row: the change of each text that the row changes, and
+ * of the outline that takes its drawn name, and the line of the plan. A DocumentError
+ * where the font of a text can't be read, or the name wasn't drawn.
  */
 export function personalLine(
   document: Document,
@@ -646,6 +650,9 @@ export function personalLine(
     for (const character of fitted.missing) {
       missing.add(character);
     }
+  }
+  if (request.drawn) {
+    patches.set(request.drawn.id, drawnPatch(document, request.drawn, row));
   }
   return {
     line: {
@@ -706,9 +713,10 @@ export function* personalCopies(
     return line;
   };
   const steps = seriesSteps(document, request.design, request.rows, {
-    text: (object, row, at) => of(row, at).patches.get(object.id) ?? {},
+    change: (object, row, at) => of(row, at).patches.get(object.id) ?? {},
     name: (row, at) => of(row, at).line.name,
     keepGroup: true,
+    alone: request.drawn !== undefined,
   });
   for (;;) {
     const next = steps.next();

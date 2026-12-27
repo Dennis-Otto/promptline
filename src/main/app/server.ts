@@ -35,6 +35,7 @@ import type { DepthPart } from "./depth.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { AppHost } from "./host.ts";
 import type { ModelsPart } from "./models.ts";
+import type { NameListsPart } from "./name-lists.ts";
 import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
 import type { SettingsPart } from "./settings.ts";
@@ -87,6 +88,7 @@ export function startServer(
   }: PicturesPart,
   { templates, generate, styleSmall, nameOf, named }: PictureWorkPart,
   { start: startWrap }: WrapsPart,
+  { lists: nameLists }: NameListsPart,
   { depthModel, depthHost, showDepth, upscaleModel, ppi, liveView }: DepthPart,
   { image3d, readText }: ModelsPart,
   { papercraft, stepHost, offsetTest, deviceTests }: StepsPart,
@@ -161,6 +163,8 @@ export function startServer(
     // The names that the pictures of change_name draw, and a word once one is in its design.
     nameOf,
     named,
+    // The lists of names, as the sheet of the window has them.
+    nameLists,
     // The style reference of the project, small.
     styleSmall,
     // The style and the background that the user chose under the chat.

@@ -36,6 +36,7 @@ function nameHost(workspace: Workspace): LetteringHost {
     step: (label, operations) => {
       step(workspace, label, operations);
     },
+    keep: workspace.nameLists?.keep,
   };
 }
 

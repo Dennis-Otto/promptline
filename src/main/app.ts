@@ -40,6 +40,7 @@ import { startKeys } from "./app/keys.ts";
 import { startLibraries } from "./app/libraries.ts";
 import { startMenus } from "./app/menus.ts";
 import { startModels } from "./app/models.ts";
+import { startNameLists } from "./app/name-lists.ts";
 import { startWindow } from "./app/opening.ts";
 import { startPhone } from "./app/phone.ts";
 import { startPictureWork } from "./app/picture-work.ts";
@@ -325,6 +326,14 @@ export function startApp(
       picturesPart,
       pictureWorkPart,
     );
+    const namesPart = startNameLists(
+      host,
+      settingsPart,
+      drawingPart,
+      asksPart,
+      picturesPart,
+      pictureWorkPart,
+    );
     const depthPart = startDepth(
       host,
       drawingPart,
@@ -348,6 +357,7 @@ export function startApp(
       picturesPart,
       pictureWorkPart,
       wrapsPart,
+      namesPart,
       depthPart,
       modelsPart,
       stepsPart,
@@ -380,6 +390,7 @@ export function startApp(
       asksPart,
       picturesPart,
       pictureWorkPart,
+      namesPart,
       modelsPart,
       serverPart,
       chatLogPart,

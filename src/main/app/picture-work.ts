@@ -12,6 +12,8 @@ import {
   PICTURE_CATALOG,
 } from "../../shared/picture-models.ts";
 import { pictureWhy } from "../../shared/picture-why.ts";
+import type { PictureModel } from "../../shared/settings.ts";
+import { DrawnNameStore } from "../drawn-names.ts";
 import { type LetteringDone, letteringAsk } from "../lettering-job.ts";
 import { openRouterCredit } from "../openrouter.ts";
 import type { Made } from "../picture-jobs.ts";
@@ -185,6 +187,8 @@ export function startPictureWork(
       noteInChat(text("chat.nameNowhere"));
     }
   };
+  // The names drawn into designs, which a list of names finds again.
+  const drawnNames = new DrawnNameStore(paths.drawnNames ?? null);
   // Another name in a design, asked in the inspector, its sheet or the sheet of the
   // templates: a job of the picture model, whose best picture takes its place.
   ipcMain.handle("change-name", async (_event, raw: unknown) => {
@@ -202,6 +206,7 @@ export function startPictureWork(
               history.commit({ label, author: { kind: "user" }, operations }),
             );
           },
+          keep: (outline, drawn) => drawnNames.keep(outline, drawn),
         },
         { id: String(id), text: String(name) },
         { done: named },
@@ -213,6 +218,31 @@ export function startPictureWork(
   });
   // The user's templates, for the sheet of the library and the agents alike.
   const templates = new TemplateLibrary(paths.templates ?? null);
+  /** The model that makes so many pictures now, or why none can: they are off, or the month reached its budget. */
+  const modelFor = (
+    count: number,
+  ):
+    | { readonly model: Exclude<PictureModel, "off"> }
+    | { readonly why: string } => {
+    const model = current.settings.pictureModel;
+    if (model === "off") {
+      return { why: text("pictures.off") };
+    }
+    const over = overBudget(
+      model,
+      count,
+      pictureSpend.month(),
+      current.settings.pictureBudget,
+    );
+    return over
+      ? {
+          why: text("pictures.budget", {
+            spent: formatDollars(text, over.spent),
+            budget: formatDollars(text, over.budget),
+          }),
+        }
+      : { model };
+  };
   // New pictures from the picture model that the user chose, none where it is off;
   // the file of a test in its place, so that no test asks a real one.
   // With a key of the user's own, a job waits for the next month once the month
@@ -228,24 +258,11 @@ export function startPictureWork(
     const drawing = drawingOf(options.run?.id);
     const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
     const request = pictureRequest(prompt, count, from, framed, options);
-    const model = current.settings.pictureModel;
-    if (model === "off") {
-      return { why: text("pictures.off") };
+    const able = modelFor(count);
+    if ("why" in able) {
+      return able;
     }
-    const over = overBudget(
-      model,
-      count,
-      pictureSpend.month(),
-      current.settings.pictureBudget,
-    );
-    if (over) {
-      return {
-        why: text("pictures.budget", {
-          spent: formatDollars(text, over.spent),
-          budget: formatDollars(text, over.budget),
-        }),
-      };
-    }
+    const { model } = able;
     const fetcher = (url: string, init: RequestInit) => net.fetch(url, init);
     const made = standIn
       ? await standInPictures(pictureHost, standIn, request, options.run)
@@ -280,7 +297,7 @@ export function startPictureWork(
               )
             : await chatPictures(pictureHost, request, options.run);
     // Some of the pictures came: the slideshow shows those, and this says why no more.
-    if ("files" in made && made.missing) {
+    if ("files" in made && made.missing && !options.quiet) {
       const { count, why } = made.missing;
       noteInChat(
         text("chat.picturesMissing", { count, why: pictureWhy(why, text) }),
@@ -289,6 +306,9 @@ export function startPictureWork(
     }
     if (made.cost !== undefined) {
       pictureSpend.add(made.cost);
+    }
+    // What a list of names cost, its own word says once it ended.
+    if (made.cost !== undefined && !options.quiet) {
       const spent = pictureSpend.month();
       const cost = formatDollars(text, made.cost);
       noteInChat(
@@ -329,6 +349,8 @@ export function startPictureWork(
     nameOf,
     named,
     templates,
+    drawnNames,
+    modelFor,
     generate,
   };
 }

@@ -68,6 +68,7 @@ import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
+import { nameListRequestOf } from "../local-names.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -89,6 +90,7 @@ import type { ChatLogPart } from "./chat-log.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { AppHost } from "./host.ts";
 import type { ModelsPart } from "./models.ts";
+import type { NameListsPart } from "./name-lists.ts";
 import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
 import type { ServerPart } from "./server.ts";
@@ -112,6 +114,7 @@ export function startChat(
     processes,
   }: PicturesPart,
   { keepStyle, templates, generate, nameOf, named }: PictureWorkPart,
+  { lists: nameLists }: NameListsPart,
   { workHere }: ModelsPart,
   { served }: ServerPart,
   {
@@ -187,6 +190,9 @@ export function startChat(
                 references,
                 current.opened.plate,
               ) ??
+              nameListRequestOf(prompt, history.document, references, () =>
+                templates.list().map(namedTemplate),
+              ) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
               )))
@@ -216,6 +222,8 @@ export function startChat(
             templates,
             nameOf,
             named,
+            nameLists,
+            pictureModel: () => current.settings.pictureModel,
           },
           stopping.signal,
         );

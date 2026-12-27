@@ -3335,6 +3335,260 @@ dialog.previews::backdrop {
   margin-inline-end: auto;
 }
 
+/* A list of names: the field and what it takes above, then each name in the design, and the next step below. */
+#names-sheet {
+  width: min(760px, calc(100vw - 48px));
+}
+
+#names-form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 140px);
+}
+
+#names-sheet .names-about {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#names-sheet .hint {
+  margin: 0;
+}
+
+#names-sheet.sheet textarea {
+  tab-size: 14;
+  flex: none;
+  width: 100%;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+#names-sheet .names-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#names-sheet .names-options label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+#names-sheet .names-options input[type="number"] {
+  width: 60px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#names-sheet .names-options button,
+#names-sheet .names-run button {
+  height: 24px;
+  padding: 0 12px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#names-sheet .names-plan {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+#names-sheet .names-line {
+  margin: 0 0 4px;
+}
+
+#names-sheet .names-line.warn {
+  color: var(--text);
+  font-weight: 500;
+}
+
+#names-sheet .names-run:not([hidden]) {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#names-sheet .names-run > div {
+  flex: 1;
+  min-width: 0;
+}
+
+#names-sheet .names-says {
+  margin: 0;
+  font-size: 13px;
+}
+
+#names-sheet .names-bar {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  accent-color: var(--accent);
+}
+
+#names-sheet .names-check {
+  margin-top: 10px;
+}
+
+#names-sheet .names-grid {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  align-content: start;
+  gap: 10px;
+  min-height: 0;
+  margin: 8px 0 0;
+  padding: 10px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  list-style: none;
+}
+
+#names-sheet .names-grid[hidden] {
+  display: none;
+}
+
+#names-sheet .names-tile {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 4px;
+}
+
+#names-sheet .names-tile.large {
+  grid-column: 1 / -1;
+}
+
+/* The name spelled out in plain letters, to read the drawn ones against. */
+#names-sheet .names-name {
+  display: flex;
+  margin: 0;
+  gap: 6px;
+  align-items: baseline;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+}
+
+#names-sheet .names-name strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#names-sheet .names-name span {
+  color: var(--text-secondary);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+#names-sheet .names-picture {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 128px;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  /* The design stays on the light of the artboard in either look. */
+  background: #f4f4f5;
+  cursor: zoom-in;
+}
+
+#names-sheet div.names-picture {
+  background: transparent;
+  border: 1px dashed var(--border);
+  cursor: default;
+}
+
+#names-sheet .names-picture svg {
+  width: 100%;
+  height: 100%;
+}
+
+#names-sheet .names-picture path {
+  fill: #3a3a3c;
+}
+
+#names-sheet [data-state="look"] .names-picture {
+  border-color: var(--warning);
+}
+
+#names-sheet [data-state="failed"] .names-picture {
+  border-color: var(--danger);
+}
+
+#names-sheet [data-state="out"] .names-picture {
+  opacity: 0.45;
+}
+
+#names-sheet .names-tile.large .names-picture {
+  height: min(52vh, 420px);
+  cursor: zoom-out;
+}
+
+#names-sheet .names-state {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#names-sheet .names-state span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+#names-sheet :is([data-state="look"], [data-state="failed"]) .names-state {
+  color: var(--text);
+}
+
+#names-sheet .names-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#names-sheet .names-acts button {
+  height: 22px;
+  padding: 0 7px;
+  background: var(--material-solid);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+#names-sheet .sheet-buttons {
+  flex: none;
+  align-items: center;
+}
+
+#names-sheet .names-missing {
+  flex: 1 1 100%;
+  text-align: right;
+}
+
+#template-sheet .template-names {
+  height: 24px;
+  margin-top: 8px;
+  padding: 0 12px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
 #template-sheet .template-field-name {
   overflow: hidden;
   color: var(--text-secondary);

@@ -232,11 +232,15 @@ export async function generatePictures(
   })();
   let thread: string | null = null;
   let said = "";
+  // Why the turn ended early, such as at a limit of the plan, which only its events say.
+  let failed = "";
   for await (const line of lines(child.stdout)) {
     let event: {
       type?: string;
       thread_id?: string;
       item?: { type?: string; text?: string };
+      error?: { message?: string };
+      message?: string;
     };
     try {
       event = JSON.parse(line);
@@ -251,6 +255,10 @@ export async function generatePictures(
       event.item.text
     ) {
       said = event.item.text;
+    } else if (event.type === "turn.failed" && event.error?.message) {
+      failed = event.error.message;
+    } else if (event.type === "error" && event.message) {
+      errors.push(event.message);
     }
   }
   const ended = await exit;
@@ -262,6 +270,7 @@ export async function generatePictures(
   }
   return {
     why:
+      failed ||
       said ||
       errors.at(-1) ||
       (typeof ended === "string" ? ended : `Codex made no picture (${ended}).`),
