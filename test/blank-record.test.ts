@@ -165,8 +165,8 @@ describe("a blank of the shelf", () => {
   });
 
   it("knows the depth and the shape of a crystal, and no area of its own", () => {
-    // A block that says no depth has the usual one.
-    assert.equal(crystal({ crystal: undefined }).crystal?.shape, "block");
+    // Without its depth, a block is none.
+    assert.equal(blank({ kind: "crystal", width: 50, height: 50 }), null);
     const record = crystal({
       crystal: { depth: 50, shape: "heart" },
       margins: { top: 5 },
