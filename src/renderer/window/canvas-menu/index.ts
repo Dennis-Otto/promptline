@@ -8,9 +8,11 @@ import { breakable } from "../../../shared/document/break.ts";
 import { pointOnPicture } from "../../../shared/document/image.ts";
 import { inlayShapes } from "../../../shared/document/inlay.ts";
 import { joinable } from "../../../shared/document/join.ts";
+import { letterings } from "../../../shared/document/lettering-edit.ts";
 import { machineOf } from "../../../shared/document/machines.ts";
 import { canvasBed, type Document } from "../../../shared/document/model.ts";
 import { peelable } from "../../../shared/document/peel.ts";
+import { wholeDesign } from "../../../shared/document/personalize.ts";
 import { largeParts } from "../../../shared/document/split-ask.ts";
 import { hasHoles, pickable } from "../../../shared/document/subpaths.ts";
 import { testCellOf } from "../../../shared/document/test-grid.ts";
@@ -75,6 +77,7 @@ export function canvasMenuState(
     stretchable:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "path",
+    lettered: letterings(shown, wholeDesign(shown, selected)).length === 1,
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",

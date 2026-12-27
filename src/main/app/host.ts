@@ -110,6 +110,8 @@ export interface AppPaths {
   recipes?: string;
   /** The folder of the user's templates; without it, they stay in memory. */
   templates?: string;
+  /** The folder of the names drawn into designs; without it, they stay in memory. */
+  drawnNames?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
   /** The file of the MCP clients that the user allows; without it, they stay in memory. */

@@ -111,6 +111,7 @@ import { applyMaterialKerf, chooseMaterial } from "../material-choice/index.ts";
 import { keepTestKerf, openCellPresetSheet } from "../materials/index.ts";
 import { openMechanismSheet } from "../mechanism/index.ts";
 import { openCrystalSheet } from "../model-sheets/index.ts";
+import { openNamesSheet } from "../names/index.ts";
 import { nestLive } from "../nesting/index.ts";
 import { changeParameter, commitParameter } from "../parameters/index.ts";
 import { passChange, passClick } from "../pass-actions/index.ts";
@@ -1278,6 +1279,9 @@ export function wireInspectorActions(): void {
       } else if (what === "lettering") {
         // The sheet of the name that stands in the design.
         openLetteringSheet(stillThere(current, selection)[0]);
+      } else if (what === "names") {
+        // The sheet of a list of names, each drawn into the design.
+        void openNamesSheet();
       } else if (what === "weeding") {
         // A sheet asks for the margin and which way the lines run.
         openWeedingSheet();

@@ -4,6 +4,7 @@
  */
 
 import { straightLayout } from "../../../shared/document/along.ts";
+import type { DrawnNames } from "../../../shared/document/drawn-names.ts";
 import {
   type Document,
   plateSlot,
@@ -19,6 +20,7 @@ import { KeptLast } from "../../kept-last.ts";
 import { locale, text } from "../../language.ts";
 import {
   MAX_ORDER_FILE,
+  orderFields,
   orderFileText,
   orderOf,
   orderPreview,
@@ -63,6 +65,9 @@ const orderSave = orderForm.querySelector(
 
 // The design of the order, chosen as the sheet opens: the selection, else the drawing.
 let orderDesign: string[] = [];
+
+// The names drawn into the design, one of which each row takes; null where it has none.
+let orderDrawn: DrawnNames | null = null;
 
 // Whether the files of the order are being saved, while the button waits.
 let orderSaving = false;
@@ -115,7 +120,7 @@ function orderNow(): Order | string {
     turn: field("turn").checked,
   };
   return orderKept.of(
-    [shown, orderDesign, ...Object.values(form), settings, locale],
+    [shown, orderDesign, orderDrawn, ...Object.values(form), settings, locale],
     () =>
       orderOf(
         shown,
@@ -130,6 +135,7 @@ function orderNow(): Order | string {
           ),
         settings,
         locale,
+        orderDrawn,
       ),
   );
 }
@@ -150,24 +156,48 @@ const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
     : { label: order.label, operations: orderPreview(current, order) };
 });
 
-export function openOrderSheet() {
-  if (!current) {
-    return;
-  }
-  orderDesign = materialDesign(current, stillThere(current, selection));
-  const fields = placeholders(current, orderDesign);
+/** Says which columns fill the design, and its names that are drawn. */
+function showOrderFields(shown: Document) {
+  const fields = orderFields(shown, orderDesign, orderDrawn);
   (orderForm.querySelector("#order-fields") as HTMLElement).textContent =
     fields.length > 0
       ? text("order.fields", {
           fields: fields.map((each) => `{${each}}`).join(", "),
-        })
+        }) + (orderDrawn ? ` ${text("order.drawnFields")}` : "")
       : text("order.noFields");
+}
+
+/** Opens the sheet for a design, the selection or the drawing unless given, with its rows where a list has them. */
+export function openOrderSheet(design?: readonly string[], rows?: string) {
+  if (!current) {
+    return;
+  }
+  const shown = current;
+  orderDesign = design
+    ? [...design]
+    : materialDesign(shown, stillThere(shown, selection));
+  orderDrawn = null;
+  if (rows !== undefined) {
+    // The list counts its pieces itself.
+    (orderForm.elements.namedItem("rows") as HTMLTextAreaElement).value = rows;
+    (orderForm.elements.namedItem("each") as HTMLInputElement).value = "1";
+  }
+  showOrderFields(shown);
   orderSaved.hidden = true;
   orderSheet.showModal();
   showOrderPreview();
   // The fonts of its texts, where the page hasn't read them yet: the preview anew.
-  void readDesignFonts(current, orderDesign).then((read) => {
+  void readDesignFonts(shown, orderDesign).then((read) => {
     if (read) {
+      showOrderPreview();
+    }
+  });
+  // The names that a list drew into the design, which the main process keeps.
+  const asked = orderDesign;
+  void window.app.namesDrawn(asked).then((drawn) => {
+    if (drawn && asked === orderDesign && orderSheet.open) {
+      orderDrawn = drawn;
+      showOrderFields(shown);
       showOrderPreview();
     }
   });

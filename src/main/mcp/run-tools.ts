@@ -73,6 +73,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   personalize_picture: PICTURES,
   change_picture_region: PICTURES,
   change_name: PICTURES,
+  draw_names: PICTURES,
   upscale_picture:
     "it makes a picture sharp for minutes, tile by tile: call it on its own",
   cut_out_object:

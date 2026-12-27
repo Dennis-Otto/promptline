@@ -19,8 +19,10 @@ import {
   templateValues,
 } from "../../template-sheet.ts";
 import { stillThere } from "../../tools/select.ts";
+import { note } from "../elements/index.ts";
 import { bytesOfUrl, fontFor, fonts, parsedFont } from "../fonts/index.ts";
 import { drawAnotherName } from "../lettering/index.ts";
+import { openNamesSheet } from "../names/index.ts";
 import { sendAll } from "../recipes/index.ts";
 import { pointer } from "../rulers/index.ts";
 import { current, recipes, selection, setSelection } from "../state/index.ts";
@@ -195,8 +197,8 @@ async function readTemplateFonts(
 
 /**
  * Puts a template into the drawing with the values of its fields, where it was or at a
- * point, selected as one step of the user: its objects, why not, or null without a
- * drawing. Another name in its design is drawn once the template is there.
+ * point, selected as one step of the user: its objects and the step, why not, or null
+ * without a drawing. Another name in its design is drawn once the template is there.
  */
 async function placeTemplate(
   template: TemplateView,
@@ -220,17 +222,46 @@ async function placeTemplate(
       ),
     at,
   );
-  if (typeof made !== "string") {
-    setSelection(made.ids);
-    void commit({ label: made.label, operations: made.operations }).then(
-      async () => {
-        for (const { id, text: name } of made.names) {
-          await drawAnotherName(id, name);
-        }
-      },
-    );
+  if (typeof made === "string") {
+    return made;
   }
-  return made;
+  setSelection(made.ids);
+  const placed = commit({
+    label: made.label,
+    operations: made.operations,
+  }).then(async () => {
+    for (const { id, text: name } of made.names) {
+      await drawAnotherName(id, name);
+    }
+  });
+  return { ids: made.ids, placed };
+}
+
+/** Opens the sheet of a list of names for the chosen template, with what its other fields say. */
+async function namesForTemplate() {
+  const template = templatesShown.find((each) => each.id === templateChosen);
+  if (!template) {
+    return;
+  }
+  const { [template.fields.names[0]?.name ?? ""]: _name, ...values } =
+    templateValues(new FormData(templateForm));
+  templateSheet.close();
+  await openNamesSheet({
+    source: { template: template.id, values },
+    template: {
+      name: template.name,
+      // With the name that it has: the rows of the order give each piece its own.
+      place: async () => {
+        const made = await placeTemplate(template, values, {});
+        if (made === null || typeof made === "string") {
+          note(made ?? text("order.nothing"));
+          return null;
+        }
+        await made.placed;
+        return made.ids;
+      },
+    },
+  });
 }
 
 /** Puts the chosen template in with the values of its fields, and closes the sheet. */
@@ -280,6 +311,8 @@ templateForm.addEventListener("click", (event) => {
     void saveTemplate();
   } else if (act === "insert") {
     void insertTemplate();
+  } else if (act === "names") {
+    void namesForTemplate();
   } else if (tile) {
     templateChosen = tile;
     const chosen = templatesShown.find((each) => each.id === tile);

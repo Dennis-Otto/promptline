@@ -90,6 +90,7 @@ import {
   openCrystalSheet,
   openModelSheet,
 } from "../model-sheets/index.ts";
+import { openNamesSheet } from "../names/index.ts";
 import { openOrderSheet } from "../order/index.ts";
 import { showPanel } from "../panels/index.ts";
 import { openFlatSheet, openPapercraftSheet } from "../papercraft/index.ts";
@@ -465,6 +466,9 @@ export async function run(command: MenuCommand) {
     }
     case "name-in-design":
       openLetteringSheet(stillThere(current, selection)[0]);
+      return;
+    case "names-list":
+      await openNamesSheet();
       return;
     case "edit-points": {
       const only = stillThere(current, selection);

@@ -623,6 +623,8 @@ const EN = {
     "SolidCraft moves the joints: {total} {total:part|parts} built",
   "chat.solidcraft.picture": "SolidCraft takes the picture of the model",
   "chat.pictureJobFailed": "No pictures: {why}",
+  "picture.why.limit":
+    "The limit of your ChatGPT plan is reached: it goes on once the limit starts anew.",
   "picture.why.noKey":
     "{provider} has no key yet: save one in the settings, under Pictures.",
   "picture.why.signIn":
@@ -1352,6 +1354,7 @@ const EN = {
   "menu.compareEngraving": "Compare Raster Methods…",
   "menu.series": "Series of Names…",
   "menu.nameInDesign": "Name in the Design…",
+  "menu.namesList": "Names from a List…",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
   "menu.mechanism": "Hinge, Latch or Lock…",
@@ -1399,6 +1402,10 @@ const EN = {
     "There is nothing to make: draw or select a design, and order at least one.",
   "order.tooMany": "An order makes at most {max} copies at once.",
   "order.tooLarge": "The design is larger than a plate of {size}.",
+  "order.notDrawn":
+    "Not drawn into the design yet: {names}. Names from a List… draws them.",
+  "order.drawnFields":
+    "The names of the rows are drawn into the design already.",
   // A part larger than the machine, split into pieces that join.
   "split.title": "Split into Pieces",
   "split.hint":
@@ -1740,6 +1747,91 @@ const EN = {
   "lettering.textFirst": "Say first which name stands there now.",
   "lettering.saved":
     "“{name}” is in My Templates and asks for the name from now on.",
+  // A list of names, each drawn into the design by the picture model.
+  "names.title": "Names from a List",
+  "names.design": "For the design with the name “{name}”.",
+  "names.template": "For the template “{template}” with the name “{name}”.",
+  "names.hint":
+    "One name per line, or a table from a spreadsheet: its column Quantity says how many. The picture model draws each name once, in the hand of the design.",
+  "names.fields": "Further columns fill the texts of the design: {fields}.",
+  "names.drafts": "Drafts per name",
+  "names.draftsHint":
+    "The best of them is taken, and you can take another; one draft takes half the pictures.",
+  "names.empty": "Type the names or load a CSV.",
+  "names.pieces":
+    "{pieces} {pieces:piece|pieces}, {names} {names:name|different names}.",
+  "names.planPlan":
+    "{count} {count:name is|names are} new: {pictures} {pictures:picture|pictures} of your ChatGPT plan, about {time}.",
+  "names.planCost":
+    "{count} {count:name is|names are} new: {pictures} {pictures:picture|pictures} for about {cost}, about {time}.",
+  "names.planKey":
+    "{count} {count:name is|names are} new: {pictures} {pictures:picture|pictures} on your own key, whose provider gives no price beforehand, about {time}.",
+  "names.planKnown":
+    "{count} {count:was|were} drawn before and {count:costs|cost} nothing.",
+  "names.planNone": "Every name is drawn; nothing more is needed.",
+  "names.seconds": "{count} seconds",
+  "names.minutes": "{count} {count:minute|minutes}",
+  "names.skippedEmpty":
+    "{count:Row|Rows} {rows} {count:has|have} no name and {count:stays|stay} out.",
+  "names.skippedLong":
+    "{count:Row|Rows} {rows} {count:is|are} longer than {max} characters and {count:stays|stay} out.",
+  "names.draw": "Draw {count} {count:Name|Names}",
+  "names.goOn": "Go On with {count} {count:Name|Names}",
+  "names.stop": "Stop",
+  "names.running": "Name {at} of {of}: “{name}” …",
+  "names.starting": "The first name is on its way …",
+  "names.meanwhile":
+    "You can close this and work on; the chat says when they are there.",
+  "names.stopped": "Stopped: {why}",
+  "names.resets": "It starts anew: {time}.",
+  "names.check":
+    "Read each name letter by letter: the picture model can misspell.",
+  "names.list": "The names in the design",
+  "names.state.new": "not drawn yet",
+  "names.state.waiting": "waiting",
+  "names.state.drawing": "being drawn …",
+  "names.state.done": "done",
+  "names.state.look": "{count} pieces, please look",
+  "names.state.lookHint":
+    "The design falls into more pieces than before: a part of the name has no hold.",
+  "names.state.failed": "didn't work",
+  "names.state.out": "left out",
+  "names.state.own": "the name of the design",
+  "names.again": "Draw Again",
+  "names.next": "Another Draft",
+  "names.larger": "Show larger",
+  "names.quantity": "Quantity",
+  "names.draft": "Draft {at} of {of}",
+  "names.out": "Leave Out",
+  "names.in": "Take In",
+  "names.act": "{act}: {name}",
+  "names.missing":
+    "{count} {count:name isn't|names aren't} drawn yet and {count:stays|stay} out.",
+  "names.lay": "Lay {count} on Plates",
+  "names.layNone": "Lay on Plates",
+  "names.laying": "Lays the pieces onto the plates …",
+  "names.laid":
+    "{count} {count:piece|pieces} with names on {plates} {plates:plate|plates}.",
+  "names.left":
+    "{count} fit on no plate: make the artboard larger or the design smaller.",
+  "names.none":
+    "Mark first where the name stands in the design: Name in the Design…",
+  "names.several":
+    "The design has several marked names, and a list gives each piece one.",
+  "names.chatDrawn": "{count} {count:name is|names are} drawn into the design.",
+  "names.chatNext":
+    "Read {count:it|them} letter by letter in Names from a List…, then lay {count:it|them} onto the plates there.",
+  "names.chatLoose":
+    "The design falls into more pieces with {names}: take another draft or draw again.",
+  "names.chatFailed": "It didn't work for {names}.",
+  "names.chatStopped": "The list stopped: {why}",
+  "names.chatCancelled": "The list was stopped.",
+  "names.chatLeft":
+    "{count} {count:name is|names are} left; one click in Names from a List… goes on.",
+  "names.chatLocal":
+    "It runs without the agent of the chat, one name after the other. Names from a List… shows each as it comes: read them there, then lay them onto the plates.",
+  "names.chatThere":
+    "All {count} names are drawn already and cost nothing. Read them in Names from a List…, then lay them onto the plates there.",
   "variants.title": "Variants",
   "variants.take": "Take Variant {name}",
   "variants.hint": "Keeps this variant on the artboard; the others go.",
@@ -2371,6 +2463,8 @@ const EN = {
     "Turn the line into a shape of its width, so that the laser cuts its outline",
   "hint.lettering":
     "Another name in the same look, drawn as a picture and made into the outline",
+  "hint.names":
+    "Each name of a list drawn into this design, and laid onto the plates",
   "hint.code":
     "Change what the code says, its kind, its size or its options; a double click opens it too",
   "hint.boxLid": "Add a lid as a seventh panel",
@@ -4205,6 +4299,8 @@ const EN = {
   "words.exact": "circle, round, straight, ring, oval, trace, true",
   "words.nameInDesign":
     "family name, lettering, sign, swap, change, template, surname",
+  "words.namesList":
+    "names, list, several, csv, table, cake topper, bauble, sign, orders",
   "words.engrave": "dither, raster, grey",
   "words.vectorize": "vector, trace, outline, svg",
   "words.layered": "layers, stack, 3d, shadow box",
@@ -5894,6 +5990,8 @@ const DE: Record<MessageKey, string> = {
     "SolidCraft bewegt die Gelenke: {total} {total:Teil|Teile} gebaut",
   "chat.solidcraft.picture": "SolidCraft macht das Bild des Modells",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
+  "picture.why.limit":
+    "Dein ChatGPT-Kontingent ist aufgebraucht: Weiter geht es, sobald es neu beginnt.",
   "picture.why.noKey":
     "Für {provider} ist noch kein Schlüssel gespeichert: Speichere einen in den Einstellungen unter „Bilder“.",
   "picture.why.signIn":
@@ -6623,6 +6721,7 @@ const DE: Record<MessageKey, string> = {
   "menu.compareEngraving": "Rastermethoden vergleichen …",
   "menu.series": "Serie mit Namen …",
   "menu.nameInDesign": "Name im Motiv …",
+  "menu.namesList": "Namen aus einer Liste …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
   "menu.mechanism": "Scharnier, Riegel oder Schloss …",
@@ -6670,6 +6769,9 @@ const DE: Record<MessageKey, string> = {
     "Es gibt nichts zu fertigen: Zeichne oder wähle ein Design und bestelle mindestens ein Stück.",
   "order.tooMany": "Ein Auftrag macht höchstens {max} Stück auf einmal.",
   "order.tooLarge": "Das Design ist größer als eine Platte von {size}.",
+  "order.notDrawn":
+    "Noch nicht ins Motiv gezeichnet: {names}. „Namen aus einer Liste …“ zeichnet sie.",
+  "order.drawnFields": "Die Namen der Zeilen sind schon ins Motiv gezeichnet.",
   // Ein Teil, das größer als die Maschine ist, in Stücke geteilt, die zusammenpassen.
   "split.title": "In Stücke teilen",
   "split.hint":
@@ -7022,6 +7124,90 @@ const DE: Record<MessageKey, string> = {
   "lettering.textFirst": "Sag zuerst, welcher Name jetzt da steht.",
   "lettering.saved":
     "„{name}“ liegt in Meine Vorlagen und fragt ab jetzt nach dem Namen.",
+  // Eine Liste von Namen, jeder vom Bildmodell ins Motiv gezeichnet.
+  "names.title": "Namen aus einer Liste",
+  "names.design": "Für das Motiv mit dem Namen „{name}“.",
+  "names.template": "Für die Vorlage „{template}“ mit dem Namen „{name}“.",
+  "names.hint":
+    "Ein Name pro Zeile oder eine Tabelle, deren Spalte Anzahl sagt, wie viele. Das Bildmodell zeichnet jeden Namen einmal, im Stil des Motivs.",
+  "names.fields": "Weitere Spalten füllen die Texte des Motivs: {fields}.",
+  "names.drafts": "Entwürfe je Name",
+  "names.draftsHint":
+    "Der beste wird genommen, du kannst auch einen anderen nehmen; mit einem Entwurf sind es halb so viele Bilder.",
+  "names.empty": "Gib die Namen ein oder lade eine CSV.",
+  "names.pieces": "{pieces} Stück, {names} {names:Name|verschiedene Namen}.",
+  "names.planPlan":
+    "{count} {count:Name ist|Namen sind} neu: {pictures} {pictures:Bild|Bilder} deines ChatGPT-Kontingents, etwa {time}.",
+  "names.planCost":
+    "{count} {count:Name ist|Namen sind} neu: {pictures} {pictures:Bild|Bilder} für etwa {cost}, etwa {time}.",
+  "names.planKey":
+    "{count} {count:Name ist|Namen sind} neu: {pictures} {pictures:Bild|Bilder} über deinen Schlüssel, für die der Anbieter vorher keinen Preis nennt, etwa {time}.",
+  "names.planKnown":
+    "{count} {count:ist|sind} schon gezeichnet und {count:kostet|kosten} nichts.",
+  "names.planNone": "Alle Namen sind gezeichnet, es fällt nichts mehr an.",
+  "names.seconds": "{count} Sekunden",
+  "names.minutes": "{count} {count:Minute|Minuten}",
+  "names.skippedEmpty":
+    "{count:Zeile|Zeilen} {rows} {count:hat|haben} keinen Namen und {count:bleibt|bleiben} weg.",
+  "names.skippedLong":
+    "{count:Zeile|Zeilen} {rows} {count:ist|sind} länger als {max} Zeichen und {count:bleibt|bleiben} weg.",
+  "names.draw": "{count} {count:Namen|Namen} zeichnen",
+  "names.goOn": "Mit {count} {count:Namen|Namen} weitermachen",
+  "names.stop": "Anhalten",
+  "names.running": "Name {at} von {of}: „{name}“ …",
+  "names.starting": "Der erste Name ist unterwegs …",
+  "names.meanwhile":
+    "Du kannst das hier schließen und weiterarbeiten; der Chat sagt, wenn sie da sind.",
+  "names.stopped": "Angehalten: {why}",
+  "names.resets": "Es beginnt neu: {time}.",
+  "names.check":
+    "Lies jeden Namen Buchstabe für Buchstabe: Das Bildmodell kann sich verschreiben.",
+  "names.list": "Die Namen im Motiv",
+  "names.state.new": "noch nicht gezeichnet",
+  "names.state.waiting": "wartet",
+  "names.state.drawing": "wird gezeichnet …",
+  "names.state.done": "fertig",
+  "names.state.look": "{count} Teile, bitte ansehen",
+  "names.state.lookHint":
+    "Das Motiv zerfällt in mehr Teile als vorher: Ein Teil des Namens hat keinen Halt.",
+  "names.state.failed": "nicht geklappt",
+  "names.state.out": "ausgelassen",
+  "names.state.own": "steht schon im Motiv",
+  "names.again": "Neu zeichnen",
+  "names.next": "Anderer Entwurf",
+  "names.larger": "Größer zeigen",
+  "names.quantity": "Anzahl",
+  "names.draft": "Entwurf {at} von {of}",
+  "names.out": "Auslassen",
+  "names.in": "Aufnehmen",
+  "names.act": "{act}: {name}",
+  "names.missing":
+    "{count} {count:Name ist|Namen sind} noch nicht gezeichnet und {count:fehlt|fehlen} dann.",
+  "names.lay": "{count} Stück auf Platten legen",
+  "names.layNone": "Auf Platten legen",
+  "names.laying": "Legt die Stücke auf die Platten …",
+  "names.laid":
+    "{count} {count:Stück|Stück} mit Namen auf {plates} {plates:Platte|Platten}.",
+  "names.left":
+    "{count} passen auf keine Platte: Vergrößere die Arbeitsfläche oder verkleinere das Motiv.",
+  "names.none": "Markiere zuerst, wo der Name im Motiv steht: Name im Motiv …",
+  "names.several":
+    "Das Motiv hat mehrere markierte Namen, eine Liste gibt aber jedem Stück nur einen.",
+  "names.chatDrawn":
+    "{count} {count:Name ist|Namen sind} ins Motiv gezeichnet.",
+  "names.chatNext":
+    "Lies {count:ihn|sie} in „Namen aus einer Liste …“ Buchstabe für Buchstabe und leg {count:ihn|sie} dort auf die Platten.",
+  "names.chatLoose":
+    "Mit {names} zerfällt das Motiv in mehr Teile: Nimm einen anderen Entwurf oder lass neu zeichnen.",
+  "names.chatFailed": "Nicht geklappt hat es bei {names}.",
+  "names.chatStopped": "Die Liste hat angehalten: {why}",
+  "names.chatCancelled": "Die Liste wurde angehalten.",
+  "names.chatLeft":
+    "{count} {count:Name fehlt|Namen fehlen} noch; ein Klick in „Namen aus einer Liste …“ macht weiter.",
+  "names.chatLocal":
+    "Das läuft ohne den Agenten des Chats, ein Name nach dem anderen. „Namen aus einer Liste …“ zeigt jeden, sobald er da ist: Lies sie dort durch und leg sie dann auf die Platten.",
+  "names.chatThere":
+    "Alle {count} Namen sind schon gezeichnet und kosten nichts. Lies sie in „Namen aus einer Liste …“ durch und leg sie dort auf die Platten.",
   "variants.title": "Varianten",
   "variants.take": "Variante {name} nehmen",
   "variants.hint":
@@ -7669,6 +7855,8 @@ const DE: Record<MessageKey, string> = {
     "Die Linie in eine Fläche ihrer Breite umwandeln, damit der Laser ihren Umriss schneidet",
   "hint.lettering":
     "Ein anderer Name im selben Stil, als Bild gezeichnet und zum Umriss gemacht",
+  "hint.names":
+    "Jeder Name einer Liste in dieses Motiv gezeichnet und auf die Platten gelegt",
   "hint.code":
     "Inhalt, Art, Größe oder Optionen des Codes ändern; ein Doppelklick öffnet ihn ebenso",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",
@@ -9527,6 +9715,8 @@ const DE: Record<MessageKey, string> = {
   "words.exact": "Kreis, rund, gerade, Ring, oval, begradigen, Balken",
   "words.nameInDesign":
     "Familienname, Nachname, Schriftzug, Schild, tauschen, ändern, Vorlage",
+  "words.namesList":
+    "Namen, Liste, mehrere, CSV, Tabelle, Kuchenstecker, Kugel, Schild, Bestellungen",
   "words.engrave": "Rastern, Dithering, Graustufen",
   "words.vectorize": "Vektor, vektorisieren, nachzeichnen",
   "words.layered": "Schichten, stapeln, 3D",

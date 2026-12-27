@@ -27,6 +27,7 @@ export function dataPaths(data: string): DataPaths {
     written: inData("xtool-files.json"),
     recipes: inData("recipes.json"),
     templates: inData("templates"),
+    drawnNames: inData("drawn-names"),
     models: inData("models"),
     recovery: inData("recovery.promptline"),
     versions: inData("versions"),

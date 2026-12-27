@@ -5,12 +5,14 @@
  * language of the window. What isn't known here stays as it was said.
  */
 import type { MessageKey, Text } from "./i18n.ts";
+import { LIMIT_WORDS } from "./limit-stop.ts";
 
 const WHO = "(?<who>The OpenAI API|The Gemini API|OpenRouter)";
 const says = (words: string) => new RegExp(`^${WHO} ${words}`);
 
 /** What each reason comes down to, by its first words, the first that fits. */
 const REASONS: readonly (readonly [RegExp, MessageKey])[] = [
+  [LIMIT_WORDS, "picture.why.limit"],
   [/^No key of OpenRouter is saved/, "picture.why.signIn"],
   [/^No key of (?<who>.+?) is saved/, "picture.why.noKey"],
   [says("made no picture: it doesn't take the key"), "picture.why.key"],
@@ -47,4 +49,23 @@ export function pictureWhy(why: string, text: Text): string {
     }
   }
   return why;
+}
+
+/** The reasons that the next picture would fail for too, until the user changes something or a limit starts anew. */
+const FOR_ALL: ReadonlySet<MessageKey> = new Set([
+  "picture.why.limit",
+  "picture.why.signIn",
+  "picture.why.noKey",
+  "picture.why.key",
+  "picture.why.keyLimit",
+  "picture.why.credit",
+  "picture.why.offline",
+  "picture.why.noCodex",
+  "picture.why.notSaved",
+]);
+
+/** Whether the reason that no picture came holds for the next pictures too, so that a list of them stops. */
+export function stopsPictures(why: string): boolean {
+  const known = REASONS.find(([reason]) => reason.test(why));
+  return known !== undefined && FOR_ALL.has(known[1]);
 }

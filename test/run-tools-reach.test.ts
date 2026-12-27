@@ -55,6 +55,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   preview: null,
   nameOf: null,
   named: null,
+  nameLists: /\bnameLists\b/,
   pictureJobs: /\bpictureJobs\b/,
   pictureDefaults: null,
   styleSmall: null,

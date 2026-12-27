@@ -54,6 +54,7 @@ import type {
   CompareAnswer,
   CompareRequest,
 } from "../shared/document/compare.ts";
+import type { DrawnNames } from "../shared/document/drawn-names.ts";
 import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
@@ -95,6 +96,7 @@ import type {
 } from "../shared/keys.ts";
 import type { LimitStop, Progress } from "../shared/limit-stop.ts";
 import type { LiveStatus } from "../shared/live.ts";
+import type { NameAct, NameAsk, NameLook } from "../shared/name-look.ts";
 import type { NestLook, SentLook } from "../shared/nest-look.ts";
 import type {
   NotifyStatus,
@@ -464,6 +466,31 @@ export interface AppApi {
     id: string,
     text: string,
   ): Promise<{ job: string } | { refused: string }>;
+  /** How a list of names stands and what the rest of it takes, or why there is none; nothing starts. */
+  namesLook(ask: NameAsk): Promise<NameLook | { refused: string }>;
+  /** Draws the names of a list that aren't drawn yet, or one of them again, in the background. */
+  namesDraw(
+    ask: NameAsk,
+    again?: string,
+  ): Promise<NameLook | { refused: string }>;
+  /** Takes another draft of a name, leaves it out of the pieces or takes it in again. */
+  namesChange(
+    ask: NameAsk,
+    name: string,
+    act: NameAct,
+  ): Promise<NameLook | { refused: string }>;
+  /** The names drawn into a design of the drawing, for its order; null for none. */
+  namesDrawn(ids: readonly string[]): Promise<DrawnNames | null>;
+  /** Lays the pieces of a list onto the plates as one step; null where Escape ended it. */
+  namesLay(
+    ask: NameAsk,
+  ): Promise<
+    | { copies: number; left: number; plates: number }
+    | { refused: string }
+    | null
+  >;
+  /** Calls the listener as a name of a list is drawn, or a list ends. */
+  onNamesChanged(listener: () => void): void;
   /**
    * Changes the style reference of the project: another picture of the chat, on or off
    * for new pictures, or taken away. Whether it changed.

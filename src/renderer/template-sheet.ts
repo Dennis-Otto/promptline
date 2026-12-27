@@ -98,6 +98,10 @@ export function templateFieldsHtml(
       .join("") +
     (names.length > 0
       ? `<p class="template-note">${escapeHtml(text("templates.drawn"))}</p>`
+      : "") +
+    // A list gives each piece one name, so the design has to have one alone.
+    (names.length === 1
+      ? `<button type="button" class="template-names" data-template-act="names">${escapeHtml(text("menu.namesList"))}</button>`
       : "")
   );
 }

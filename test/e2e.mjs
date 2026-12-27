@@ -101,6 +101,7 @@ import {
   NO_UPSCALE_MODEL,
   upscaleSteps,
 } from "./e2e-models.mjs";
+import { namesSteps } from "./e2e-names.mjs";
 import { askedNetwork, guardApp, NO_DEVICE_SEARCH } from "./e2e-network.mjs";
 import { o1PassesSteps, o1PrintSteps, o1SeriesSteps } from "./e2e-o1.mjs";
 import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
@@ -735,6 +736,7 @@ const WALK = [
     "lettering",
     (page, app) => letteringSteps(page, app, { expect, menuCommand }),
   ],
+  ["names", (page, app) => namesSteps(page, app, { expect, menuCommand })],
   ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],
   ["inlay", inlaySteps],

@@ -54,7 +54,7 @@ export function letteringRoom(
 }
 
 /** A room in the path's own mm as shares of the box of its outline, within it. */
-function sharesOf(room: LetteringBox, box: Bounds): Lettering["area"] {
+export function sharesOf(room: LetteringBox, box: Bounds): Lettering["area"] {
   const share = (from: number, to: number, start: number, size: number) => {
     const low = Math.min(1 - LEAST_AREA, Math.max(0, (from - start) / size));
     const high = Math.min(1, Math.max(low + LEAST_AREA, (to - start) / size));
@@ -170,22 +170,24 @@ export function askedLettering(text: string): string {
 }
 
 /**
- * The step that gives a design another name: the outline that its new picture was traced
- * to in the place of the one it has, where that picture lay over it, also where it was
- * made another size since; what it says and its own name go with it. Null where the
- * object is gone or holds no name any more.
+ * What an outline becomes with another name: the outline that its picture was traced to,
+ * where that picture lay over it, also where it was made another size since, and what it
+ * says and where. `area` is the room of the name in the mm of the new outline. Null where
+ * the path is no closed outline any more.
  */
-export function letteringEdit(
-  document: Document,
-  draft: LetteringDraft,
+export function letteringPatch(
+  path: Pick<Path, "d" | "name"> & { readonly lettering: Lettering },
+  { text, area }: Pick<LetteringDraft, "text" | "area">,
   d: string,
-): { label: string; operations: Operation[] } | null {
-  const path = letteredPath(document, draft.id);
-  const now = path && letteringRoom(path.d, path.lettering);
-  if (!path || !now) {
+): {
+  readonly d: string;
+  readonly lettering: Lettering;
+  readonly name?: string;
+} | null {
+  const now = letteringRoom(path.d, path.lettering);
+  if (!now) {
     return null;
   }
-  const { area } = draft;
   const [scaleX, scaleY] = [now.width / area.width, now.height / area.height];
   const [dx, dy] = [now.x - area.x * scaleX, now.y - area.y * scaleY];
   const same =
@@ -196,22 +198,29 @@ export function letteringEdit(
   const laid = same
     ? d
     : (transformedPath(d, [scaleX, 0, 0, scaleY, dx, dy]) as string);
-  const name = path.name.replace(path.lettering.text, () => draft.text);
+  const name = path.name.replace(path.lettering.text, () => text);
   return {
-    label: `Change the name to ${draft.text}`,
-    operations: [
-      {
-        type: "update-object",
-        id: path.id,
-        patch: {
-          d: laid,
-          lettering: {
-            text: draft.text,
-            area: sharesOf(now, outlineBox(laid) as Bounds),
-          },
-          ...(name === path.name ? {} : { name }),
-        },
-      },
-    ],
+    d: laid,
+    lettering: { text, area: sharesOf(now, outlineBox(laid) as Bounds) },
+    ...(name === path.name ? {} : { name }),
   };
+}
+
+/**
+ * The step that gives a design another name, as letteringPatch does; its own name goes
+ * with it. Null where the object is gone or holds no name any more.
+ */
+export function letteringEdit(
+  document: Document,
+  draft: LetteringDraft,
+  d: string,
+): { label: string; operations: Operation[] } | null {
+  const path = letteredPath(document, draft.id);
+  const patch = path && letteringPatch(path, draft, d);
+  return (
+    patch && {
+      label: `Change the name to ${draft.text}`,
+      operations: [{ type: "update-object", id: draft.id, patch }],
+    }
+  );
 }

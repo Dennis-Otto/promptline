@@ -108,15 +108,17 @@ export interface SeriesMade {
 }
 
 /**
- * How a series fills each copy: the change of a text of the design for a line, none
- * where it stays, and the name of the group of a line; with `keepGroup`, a design that
- * is a group of its own takes the first line in that group, renamed, rather than in a
- * new one.
+ * How a series fills each copy: the change of an object of the design for a line, such as
+ * a text, none where it stays, and the name of the group of a line; with `keepGroup`, a
+ * design that is a group of its own takes the first line in that group, renamed, rather
+ * than in a new one; with `alone`, a design of one object that is in no group makes
+ * copies without a group, each named as its line.
  */
 export interface SeriesFill {
-  text(object: TextObject, row: SeriesRow, at: number): ObjectPatch;
+  change(object: DrawObject, row: SeriesRow, at: number): ObjectPatch;
   name(row: SeriesRow, at: number): string;
   readonly keepGroup?: boolean;
+  readonly alone?: boolean;
 }
 
 /**
@@ -147,9 +149,6 @@ export function* seriesSteps(
     document.layers.map((layer): [Id, Id[]] => [layer.id, [...layer.objects]]),
   );
   const { next: fresh } = newIds(document);
-  // A text of the design changed for a line, as the fill says.
-  const withText = (object: DrawObject, row: SeriesRow, at: number) =>
-    object.kind === "text" ? fill.text(object, row, at) : {};
   // The group of the design that takes the first line, where the design is all of it.
   const own = document.objects[ids[0] as Id]?.group;
   const kept =
@@ -162,6 +161,9 @@ export function* seriesSteps(
     )
       ? own
       : null;
+  // One object is a piece by itself, which a group round it would only wrap up.
+  const alone =
+    fill.alone === true && ids.length === 1 && typeof own !== "string";
   // The layer of each object of the design, whose copies go on top of it.
   const layers = new Map(
     ids.map((id): [Id, Id | undefined] => [
@@ -174,12 +176,14 @@ export function* seriesSteps(
     const from = operations.length;
     const line: Id[] = [];
     all.push(line);
-    const group = at === 0 && kept !== null ? kept : fresh("group");
     const name = fill.name(row, at);
+    const group = at === 0 && kept !== null ? kept : fresh("group");
+    // What each object of the line takes besides its change: its group, or its name.
+    const placed = alone ? { name } : { group };
     if (group === kept) {
       operations.push({ type: "update-group", id: kept, patch: { name } });
       groups[kept] = { ...(groups[kept] as Group), name };
-    } else {
+    } else if (!alone) {
       const made: Group = { id: group, name };
       operations.push({ type: "add-group", group: made });
       groups[group] = made;
@@ -196,12 +200,13 @@ export function* seriesSteps(
       const object = document.objects[id] as DrawObject;
       const copy = copies.get(id) as Id;
       if (at === 0) {
-        const patch = { ...withText(object, row, at), group };
+        const patch = { ...fill.change(object, row, at), ...placed };
         operations.push({ type: "update-object", id, patch });
         objects[id] = { ...objects[id], ...patch } as DrawObject;
       } else {
         const layer = layers.get(id) as Id;
         const list = lists.get(layer) as Id[];
+        const change = fill.change(object, row, at);
         const made = {
           // Each relation to another object of the design goes to its copy.
           ...relatedCopy(document.objects, object, {
@@ -209,10 +214,10 @@ export function* seriesSteps(
             matrix: IDENTITY,
             stays: false,
           }),
-          ...withText(object, row, at),
-          id: copy,
           name: `${object.name} ${at + 1}`,
-          group,
+          ...change,
+          ...placed,
+          id: copy,
         } as DrawObject;
         operations.push({
           type: "add-object",
@@ -243,25 +248,44 @@ export function* seriesSteps(
 }
 
 /**
+ * What a series changes besides its texts, such as the outline of a design that holds the
+ * name of each line: the change of an object, null for one that it leaves to the texts,
+ * and the name of each copy.
+ */
+export interface SeriesOwn {
+  change(object: DrawObject, row: SeriesRow): ObjectPatch | null;
+  name(row: SeriesRow, at: number): string;
+}
+
+/**
  * The copies of a series where they are made, as seriesSteps makes them: the texts of
  * each say the values of its line where they say {Name} or the name of another column,
  * their outlines drawn anew, and each group is named by the number and the values of
- * its line.
+ * its line. With `own`, an object of the design may change with the lines too, and a
+ * design of it alone makes pieces without a group.
  */
 export function seriesCopies(
   document: Document,
   ids: readonly Id[],
   rows: readonly SeriesRow[],
   outline: (text: TextObject, words: string) => string | null,
+  own?: SeriesOwn,
 ): SeriesMade {
   const steps = seriesSteps(document, ids, rows, {
-    text: (object, row) => {
+    change: (object, row) => {
+      const change = own?.change(object, row);
+      if (change || object.kind !== "text") {
+        return change ?? {};
+      }
       const words = filled(object.text, row);
       return words === object.text
         ? {}
         : { text: words, d: outline(object, words) ?? object.d };
     },
-    name: (row, at) => `${at + 1}: ${rowName(row, at)}`,
+    name: own
+      ? (row, at) => own.name(row, at)
+      : (row, at) => `${at + 1}: ${rowName(row, at)}`,
+    alone: own !== undefined,
   });
   for (;;) {
     const next = steps.next();

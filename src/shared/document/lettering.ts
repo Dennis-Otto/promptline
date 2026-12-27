@@ -76,7 +76,7 @@ export interface LetteringDraft {
 }
 
 /** A box of a chat of a file, checked; null for none. */
-function boxFrom(raw: unknown): LetteringBox | null {
+export function letteringBoxFrom(raw: unknown): LetteringBox | null {
   const { x, y, width, height } = (raw ?? {}) as Record<string, unknown>;
   const all = [x, y, width, height];
   return all.every(
@@ -91,8 +91,8 @@ function boxFrom(raw: unknown): LetteringBox | null {
 /** What a picture of the chat is for, as a file keeps it, checked; null for none. */
 export function letteringDraftOf(raw: unknown): LetteringDraft | null {
   const { id, text, area, frame } = (raw ?? {}) as Record<string, unknown>;
-  const room = boxFrom(area);
-  const place = boxFrom(frame);
+  const room = letteringBoxFrom(area);
+  const place = letteringBoxFrom(frame);
   return typeof id === "string" &&
     id.length > 0 &&
     typeof text === "string" &&
