@@ -155,6 +155,8 @@ const TAKEN: Readonly<Record<string, string>> = {
     "the entry in the chat opens the design as it stands, and the assembly is a step",
   insert_template:
     "the picture of a name that it has drawn finds its design gone where a later call fails, and changes nothing",
+  lay_out_names:
+    "the list that it lays out stays as it is, and the pieces are a step",
   make_board_kit:
     "it makes its own boards, and never asks SolidCraft for a body as make_flat_parts does",
   read_web_page:

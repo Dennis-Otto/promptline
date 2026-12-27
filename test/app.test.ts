@@ -2832,6 +2832,43 @@ describe("the chat of the app", () => {
       ["Anna", "Ben"],
     );
     history.undo();
+    // The texts of the design in a font that this computer hasn't can't be filled.
+    await fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Add a date",
+          operations: [
+            {
+              type: "add-object",
+              layer: "layer-1",
+              index: 1,
+              object: {
+                id: "date",
+                kind: "text",
+                name: "Datum",
+                transform: [1, 0, 0, 1, 40, 60],
+                style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+                process: null,
+                text: "{Datum}",
+                fontFamily: "Nirgends",
+                fontSize: 5,
+              },
+            },
+          ],
+        },
+      ] as never[]),
+    );
+    const dated = {
+      source: { ids: ["sign", "date"] },
+      rows: "Name;Datum\nAnna;24.12.",
+      drafts: 1,
+    };
+    assert.match(
+      (await call("names-lay", dated)).refused as string,
+      /There is no font Nirgends/,
+    );
+    history.undo();
     // A name drawn alone is there for the list too, and the chat draws lists itself.
     const alone = await call("change-name", { id: "sign", text: "Sommer" });
     await served.pictureJobs?.wait(alone.job as string);
