@@ -59,6 +59,7 @@ import type { PictureOptions } from "../pictures.ts";
 import type { PictureDecoder } from "../print-passes.ts";
 import type { AskProduct } from "../product.ts";
 import type { MarksPlacedNote } from "../project.ts";
+import type { ResultBook } from "../results/result-book.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import type {
   BuildResult,
@@ -83,6 +84,11 @@ import type {
 import type { LiveRequest } from "../x1/live-ipc.ts";
 import type { DeviceTestReader } from "./device-test-tools.ts";
 import type { WebHost } from "./web-tools.ts";
+
+/** How the jobs of the user came out, as the tools reach it. */
+export interface ResultsHost {
+  readonly book: ResultBook;
+}
 
 /** The orders of the user as the tools reach them. */
 export interface OrdersHost {
@@ -466,6 +472,8 @@ export interface Workspace {
   readonly materials?: MaterialLibrary | undefined;
   /** The user's orders; without it, the client knows none. */
   readonly orders?: OrdersHost | undefined;
+  /** How the user's jobs came out; without it, the client knows of none. */
+  readonly results?: ResultsHost | undefined;
   /**
    * The model of depth maps, which make_depth_map downloads at its first call; without
    * it, the client makes depth maps with the picture model alone.

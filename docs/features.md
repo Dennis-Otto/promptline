@@ -143,6 +143,7 @@ More: [The tools of the C1](xtool-devices.md#the-tools-of-the-c1), [prints on to
 </picture>
 
 - **Orders.** *Orders…* keeps who wants what by when, and which file really ran, with the values of each layer. *Do It Again* opens exactly that file, or says what has changed since ([Orders](orders.md)).
+- **How it came out.** *Too light*, *good* or *burnt edges*: a click after the laser suggests the values for the next time by plain rules, and the material remembers what is proven ([Results](results.md)).
 - **Series.** A copy for each name of a list or each row of a table, the name fitted into the design.
 - **A list on plates.** *Lay Out a List on Plates* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
 - **Nesting** packs the parts by their real outlines, turned by the degree where they may, and keeps the largest rest of the sheet for the next job. You watch it try each layout.

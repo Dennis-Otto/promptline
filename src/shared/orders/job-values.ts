@@ -235,7 +235,11 @@ export function sameWork(
 }
 
 /** What was done on a layer, in a word: the process, on the O1 the print, on the C1 what its tool does. */
-function doneText(work: WorkValues, device: string, locale: Locale): string {
+export function doneText(
+  work: Pick<WorkValues, "process" | "c1">,
+  device: string,
+  locale: Locale,
+): string {
   const text = textOf(locale);
   if (device === "O1" || (work.c1 && isPrint(work.c1.tool as C1Tool))) {
     return text("process.print");

@@ -129,6 +129,7 @@ import {
   projectPictureSteps,
   projectSteps,
 } from "./e2e-project.mjs";
+import { resultsSteps } from "./e2e-results.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import {
   combineSteps,
@@ -571,6 +572,7 @@ const WALK = [
   ["plates", platesSteps],
   ["xtool-again", xtoolAgainSteps],
   ["orders", ordersSteps],
+  ["results", resultsSteps],
   ["rotary", (page, app) => rotarySteps(page, app, { expect })],
   [
     "wrap",

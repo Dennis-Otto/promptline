@@ -61,6 +61,7 @@ Promptline has no call that starts a job, a cut, a print or a shot of the laser.
 
 - **What you write of a customer leaves the computer.** The name, the contact data, the price and the note of an [order](orders.md) lie in the data of Promptline on this computer, which only your user reads, and, once you share your library, in the folder that you chose for it, which your cloud service takes to your other computers. Promptline sends them nowhere. *Save as CSV…* writes them into the file that you name.
 - **The agent of the chat reads what it doesn't need.** What a tool returns goes to the agent, and so to the company behind it. Its lists of orders name the customer and say only that there is contact data; the contact data itself comes with a call of its own, `get_order` with `contact`, which its description allows only where your request needs it (`src/main/mcp/order-tools.ts`). A list of orders that you ask for in a short request is answered on your computer, without an agent.
+- **A photo of a job says more than its values.** The [results](results.md) with their notes and small photos lie where the orders do. An agent that lists them reads the notes, and of a photo only that there is one.
 
 ### What the app downloads and installs
 

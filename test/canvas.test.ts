@@ -3009,6 +3009,13 @@ describe("mount", () => {
     takeSharedBack: async () => sharedLibrary,
     forgetShared: async () => sharedLibrary,
     onLibrarySharing: () => {},
+    results: {
+      list: async () => [],
+      add: async () => [],
+      remove: async () => null,
+      photo: async () => null,
+      onChanged: () => {},
+    },
     orders: {
       list: async () => ({ orders: [], currency: "EUR" }),
       here: async () => null,

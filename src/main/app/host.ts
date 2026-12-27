@@ -37,7 +37,7 @@ import type {
 import type { Shelves } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { McpOptions, RunningMcp } from "../mcp/server.ts";
-import type { BedLaser, OrdersHost } from "../mcp/workspace.ts";
+import type { BedLaser, OrdersHost, ResultsHost } from "../mcp/workspace.ts";
 import type { Printer } from "../o1/printer.ts";
 import type { PhonePictureCodec } from "../phone/canvas-pictures.ts";
 import type { PhoneControl } from "../phone/control.ts";
@@ -347,6 +347,8 @@ export interface Current {
   chatGuides: () => { file: string; name: string }[];
   /** The orders of the user (orders.ts). */
   orders: OrdersHost;
+  /** How the user's jobs came out (results.ts). */
+  results: ResultsHost;
   /** The order of the project that shows, as its window has it (orders.ts). */
   orderHere: () => OrderHere | null;
   /** Shows the order of the project that shows, where it is another than before (orders.ts). */

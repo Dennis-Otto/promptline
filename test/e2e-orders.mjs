@@ -191,6 +191,9 @@ export async function ordersSteps(page, app) {
         order.runs[0].name === "Schild" &&
         order.state === "making",
     );
+    // It is asked how it came out as well, which can wait (test/e2e-results.mjs).
+    await page.waitForSelector("#result-sheet[open]");
+    await page.click('#result-form [data-result-act="later"]');
     await page.waitForSelector("#order-bar", { state: "hidden" });
     await page.click("#order-here .order-chip");
     await page.waitForSelector("#orders-sheet[open] .order-run.ran");

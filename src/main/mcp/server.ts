@@ -171,6 +171,8 @@ export interface McpOptions {
   readonly materials?: Workspace["materials"];
   /** The user's orders, for list_orders and the tools beside it. */
   readonly orders?: Workspace["orders"];
+  /** How the user's jobs came out, for list_results and the tools beside it. */
+  readonly results?: Workspace["results"];
   /** The model of depth maps, the picture model chosen and how a depth map comes along, for make_depth_map. */
   readonly depthModel?: Workspace["depthModel"];
   readonly pictureModel?: Workspace["pictureModel"];
@@ -233,6 +235,7 @@ export const INSTRUCTIONS = [
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   'Where the user asks what a design costs or what to charge for it, such as "what does it cost", "what should I charge" or "was soll ich verlangen", call quote_price with the count of pieces, and with pdf where a quote to keep or send is wanted: say the price of a piece and of the order, with and without VAT; where its needs list figures, ask the user for them or set the price of the material with update_material, and never make a figure up.',
   'The user\'s orders (Aufträge) are in list_orders, with what is late or due soon first; a new one is add_order, a change update_order, a file that ran mark_run, and "make it again" (nochmal machen) of an order make_again, which opens exactly the file that ran.',
+  "How a job came out is add_result, as the user says it, such as too dark or not cut through; its answer suggests the values for the next time, which keep_values takes only once the user agreed. Values that list_materials or list_results call proven came out good on that material: prefer them to its standard values and to your own guess, and say so.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
   "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
@@ -573,6 +576,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         work: options.work,
         materials: options.materials,
         orders: options.orders,
+        results: options.results,
         depthModel: options.depthModel,
         pictureModel: options.pictureModel,
         showDepth: options.showDepth,

@@ -46,6 +46,7 @@ import { startPhone } from "./app/phone.ts";
 import { startPictureWork } from "./app/picture-work.ts";
 import { startPictures } from "./app/pictures.ts";
 import { startProject } from "./app/project.ts";
+import { resultShelf, startResults } from "./app/results.ts";
 import { startServer } from "./app/server.ts";
 import { startSettings } from "./app/settings.ts";
 import { startSharing } from "./app/sharing.ts";
@@ -457,12 +458,14 @@ export function startApp(
     // The shelves are open before the sharing looks at them first: one that comes later
     // lacked all its records then, as if the user had deleted them.
     orderShelf(host);
+    resultShelf(host);
     const { sync } = startSharing(
       host,
       settingsPart,
       pictureWorkPart,
       librariesPart,
     );
+    const resultsPart = startResults(host, settingsPart, picturesPart);
     startOrders(
       host,
       settingsPart,
@@ -472,6 +475,7 @@ export function startApp(
       projectPart,
       filesPart,
       sync,
+      resultsPart,
     );
     startMenus(
       host,

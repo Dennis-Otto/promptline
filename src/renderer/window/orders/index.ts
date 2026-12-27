@@ -3,7 +3,7 @@
  * status bar, and the bar that asks whether the file just opened in xTool Studio ran.
  */
 
-import type { BookedOrder } from "../../../shared/orders/book.ts";
+import type { BookedOrder, Run } from "../../../shared/orders/book.ts";
 import {
   dayOf,
   ORDER_FILTERS,
@@ -34,6 +34,7 @@ import {
 } from "../../orders-sheet.ts";
 import { keepProblem } from "../kit/index.ts";
 import { fitStatusBarSoon } from "../plates/index.ts";
+import { askRun, wasAsked } from "../results/index.ts";
 import { orderDone, orderPlaces } from "./places.ts";
 
 const sheet = document.querySelector("#orders-sheet") as HTMLDialogElement;
@@ -254,7 +255,28 @@ export async function markRan(
   if (sheet.open) {
     took(answer);
   }
+  if (ran) {
+    showNote(
+      text("orders.ranNoted", {
+        name: fileTitle(answer.order.runs.find((each) => each.id === run)),
+      }),
+    );
+    await tellResult(answer.order, run);
+  }
   return answer;
+}
+
+const fileTitle = (run: Run | undefined) =>
+  (run?.file.here.split(/[\\/]/).pop() ?? "").replace(/\.xs$/i, "");
+
+/** Asks how a file that ran came out; the bar asks no more about it. */
+async function tellResult(order: BookedOrder, id: string): Promise<void> {
+  const run = order.runs.find((each) => each.id === id);
+  if (run) {
+    const told = askRun(order, run);
+    showOrderHere();
+    await told;
+  }
 }
 
 /** Makes what ran once more; a file that isn't what ran is only opened where the user says so. */
@@ -395,11 +417,13 @@ form.addEventListener("click", (event) => {
         : run && shown
           ? run.dataset.runAct === "again"
             ? doAgain(shown.order.id, run.dataset.orderRun)
-            : markRan(
-                shown.order.id,
-                run.dataset.orderRun as string,
-                run.dataset.runAct === "ran",
-              )
+            : run.dataset.runAct === "result"
+              ? tellResult(shown.order, run.dataset.orderRun as string)
+              : markRan(
+                  shown.order.id,
+                  run.dataset.orderRun as string,
+                  run.dataset.runAct === "ran",
+                )
           : place && shown
             ? orderPlaces
                 .find(({ id }) => id === place.dataset.orderAction)
@@ -460,7 +484,9 @@ form.addEventListener("submit", (event) => {
 export function showOrderHere(): void {
   chip.innerHTML = here ? orderChipHtml(here, today(), locale) : "";
   chip.hidden = here === null;
-  const asks = here?.asked && here.asked.id !== later;
+  const asks = here?.asked
+    ? here.asked.id !== later
+    : here?.untold && here.untold.id !== later && !wasAsked(here.untold.id);
   bar.innerHTML = here && asks ? askedHtml(here, locale) : "";
   bar.hidden = !asks;
   fitStatusBarSoon();
@@ -474,7 +500,7 @@ bar.addEventListener("click", (event) => {
   const answer = (event.target as HTMLElement).closest<HTMLElement>(
     "[data-order-asked]",
   )?.dataset.orderAsked;
-  const asked = here?.asked;
+  const asked = here?.asked ?? here?.untold;
   if (!(answer && asked && here)) {
     return;
   }
@@ -483,13 +509,16 @@ bar.addEventListener("click", (event) => {
     showOrderHere();
     return;
   }
-  void markRan(here.id, asked.id, true)
-    .then((order) => {
-      if (order) {
-        showNote(text("orders.ranNoted", { name: asked.name }));
-      }
-    })
-    .catch(keepProblem);
+  const { id } = here;
+  void (
+    answer === "tell"
+      ? window.app.orders
+          .open(id)
+          .then((order) =>
+            "refused" in order ? null : tellResult(order.order, asked.id),
+          )
+      : markRan(id, asked.id, true)
+  ).catch(keepProblem);
 });
 
 export function wireOrders(): void {

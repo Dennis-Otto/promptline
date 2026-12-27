@@ -153,6 +153,9 @@ export function startServer(
     get orders() {
       return current.orders;
     },
+    get results() {
+      return current.results;
+    },
     // Each window and the phone show what a nesting tries, until its step comes.
     progress: showLook,
     nesting,

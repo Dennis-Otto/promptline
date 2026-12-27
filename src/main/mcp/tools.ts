@@ -39,6 +39,7 @@ import { PLATE_TOOLS, XTOOL_FILE_TOOLS } from "./plate-tools.ts";
 import { PREVIEW_TOOLS } from "./preview-tools.ts";
 import { PRICE_TOOLS } from "./price-tools.ts";
 import { FOLLOW_TOOLS, SIDE_TOOLS } from "./relation-tools.ts";
+import { RESULT_TOOLS } from "./result-tools.ts";
 import {
   KEPT_ITEMS,
   MAX_ANSWERS,
@@ -67,6 +68,7 @@ export const TOOLS: readonly Tool[] = [
   ...OBJECT_TOOLS,
   ...MATERIAL_TOOLS,
   ...ORDER_TOOLS,
+  ...RESULT_TOOLS,
   ...SERIES_TOOLS,
   ...NAME_TOOLS,
   ...STICKER_TOOLS,

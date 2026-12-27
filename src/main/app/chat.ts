@@ -69,6 +69,7 @@ import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
 import { orderRequestOf } from "../local-orders.ts";
+import { resultRequestOf } from "../local-results.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -191,7 +192,12 @@ export function startChat(
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
               ) ??
-              orderRequestOf(prompt, current.orderHere())))
+              orderRequestOf(prompt, current.orderHere()) ??
+              resultRequestOf(
+                prompt,
+                current.orderHere(),
+                current.results.book.waiting(),
+              )))
         );
       };
       const local =
@@ -217,6 +223,7 @@ export function startChat(
             pictureJobs,
             templates,
             orders: current.orders,
+            results: current.results,
             nameOf,
             named,
           },

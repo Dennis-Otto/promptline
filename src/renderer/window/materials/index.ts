@@ -62,6 +62,7 @@ import {
   chooseMaterial,
   layerMaterial,
 } from "../material-choice/index.ts";
+import { showMaterialResults } from "../results/index.ts";
 import {
   current,
   library,
@@ -433,6 +434,7 @@ function showMaterialsSheet() {
   }
   detailShown = shape;
   detail.innerHTML = material ? materialDetailHtml(material, locale, bed) : "";
+  showMaterialResults(detail, material);
   if (editing && focused.name) {
     detail
       .querySelector<HTMLInputElement>(`[name="${CSS.escape(focused.name)}"]`)

@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { orderShelf, startOrders } from "../src/main/app/orders.ts";
+import { startResults } from "../src/main/app/results.ts";
 import { Shelves } from "../src/main/library/record-store.ts";
 import type { SentFile } from "../src/main/sent-file.ts";
 import { DEFAULT_MODULES } from "../src/shared/document/materials.ts";
@@ -112,6 +113,11 @@ function started() {
     current,
     shelves,
   };
+  const { book: results, onChange } = startResults(
+    host as never,
+    { text } as never,
+    { shrink: () => null } as never,
+  );
   const { book } = startOrders(
     host as never,
     { text, onSettings: (each: () => void) => heard.push(each) } as never,
@@ -140,6 +146,7 @@ function started() {
       },
     } as never,
     { folder } as never,
+    { book: results, onChange },
   );
   const ask = async (name: string, ...given: unknown[]): Promise<unknown> => {
     const handler = handlers.get(name);
@@ -165,6 +172,7 @@ function started() {
     said,
     current,
     book,
+    results,
     ask,
     job,
     messages,
@@ -437,6 +445,50 @@ describe("the orders of the app", () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
     assert.equal(app.said.failures.length, 1);
+  });
+
+  it("asks how the file that ran came out, until somebody says so", async () => {
+    const app = started();
+    const { order } = (await app.ask("order-add", { name: "A" })) as OpenOrder;
+    const document = marked();
+    await app.book.note([
+      {
+        ...app.job(),
+        project: app.file,
+        document: {
+          ...document,
+          material: { id: "birch-3", name: "Birch" },
+          layers: document.layers.map((layer) => ({
+            ...layer,
+            process: "cut",
+            laser: { power: 60, speed: 12, passes: 1 },
+          })),
+        } as Document,
+      },
+    ]);
+    const asked = app.current.orderHere()?.asked;
+    assert.ok(asked);
+    assert.equal(app.current.orderHere()?.untold, undefined);
+    await app.ask("order-ran", order.id, asked.id, true);
+    assert.deepEqual(app.current.orderHere()?.untold, {
+      id: asked.id,
+      name: "Sign",
+    });
+    const [run] = app.book.find(order.id).runs;
+    app.results.add({
+      material: { id: "birch-3", name: "Birch" },
+      device: "X1",
+      note: "",
+      run: asked.id,
+      answers: (run?.values ?? []).map((work) => ({
+        work,
+        verdict: "good",
+        next: false,
+      })),
+    });
+    assert.equal(app.current.orderHere()?.untold, undefined);
+    const last = app.messages.findLast(([name]) => name === "order-here");
+    assert.equal((last?.[1] as OrderHere | undefined)?.untold, undefined);
   });
 
   it("shows another order only where the project, an order or the settings changed", async () => {

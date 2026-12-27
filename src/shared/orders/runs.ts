@@ -118,6 +118,24 @@ export function askedRun(
     .at(-1);
 }
 
+/**
+ * The run that ran last, where nobody said yet how it came out and it ran as short a
+ * while ago as a file is asked about.
+ */
+export function untoldRun(
+  order: Pick<BookedOrder, "runs">,
+  now: Date,
+  results: { readonly has: (run: string) => boolean },
+): Run | undefined {
+  const last = lastRan(order);
+  return last &&
+    last.values.length > 0 &&
+    now.getTime() - Date.parse(last.ran as string) < ASKED_FOR &&
+    !results.has(last.id)
+    ? last
+    : undefined;
+}
+
 /** The runs as an open order shows them, the newest first. */
 export function shownRuns(order: Pick<BookedOrder, "runs">): Run[] {
   const time = (run: Run) => run.ran ?? run.opened;

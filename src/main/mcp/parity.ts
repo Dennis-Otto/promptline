@@ -62,6 +62,7 @@ const MATERIALS = [
   "rename_preset",
   "add_material_sample",
 ];
+const RESULTS = ["list_results", "add_result", "keep_values", "delete_result"];
 const ORDERS = [
   "list_orders",
   "get_order",
@@ -574,6 +575,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
   "sheet:orders-sheet": ORDERS,
+  // How a job came out: a word on each process, and the values that the material takes.
+  "sheet:result-sheet": RESULTS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],
   "sheet:grid-sheet": ["make_material_test"],
   "sheet:kerf-sheet": ["make_kerf_test"],
@@ -948,8 +951,11 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-orders-act": ORDERS,
   "click:data-order-open": ["get_order"],
   "click:data-order-show": ["get_order"],
-  "click:data-order-run": ["mark_run", "make_again"],
-  "click:data-order-asked": ["mark_run"],
+  "click:data-order-run": ["mark_run", "make_again", "add_result"],
+  "click:data-order-asked": ["mark_run", "add_result"],
+  // A photo of the result is of the user's own hand, a button of data-result-act.
+  "click:data-result-act": RESULTS,
+  "click:data-result-delete": ["delete_result"],
   // What another part offers for an order, whose own tools do it.
   "click:data-order-action": "window",
   "click:data-material-back": ["restore_materials"],

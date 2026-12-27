@@ -115,6 +115,8 @@ import { formatDollars } from "../shared/picture-models.ts";
 import { pictureWhy } from "../shared/picture-why.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
+import type { Answers, Outcome } from "../shared/results/page.ts";
+import type { Result } from "../shared/results/result.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
@@ -559,6 +561,19 @@ export interface AppApi {
   takeSharedBack(file: string): Promise<SharedLibraryState>;
   forgetShared(file: string): Promise<SharedLibraryState>;
   onLibrarySharing(listener: (state: SharedLibraryState) => void): void;
+  /** How the user's jobs came out, as app/results.ts answers it. */
+  readonly results: {
+    /** The results of a material, or all of them, the newest first. */
+    list(material?: string): Promise<readonly Result[]>;
+    /** Keeps what the user said of a job, with the values that the materials took. */
+    add(
+      answers: Answers,
+    ): Promise<readonly Outcome[] | { readonly refused: string }>;
+    remove(id: string): Promise<{ readonly refused: string } | null>;
+    /** A picture file as a small photo; null where it can't be read. */
+    photo(bytes: Uint8Array): Promise<string | null>;
+    onChanged(listener: () => void): void;
+  };
   /** The orders of the user, as app/orders.ts answers them. */
   readonly orders: {
     list(): Promise<OrdersView>;

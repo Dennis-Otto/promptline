@@ -317,6 +317,9 @@ function runHtml(run: Run, asked: boolean, locale: Locale): string {
     '<div class="order-run-buttons">' +
     (run.ran
       ? button("again", "orders.again", "orders.againHint") +
+        (run.values.length > 0
+          ? button("result", "results.open", "results.tellHint")
+          : "") +
         button("not", "orders.notRan", "orders.notRanHint")
       : button(
           "ran",
@@ -451,16 +454,17 @@ export function orderChipHtml(
   return `<button type="button" class="order-chip ${dueWord(order, today)}" data-order-chip title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${iconOfSize(ClipboardList, 14)}<span>${escapeHtml(number)}</span></button>`;
 }
 
-/** The bar that asks whether the file opened last ran, one click after the laser is done. */
+/** The bar that asks whether the file opened last ran, one click after the laser is done, and then how it came out. */
 export function askedHtml(order: OrderHere, locale: Locale): string {
   const text = textOf(locale);
-  const { asked } = order;
-  if (!asked) {
+  const { asked, untold } = order;
+  const of = asked ?? untold;
+  if (!of) {
     return "";
   }
   return (
-    `<span class="order-asked">${escapeHtml(text("orders.asked", { order: text("orders.numbered", { number: order.number }), name: asked.name }))}</span>` +
-    `<button type="button" class="order-asked-ran" data-order-asked="ran">${escapeHtml(text("orders.ran"))}</button>` +
+    `<span class="order-asked">${escapeHtml(text(asked ? "orders.asked" : "results.asked", { order: text("orders.numbered", { number: order.number }), name: of.name }))}</span>` +
+    `<button type="button" class="order-asked-ran" data-order-asked="${asked ? "ran" : "tell"}">${escapeHtml(text(asked ? "orders.ran" : "results.tell"))}</button>` +
     `<button type="button" class="order-icon-button" data-order-asked="later" title="${escapeHtml(text("orders.askedClose"))}" aria-label="${escapeHtml(text("orders.askedClose"))}">${iconOfSize(X, 14)}</button>`
   );
 }

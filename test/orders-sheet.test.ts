@@ -192,6 +192,7 @@ describe("the sheet of the orders", () => {
     assert.ok(top.includes('data-order-run="ask" data-run-act="ran"'));
     assert.ok(top.includes('data-order-run="ran" data-run-act="again"'));
     assert.ok(top.includes('data-order-run="ran" data-run-act="not"'));
+    assert.ok(top.includes('data-order-run="ran" data-run-act="result"'));
     assert.ok(top.includes("material-button default"));
     assert.ok(top.includes("Box &amp; Co.xs"));
     assert.ok(top.includes("X1 · Plate 1 · Birch"));
@@ -200,6 +201,11 @@ describe("the sheet of the orders", () => {
     assert.ok(rest.includes("1 more file opened"));
     assert.ok(rest.includes('data-order-run="old"'));
     assert.ok(rest.includes("no values"));
+    // What ran without values that anybody knows has nothing to say of it.
+    const bare = detail({}, [
+      run({ id: "x", ran: "2026-12-18T09:30:00.000Z", values: [] }),
+    ]);
+    assert.ok(!bare.includes('data-run-act="result"'));
     // None that ran and none asked about: the newest shows.
     const idle = detail({}, [
       run({ id: "a", opened: "2026-12-01T09:00:00.000Z" }),

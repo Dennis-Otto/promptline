@@ -342,6 +342,20 @@ contextBridge.exposeInMainWorld("app", {
     onLibrarySharing: (listener: (state: unknown) => void): void => {
         ipcRenderer.on("library-sharing", (_event, state) => listener(state));
     },
+    // How the user's jobs came out: listed by material, said, deleted, and a photo made small.
+    results: {
+        list: (material?: string): Promise<unknown> =>
+            ipcRenderer.invoke("results", material),
+        add: (answers: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("results-add", answers),
+        remove: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("result-delete", id),
+        photo: (bytes: Uint8Array): Promise<unknown> =>
+            ipcRenderer.invoke("result-photo", bytes),
+        onChanged: (listener: () => void): void => {
+            ipcRenderer.on("results-changed", () => listener());
+        },
+    },
     // The orders of the user: listed, opened, made, changed and deleted, with the project
     // and the files for xTool Studio of each, of which the user says which one ran.
     orders: {

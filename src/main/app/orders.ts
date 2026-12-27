@@ -23,7 +23,7 @@ import {
   type OrderSaved,
   type OrdersView,
 } from "../../shared/orders/page.ts";
-import { askedRun } from "../../shared/orders/runs.ts";
+import { askedRun, untoldRun } from "../../shared/orders/runs.ts";
 import { refusalWords } from "../../shared/refusal.ts";
 import { failureWords } from "../failure-words.ts";
 import type { LibrarySync } from "../library/sync.ts";
@@ -36,6 +36,7 @@ import type { GuidesPart } from "./guides.ts";
 import type { AppHost } from "./host.ts";
 import type { PicturesPart } from "./pictures.ts";
 import type { ProjectPart } from "./project.ts";
+import type { ResultsPart } from "./results.ts";
 import type { SettingsPart } from "./settings.ts";
 
 /** The shelf of the orders, which the computers of the user share: opened before the sharing first looks at the shelves. */
@@ -51,6 +52,7 @@ export function startOrders(
   { opened }: ProjectPart,
   { openFile }: FilesPart,
   sync: Pick<LibrarySync, "folder">,
+  results: ResultsPart,
 ) {
   const {
     electron,
@@ -101,6 +103,9 @@ export function startOrders(
       return null;
     }
     const asked = askedRun(order, new Date());
+    const untold = asked
+      ? undefined
+      : untoldRun(order, new Date(), results.book);
     return {
       id: order.id,
       number: book.number(order),
@@ -112,6 +117,14 @@ export function startOrders(
             asked: {
               id: asked.id,
               name: path.basename(asked.file.here, ".xs"),
+            },
+          }
+        : {}),
+      ...(untold
+        ? {
+            untold: {
+              id: untold.id,
+              name: path.basename(untold.file.here, ".xs"),
             },
           }
         : {}),
@@ -140,6 +153,11 @@ export function startOrders(
     for (const window of appWindows()) {
       window.webContents.send("orders-changed");
     }
+  });
+  // What came out of a run is no longer asked.
+  results.onChange(() => {
+    changes += 1;
+    showOrder();
   });
   // Another language or currency writes the open sheet anew.
   onSettings(() => {

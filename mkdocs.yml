@@ -58,6 +58,7 @@ nav:
       - Agents over MCP: mcp.md
   - xTool devices: xtool-devices.md
   - Orders: orders.md
+  - Results: results.md
   - Project:
       - Concept: concept.md
       - Roadmap: roadmap.md

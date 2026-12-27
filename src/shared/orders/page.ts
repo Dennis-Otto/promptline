@@ -16,6 +16,8 @@ export interface OrderHere {
   readonly due?: string;
   /** The file opened in xTool Studio last, of which nobody said yet whether it ran. */
   readonly asked?: { readonly id: string; readonly name: string };
+  /** The file that ran last, of which nobody said yet how it came out; none while one is asked about. */
+  readonly untold?: { readonly id: string; readonly name: string };
 }
 
 /** The list as the sheet shows it. */

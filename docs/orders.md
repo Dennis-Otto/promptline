@@ -30,15 +30,19 @@ Each time you open a plate of the project in xTool Studio, or save files for it,
 
 What you change in xTool Studio counts once you save it there: when you say that the file ran, Promptline reads the file again and keeps the values that are in it. A change that you never saved in xTool Studio stays unknown to Promptline.
 
+## How it came out
+
+Once a file ran, a small sheet asks how it came out, in words with a click, and suggests what to try next time ([Results](results.md)). *How Did It Come Out?…* at the file opens it later.
+
 ## On your other computer
 
 Once you share your library through a folder, under *On several computers* in the settings, the orders come along by themselves. An order notes where its project and its files lie from that folder on, so that a computer with another drive letter finds them in the same cloud folder. Where the project isn't there, the order says so, and *Choose File…* points it at the right one.
 
 ## In the chat
 
-The agent lists, reads, creates and changes orders, notes which file ran and opens it again: *Put this down as an order for Muster, 20 pieces, by Christmas Eve* or *Make the coasters for Sommer again*. Two requests are answered right here on your computer, without the agent and its quota:
+The agent lists, reads, creates and changes orders, notes which file ran and opens it again: *Put this down as an order for Muster, 20 pieces, by Christmas Eve* or *Make the coasters for Sommer again*. Short requests are answered right here on your computer, without the agent and its quota:
 
 - *Which orders are open?*, *which orders are not paid yet?*, *what is overdue?*
-- *That ran*, while Promptline asks about a file.
+- *That ran*, while Promptline asks about a file, and then [how it came out](results.md#in-the-chat).
 
 How to reach a customer goes to the agent only where your request needs it, such as a letter to them. Everywhere else, the tools only say that there is contact data. [Security design](security.md#the-customers-of-your-orders) says where all of it lies.

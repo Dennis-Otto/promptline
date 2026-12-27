@@ -2223,6 +2223,19 @@ describe("the chat of the app", () => {
       label: "Rename",
       operations: [
         { type: "update-layer", id: "engrave", patch: { name: "Engraved" } },
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: { laser: { power: 60, speed: 12, passes: 1 } },
+        },
+        {
+          type: "set-material",
+          material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+        },
+        {
+          type: "set-artboard",
+          artboard: { width: 300, height: 200, machine: "x1" },
+        },
       ],
     });
     const { order } = (await call("order-add", { name: "Box" })) as OpenOrder;
@@ -2257,6 +2270,16 @@ describe("the chat of the app", () => {
       "Noted: Box ran.",
       "1 open order:\n\n- **No. 1** Box · In production",
     ]);
+    // How it came out is kept here as well, and the material takes what is suggested.
+    await say("Not cut through.");
+    assert.match(said[2] ?? "", /^Noted: Cut: Not through\. Suggestion: /);
+    await say("Next time like this");
+    assert.match(
+      said[3] ?? "",
+      /^Birch plywood 3 mm starts with .* next time\.$/,
+    );
+    const { results } = fake.served[0] ?? {};
+    assert.ok(results?.book.list("plywood-3")[0]?.kept);
     assert.equal(runs.length, 0);
     // The agent has the same orders over its tools.
     const { orders } = fake.served[0] ?? {};
