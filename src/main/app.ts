@@ -50,6 +50,7 @@ import { startServer } from "./app/server.ts";
 import { startSettings } from "./app/settings.ts";
 import { startSharing } from "./app/sharing.ts";
 import { startSteps } from "./app/steps.ts";
+import { startStock } from "./app/stock.ts";
 import { startTurn } from "./app/turn.ts";
 import { startUpdates } from "./app/updates.ts";
 import { drawingWindows } from "./app/windows.ts";
@@ -449,6 +450,7 @@ export function startApp(
       projectPart,
     );
     startBlanks(host, drawingPart, projectPart);
+    startStock(host, drawingPart);
     startSharing(host, settingsPart, pictureWorkPart, librariesPart);
     startMenus(
       host,

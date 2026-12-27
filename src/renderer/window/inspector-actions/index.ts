@@ -43,6 +43,7 @@ import { MAX_ALONG, spreadEdit } from "../../../shared/document/spread.ts";
 import type { TextAlign } from "../../../shared/document/text.ts";
 import { tracedEdit } from "../../../shared/document/trace.ts";
 import { formatNumber } from "../../../shared/i18n.ts";
+import { leaveStockEdit } from "../../../shared/stock/take-stock.ts";
 import { sliderKey, valueOfSlider } from "../../adjust.ts";
 import { MAX_BEND, snapBend } from "../../bend.ts";
 import { formatPosition } from "../../canvas/grid.ts";
@@ -176,6 +177,7 @@ import {
   spreadCount,
 } from "../state/index.ts";
 import { addPeelTabs, openStickerSheet } from "../stickers/index.ts";
+import { openStockSheet } from "../stock/index.ts";
 import {
   alongTo,
   bendTo,
@@ -1381,6 +1383,14 @@ export function wireInspectorActions(): void {
         void openBlankSheet("current");
       } else if (what === "leave-blank") {
         void commit(leaveBlankEdit(current));
+      } else if (what === "stock") {
+        void openStockSheet();
+      } else if (what === "stock-fit") {
+        void openStockSheet("fit");
+      } else if (what === "stock-book") {
+        void openStockSheet("book");
+      } else if (what === "leave-stock") {
+        void commit(leaveStockEdit(current));
       } else if (what.startsWith("plate-")) {
         // The machine of the plate shown, or its sides; a new back shows its plate.
         const before = platesOf(current);

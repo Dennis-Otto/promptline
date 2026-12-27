@@ -362,6 +362,9 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Lay (.+) round the cup$/, (a) => `${a} rund um den Becher legen`],
   [/^Take the blank (.+)$/, (a) => `Rohling „${a}“ nehmen`],
   [/^Leave the blank (.+)$/, (a) => `Rohling „${a}“ lösen`],
+  [/^Lay onto the sheet (.+)$/, (a) => `Auf Platte „${a}“ legen`],
+  [/^Lay onto the offcut (.+)$/, (a) => `Auf Rest „${a}“ legen`],
+  [/^Cut from the stock no more: (.+)$/, (a) => `„${a}“ lösen`],
   [
     /^Lay the artboard round a cup of (.+) mm$/,
     (a) => `Arbeitsfläche um einen Becher von ${a} mm legen`,

@@ -15,6 +15,7 @@ import {
   leanDocument,
 } from "../../shared/document/check.ts";
 import { blankSeen } from "../../shared/document/document-blank.ts";
+import { stockSeen } from "../../shared/document/document-stock.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import { kerfTestHint } from "../../shared/document/kerf-apply.ts";
 import {
@@ -60,6 +61,7 @@ export function summaryBase(document: Document, shown: number) {
     units: document.units,
     artboard: document.artboard,
     ...(document.blank ? { blank: blankSeen(document) } : {}),
+    ...(document.stock ? { stock: stockSeen(document) } : {}),
     plates,
     ...(plates > 1 ? { shownPlate: shown + 1 } : {}),
     parameters: parameterList(document),

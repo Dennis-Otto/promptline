@@ -127,6 +127,7 @@ import {
   view,
 } from "../state/index.ts";
 import { addPeelTabs, placeMarks } from "../stickers/index.ts";
+import { openStockSheet } from "../stock/index.ts";
 import { openStretchSheet } from "../stretch/index.ts";
 import { openTemplateSheet } from "../templates/index.ts";
 import { openGridSheet, openKerfSheet } from "../test-grids/index.ts";
@@ -542,6 +543,15 @@ export async function run(command: MenuCommand) {
       return;
     case "materials":
       openMaterialsSheet();
+      return;
+    case "stock":
+      void openStockSheet();
+      return;
+    case "stock-fit":
+      void openStockSheet("fit");
+      return;
+    case "stock-book":
+      void openStockSheet("book");
       return;
     case "blanks":
       void openBlankSheet();

@@ -146,6 +146,7 @@ import {
 import { splitSteps } from "./e2e-split.mjs";
 import { startPageRoom, startSteps } from "./e2e-start.mjs";
 import { startMaterialSteps } from "./e2e-start-material.mjs";
+import { stockSteps } from "./e2e-stock.mjs";
 import { surePhotoSteps } from "./e2e-sure-photo.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
@@ -740,6 +741,17 @@ const WALK = [
     "blanks",
     (page, app) =>
       blankSteps(page, app, {
+        expect,
+        menuCommand,
+        mcpClient,
+        callTool,
+        useFakeClaude,
+      }),
+  ],
+  [
+    "stock",
+    (page, app) =>
+      stockSteps(page, app, {
         expect,
         menuCommand,
         mcpClient,

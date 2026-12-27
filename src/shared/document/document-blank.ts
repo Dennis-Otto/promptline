@@ -155,7 +155,7 @@ export function onShape(shape: BlankShape): (point: Point) => boolean {
 }
 
 /** An outline turned a quarter with the artboard: what lay to its left lies at its top. */
-function turnedShape(shape: BlankShape, height: number): Point[][] {
+export function turnedShape(shape: BlankShape, height: number): Point[][] {
   return shape.map((loop) => loop.map(([x, y]): Point => [height - y, x]));
 }
 

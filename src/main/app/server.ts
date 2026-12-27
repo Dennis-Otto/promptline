@@ -15,6 +15,7 @@ import {
   MODULE_SETTINGS,
   modulesOf,
 } from "../../shared/settings.ts";
+import { stockFrom } from "../../shared/stock/stock-record.ts";
 import { pageView } from "../agent-view.ts";
 import { keptDownload } from "../chat-download.ts";
 import {
@@ -166,6 +167,7 @@ export function startServer(
     product,
     icons: iconLibrary(path.join(paths.renderer, "icons.json")),
     blanks: shelves.open("blanks", blankFrom),
+    stock: shelves.open("stock", stockFrom),
     templates,
     materials,
     // Each window and the phone show what a nesting tries, until its step comes.

@@ -122,6 +122,9 @@ export const REFUSED: Readonly<Record<string, string>> = {
   add_material_sample: LIBRARY,
   save_blank: LIBRARY,
   delete_blank: LIBRARY,
+  save_stock: LIBRARY,
+  delete_stock: LIBRARY,
+  book_out: LIBRARY,
   save_template: LIBRARY,
   rename_template: LIBRARY,
   // It puts the rubber of the stamp into a library that has none.

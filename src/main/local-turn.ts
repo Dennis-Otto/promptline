@@ -17,8 +17,10 @@ import type { Document } from "../shared/document/model.ts";
 import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import type { StockRecord, StockWords } from "../shared/stock/stock-record.ts";
 import { blankAnswer } from "./local-blank.ts";
 import { mirrorAnswer } from "./local-mirror.ts";
+import { stockAnswer } from "./local-stock.ts";
 import { MOST_WORDS, wordsOf } from "./local-words.ts";
 import { pickedPlace } from "./pictures.ts";
 
@@ -40,11 +42,19 @@ export interface LocalRequest {
     | "insert_template"
     | "transform_objects"
     | "use_blank"
-    | "list_blanks";
+    | "list_blanks"
+    | "list_stock"
+    | "find_offcut";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
   /** The blank of the user's that it takes, or all of them, for its answer. */
   readonly blanks?: readonly BlankRecord[];
+  /** The user's stock with what its names go by, for its answer, and whether only what is to be bought again is asked for. */
+  readonly stock?: {
+    readonly records: readonly StockRecord[];
+    readonly words: StockWords;
+    readonly buying: boolean;
+  };
   /** What it mirrors, by name, and how many objects of the plate stay as they are, for its answer. */
   readonly about?: { readonly names: readonly string[]; readonly left: number };
 }
@@ -425,6 +435,9 @@ export function localAnswer(
   }
   if (local.tool === "use_blank" || local.tool === "list_blanks") {
     return blankAnswer(locale, local);
+  }
+  if (local.tool === "list_stock" || local.tool === "find_offcut") {
+    return stockAnswer(locale, local, result);
   }
   if (local.tool === "transform_objects") {
     return mirrorAnswer(

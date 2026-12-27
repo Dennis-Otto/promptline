@@ -87,6 +87,7 @@ import {
   RASTER_MODES,
 } from "../shared/document/dither.ts";
 import { blankOn, turnedBlank } from "../shared/document/document-blank.ts";
+import { stockCalled, stockOn } from "../shared/document/document-stock.ts";
 import { fitPair } from "../shared/document/fit-text.ts";
 import {
   CARD_FOLDS,
@@ -527,6 +528,8 @@ export interface Inspection {
   readonly rotary?: Choices;
   /** The blank that the artboard lies on, and the user's blanks to take one of. */
   readonly blank?: Choices;
+  /** The sheet or the offcut of the stock that the drawing is cut from, and what it does with the stock. */
+  readonly stock?: Choices;
   /** The title of the buttons of the actions that are icons, such as the lines of a text. */
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
@@ -1079,6 +1082,7 @@ function artboardInspection(
   // Inside a crystal, the artboard is its front, and its depth, margin and points are fields.
   const crystal = machine?.crystal ? crystalOf(document.artboard) : null;
   const blank = blankOn(document);
+  const stock = stockOn(document);
   return {
     title: text("inspector.artboard"),
     detail: machine
@@ -1203,6 +1207,48 @@ function artboardInspection(
                 label: text("inspector.saveBlank"),
                 hint: text("hint.saveBlank"),
               },
+        ],
+      ],
+    },
+    // What the parts are cut from: a sheet or an offcut of the stock.
+    stock: {
+      title: stock
+        ? text(
+            stock.kind === "sheet"
+              ? "inspector.stockSheet"
+              : "inspector.stockOffcut",
+            { name: stockCalled(stock, locale) },
+          )
+        : text("inspector.stock"),
+      acts: true,
+      rows: [
+        [
+          {
+            act: "stock",
+            label: text("stock.menu"),
+            hint: text("hint.stock"),
+          },
+          {
+            act: "stock-book",
+            label: text("stock.book"),
+            hint: text("stock.bookHint"),
+          },
+        ],
+        [
+          {
+            act: "stock-fit",
+            label: text("stock.fit"),
+            hint: text("stock.fitHint"),
+          },
+          ...(stock
+            ? [
+                {
+                  act: "leave-stock",
+                  label: text("inspector.leaveStock"),
+                  hint: text("hint.leaveStock"),
+                },
+              ]
+            : []),
         ],
       ],
     },
@@ -3058,6 +3104,7 @@ export function inspectorHtml(
     choicesHtml(inspection.rotary, marks, locale) +
     choicesHtml(inspection.crystal, marks, locale) +
     choicesHtml(inspection.blank, marks, locale) +
+    choicesHtml(inspection.stock, marks, locale) +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.passes ? passStackHtml(inspection.passes, locale) : "") +
     (inspection.gradient

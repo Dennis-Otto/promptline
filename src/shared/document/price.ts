@@ -16,6 +16,7 @@ import {
 } from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
 import { blankOn } from "./document-blank.ts";
+import { stockSquareMetre } from "./document-stock.ts";
 import { jobTime } from "./job.ts";
 import { outlineLength } from "./length.ts";
 import { outlineBox } from "./measure.ts";
@@ -227,11 +228,12 @@ function priceAnew(
   const seconds = devices
     ? devices.reduce((sum, device) => sum + device.seconds, 0)
     : jobTime(document).seconds;
-  // A drawing for a blank takes one on each plate, by what it costs; any other its area.
+  // A drawing for a blank takes one on each plate, by what it costs; any other its area, by
+  // what the sheet of the stock that it is cut from cost where that is known.
   const blank = blankOn(document)?.price;
   const material = blank
     ? plates * blank
-    : (area / 1_000_000) * rates.materialPrice;
+    : (area / 1_000_000) * (stockSquareMetre(document) ?? rates.materialPrice);
   const laser = (seconds / 3600) * rates.hourlyRate;
   const ink = (devices ?? []).reduce((sum, device) => sum + device.ink, 0);
   const cost = rates.setupCost + pieces * (material + laser + ink);

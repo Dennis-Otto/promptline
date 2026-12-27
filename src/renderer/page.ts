@@ -113,6 +113,8 @@ import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
 import type { ProductRequest } from "../shared/solid/product.ts";
 import type { SpeechKind } from "../shared/speech/kinds.ts";
+import type { BookChoice } from "../shared/stock/book-out.ts";
+import type { StockRecord } from "../shared/stock/stock-record.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import { trimmedAddress, webLink } from "../shared/web-address.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
@@ -128,6 +130,7 @@ import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 import type { PaperMadeShown } from "./papercraft-sheet.ts";
 import type { AgentReadiness, AgentSetupStep } from "./setup-sheet.ts";
+import type { FitShown } from "./stock-sheet.ts";
 
 /** What the main process tells the page about the system. */
 export interface Appearance {
@@ -603,6 +606,32 @@ export interface AppApi {
   takeBlank(id: string, fresh: boolean): Promise<boolean>;
   /** Hears of the blanks after each change, also of an agent or of another computer. */
   onBlanksChanged(listener: (blanks: BlankRecord[]) => void): void;
+  /** The user's stock of sheets, blanks and offcuts, which holds for every project. */
+  stock(): Promise<StockRecord[]>;
+  /** Keeps a record of the stock, in place of the one of its id or as a new one; the record kept, or why not. */
+  saveStock(
+    record: Omit<StockRecord, "id"> & { readonly id?: string },
+  ): Promise<StockRecord | { refused: string }>;
+  /** Another number of a record by hand, which its bookings keep. */
+  countStock(id: string, count: number): Promise<StockRecord | null>;
+  /** Deletes a record; whether there was one. */
+  deleteStock(id: string): Promise<boolean>;
+  /** Which offcuts take all parts of the drawing, of how many large enough; null where Escape ended it. */
+  fitStock(): Promise<{ of: number; fits: FitShown[] } | null>;
+  /** Lays the drawing onto a sheet or an offcut and nests its parts there, one step; null where nothing moved. */
+  takeStock(id: string): Promise<{ left: number; plates: number } | null>;
+  /** Books a job out of the stock as the user chose; the offcuts kept. */
+  bookStock(choice: BookChoice): Promise<StockRecord[]>;
+  /** Hears of the stock after each change, also of an agent or of another computer. */
+  onStockChanged(listener: (stock: StockRecord[]) => void): void;
+  /** Hears which offcut a search tries now, and what it found. */
+  onStockFitting(
+    listener: (told: {
+      at: number;
+      of: number;
+      fits: readonly FitShown[];
+    }) => void,
+  ): void;
   /** The user's templates, by their names, with their fields and pictures. */
   templates(): Promise<TemplateView[]>;
   /** Hears that the templates changed, as an agent or another computer changed them. */

@@ -162,6 +162,20 @@ A blank is what you buy ready to be decorated: a tumbler, a wine glass, a block 
 
 The project keeps what it needs of the blank, so that it opens the same on another computer and after you deleted the blank. Another size of the artboard, or *Leave the blank* in the inspector, ends it.
 
+## Your stock
+
+*Stock…* in the menu and in the search of the commands is the list of what lies on your shelves: the sheets of each material, how many of [your blanks](#your-blanks) are there, and the offcuts that jobs left. It holds for every project.
+
+- **Enter what is there.** *Add* takes a sheet with its material, its size, how many there are and what one cost; the number of a blank; or an offcut. An offcut takes its outline from the photo of the bed or the scan under the drawing, from what the drawing leaves of its sheet, or from the selection, and is a rectangle by its width and height else. Say where it lies, such as *Shelf 2*. A new number by hand is a click on **+** or **−**.
+- **Buy in time.** Give a sheet or a blank its lowest number. What is below it stands above the list, and *Copy the list* takes it into an order, with the supplier and the article number of a blank.
+- **Does it fit an offcut?** Promptline tries the offcuts of the right material and thickness that are large enough, the smallest first, by [the nesting](xtool-devices.md#several-plates) that lays parts anyway, round the holes of earlier jobs too, and shows up to three that take all parts, with the parts on them. Parts keep the direction of the grain on wood, all of them together turned a quarter where that helps, and turn by the degree on acrylic, card and other materials without a grain. Where no offcut takes them all, it says so and offers a sheet.
+- **Take one.** *Take* lays the outline of the offcut under the drawing as its material, or makes the artboard of the sheet, and nests the parts there, 3 mm from the edges. This is one step, and one undo takes it back. *Leave it* in the inspector ends it, and so does another material.
+- **Book it out.** Once the job is made, *Book out…* shows first what would change: one sheet less for each plate, the offcut that is used up, or the blanks, and what is left, drawn with its holes. Change what isn't so, such as a sheet that you spoiled, choose whether the rest goes back whole, cut off square or not at all, and press *Book Out*. Nothing is booked by itself. Each record keeps its last 20 bookings, with what they were for.
+- **What it costs.** A drawing on a sheet or an offcut takes its price in the inspector and in [the quote](xtool-devices.md#a-quote-for-a-job). An offcut is worth its share of the sheet that it came from.
+- **In the chat.** *What is left in stock?*, *What do I have to buy again?* and *Does this fit an offcut?* are answered at once on your computer. The agent books a job out only after it told you what would change and you said yes.
+
+Promptline doesn't know whether a job was booked out before, so book each one once.
+
 ## Projects, tabs and files
 
 - **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next, though not under an open sheet, which works on the drawing behind it. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.

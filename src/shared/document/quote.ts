@@ -17,6 +17,7 @@ import { boardScanned } from "./board-plate.ts";
 import { type InkPrices, stepCosts } from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
 import { blankOn } from "./document-blank.ts";
+import { stockPrice } from "./document-stock.ts";
 import { documentMaterial } from "./look.ts";
 import type { Material, MaterialPrice } from "./materials.ts";
 import { type Document, type Id, plateNameOf } from "./model.ts";
@@ -102,7 +103,8 @@ function blanksOf(document: Document, at: number): number {
  * the prices of the inks, and the material of its parts; plates that make nothing are
  * left out, and a back counts with its front, whose material it is made of. The material
  * is that of the drawing, priced as the library has it; a drawing for a blank that has a
- * price takes the blank itself, by the piece.
+ * price takes the blank itself, by the piece, and one laid onto a sheet or an offcut of the
+ * stock what that cost.
  */
 export function quoteJob(
   document: Document,
@@ -123,7 +125,7 @@ export function quoteJob(
       ? {
           id,
           name: known ? known.name : { en: kept as string, de: kept as string },
-          price: known?.price ?? null,
+          price: stockPrice(document) ?? known?.price ?? null,
         }
       : null;
   // The machines of each plate, in the order that they first make something on it,

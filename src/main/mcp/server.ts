@@ -165,6 +165,8 @@ export interface McpOptions {
   readonly icons?: Workspace["icons"];
   /** The user's blanks, for list_blanks, use_blank, save_blank and delete_blank. */
   readonly blanks?: Workspace["blanks"];
+  /** The user's stock, for list_stock, save_stock, find_offcut, use_stock and book_out. */
+  readonly stock?: Workspace["stock"];
   /** The user's templates, for list_templates, insert_template, save_template and rename_template. */
   readonly templates?: Workspace["templates"];
   /** Who does the long work, such as check_document, off the main process. */
@@ -233,6 +235,7 @@ export const INSTRUCTIONS = [
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   'Where the user asks what a design costs or what to charge for it, such as "what does it cost", "what should I charge" or "was soll ich verlangen", call quote_price with the count of pieces, and with pdf where a quote to keep or send is wanted: say the price of a piece and of the order, with and without VAT; where its needs list figures, ask the user for them or set the price of the material with update_material, and never make a figure up.',
   'Where the user names something that they buy ready to be decorated, such as "my wine glass" or "a slate", find it with list_blanks and take it with use_blank before you draw: its size, its machine, its material and where it takes print come with it. Where they send the page of a catalog or tell you the measures of one, offer to keep it with save_blank.',
+  "The user's stock holds their sheets, how many of each blank there are, and the offcuts of earlier jobs: list_stock before you ask what material is there, find_offcut where a small job may do with an offcut, use_stock to lay the drawing onto one. Once a job is made, offer book_out, which books only what the user agreed to.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
   "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
@@ -570,6 +573,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         papercraft: options.papercraft,
         icons: options.icons,
         blanks: options.blanks,
+        stock: options.stock,
         templates: options.templates,
         work: options.work,
         materials: options.materials,

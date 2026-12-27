@@ -43,6 +43,7 @@ import { writingAfter } from "../../shared/phone.ts";
 import { withChoice, withChosen } from "../../shared/picture-choice.ts";
 import { REPLIES_NOTE, withReplies } from "../../shared/replies.ts";
 import { withSketches } from "../../shared/sketch.ts";
+import { stockFrom } from "../../shared/stock/stock-record.ts";
 import { percentText, resetText } from "../../shared/usage-text.ts";
 import {
   autoModel,
@@ -70,6 +71,7 @@ import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
 import { blankRequestOf } from "../local-blank.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
+import { stockRequestOf } from "../local-stock.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -112,7 +114,7 @@ export function startChat(
     current,
   }: AppHost,
   { text }: SettingsPart,
-  { showTitles, showTurns }: DrawingPart,
+  { nesting, showTitles, showTurns }: DrawingPart,
   { convertWebp, codexToken }: AsksPart,
   {
     webTrail,
@@ -139,6 +141,7 @@ export function startChat(
 ) {
   const { ipcMain, net } = electron;
   const blanks = shelves.open("blanks", blankFrom);
+  const stock = shelves.open("stock", stockFrom);
   // A message of the chat: the agent that the chat chose works on it, Claude Code or
   // Codex, and the page shows each event.
   ipcMain.handle(
@@ -200,6 +203,15 @@ export function startChat(
                 current.opened.plate,
               ) ??
               blankRequestOf(prompt, () => blanks.list()) ??
+              stockRequestOf(
+                prompt,
+                () => stock.list(),
+                () => ({
+                  blanks: blanks.list(),
+                  library: materials.list(),
+                  locale: current.locale,
+                }),
+              ) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
               )))
@@ -230,6 +242,8 @@ export function startChat(
             materials,
             modules,
             blanks,
+            stock,
+            nesting,
             templates,
             nameOf,
             named,

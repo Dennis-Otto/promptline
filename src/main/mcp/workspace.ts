@@ -68,6 +68,7 @@ import type {
 } from "../solidcraft/build.ts";
 import type { CapturedView } from "../solidcraft/views.ts";
 import type { AskStills } from "../stills.ts";
+import type { StockShelf } from "../stock-shelf.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import type { UpscaleHost } from "../upscale-pictures.ts";
 import type { Work } from "../work/jobs.ts";
@@ -443,6 +444,8 @@ export interface Workspace {
   readonly named?: LetteringTold["done"] | undefined;
   /** The user's blanks, which hold for every project; without them, the client keeps none. */
   readonly blanks?: Blanks | undefined;
+  /** The user's stock of sheets, blanks and offcuts; without it, the client keeps none. */
+  readonly stock?: StockShelf | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">

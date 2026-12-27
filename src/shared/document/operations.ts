@@ -8,6 +8,7 @@ import { type Assembly, assemblyProblem } from "./assembly.ts";
 import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
 import { type DocumentBlank, documentBlankProblem } from "./document-blank.ts";
+import { type DocumentStock, documentStockProblem } from "./document-stock.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import { inlayPartProblem } from "./inlay-part.ts";
@@ -151,6 +152,11 @@ export type Operation =
       /** The blank that the drawing is for, or none. */
       readonly type: "set-blank";
       readonly blank: DocumentBlank | null;
+    }
+  | {
+      /** The sheet or the offcut of the stock that the parts are cut from, or none. */
+      readonly type: "set-stock";
+      readonly stock: DocumentStock | null;
     }
   | {
       /** How a project on several devices goes from one to the next, all of it at once, or none. */
@@ -602,6 +608,19 @@ function applyWhole(
         document:
           operation.blank === null ? rest : { ...rest, blank: operation.blank },
         inverse: { type: "set-blank", blank: document.blank ?? null },
+      };
+    }
+    case "set-stock": {
+      const problem =
+        operation.stock === null ? null : documentStockProblem(operation.stock);
+      if (problem) {
+        throw new DocumentError(`The sheet of the stock is wrong: ${problem}.`);
+      }
+      const { stock: _stock, ...rest } = document;
+      return {
+        document:
+          operation.stock === null ? rest : { ...rest, stock: operation.stock },
+        inverse: { type: "set-stock", stock: document.stock ?? null },
       };
     }
     case "set-workflow": {

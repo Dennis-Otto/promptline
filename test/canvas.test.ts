@@ -3397,6 +3397,15 @@ describe("mount", () => {
     deleteBlank: async () => true,
     takeBlank: async () => true,
     onBlanksChanged: () => {},
+    stock: async () => [],
+    saveStock: async () => ({ refused: "no stock" }),
+    countStock: async () => null,
+    deleteStock: async () => true,
+    fitStock: async () => null,
+    takeStock: async () => null,
+    bookStock: async () => [],
+    onStockChanged: () => {},
+    onStockFitting: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

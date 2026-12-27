@@ -22,6 +22,7 @@ import { crystalProblem, lookProblem, modelProblem } from "./crystal.ts";
 import { type CupEnd, type CupGrip, cupProblem } from "./cup.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import type { DocumentBlank } from "./document-blank.ts";
+import type { DocumentStock } from "./document-stock.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
@@ -821,6 +822,11 @@ export interface Document {
    * none for a drawing of no blank, as one of an older Promptline (document-blank.ts).
    */
   readonly blank?: DocumentBlank;
+  /**
+   * The sheet or the offcut of the user's stock that the parts are cut from; none for a
+   * drawing that was laid onto none (document-stock.ts).
+   */
+  readonly stock?: DocumentStock;
 }
 
 /**

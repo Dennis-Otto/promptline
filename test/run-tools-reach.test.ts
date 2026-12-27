@@ -99,6 +99,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   icons: null,
   // A change of the shelf, not a look into it.
   blanks: /\bblanks[^;]*\.save\(|\bblanksOf\(\w+\)\.remove\(/,
+  stock: /\bstock\.save\(|\bstockOf\(\w+\)\.remove\(|\bkeepBooked\(/,
   templates: /\.save\(\{?\s*name\b|\btemplates[^;]*\.save\(/,
   work: null,
   // A change of the library, not a look into it.

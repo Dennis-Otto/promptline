@@ -29,6 +29,7 @@ import {
   modulesOf,
   type Settings,
 } from "../../../shared/settings.ts";
+import type { StockRecord } from "../../../shared/stock/stock-record.ts";
 import { pathBounds } from "../../canvas/draw.ts";
 import type { GridSetting } from "../../canvas/grid.ts";
 import type { View } from "../../canvas/view.ts";
@@ -520,6 +521,12 @@ export function setStartShown(value: typeof startShown): void {
 export let blanks: BlankRecord[] = [];
 export function setBlanks(value: BlankRecord[]): void {
   blanks = value;
+}
+
+/** The user's stock, which holds for every project. */
+export let stock: StockRecord[] = [];
+export function setStock(value: StockRecord[]): void {
+  stock = value;
 }
 
 /** The recipes of the chat, the newest first. */

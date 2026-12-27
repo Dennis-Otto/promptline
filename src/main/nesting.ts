@@ -103,11 +103,13 @@ export class Nesting {
    * Runs a nesting in a thread of its own and tells each way that it tries, what a
    * search for a size tries, and the copies of a series as they are made; the one that
    * ran before ends, cancelled. It fails where the worker does, with a DocumentError
-   * where the drawing can't be nested so.
+   * where the drawing can't be nested so. `drawing` is the one that it lays out, where the
+   * request has it changed already, as with an offcut under it.
    */
   run<R = NestResult | null>(
     request: NestJob,
     tell: (told: NestProgress | NestLook | CopyProgress) => void,
+    drawing: Document = request.document,
   ): Promise<NestOutcome<R>> {
     this.cancel();
     return new Promise((resolve, reject) => {
@@ -128,7 +130,7 @@ export class Nesting {
           resolve(outcome as NestOutcome<R>);
         }
       };
-      this.#running = { thread, drawing: request.document, end };
+      this.#running = { thread, drawing, end };
       thread.on("message", (message) => {
         if (!open) {
           return;
