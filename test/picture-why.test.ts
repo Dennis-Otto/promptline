@@ -56,7 +56,10 @@ describe("why no picture came, as the user reads it", () => {
   it("knows what the next picture would fail for too", () => {
     const limit =
       "You've hit your usage limit. Upgrade to Pro or try again in 3 hours.";
-    assert.match(pictureWhy(limit, de), /^Dein ChatGPT-Kontingent ist aufgebraucht/);
+    assert.match(
+      pictureWhy(limit, de),
+      /^Dein ChatGPT-Kontingent ist aufgebraucht/,
+    );
     for (const said of [
       limit,
       "OpenRouter made no picture: the credit is used up (402).",

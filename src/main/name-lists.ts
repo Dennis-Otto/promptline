@@ -172,6 +172,12 @@ export class NameLists {
     if (list.names.length === 0) {
       throw new DocumentError("The list has no name yet.");
     }
+    const gone = (again ?? []).filter(
+      (name) => !list.names.some((each) => each.text === name),
+    );
+    if (gone.length > 0) {
+      throw new DocumentError(`The list has no name ${gone.join(", ")}.`);
+    }
     const run = this.#host.runs.run(family.id);
     const busy = new Set([...(run?.waiting ?? []), run?.drawing]);
     const wanted = new Set(
