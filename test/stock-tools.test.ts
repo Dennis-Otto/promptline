@@ -247,9 +247,23 @@ describe("the tools for the stock", () => {
     );
   });
 
-  it("delete a record", async () => {
-    const { call, stock } = space();
+  it("delete a record, once the user agreed", async () => {
+    const asked: string[] = [];
+    let answer = false;
+    const { call, stock } = space(undefined, undefined, {
+      confirmDelete: async (what) => {
+        asked.push(what);
+        return answer;
+      },
+    });
+    await assert.rejects(
+      call("delete_stock", { stock: "Schiefer Probe" }),
+      /they kept it/,
+    );
+    assert.ok(stock.find("slates"));
+    answer = true;
     const { deleted } = await call("delete_stock", { stock: "Schiefer Probe" });
+    assert.deepEqual(asked, Array(2).fill("Schiefer Probe, 100 × 60 mm"));
     assert.equal(deleted.id, "slates");
     assert.equal(stock.find("slates"), undefined);
   });
@@ -417,6 +431,29 @@ describe("the tools for the stock", () => {
     const { call: bare } = space([], drawing(parts));
     assert.equal((await bare("book_out")).notInStock, "Pappel");
   });
+
+  it("book nothing that the job didn't take, and a stock that has none left only once", async () => {
+    const { call, stock } = space(
+      [record({ count: 0 }), slates],
+      drawing(parts),
+    );
+    const { look, take } = await call("book_out");
+    assert.deepEqual([take[0].now, take[0].after], [0, 0]);
+    await assert.rejects(
+      call("book_out", { look, take: [{ stock: "slates", count: 2 }] }),
+      /took nothing of slates/,
+    );
+    assert.equal(stock.find("slates")?.count, 2);
+    // The rest is kept once, though the stock is the same before and after.
+    const first = await call("book_out", { look, keep: [{ plate: 1 }] });
+    assert.deepEqual([first.booked, first.offcuts.length], [true, 1]);
+    await assert.rejects(
+      call("book_out", { look, keep: [{ plate: 1 }] }),
+      /changed since/,
+    );
+    const { look: next } = await call("book_out");
+    assert.equal((await call("book_out", { look: next })).booked, false);
+  });
 });
 
 describe("a question about the stock in the chat", () => {
@@ -460,6 +497,7 @@ describe("a question about the stock in the chat", () => {
       "Passt das auf einen Rest?",
       "Passen alle Teile auf ein Reststück?",
       "Does this fit onto an offcut?",
+      "Passt das auf den Rest?",
     ]) {
       assert.equal(asked(prompt)?.tool, "find_offcut", prompt);
     }
@@ -472,6 +510,11 @@ describe("a question about the stock in the chat", () => {
       "Zeichne eine Lagerkiste",
       "Leg das auf den Rest aus Regal 2",
       "Passt der Text auf die Box?",
+      "Do it again",
+      "Show me that again",
+      "Der Rest passt",
+      "Passt der Rest?",
+      "The rest fits",
       "again",
       "Rest",
       "Zeig mir das",

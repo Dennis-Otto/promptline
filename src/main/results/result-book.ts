@@ -150,9 +150,15 @@ export class ResultBook {
     return { ...outcome, result: kept };
   }
 
-  /** The newest result, where its material still waits for the user to take what it suggests, for as long as a day. */
-  waiting(): string | undefined {
-    const [last] = this.list();
+  /**
+   * The newest result of these runs, those of the order of a project, where its material
+   * still waits for the user to take what it suggests, for as long as a day. The newest of
+   * all could be of another project, or come from another computer.
+   */
+  waiting(runs: readonly string[]): string | undefined {
+    const last = this.list().find(
+      ({ run }) => run !== undefined && runs.includes(run),
+    );
     return last &&
       !last.kept &&
       last.verdict !== "good" &&

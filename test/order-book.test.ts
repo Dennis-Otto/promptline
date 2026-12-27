@@ -293,7 +293,8 @@ describe("the book of the orders", () => {
     assert.equal(changed.run.hash, digestOf(Buffer.from("first changed")));
     // Marked once more, it stays; gone, it ran all the same.
     await book.ran("1", noted.run.id);
-    await book.ran("1", noted.run.id, false);
+    // Without its id, what is taken back is what ran last, never a file that waits.
+    assert.equal((await book.ran("1", undefined, false)).run.id, noted.run.id);
     rmSync(xs);
     assert.ok((await book.ran("1", noted.run.id)).run.ran);
     await assert.rejects(book.ran(id, "none"), /no such file/);

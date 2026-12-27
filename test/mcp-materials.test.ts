@@ -448,8 +448,8 @@ describe("the tools of the materials", () => {
     });
   });
 
-  it("add, change, delete and restore materials", () => {
-    const { store, call } = workspace();
+  it("add, change, delete and restore materials", async () => {
+    const { space, store, call } = workspace();
     assert.throws(
       () => call("add_material", { name: "Leer", thickness: 3 }),
       /values of one process at least/,
@@ -493,7 +493,15 @@ describe("the tools of the materials", () => {
     assert.deepEqual(call("remove_material", { id: "plywood-6" }), {
       removed: "plywood-6",
     });
-    assert.deepEqual(call("remove_material", { id: "own-pappe" }), {
+    // One of the user's own goes for good, which they are asked before.
+    await assert.rejects(
+      call("remove_material", { id: "own-pappe" }) as unknown as Promise<void>,
+      /they kept it/,
+    );
+    Object.assign(space, {
+      confirmDelete: async (what: string) => what === "Pappe",
+    });
+    assert.deepEqual(await call("remove_material", { id: "own-pappe" }), {
       removed: "own-pappe",
     });
     // The one that the user works with comes back alone, by its name too.

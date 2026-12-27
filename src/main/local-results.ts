@@ -11,7 +11,7 @@ import type { Verdict } from "../shared/results/result.ts";
 import type { ToldWork } from "../shared/results/tried.ts";
 import { changeText, resultText, whyText } from "../shared/results/words.ts";
 import type { LocalRequest } from "./local-turn.ts";
-import { MOST_WORDS, wordsOf } from "./local-words.ts";
+import { asksOnly, MOST_WORDS, wordsOf } from "./local-words.ts";
 import { type ResultEntry, suggestionIn } from "./mcp/result-entry.ts";
 
 /** What a message may have round its words, which says nothing of its own. */
@@ -88,7 +88,7 @@ const NEXT = new Set([
 /**
  * What a message says of the job that ran last, or that its material takes the values
  * suggested for `waiting`, the id of the result that suggests them; null for anything
- * else, and where no job waits for a word.
+ * else, such as a question, and where no job waits for a word.
  */
 export function resultRequestOf(
   prompt: string,
@@ -96,7 +96,7 @@ export function resultRequestOf(
   waiting: string | undefined,
 ): LocalRequest | null {
   const words = wordsOf(prompt);
-  if (words.length > MOST_WORDS) {
+  if (words.length > MOST_WORDS || asksOnly(prompt)) {
     return null;
   }
   const said = words.join(" ");

@@ -53,4 +53,6 @@ The agent lists, reads, creates and changes orders, notes which file ran and ope
 - *Which orders are open?*, *which orders are not paid yet?*, *what is overdue?*
 - *That ran*, while Promptline asks about a file, and then [how it came out](results.md#in-the-chat).
 
+The list that answers names your customers, so only the window shows it: the file of the project keeps how many orders there were, and an agent that reads the chat later sees the same. The agent deletes an order only once you agreed in a window.
+
 How to reach a customer goes to the agent only where your request needs it, such as a letter to them. Everywhere else, the tools only say that there is contact data. [Security design](security.md#the-customers-of-your-orders) says where all of it lies.

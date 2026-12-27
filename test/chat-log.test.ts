@@ -260,6 +260,20 @@ describe("the chat of a project", () => {
     const plain = packProject(document, "1.0.0");
     assert.equal(unzipSync(plain)["chat.json"], undefined);
     assert.deepEqual(unpackProjectFile(plain).chat, EMPTY_CHAT);
+    // The customers of a list of orders stay in the window.
+    const listed = logged(EMPTY_CHAT, {
+      type: "text",
+      text: "**No. 1** Sign, Muster",
+      kept: "1 open order.",
+    });
+    assert.equal(
+      (listed.entries[0] as { text: string }).text,
+      "**No. 1** Sign, Muster",
+    );
+    assert.deepEqual(
+      unpackProjectFile(packProject(document, "1", listed)).chat.entries,
+      [{ type: "text", text: "1 open order." }],
+    );
     // A session alone is a chat to keep.
     assert.ok(
       unzipSync(packProject(document, "1", { session: "s", entries: [] }))[

@@ -42,7 +42,7 @@ import {
 } from "./material-help.ts";
 import { outcomeEntry, provenEntries, resultEntry } from "./result-entry.ts";
 import { step } from "./tool-help.ts";
-import { type Tool, tool, type Workspace } from "./workspace.ts";
+import { askToDelete, type Tool, tool, type Workspace } from "./workspace.ts";
 
 /** How many results an answer lists unless told. */
 const LISTED = 20;
@@ -250,12 +250,15 @@ export const RESULT_TOOLS: readonly Tool[] = [
     name: "delete_result",
     title: "Delete a result",
     description:
-      "Deletes one result of list_results, such as one said by mistake, for good. The values of the material stay as they are.",
+      "Deletes one result of list_results, such as one said by mistake, for good, once the user agreed in a window. The values of the material stay as they are.",
     input: { result: z.string().max(80).describe("The id of the result") },
     readOnly: false,
-    run: (workspace, { result }) => {
+    run: async (workspace, { result }) => {
       const results = resultsOf(workspace);
-      return { deleted: results.remove(result).id };
+      const { id, material, at } = results.find(result);
+      await askToDelete(workspace, `${material.name}, ${at.slice(0, 10)}`);
+      results.remove(id);
+      return { deleted: id };
     },
   }),
 ];

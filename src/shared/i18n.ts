@@ -2021,6 +2021,7 @@ const EN = {
   "names.planNone": "Every name is drawn; nothing more is needed.",
   "names.seconds": "{count} seconds",
   "names.minutes": "{count} {count:minute|minutes}",
+  "names.cut": "A list makes at most {max} of each, so it is {max} here.",
   "names.skippedEmpty":
     "{count:Row|Rows} {rows} {count:has|have} no name and {count:stays|stay} out.",
   "names.skippedLong":
@@ -4262,6 +4263,10 @@ const EN = {
   "orders.local.none.late": "No order is overdue.",
   "orders.local.none.unpaid": "Every order is paid.",
   "orders.local.more": "and {count} more",
+  "orders.local.kept": "{orders}. Only the window showed which.",
+  "agent.deleteAsk": "Delete {what}?",
+  "agent.deleteDetail":
+    "The assistant wants to delete it for good. No undo brings it back, and it goes on your other computers too where they share the library.",
   "results.title": "How did it come out?",
   "results.open": "How Did It Come Out?…",
   "results.lead": "Click what fits. What you leave out stays open.",
@@ -8091,6 +8096,8 @@ const DE: Record<MessageKey, string> = {
   "names.planNone": "Alle Namen sind gezeichnet, es fällt nichts mehr an.",
   "names.seconds": "{count} Sekunden",
   "names.minutes": "{count} {count:Minute|Minuten}",
+  "names.cut":
+    "Eine Liste macht höchstens {max} von jedem, darum sind es hier {max}.",
   "names.skippedEmpty":
     "{count:Zeile|Zeilen} {rows} {count:hat|haben} keinen Namen und {count:bleibt|bleiben} weg.",
   "names.skippedLong":
@@ -10367,6 +10374,10 @@ const DE: Record<MessageKey, string> = {
   "orders.local.none.late": "Kein Auftrag ist überfällig.",
   "orders.local.none.unpaid": "Alle Aufträge sind bezahlt.",
   "orders.local.more": "und {count} weitere",
+  "orders.local.kept": "{orders}. Welche, stand nur im Fenster.",
+  "agent.deleteAsk": "„{what}“ löschen?",
+  "agent.deleteDetail":
+    "Der Assistent möchte das endgültig löschen. Kein Rückgängig bringt es zurück, und es verschwindet auch auf deinen anderen Rechnern, wenn sie die Bibliothek teilen.",
   "results.title": "Wie ist es geworden?",
   "results.open": "Wie ist es geworden? …",
   "results.lead": "Klick an, was passt. Was du auslässt, bleibt offen.",

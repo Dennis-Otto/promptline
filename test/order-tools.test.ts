@@ -3,7 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { RecordStore } from "../src/main/library/record-store.ts";
-import { orderRequestOf } from "../src/main/local-orders.ts";
+import { orderRequestOf, ordersKept } from "../src/main/local-orders.ts";
 import { localAnswer } from "../src/main/local-turn.ts";
 import { argumentsOf } from "../src/main/mcp/arguments.ts";
 import { ORDER_TOOLS } from "../src/main/mcp/order-tools.ts";
@@ -271,7 +271,17 @@ describe("the tools for the orders", () => {
     const { book, call, workspace } = made();
     await call("add_order", { title: "Sign" });
     await call("add_order", { title: "Box" });
-    assert.deepEqual(await call("delete_order", { order: "1" }), {
+    let asked = "";
+    const agreed = {
+      ...workspace,
+      confirmDelete: async (what: string) => {
+        asked = what;
+        return true;
+      },
+    };
+    await assert.rejects(call("delete_order", { order: "1" }), /they kept it/);
+    assert.equal(book.list().length, 2);
+    assert.deepEqual(await call("delete_order", { order: "1" }, agreed), {
       deleted: "1",
       title: "Sign",
     });
@@ -279,6 +289,7 @@ describe("the tools for the orders", () => {
       book.list().map(({ name }) => name),
       ["Box"],
     );
+    assert.equal(asked, "1 · Sign");
     const { orders: _orders, ...none } = workspace;
     await assert.rejects(call("list_orders", {}, none), /has no orders/);
   });
@@ -308,6 +319,11 @@ describe("a short request for the orders", () => {
       "Welche Aufträge sind offen und unbezahlt?",
       "Aufträge",
       "Öffne den Auftrag 12",
+      "Ist der Auftrag noch offen?",
+      "Der Auftrag ist unbezahlt",
+      "Open the order",
+      "Open the orders",
+      "We are late",
       "zeig mir bitte jetzt doch mal alle meine offenen Aufträge die es gibt",
       "",
     ]) {
@@ -322,6 +338,9 @@ describe("a short request for the orders", () => {
       picture: null,
     });
     assert.equal(orderRequestOf("Das ist gelaufen", null), null);
+    for (const question of ["Ist gelaufen?", "It ran?"]) {
+      assert.equal(orderRequestOf(question, asked), null, question);
+    }
     const { asked: _asked, ...none } = asked;
     assert.equal(orderRequestOf("that ran", none), null);
   });
@@ -361,13 +380,20 @@ describe("a short request for the orders", () => {
       await answer("unpaid", "de"),
       /Sign, Muster · fällig .+ · Anfrage · 45,5 EUR/,
     );
+    const ran = { tool: "mark_run", input: {}, picture: null } as const;
+    assert.equal(localAnswer("en", ran, { file: "Sign" }), "Noted: Sign ran.");
+    // The file of the project and an agent get no customer, only how many there are.
+    const list = (filter: string) =>
+      ({ tool: "list_orders", input: { filter }, picture: null }) as const;
     assert.equal(
-      localAnswer(
-        "en",
-        { tool: "mark_run", input: {}, picture: null },
-        { file: "Sign" },
-      ),
-      "Noted: Sign ran.",
+      ordersKept("en", list("open"), { count: 3 }),
+      "3 open orders. Only the window showed which.",
     );
+    assert.equal(
+      ordersKept("de", list("late"), { count: 1 }),
+      "1 Auftrag ist überfällig. Welche, stand nur im Fenster.",
+    );
+    assert.equal(ordersKept("en", list("open"), { count: 0 }), undefined);
+    assert.equal(ordersKept("en", ran, { file: "Sign" }), undefined);
   });
 });

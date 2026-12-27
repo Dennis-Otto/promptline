@@ -31,6 +31,7 @@ import {
 } from "../../shared/orders/list.ts";
 import { shownRuns } from "../../shared/orders/runs.ts";
 import {
+  askToDelete,
   type OrdersHost,
   type Tool,
   tool,
@@ -306,7 +307,7 @@ export const ORDER_TOOLS: readonly Tool[] = [
     name: "mark_run",
     title: "Note which file ran",
     description:
-      "Notes that a file of an order that went to xTool Studio really ran on the machine, as the user says, with what it holds now, as they may have changed its values there: the newest one opened, unless run names another of get_order. With ran: false it takes that back. Only on the user's word: opening a file doesn't mean that it ran.",
+      "Notes that a file of an order that went to xTool Studio really ran on the machine, as the user says, with what it holds now, as they may have changed its values there: the newest one opened, unless run names another of get_order. With ran: false it takes that back, of the one that ran last. Only on the user's word: opening a file doesn't mean that it ran.",
     input: {
       order: orderInput,
       run: z
@@ -378,16 +379,18 @@ export const ORDER_TOOLS: readonly Tool[] = [
     name: "delete_order",
     title: "Delete an order",
     description:
-      "Deletes an order from the user's list for good, on all of their computers that share the library, with what it notes of its files; the project and the files for xTool Studio stay. Only where the user asked to delete just that order: one that is done stays in the list as delivered.",
+      "Deletes an order from the user's list for good, on all of their computers that share the library, with what it notes of its files; the project and the files for xTool Studio stay. Promptline asks the user in a window first. Only where the user asked to delete just that order: one that is done stays in the list as delivered.",
     input: {
       order: z.string().min(1).max(80).describe("Its number or its id"),
     },
     readOnly: false,
-    run: (workspace, { order: ref }) => {
+    run: async (workspace, { order: ref }) => {
       const orders = ordersOf(workspace);
-      const number = orders.book.number(orders.book.find(ref));
-      const { name } = orders.book.remove(ref);
-      return { deleted: number, title: name };
+      const order = orders.book.find(ref);
+      const number = orders.book.number(order);
+      await askToDelete(workspace, `${number} · ${order.name}`);
+      orders.book.remove(order.id);
+      return { deleted: number, title: order.name };
     },
   }),
 ];

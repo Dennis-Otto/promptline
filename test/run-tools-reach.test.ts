@@ -90,6 +90,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   laser: /\bpairedLaser\(/,
   solidcraft: /\bsolidcraftJob\(|\bwaitForSolidcraft\(|\.solidcraft\b/,
   confirmMove: /\bconfirmMove\b/,
+  confirmDelete: /\baskToDelete\(/,
   scanProgress: null,
   liveView: /\bliveView\b/,
   openStep: /\bopenStep\b/,

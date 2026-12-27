@@ -141,6 +141,14 @@ describe("the chat with two agents", () => {
       missedTurns(answeredHere, "codex"),
       /User: Stell das frei\nAssistant: Background of Dog removed, here on the computer\./,
     );
+    // But not of what only the window shows, such as the customers of the orders.
+    const listed = logged(answeredHere, {
+      type: "text",
+      text: "**No. 1** Sign, Muster",
+      kept: "1 open order.",
+    });
+    assert.match(missedTurns(listed, "codex"), /Assistant: 1 open order\./);
+    assert.doesNotMatch(missedTurns(listed, "codex"), /Muster/);
     assert.equal(
       (
         chatLogFrom(JSON.parse(JSON.stringify(answeredHere))).entries.at(

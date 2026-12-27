@@ -2,7 +2,8 @@
 
 /**
  * Eight tabs in the narrowest window: none of the bar lies under the buttons beside it,
- * the + stays at its end and opens one more, the tab chosen is in view, and the wheel
+ * the + stays at its end and opens one more, the tab chosen is in view, also once a wide
+ * window is made narrow, and the wheel
  * goes back to the first, which a click chooses. Before, the tabs ran on under the
  * buttons, so that a click on the + zoomed.
  */
@@ -61,6 +62,27 @@ export async function crowdedTabsSteps(page, app, { expect }) {
         seen.chosen.every((beyond) => beyond <= 0.5),
       `Eight tabs in a narrow window lie ${JSON.stringify(seen)} px beyond.`,
     );
+    // Wider and narrow again: the chosen tab, the last, stays in view.
+    for (const width of [1200, 900]) {
+      await app.evaluate(({ BrowserWindow }, width) => {
+        const [window] = BrowserWindow.getAllWindows();
+        window.setContentSize(width, window.getContentSize()[1]);
+      }, width);
+      await page.waitForFunction(
+        (width) => {
+          const box = (selector) =>
+            document.querySelector(selector).getBoundingClientRect();
+          const chosen = box('#doc-tabs [aria-selected="true"]');
+          return (
+            Math.abs(innerWidth - width) <= 20 &&
+            chosen.left >= box("#doc-tabs").left - 0.5 &&
+            chosen.right <= box("#doc-tabs [data-new-tab]").left + 0.5
+          );
+        },
+        width,
+        { timeout: 10_000 },
+      );
+    }
     await page.hover("#doc-tabs [aria-selected='true']");
     await page.mouse.wheel(0, -2_000);
     await page.waitForFunction(

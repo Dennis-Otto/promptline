@@ -86,6 +86,17 @@ describe("the note as the agent ends its turn", () => {
       // A message written while it worked doesn't end the turn.
       { type: "user", prompt: "Hurry", chips: [], steered: true },
     ];
+    // Never the customers of the user's orders, on a locked phone.
+    const listed: ChatEntry[] = [
+      {
+        type: "user",
+        prompt: "Which orders are open?",
+        chips: [],
+        local: true,
+      },
+      { type: "text", text: "**No. 1** Sign, Muster", kept: "1 open order." },
+    ];
+    assert.equal(turnNote(listed, text).message, "1 open order.");
     assert.equal(turnNote(asked, text).kind, "asks");
     assert.equal(turnNote(asked, text).title, "Promptline asks you");
     // Nor is an address with a question mark in it one.

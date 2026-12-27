@@ -217,13 +217,18 @@ describe("the results of the app", () => {
 
   it("wait a day for the user to agree to what they suggest", async () => {
     const app = started();
-    assert.equal(app.book.waiting(), undefined);
-    const [weak] = app.book.add(said([[cut(60), "weak"]]));
-    assert.equal(app.book.waiting(), weak?.result.id);
+    const here = ["run-1", "run-2"];
+    assert.equal(app.book.waiting(here), undefined);
+    const [weak] = app.book.add(said([[cut(60), "weak"]], { run: "run-1" }));
+    // Later ones of another project, and of no order, are none of this one's.
+    app.book.add(said([[engraved, "weak"]], { run: "run-9" }));
+    app.book.add(said([[engraved, "weak"]]));
+    assert.equal(app.book.waiting(here), weak?.result.id);
+    assert.equal(app.book.waiting([]), undefined);
     app.book.keep(weak?.result.id as string);
-    assert.equal(app.book.waiting(), undefined);
-    app.book.add(said([[engraved, "good"]]));
-    assert.equal(app.book.waiting(), undefined);
+    assert.equal(app.book.waiting(here), undefined);
+    app.book.add(said([[engraved, "good"]], { run: "run-2" }));
+    assert.equal(app.book.waiting(here), undefined);
   });
 });
 
@@ -337,7 +342,12 @@ describe("the tools for the results", () => {
       [listed.count, listed.results[0].note, listed.proven],
       [1, "Two corners hang", []],
     );
-    const deleted = await call("delete_result", { result: told.result });
+    const gone = { result: told.result };
+    await assert.rejects(call("delete_result", gone), /they kept it/);
+    const deleted = await call("delete_result", gone, {
+      ...workspace,
+      confirmDelete: async (what) => /^Birch plywood 3 mm, 20/.test(what),
+    });
     assert.equal(deleted.deleted, told.result);
     assert.equal((await call("list_results")).count, 0);
   });
@@ -575,6 +585,11 @@ describe("a word on a job in the chat", () => {
     // Anything else, or without a job that waits, means something else.
     for (const other of [
       "Zu dunkel",
+      "Ist die Gravur zu dunkel?",
+      "Ist die Gravur zu dunkel",
+      "Ist das nicht durch",
+      "Gut geworden?",
+      "Is the engraving too dark?",
       "Das Bild ist zu dunkel",
       "Gravur und Schnitt zu dunkel",
       "Mach die Gravur dunkler",

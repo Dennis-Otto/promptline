@@ -89,7 +89,7 @@ A dozen cake toppers, baubles or signs that differ in their names come from one 
 4. **Read them.** Each name stands in letters above the design that has it, large on a click. Take another draft, have a name drawn again, or leave it out. A name with a part that nothing holds has a mark. Promptline doesn't check the spelling for you: the text recognition on the computer reads such letterings too badly to be a help.
 5. **Lay them out.** *Lay on Plates* makes a piece of each name, as often as the list says, and nests them on as many plates as they need, in one step that undo takes back. Each piece is one path, named after its name. *Lay Out a List on Plates…* takes the same list to the files for each plate, the time and the price.
 
-In the chat, *Mach das für Anna, Ben und Clara* or *Nimm die Vorlage Kuchenstecker für diese Namen: …* starts the list at once, up to ten names; for more, the chat says first what they take. The agents use `draw_names`, `review_names` and `lay_out_names`.
+In the chat, *Mach das für diese Namen: Anna, Ben, Clara* or *Nimm die Vorlage Kuchenstecker für die Namen …* starts the list at once, up to ten names; for more, or where the message doesn't say that they are names, the agent reads the message first. The agents use `draw_names`, `review_names` and `lay_out_names`.
 
 A list takes a design with one marked name. Where a design has two, such as those of a couple, mark both in one frame as one name, such as *Anna & Ben*.
 

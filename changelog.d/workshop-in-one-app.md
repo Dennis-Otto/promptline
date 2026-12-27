@@ -14,3 +14,9 @@
 - **A preview that your customer approves.** *Preview to Approve…*, or *Mach eine Vorschau zur Freigabe* in the chat, makes one page before you produce: the product picture, every name on it spelled out to check, the size, the material and how it is made in plain words, the quantity, and a line for the date and the signature. A price, a day and a note stand on it only where you want them. In English or German, as a PDF or as a picture for a messenger. A name that is still open, such as `{Name}`, is pointed out before you send it.
 - The name and the logo of your workshop, under *Workshop* in the settings, stand at the top of that page and of a quote.
 - **From the enquiry to the parcel.** An open order leads on to *Preview to Approve…*, with its customer, its pieces, its price and its day filled in already, and to *Product Picture…*. Set to *Done*, it offers once to book what it took out of the stock, for you to look at first. A blank of yours, such as a wine glass or an aluminium picture, shows as itself in both.
+- **An agent deletes nothing of yours without asking.** Before an order, a result, a blank, a record of the stock or a material of your own goes for good, Promptline asks you in a window.
+
+### Bug fixes
+
+- With more tabs than fit, the open one stays in view when you make the window narrower.
+- A question such as *Soll ich das spiegeln* or *Is this mirrored* no longer mirrors the drawing, and *Ändere den Namen in Großbuchstaben* no longer draws that word as the name: the agent answers both.

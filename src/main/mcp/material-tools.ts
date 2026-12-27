@@ -58,6 +58,7 @@ import {
 import { provenEntries } from "./result-entry.ts";
 import { layerNamed, mm, step } from "./tool-help.ts";
 import {
+  askToDelete,
   type MaterialLibrary,
   type Tool,
   tool,
@@ -372,14 +373,19 @@ export const MATERIAL_TOOLS: readonly Tool[] = [
     name: "remove_material",
     title: "Delete a material",
     description:
-      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials brings it back. A drawing that names it keeps its values and its name.",
+      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos, once the user agreed in a window; one of Promptline's is hidden until restore_materials brings it back. A drawing that names it keeps its values and its name.",
     input: { id: z.string() },
     readOnly: false,
     run: (workspace, { id: ref }) => {
       const library = changingLibrary(workspace);
-      const { id } = materialById(workspace, ref);
-      library.remove(id);
-      return { removed: id };
+      const { id, name } = materialById(workspace, ref);
+      const remove = () => {
+        library.remove(id);
+        return { removed: id };
+      };
+      return builtIn(id)
+        ? remove()
+        : askToDelete(workspace, name.en).then(remove);
     },
   }),
   tool({

@@ -320,7 +320,7 @@ export async function namesSteps(page, app, { expect, menuCommand }) {
     // the list left out: nothing, as Ben is drawn as well.
     await page.click('[data-panel="chat"]');
     const prompt = '.composer textarea[name="prompt"]';
-    await page.fill(prompt, "Make this for Anna, Ben and Clara");
+    await page.fill(prompt, "Make this for the names Anna, Ben and Clara");
     await page.press(prompt, "Enter");
     await page.waitForFunction(
       () =>

@@ -17,7 +17,7 @@ import { MOST_WORDS, wordsOf } from "./local-words.ts";
 
 /** The words that a request may have round what it asks. */
 const ROUND = new Set(
-  "ist was noch da im in auf einen einem ein eine das dies dieses diese es alles hier ich habe hab haben wir mein meine meinem zeig zeige mir den dem der die gibt denn bitte mal eigentlich muss müssen sind von davon dafür welcher welches what is s do does i have to in the my a an one it this that on onto of there still left any show me please which for all parts teile alle".split(
+  "ist was noch da im in auf einen einem ein eine das dies dieses diese es alles hier ich habe hab haben wir mein meine meinem zeig zeige mir den dem der die gibt denn bitte mal eigentlich muss müssen sind von davon dafür welcher welches what is s do does i have to in the my a an one it this that on onto of there still left any show me please which for all parts teile alle again".split(
     " ",
   ),
 );
@@ -35,8 +35,11 @@ const FITS = new Set(
   ),
 );
 const BUY = new Set(
-  "nachkaufen nachbestellen nachzukaufen buy reorder restock again".split(" "),
+  "nachkaufen nachbestellen nachzukaufen buy reorder restock".split(" "),
 );
+
+/** "Der Rest passt" says that all else is fine, and asks for no offcut. */
+const THE_REST = /(?<!\b(?:auf|in|aus|onto|on|into) )\b(?:der|the) rest\b/;
 
 /** What asks for all that is there without naming the stock. */
 const THERE =
@@ -67,10 +70,15 @@ export function stockRequestOf(
     picture: null,
     stock: { records: stock(), words: words(), buying },
   });
-  if (has(OFFCUT) && has(FITS) && only(ROUND, OFFCUT, FITS)) {
+  if (
+    has(OFFCUT) &&
+    has(FITS) &&
+    only(ROUND, OFFCUT, FITS) &&
+    !THE_REST.test(said.join(" "))
+  ) {
     return request("find_offcut");
   }
-  if (has(BUY) && !said.every((word) => word === "again") && only(ROUND, BUY)) {
+  if (has(BUY) && only(ROUND, BUY)) {
     return request("list_stock", true);
   }
   return THERE.test(prompt.trim()) || (has(STOCK) && only(ROUND, STOCK))

@@ -10,7 +10,12 @@
 import { createHash } from "node:crypto";
 import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
 import { base64Bytes, bytesBase64 } from "../base64.ts";
-import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
+import {
+  type ChatLog,
+  chatForFile,
+  chatLogFrom,
+  EMPTY_CHAT,
+} from "../chat-log.ts";
 import type { MessageKey } from "../i18n.ts";
 import type { Assembly } from "./assembly.ts";
 import type { Bed } from "./bed.ts";
@@ -417,11 +422,8 @@ export function packProject(
     ],
   };
   if (chat.entries.length > 0 || chat.session) {
-    // How many entries went off its start belongs to the chat while it is open.
     files["chat.json"] = [
-      strToU8(
-        `${JSON.stringify({ ...chat, dropped: undefined }, blobs.replace)}\n`,
-      ),
+      strToU8(`${JSON.stringify(chatForFile(chat), blobs.replace)}\n`),
       { level: JSON_LEVEL },
     ];
   }

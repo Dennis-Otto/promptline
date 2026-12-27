@@ -652,9 +652,23 @@ const NAME_ASKS: readonly RegExp[] = [
   ),
 ];
 
+/** What a message says of the name it already has: "ändere den Namen in Großbuchstaben", "… in Rot". */
+const NO_OTHER_NAME = new Set(
+  "groß klein größer kleiner bild picture arial helvetica großbuchstaben kleinbuchstaben großschrift kleinschrift versalien schreibschrift druckschrift fettschrift kursiv fett kursivschrift rot blau grün gelb schwarz weiß gold silber braun grau orange uppercase lowercase capitals caps script bold italic italics red blue green yellow black white silver brown grey gray".split(
+    " ",
+  ),
+);
+
+/** What a template can have or be cut with, which no name is: "nimm die Vorlage Türschild mit Loch". */
+const NO_PART = new Set(
+  "loch löchern bohrung bohrungen rahmen rand sockel stab stiel öse magnet magneten schrauben kette herz stern blume blumen herzen sternen hole holes frame border base stick magnet magnets screws chain heart hearts star stars flower flowers".split(
+    " ",
+  ),
+);
+
 /** A message that asks for a template with another name, such as "nimm die Vorlage Türschild mit dem Namen Muster". */
 const TEMPLATE_ASK = new RegExp(
-  String.raw`^${POLITE}(?:nimm|nehme|füge|setze?|hole?|lade|insert|take|use|add)\s+${POLITE}(?:(?:meine|die|my|the)\s+)?(?:vorlage|template)\s+(?<template>.+?)\s+(?:mit|für|with|for)\s+(?:dem\s+|den\s+|the\s+)?(?:(?:familien|nach|vor)?namen?\s+)?(?<name>.+?)(?:\s+ein)?$`,
+  String.raw`^${POLITE}(?:nimm|nehme|füge|setze?|hole?|lade|insert|take|use|add)\s+${POLITE}(?:(?:meine|die|my|the)\s+)?(?:vorlage|template)\s+(?<template>.+?)\s+(?:mit|für|with|for)\s+(?:dem\s+|den\s+|the\s+)?(?<named>(?:familien|nach|vor)?namen?\s+)?(?<name>.+?)(?:\s+ein)?$`,
   "iu",
 );
 
@@ -679,7 +693,9 @@ export function nameRequestOf(
       (each) => each.name.toLowerCase() === wanted,
     );
     const name = writtenName(asked.name as string);
-    return template?.field && name
+    // After "mit" alone may stand a part of the design as well as a name.
+    const sure = asked.named || !name || !NO_PART.has(name.toLowerCase());
+    return template?.field && name && sure
       ? {
           tool: "insert_template",
           input: { name: template.name, values: { [template.field]: name } },
@@ -690,7 +706,10 @@ export function nameRequestOf(
   const found = NAME_ASKS.map((ask) => ask.exec(said)?.groups?.name).find(
     Boolean,
   );
-  const name = found ? writtenName(found) : null;
+  const name =
+    found && !NO_OTHER_NAME.has(found.toLowerCase())
+      ? writtenName(found)
+      : null;
   const designs = letterings(
     document,
     references.length > 0 ? references.map(({ id }) => id) : undefined,

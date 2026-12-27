@@ -1,8 +1,10 @@
 /**
- * Messages that ask for a list of names in a design, such as "Mach das für Anna, Ben und
- * Clara" or "Nimm die Vorlage Kuchenstecker für diese Namen: …", which run draw_names
- * here at once, without the agent, as local-turn.ts does for one name. Only what is
- * plainly a list of names: each picture of a name takes the user's quota.
+ * Messages that ask for a list of names in a design, such as "Mach das für diese Namen:
+ * Anna, Ben, Clara" or "Nimm die Vorlage Kuchenstecker für die Namen …", which run
+ * draw_names here at once, without the agent, as local-turn.ts does for one name. Only
+ * what says that it lists names, as each picture of one takes the user's quota: "Mach das
+ * für Birke, Buche und Eiche" reads the same as "für Anna, Ben und Clara", which the agent
+ * tells apart.
  */
 import type { ObjectReference } from "../shared/attachments.ts";
 import { namedDesign } from "../shared/document/drawn-series.ts";
@@ -18,8 +20,8 @@ import { POLITE, writtenName } from "./local-words.ts";
 /** The most names that a message starts at once; with more, the agent says first what they take. */
 export const MOST_NAMES = 10;
 
-/** "für diese Namen:", "mit den Namen", or only "für": what stands before the names. */
-const FOR_NAMES = String.raw`(?:für|mit|for|with)\s+(?:(?<said>(?:(?:die|den|diese|diesen|folgende|folgenden|the|these|following)\s+)*(?:vor)?(?:namen|names))\s*:?\s*)?`;
+/** "für diese Namen:" or "mit den Namen": what stands before the names. */
+const FOR_NAMES = String.raw`(?:für|mit|for|with)\s+(?:(?:die|den|diese|diesen|folgende|folgenden|the|these|following)\s+)*(?:vor)?(?:namen|names)\s*:?\s*`;
 
 /** A message that asks for the design of the drawing for several names. */
 const DESIGN_ASK = new RegExp(
@@ -33,21 +35,31 @@ const TEMPLATE_ASK = new RegExp(
   "iu",
 );
 
-/** What a design is made for that is no name, though it is written like one in German. */
-const NO_NAME =
-  /^(?:holz|sperrholz|acryl|leder|glas|metall|papier|karton|pappe|kork|filz|stoff|schiefer|weihnachten|ostern|alle|jeden|mich|uns|wood|plywood|acrylic|leather|glass|metal|paper|cardboard|cork|felt|slate|christmas|easter|everyone|me|us)$/iu;
+/** The small words that a name may have between its own: "Anna von Muster". */
+const IN_NAMES = new Set(
+  "von van vom zu zur de der den di da la le &".split(" "),
+);
+
+/**
+ * Whether what a message lists is a name alone, written in any way: no number, as in
+ * "Größe 20", and no small word beside it, as in "Clara in Rot".
+ */
+function isName(name: string): boolean {
+  const words = name.split(" ");
+  return (
+    !/\p{N}/u.test(name) &&
+    (words.length === 1 ||
+      words.every((word) => /^\p{Lu}/u.test(word) || IN_NAMES.has(word)))
+  );
+}
 
 /** The names that a message lists, at least two of them; null where one of them is none for sure. */
-function listed(raw: string, said: boolean): string[] | null {
+function listed(raw: string): string[] | null {
   const names = namesInLine(
     raw.replace(/[,\s]*(?:\s(?:bitte|please))?[\s.!?]*$/iu, ""),
   ).map(writtenName);
   const sure = names.every(
-    (name): name is string =>
-      name !== null &&
-      !NO_NAME.test(name) &&
-      // Without the word names, only what is written as names are.
-      (said || /^\p{Lu}/u.test(name)),
+    (name): name is string => name !== null && isName(name),
   );
   return sure && names.length > 1 && names.length <= MOST_NAMES ? names : null;
 }
@@ -78,14 +90,13 @@ export function nameListRequestOf(
     const template = templates().find(
       (each) => each.name.toLowerCase() === wanted,
     );
-    const names = listed(of.names as string, of.said !== undefined);
+    const names = listed(of.names as string);
     return template?.field && names
       ? drawn({ template: template.name, names })
       : null;
   }
   const found = DESIGN_ASK.exec(asked)?.groups;
-  const names =
-    found && listed(found.names as string, found.said !== undefined);
+  const names = found && listed(found.names as string);
   if (!names) {
     return null;
   }

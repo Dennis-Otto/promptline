@@ -4,6 +4,7 @@
 // With PROMPTLINE_E2E_STILLS set to a folder, they leave pictures there, in light and dark.
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { sayYes } from "./e2e-question.mjs";
 
 export async function blankSteps(
   page,
@@ -215,7 +216,21 @@ export async function blankSteps(
     expect(used.artboard.width === 90, "The agent doesn't take the blank.");
     await callTool(client, "use_blank", { blank: null });
     expect(!(await read()).blank, "The agent doesn't leave the blank.");
-    await callTool(client, "delete_blank", { blank: "Untersetzer Probe" });
+    // Which asks the user first, in a window of the app's own, with Cancel as its default.
+    const opened = app.waitForEvent("window", { timeout: 30_000 });
+    const gone = callTool(client, "delete_blank", {
+      blank: "Untersetzer Probe",
+    });
+    const question = await opened;
+    await question.waitForSelector("#confirm button.default");
+    expect(
+      (await question.evaluate(() => document.body.textContent)).includes(
+        "Untersetzer Probe",
+      ),
+      "The question doesn't say what goes.",
+    );
+    await sayYes(question, "#confirm button:not(.default)");
+    await gone;
     expect((await names()).length === 4, "The agent doesn't delete the blank.");
   }
 

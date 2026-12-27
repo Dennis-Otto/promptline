@@ -17,7 +17,7 @@ import { REGISTRATION_LAYERS } from "../shared/document/print-cut.ts";
 import { membersOf } from "../shared/document/refs.ts";
 import { type Locale, textOf } from "../shared/i18n.ts";
 import type { LocalRequest } from "./local-turn.ts";
-import { MOST_WORDS, wordsOf } from "./local-words.ts";
+import { asksOnly, MOST_WORDS, wordsOf } from "./local-words.ts";
 
 /** What asks for it, in a word. */
 const MIRRORED = new Set([
@@ -71,7 +71,7 @@ function asksToMirror(prompt: string, words: readonly string[]): boolean {
   );
   // "Do I need it mirrored?" asks something else than "Can you mirror it?".
   const question =
-    /\?\s*$/.test(prompt) &&
+    asksOnly(prompt) &&
     !words.some((word) => /^(?:kannst|könntest|can|could)$/.test(word));
   return (
     asks &&

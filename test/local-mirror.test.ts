@@ -133,6 +133,9 @@ describe("a message that asks to mirror", () => {
       "Flip it",
       "Brauche ich das spiegelverkehrt?",
       "Do I need it mirrored?",
+      "Muss ich das spiegeln",
+      "Soll ich das spiegeln",
+      "Is this mirrored",
       "Mach es größer",
       "Ich brauche das bitte jetzt noch einmal für die Rückseite gespiegelt",
     ]) {

@@ -386,6 +386,8 @@ export function startServer(
     laser,
     // The agent's photo with its thickness asks the user as the window's does.
     confirmMove: (move) => current.mayMove(move),
+    // What an agent deletes for good, on every computer that shares the library.
+    confirmDelete: (what) => current.dialogs.mayDelete(what),
     // A scan that the agent started shows its steps in each window, as the window's.
     scanProgress: (device, progress) => {
       for (const window of appWindows()) {

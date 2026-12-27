@@ -27,7 +27,11 @@ import type { Icon } from "../../shared/document/icons.ts";
 import type { LetteringDraft } from "../../shared/document/lettering.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { ProcessModules } from "../../shared/document/materials.ts";
-import type { Document, Generated } from "../../shared/document/model.ts";
+import {
+  type Document,
+  DocumentError,
+  type Generated,
+} from "../../shared/document/model.ts";
 import type { Rates } from "../../shared/document/price.ts";
 import type { QuoteRates } from "../../shared/document/quote.ts";
 import type { ReadText } from "../../shared/document/text-read.ts";
@@ -437,6 +441,11 @@ export interface Workspace {
    * head never moves.
    */
   readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
+  /**
+   * Asks the user in a window whether something of theirs may be deleted for good, by
+   * what it is called; without it, an agent deletes nothing that no undo brings back.
+   */
+  readonly confirmDelete?: ((what: string) => Promise<boolean>) | undefined;
   /** Shows the windows each step of a scan that the agent started on the O1 or the C1. */
   readonly scanProgress?:
     | ((device: ScanDevice, progress: ScanProgress | null) => void)
@@ -688,6 +697,21 @@ export interface BedPrinter {
   blanks?: BlankSearcher | undefined;
   /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
   picture?: ((src: string) => Rgba | null) | undefined;
+}
+
+/**
+ * Asks the user before a tool deletes something of theirs that no undo brings back, by
+ * what it is called; a DocumentError where they keep it, or nobody can ask them.
+ */
+export async function askToDelete(
+  workspace: Workspace,
+  what: string,
+): Promise<void> {
+  if (!(await workspace.confirmDelete?.(what))) {
+    throw new DocumentError(
+      `Nothing was deleted: Promptline asks the user in a window before ${what} goes for good, and they kept it. Don't call it again unless they ask for it anew.`,
+    );
+  }
 }
 
 /** Whether a result of a tool is a picture. */

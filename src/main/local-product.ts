@@ -11,7 +11,7 @@ import { type Locale, textOf } from "../shared/i18n.ts";
 import { goodsName } from "../shared/product/approval.ts";
 import { goodsKind } from "../shared/product/goods.ts";
 import type { LocalRequest } from "./local-turn.ts";
-import { MOST_WORDS, wordsOf } from "./local-words.ts";
+import { asksOnly, MOST_WORDS, wordsOf } from "./local-words.ts";
 
 /** The words that ask for a product picture, and for the page to approve, each set in any order. */
 const ASKS: readonly {
@@ -33,7 +33,6 @@ const ASKS: readonly {
     ["approval", "page"],
     ["approval", "preview"],
     ["approve", "preview"],
-    ["approve", "page"],
   ].map((words) => ({ tool: "make_approval_sheet" as const, words })),
 ];
 
@@ -50,7 +49,7 @@ const ROUND = new Set(
 /** Whether a message only asks whether one is needed: "Brauche ich ein Produktbild?" */
 function isQuestion(prompt: string, words: readonly string[]): boolean {
   return (
-    /\?\s*$/.test(prompt) &&
+    asksOnly(prompt) &&
     !words.some((word) => /^(?:kannst|könntest|can|could)$/.test(word))
   );
 }

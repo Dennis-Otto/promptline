@@ -264,9 +264,9 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | Tool | What it does |
 | --- | --- |
 | `list_orders`, `get_order` | List the orders with what is late or due soon first, by `filter` and `search`, and read one with what went to xTool Studio for it and with which values, as [Orders](orders.md) describes; the contact data of the customer comes only with `contact` |
-| `add_order`, `update_order`, `delete_order` | Add an order for the project that shows, change its customer, its day, its price, its state or its project, and delete one |
+| `add_order`, `update_order`, `delete_order` | Add an order for the project that shows, change its customer, its day, its price, its state or its project, and delete one, once the user agreed in a window |
 | `mark_run`, `make_again` | Note that a file really ran, the newest opened unless `run` names another, and open exactly the file that ran once more, where it is still the same |
-| `list_results`, `delete_result` | List how jobs on a material came out, with the values that are proven for each process, and delete one, as [Results](results.md) describes |
+| `list_results`, `delete_result` | List how jobs on a material came out, with the values that are proven for each process, and delete one, once the user agreed in a window, as [Results](results.md) describes |
 | `add_result`, `keep_values` | Keep how a job came out, by the `verdict` of the user, `weak`, `good` or `strong`, and answer what to try next; and take those values for the material, and with `drawing` for the drawing, once the user agreed |
 | `list_materials`, `set_material` | List the library of materials with their presets, their proven values and their prices, and set the material of the drawing |
 | `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came, all or with `ids` one that was deleted |
@@ -283,7 +283,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `list_blanks` | Lists the user's [blanks](editor.md#your-blanks) with their sizes, where they take print, their machines and their prices, and the one that the drawing is for |
 | `use_blank` | Lays the drawing onto a blank, by its name, or leaves the one that it lies on |
 | `save_blank` | Keeps a new blank, such as a row of a catalog, or changes one, and says what it doesn't know yet |
-| `delete_blank` | Deletes a blank for good |
+| `delete_blank` | Deletes a blank for good, once the user agreed in a window |
 
 ### The user's stock
 
@@ -291,7 +291,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `list_stock` | Lists the user's [stock](editor.md#your-stock): the sheets, the blanks by their number and the offcuts, what is to be bought again, and what the drawing is cut from |
 | `save_stock` | Keeps a sheet, a count of a blank or an offcut, or changes one; an offcut takes its outline from the photo of the bed, from what the drawing leaves or from objects |
-| `delete_stock` | Deletes a record for good |
+| `delete_stock` | Deletes a record for good, once the user agreed in a window |
 | `find_offcut` | Tries which offcuts take all parts of the drawing, the smallest first, and names the sheets where none does |
 | `use_stock` | Lays the drawing onto a sheet or an offcut and nests its parts there, or leaves it |
 | `book_out` | Says what a job took and left, and books it in a second call, once the user agreed |

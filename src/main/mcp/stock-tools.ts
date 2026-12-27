@@ -56,7 +56,7 @@ import { keepBooked, type StockShelf } from "../stock-shelf.ts";
 import { blankNamed } from "./blank-tools.ts";
 import { libraryOf, materialById, modulesIn } from "./material-help.ts";
 import { mm, nestingOf, step } from "./tool-help.ts";
-import { type Tool, tool, type Workspace } from "./workspace.ts";
+import { askToDelete, type Tool, tool, type Workspace } from "./workspace.ts";
 
 /** The user's stock; a DocumentError where the client has none. */
 export function stockOf(workspace: Workspace): StockShelf {
@@ -190,7 +190,7 @@ function planSeen(plan: BookPlan, words: StockWords) {
         size: stockSize(first, words),
         count,
         now: first.count,
-        after: first.kind === "offcut" ? 0 : first.count - count,
+        after: first.kind === "offcut" ? 0 : Math.max(0, first.count - count),
         ...(others.length > 0
           ? {
               instead: others.map((record) => ({
@@ -213,9 +213,34 @@ function planSeen(plan: BookPlan, words: StockWords) {
   };
 }
 
-/** A word for a plan, another for another one: the second call books only what the first one showed. */
-const lookFor = (plan: BookPlan): string =>
-  createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 12);
+/** How many jobs the tool booked out of each stock since the app started. */
+const jobsBooked = new WeakMap<StockShelf, number>();
+
+/**
+ * A word for a plan, another for another one: the second call books only what the first
+ * one showed, and only once, also where the stock stays the same as it had none left.
+ */
+const lookFor = (stock: StockShelf, plan: BookPlan): string =>
+  createHash("sha256")
+    .update(`${jobsBooked.get(stock) ?? 0} ${JSON.stringify(plan)}`)
+    .digest("hex")
+    .slice(0, 12);
+
+/** What the user says went, each a record that the plan showed; a DocumentError for any other. */
+function takenOf(
+  plan: BookPlan,
+  take: readonly { readonly stock: string; readonly count: number }[],
+): BookChoice["take"] {
+  const shown = plan.lines.flatMap(({ records }) => records);
+  return take.map(({ stock: id, count }) => {
+    if (!shown.some((record) => record.id === id)) {
+      throw new DocumentError(
+        `The job took nothing of ${id}, as book_out without look shows: take names the ids of stock and instead there. Any other record changes with save_stock.`,
+      );
+    }
+    return { id, count };
+  });
+}
 
 const count = (what: string) =>
   z.number().int().min(0).max(MAX_COUNT).optional().describe(what);
@@ -401,15 +426,20 @@ export const STOCK_TOOLS: readonly Tool[] = [
     name: "delete_stock",
     title: "Delete a record of the stock",
     description:
-      "Deletes a record of the user's stock for good, with its last bookings. Call it only where the user asks to delete it, such as an offcut that they threw away, and name it in your answer; where a sheet only runs out, set its count to 0 with save_stock.",
+      "Deletes a record of the user's stock for good, with its last bookings. Call it only where the user asks to delete it, such as an offcut that they threw away, and name it in your answer: Promptline asks them in a window first. Where a sheet only runs out, set its count to 0 with save_stock.",
     input: {
       stock: z.string().describe("The id or the name of a record"),
     },
     readOnly: false,
-    run: (workspace, { stock: named }) => {
+    run: async (workspace, { stock: named }) => {
       const record = recordNamed(workspace, named);
+      const words = wordsFor(workspace);
+      await askToDelete(
+        workspace,
+        `${stockName(record, words)}, ${stockSize(record, words)}`,
+      );
       stockOf(workspace).remove(record.id);
-      return { deleted: entry(record, wordsFor(workspace)) };
+      return { deleted: entry(record, words) };
     },
   }),
   tool({
@@ -551,7 +581,9 @@ export const STOCK_TOOLS: readonly Tool[] = [
       take: z
         .array(
           z.object({
-            stock: z.string().describe("The id of a record of the stock"),
+            stock: z
+              .string()
+              .describe("The id of a record that the first call named"),
             count: z.number().int().min(0).max(MAX_COUNT),
           }),
         )
@@ -591,21 +623,17 @@ export const STOCK_TOOLS: readonly Tool[] = [
         return {
           booked: false,
           ...shown,
-          look: lookFor(plan),
+          look: lookFor(stock, plan),
           next: "Nothing changed yet. Tell the user what would, and call book_out again with this look only once they said yes.",
         };
       }
-      if (look !== lookFor(plan)) {
+      if (look !== lookFor(stock, plan)) {
         throw new DocumentError(
           "The drawing or the stock changed since that look, so nothing was booked: call book_out without look, and show the user what would change now.",
         );
       }
       const choice: BookChoice = {
-        take:
-          take?.map(({ stock: id, count }) => ({
-            id: recordNamed(workspace, id).id,
-            count,
-          })) ?? shown.take.map(({ stock: id, count }) => ({ id, count })),
+        take: takenOf(plan, take ?? shown.take),
         keep: keep.map(({ plate, ...rest }) => ({ plate: plate - 1, ...rest })),
         why,
       };
@@ -617,8 +645,10 @@ export const STOCK_TOOLS: readonly Tool[] = [
         new Date().toISOString(),
       );
       const offcuts = keepBooked(stock, made);
+      jobsBooked.set(stock, (jobsBooked.get(stock) ?? 0) + 1);
       return {
-        booked: true,
+        // Nothing where the stock had none left and no rest was kept.
+        booked: made.changed.length + made.gone.length + offcuts.length > 0,
         changed: made.changed.map((record) => entry(record, words)),
         usedUp: made.gone.map((record) => entry(record, words)),
         offcuts: offcuts.map((record) => entry(record, words)),

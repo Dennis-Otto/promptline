@@ -26,6 +26,7 @@ import {
 import { isOpen } from "../../shared/orders/list.ts";
 import {
   askedRun,
+  lastRan,
   ranRuns,
   sameFile,
   withRan,
@@ -286,11 +287,17 @@ export class OrderBook {
     }
   }
 
-  /** The run of an order by its id, or the one that the user is asked about; a DocumentError where there is none. */
-  #runOf(order: BookedOrder, id: string | undefined): Run {
+  /**
+   * The run of an order by its id, or else the one that the user is asked about, or,
+   * where it is taken back that one ran, the one that ran last; a DocumentError where
+   * there is none.
+   */
+  #runOf(order: BookedOrder, id: string | undefined, ran: boolean): Run {
     const run =
       id === undefined
-        ? askedRun(order, this.#host.now())
+        ? ran
+          ? askedRun(order, this.#host.now())
+          : lastRan(order)
         : order.runs.find((each) => each.id === id);
     if (!run) {
       throw new DocumentError(
@@ -312,7 +319,7 @@ export class OrderBook {
   ): Promise<{ readonly order: BookedOrder; readonly run: Run }> {
     await this.#noting;
     const { id: order } = this.find(ref);
-    const run = this.#runOf(this.find(ref), id);
+    const run = this.#runOf(this.find(ref), id, ran);
     let facts: Partial<Pick<Run, "hash" | "values" | "edited">> = {};
     const file = ran && !run.ran ? await this.#there(run.file) : null;
     if (file) {

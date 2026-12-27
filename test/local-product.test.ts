@@ -64,6 +64,9 @@ describe("a product picture and a page to approve, asked in the chat", () => {
       "Produktbild auf Schwarz",
       "Mach ein Produktbild und eine Vorschau zur Freigabe",
       "Brauche ich ein Produktbild?",
+      "Brauche ich ein Produktbild",
+      "Do I need a product picture",
+      "Can you approve this page?",
       "Vorschau zur Freigabe für Familie Muster",
       "bitte bitte mal doch jetzt noch nun einmal ein Produktbild",
     ]) {

@@ -73,7 +73,7 @@ import { linksOf, loadLinks, withLinks } from "../links.ts";
 import { blankRequestOf } from "../local-blank.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
 import { nameListRequestOf } from "../local-names.ts";
-import { orderRequestOf } from "../local-orders.ts";
+import { orderRequestOf, ordersKept } from "../local-orders.ts";
 import { productRequestOf } from "../local-product.ts";
 import { resultRequestOf } from "../local-results.ts";
 import { stockRequestOf } from "../local-stock.ts";
@@ -184,6 +184,13 @@ export function startChat(
       const [sent, ...more] = Array.isArray(files) ? files : [];
       const alone =
         more.length === 0 && !(sent && (chosen || !isPicture(sent.name)));
+      // The files of the order of this project that went to xTool Studio.
+      const runsHere = () => {
+        const order = current.orderHere();
+        return order
+          ? current.orders.book.find(order.id).runs.map(({ id }) => id)
+          : [];
+      };
       const askedHere = (): LocalRequest | null => {
         if (chosen?.choice.lettering) {
           // A picture of another name that the user took goes into its design at once;
@@ -233,7 +240,7 @@ export function startChat(
               resultRequestOf(
                 prompt,
                 current.orderHere(),
-                current.results.book.waiting(),
+                current.results.book.waiting(runsHere()),
               ) ??
               productRequestOf(
                 prompt,
@@ -251,6 +258,7 @@ export function startChat(
       if (local) {
         current.openTurn = null;
         const { TOOLS } = await import("../mcp/tools.ts");
+        const { argumentsOf } = await import("../mcp/arguments.ts");
         const before = new Set(history.steps);
         // The cards of the files that it makes, which follow the message in the chat.
         const cards: (() => void)[] = [];
@@ -289,10 +297,16 @@ export function startChat(
           },
           stopping.signal,
         );
-        const run = async (name: string, input: object) =>
-          (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number])
-            // The tools check what they are given, so that the types end here.
-            .run(workspace, input as never);
+        const run = async (name: string, input: object) => {
+          const tool = TOOLS.find(
+            (each) => each.name === name,
+          ) as (typeof TOOLS)[number];
+          // As the server reads a call, with what the tool takes where nothing is said.
+          return tool.run(
+            workspace,
+            argumentsOf(tool.input).parse(input) as never,
+          );
+        };
         // The picture sent or chosen lies on the drawing first: its id there.
         let placed: string | undefined;
         const place = async (file: string) => {
@@ -375,6 +389,7 @@ export function startChat(
           emit({
             type: "text",
             text: localAnswer(current.locale, local, result),
+            kept: ordersKept(current.locale, local, result),
           });
           // What the user drew meanwhile is no step of the answer.
           const made = history.steps.filter(

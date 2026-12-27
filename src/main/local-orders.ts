@@ -18,15 +18,11 @@ const ROUND = new Set(
   ),
 );
 
-/** The orders by name; a question for what is late asks for them without it too. */
-const ORDERS = new Set([
-  "aufträge",
-  "auftrag",
-  "auftragsliste",
-  "auftragsbuch",
-  "orders",
-  "order",
-]);
+/** The orders by name, never one of them alone: "Der Auftrag ist noch offen" speaks of one. */
+const ORDERS = new Set(["aufträge", "auftragsliste", "auftragsbuch", "orders"]);
+
+/** What asks for what is late without naming the orders: "Was ist überfällig?" */
+const WHAT = new Set(["was", "what", "what's"]);
 
 /** What a question asks for, by its word. */
 const ASKED: Readonly<Record<string, string>> = {
@@ -69,8 +65,8 @@ export function orderRequestOf(
     return null;
   }
   if (RAN.has(words.join(" "))) {
-    // Without a file that waits for the answer, it means something else.
-    return here?.asked
+    // Without a file that waits for the answer, or as a question, it means something else.
+    return here?.asked && !prompt.trim().endsWith("?")
       ? {
           tool: "mark_run",
           input: { order: here.id, run: here.asked.id },
@@ -82,8 +78,12 @@ export function orderRequestOf(
   const asked = [...new Set(rest.flatMap((word) => ASKED[word] ?? []))];
   const orders = rest.some((word) => ORDERS.has(word));
   const known = rest.every((word) => ORDERS.has(word) || word in ASKED);
-  // "What is open?" could mean anything; "what is overdue?" means the orders.
-  return known && asked.length === 1 && (orders || asked[0] === "late")
+  // "What is open?" could mean anything; "what is overdue?" means the orders. "Open the
+  // orders" wants their sheet, not a list of them.
+  return known &&
+    asked.length === 1 &&
+    !/^open (?:the|my|all)\b/.test(words.join(" ")) &&
+    (orders || (asked[0] === "late" && words.some((word) => WHAT.has(word))))
     ? { tool: "list_orders", input: { filter: asked[0] }, picture: null }
     : null;
 }
@@ -98,6 +98,27 @@ interface ListedOrder {
   readonly quantity: number;
   readonly price?: number;
   readonly paid: boolean;
+}
+
+/**
+ * What the project's file and the agents get of an answer that lists the orders, as it
+ * names the customers and what they pay: how many there are; undefined for an answer that
+ * anyone may read.
+ */
+export function ordersKept(
+  locale: Locale,
+  local: LocalRequest,
+  result: unknown,
+): string | undefined {
+  const { count } = result as { count: number };
+  return local.tool === "list_orders" && count > 0
+    ? textOf(locale)("orders.local.kept", {
+        orders: textOf(locale)(
+          `orders.local.${local.input.filter as "open" | "late" | "unpaid"}`,
+          { count },
+        ).replace(/:$/, ""),
+      })
+    : undefined;
 }
 
 /** What the chat says of a request for the orders that ran here. */

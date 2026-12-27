@@ -430,7 +430,16 @@ describe("the tools for blanks", () => {
   });
 
   it("delete one for good", async () => {
-    const { call, blanks } = space();
+    const { call, blanks, workspace } = space();
+    // Only once the user agreed, whom a client without a window can't ask.
+    await assert.rejects(
+      call("delete_blank", { blank: "Schiefer" }),
+      /they kept it/,
+    );
+    const asked: string[] = [];
+    Object.assign(workspace, {
+      confirmDelete: async (what: string) => asked.push(what) > 0,
+    });
     assert.deepEqual(await call("delete_blank", { blank: "Schiefer" }), {
       deleted: "Schiefer Probe",
     });

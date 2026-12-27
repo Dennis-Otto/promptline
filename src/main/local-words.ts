@@ -13,6 +13,21 @@ export function wordsOf(prompt: string): string[] {
     .filter(Boolean);
 }
 
+/** The verbs and the pronouns that a question begins with: "Ist das …", "Soll ich …", "Do I …". */
+const ASKING =
+  /^(?:ist|sind|war|waren|wird|wurde|werden|muss|müssen|soll|sollte|sollen|darf|brauche|brauchen|brauchst|hat|habe|haben|is|are|was|were|will|must|should|do|does|did|has|have)$/;
+const ASKED_OF =
+  /^(?:der|die|das|den|dies|dieser|diese|dieses|ich|du|er|sie|es|wir|man|jemand|meine|mein|unsere|the|this|that|these|those|i|you|he|she|it|we|they|my|our)$/;
+
+/**
+ * Whether a message asks something rather than says or wants it: by its question mark,
+ * or by its first words where the user left it out, as in "Soll ich das spiegeln".
+ */
+export function asksOnly(prompt: string): boolean {
+  const [first = "", second = ""] = wordsOf(prompt);
+  return /\?\s*$/.test(prompt) || (ASKING.test(first) && ASKED_OF.test(second));
+}
+
 /** Politeness round a request for a name, which asks nothing of its own. */
 export const POLITE = String.raw`(?:(?:bitte|mal|doch|jetzt|nun|please|now)\s+)*`;
 

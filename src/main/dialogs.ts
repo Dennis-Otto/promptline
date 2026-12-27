@@ -180,6 +180,11 @@ export function electronDialogs(
    */
   speechModel(megabytes: number): Promise<boolean>;
   /**
+   * Asks whether an agent may delete something that no undo brings back, such as an
+   * order, by what it is called.
+   */
+  mayDelete(what: string): Promise<boolean>;
+  /**
    * Asks whether the work that still runs may stop, as the window closes: that of the
    * agent, pictures being made, which may cost the user's money, or a device whose head
    * moves, which ends that and brings its head home first.
@@ -237,6 +242,16 @@ export function electronDialogs(
         detail: text("speech.askDetail", { megabytes }),
         buttons: [text("speech.askLoad"), text("file.cancel")],
         defaultId: 0,
+        cancelId: 1,
+      })) === 0,
+    // Outside of the page: no page that an agent reads or writes could answer it.
+    mayDelete: async (what) =>
+      (await outside({
+        kind: "warning",
+        message: text("agent.deleteAsk", { what }),
+        detail: text("agent.deleteDetail"),
+        buttons: [text("orders.deleteDo"), text("file.cancel")],
+        defaultId: 1,
         cancelId: 1,
       })) === 0,
     stopWork: async ({ agent, pictures, device }) =>

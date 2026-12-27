@@ -44,7 +44,13 @@ import { type Bounds, boundsOf } from "../../shared/document/region.ts";
 import { webLink } from "../../shared/web-address.ts";
 import { libraryOf, materialById, modulesIn } from "./material-help.ts";
 import { mm, step } from "./tool-help.ts";
-import { type Blanks, type Tool, tool, type Workspace } from "./workspace.ts";
+import {
+  askToDelete,
+  type Blanks,
+  type Tool,
+  tool,
+  type Workspace,
+} from "./workspace.ts";
 
 /** The user's shelf of blanks; a DocumentError where the client has none. */
 export function blanksOf(workspace: Workspace): Blanks {
@@ -424,13 +430,14 @@ export const BLANK_TOOLS: readonly Tool[] = [
     name: "delete_blank",
     title: "Delete a blank",
     description:
-      "Deletes a blank of the user's for good, which nothing brings back; drawings made for it stay as they are. Call it only where the user asks to delete it, and name it in your answer.",
+      "Deletes a blank of the user's for good, which nothing brings back; drawings made for it stay as they are. Call it only where the user asks to delete it, and name it in your answer: Promptline asks them in a window first.",
     input: {
       blank: z.string().describe("The name or the id of a blank"),
     },
     readOnly: false,
-    run: (workspace, { blank: named }) => {
+    run: async (workspace, { blank: named }) => {
       const blank = blankNamed(workspace, named);
+      await askToDelete(workspace, blank.name);
       blanksOf(workspace).remove(blank.id);
       return { deleted: blank.name };
     },

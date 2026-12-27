@@ -2281,6 +2281,16 @@ describe("the chat of the app", () => {
       "Noted: Box ran.",
       "1 open order:\n\n- **No. 1** Box · In production",
     ]);
+    // The file of the project and the agents get only how many there are.
+    assert.equal(
+      chatOf(fake).entries.findLast((entry) => entry.type === "text")?.kept,
+      "1 open order. Only the window showed which.",
+    );
+    // An agent deletes an order only once the user agreed.
+    fake.answer(1);
+    assert.equal(await fake.served[0]?.confirmDelete?.("1 · Box"), false);
+    fake.answer(0);
+    assert.equal(await fake.served[0]?.confirmDelete?.("1 · Box"), true);
     // How it came out is kept here as well, and the material takes what is suggested.
     await say("Not cut through.");
     assert.match(said[2] ?? "", /^Noted: Cut: Not through\. Suggestion: /);
