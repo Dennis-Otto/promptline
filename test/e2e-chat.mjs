@@ -477,7 +477,7 @@ export async function composerSteps(page, app) {
   );
   const placeholderAfter = await page.getAttribute(prompt, "placeholder");
   expect(
-    placeholderAfter === "Draw a box of 10 × 8 cm…",
+    placeholderAfter === "A box of 10 × 8 cm…",
     `After the turn the field says "${placeholderAfter}".`,
   );
   await page.fill(prompt, "");

@@ -154,7 +154,7 @@ const EN = {
   "chat.plan":
     "Claude Code and Codex work with your own plans, through the tools of Promptline, and look things up on the web where you ask.",
   "chat.message": "Message",
-  "chat.placeholder": "Draw a box of 10 × 8 cm…",
+  "chat.placeholder": "A box of 10 × 8 cm…",
   "chat.send": "Send",
   "chat.stop": "Stop",
   "chat.steerPlaceholder":
