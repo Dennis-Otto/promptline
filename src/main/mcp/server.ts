@@ -85,6 +85,9 @@ export interface McpOptions {
   readonly preview?: Workspace["preview"];
   /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
   readonly pictureJobs?: Workspace["pictureJobs"];
+  /** The names that the pictures of change_name draw, and a word once one is in its design. */
+  readonly nameOf?: Workspace["nameOf"];
+  readonly named?: Workspace["named"];
   /** What the user chose under the chat for new pictures, for generate_pictures. */
   readonly pictureDefaults?: Workspace["pictureDefaults"];
   /** A picture made small as the style reference, for set_style_reference. */

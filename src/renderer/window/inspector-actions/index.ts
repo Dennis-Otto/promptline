@@ -106,6 +106,7 @@ import {
 } from "../inspector-fields/index.ts";
 import { pictureJobs } from "../kit/index.ts";
 import { openLayeredSheet } from "../layered/index.ts";
+import { openLetteringSheet } from "../lettering/index.ts";
 import { applyMaterialKerf, chooseMaterial } from "../material-choice/index.ts";
 import { keepTestKerf, openCellPresetSheet } from "../materials/index.ts";
 import { openMechanismSheet } from "../mechanism/index.ts";
@@ -1271,6 +1272,9 @@ export function wireInspectorActions(): void {
       } else if (what === "code") {
         // The sheet of the code opens with what it says, as a double click opens it.
         openCodeSheet(stillThere(current, selection)[0] as string);
+      } else if (what === "lettering") {
+        // The sheet of the name that stands in the design.
+        openLetteringSheet(stillThere(current, selection)[0]);
       } else if (what === "weeding") {
         // A sheet asks for the margin and which way the lines run.
         openWeedingSheet();

@@ -109,6 +109,8 @@ Agents read the same tree with `get_feature_tree` before they change a design th
 
 A template of the library keeps the parameters that its formulas need. Those that are numbers are its fields: putting it in, you give each a value or keep its own, and every field that names it is computed from that. Where the drawing has a parameter of the name already, the template brings its own as `width_2`, and its formulas name that one. A template moved to another place lets go of its formulas of x and y, which would put it back.
 
+A name that is part of an outline, as `mark_name` marks it, is a field as well, with the name that it has now: another one is drawn by the picture model and takes its place in the design, as [another name in a design](pictures.md#another-name-in-a-design) says. Where a text of the template says `{Name}`, both take the same name.
+
 Agents use `list_templates`, `insert_template`, `save_template` and `rename_template`, which deletes one too.
 
 ## Helpers

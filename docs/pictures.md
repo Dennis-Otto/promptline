@@ -58,6 +58,19 @@ In the chat these are `remove_background` and `cut_out_object`. A picture of few
 - **Few pixels.** A small picture is traced at its own pixels made up to four times larger, so that its edges run between them: a circle comes out as a true circle, and curves come without steps. Where steps are left, the chat says so.
 - **Smooth.** *Smooth Paths* in the context menu of paths makes steps and jagged lines smooth curves, arcs and circles within a tolerance. Corners stay corners, and a part that would stray farther than the tolerance, a small one, and teeth or battlements stay as they are.
 
+## Another name in a design
+
+A sign with a family's name, made by a picture model and traced to one outline, is a design of its own: its lettering is drawn, joined to a ring or a bar, and no font writes it. Promptline changes the name in it and keeps the rest.
+
+1. **Mark the name once.** Select the design, one path, and choose *Name in the Design…* in its context menu. Drag a frame round the name, with room above and below for tall letters, and type what stands there now. In the chat, `mark_name` does it.
+2. **Change it.** Type another name in the same sheet, or write *Ändere den Namen in Muster* to the chat. The picture model draws it into the frame, two pictures unless you ask for more, in the look, the slant and the thickness of the old one.
+3. **It goes in by itself.** Each picture is laid into the frame alone and traced here on the computer. The best one takes its place, the first that holds together in one piece, and undo takes it back. *Use This One* under another picture of the slideshow puts that one in.
+4. **Keep it as a template.** *Save as template* in the sheet, or *My Templates…*, keeps the design with its mark. The template then asks for the *Name*, in the window, on the phone and in the chat: *Nimm die Vorlage Familienschild mit dem Namen Muster*.
+
+What lies outside the frame stays exactly as it was, so that rings, bars, holes and sizes are the same for each name. An opening that the name hangs in, such as the lower half of a ring, belongs to its room as a whole, so that longer and taller names fit. Drawing takes a few minutes and pictures of your plan; the same name again costs nothing.
+
+**Read the name before you cut.** A picture model can misspell. The chat reminds you, and says so when the design would fall into several pieces because a letter or a dot has no hold.
+
 ## Read its text
 
 *Recognize Text* in the context menu, or `read_text` in the chat, reads the text of a photo of a sign, a scanned label or a sketch with words, in German and English, line by line with how sure it is. It takes a few seconds.

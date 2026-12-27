@@ -102,6 +102,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)), and a guide leads you through [a test of each on your own](docs/xtool-devices.md#a-checklist-for-the-first-tests).
 - **Small production.** Names and orders from a list, nested onto as many plates as they need, with the time, the price and a quote as a PDF ([series and orders](docs/features.md#small-production)).
 - **Pictures that engrave well.** Subjects cut out, line drawings, text read and every dither method compared, all on your computer ([pictures](docs/pictures.md)).
+- **One sign for every family.** Mark the name in a finished design, and Promptline draws another one in its place, in the same look, while the rest stays exactly as it is ([another name in a design](docs/pictures.md#another-name-in-a-design)).
 - **On your phone.** The chat, the canvas and the live video of the X1 in your home network, paired by a QR code ([on your phone](docs/phone.md)).
 - **For your other agents.** An MCP server gives Claude Code in a terminal, Claude Desktop and Cursor the tools of the chat ([agents over MCP](docs/mcp.md)).
 

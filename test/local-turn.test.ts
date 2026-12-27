@@ -5,6 +5,8 @@ import {
   localAnswer,
   localInput,
   localRequestOf,
+  namedTemplate,
+  nameRequestOf,
   sentName,
   sentPlace,
   untilStopped,
@@ -13,6 +15,7 @@ import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { encodePng } from "../src/shared/png.ts";
+import { signDocument } from "./lettering-fixtures.ts";
 
 /** A drawing with pictures of these names, and a square. */
 function drawing(names: readonly string[], crystal = false): Document {
@@ -401,6 +404,35 @@ describe("what the chat says of a request that ran here", () => {
     );
   });
 
+  it("says that another name is drawn now, or that a picture of it is in the design", () => {
+    const named = { tool: "change_name", input: {}, picture: null } as const;
+    assert.equal(
+      localAnswer("en", named, {
+        id: "sign",
+        name: "Sommer",
+        job: "pictures-1",
+        drafts: 2,
+      }),
+      "The picture model draws the name “Sommer” in your design, 2 times, without the chat's agent. The best picture takes its place on its own; the others stay in the slideshow below.",
+    );
+    assert.match(
+      localAnswer(
+        "de",
+        { ...named, tool: "insert_template" },
+        { ids: ["a"], names: [{ name: "Sommer", drafts: 1 }] },
+      ),
+      /^Das Bildmodell zeichnet den Namen „Sommer“ in dein Motiv, 1 Mal/,
+    );
+    assert.equal(
+      localAnswer("de", named, { id: "sign", text: "Sommer", pieces: 1 }),
+      "Der Name „Sommer“ steht im Motiv, der Rest ist geblieben, wie er war. Bitte lies ihn vor dem Schneiden einmal Buchstabe für Buchstabe.",
+    );
+    assert.match(
+      localAnswer("en", named, { id: "sign", text: "Sommer", pieces: 3 }),
+      /\n\nThe design now falls into 3 pieces/,
+    );
+  });
+
   it("shows the text that Tesseract read, or that it found none", () => {
     const read = { tool: "read_text", input: {}, picture } as const;
     assert.equal(
@@ -441,6 +473,103 @@ describe("a tool that runs here", () => {
     await assert.rejects(
       untilStopped(new Promise(() => {}), stop.signal),
       /stopped/,
+    );
+  });
+});
+
+describe("a message that asks for another name in a design", () => {
+  const one = signDocument();
+  const templates = () => [
+    { name: "Türschild", field: "Name" },
+    { name: "Box", field: null },
+  ];
+  const asked = (
+    prompt: string,
+    document = one,
+    references: Parameters<typeof nameRequestOf>[2] = [],
+  ) => nameRequestOf(prompt, document, references, templates);
+
+  it("runs here where it says the name and nothing more, in German or English", () => {
+    for (const [prompt, name] of [
+      ["Ändere den Namen in Sommer", "Sommer"],
+      ["ändere bitte den Familiennamen in „Sommer“ um.", "Sommer"],
+      [
+        "Bitte tausche den Namen gegen Müller-Lüdenscheidt aus!",
+        "Müller-Lüdenscheidt",
+      ],
+      ["Ersetze den Nachnamen durch Familie Sommer", "Familie Sommer"],
+      ["mach mal", null],
+      ["Jetzt mit dem Namen Jäger bitte", "Jäger"],
+      ["Mit Namen O'Brien", "O'Brien"],
+      ["change the family name to Summer, please", null],
+      ["Please change the family name to Summer", "Summer"],
+      ["swap the name for Anna & Ben", "Anna & Ben"],
+    ] as const) {
+      assert.deepEqual(
+        asked(prompt),
+        name && {
+          tool: "change_name",
+          input: { id: "sign", name },
+          picture: null,
+        },
+        prompt,
+      );
+    }
+  });
+
+  it("goes to the agent with more than a name, or where the design isn't clear", () => {
+    for (const prompt of [
+      "Ändere den Namen in Sommer und mach das Schild größer",
+      "Ändere den Namen in etwas mit mehr Schwung bitte",
+      "Ändere den Namen in 12",
+      `Ändere den Namen in ${"M".repeat(61)}`,
+      "Ändere die Farbe in Rot",
+      "Wie heißt der Name?",
+    ]) {
+      assert.equal(asked(prompt), null, prompt);
+    }
+    assert.equal(asked("Ändere den Namen in Sommer", signDocument(null)), null);
+    const pointed = (id: string) =>
+      asked("Ändere den Namen in Sommer", one, [
+        { id, name: "Schild", kind: "path" },
+      ]);
+    assert.equal(pointed("other"), null);
+    assert.deepEqual(pointed("sign")?.input, { id: "sign", name: "Sommer" });
+  });
+
+  it("takes a template of the user's whose name is all that it asks for", () => {
+    for (const prompt of [
+      "Nimm die Vorlage Türschild mit dem Namen Sommer",
+      "nimm bitte meine Vorlage „türschild“ für Familie Sommer",
+      "Füge die Vorlage Türschild mit Sommer ein",
+      "use my template Türschild with the name Sommer",
+    ]) {
+      const request = asked(prompt, signDocument(null));
+      assert.equal(request?.tool, "insert_template", prompt);
+      assert.equal(request?.input.name, "Türschild");
+      assert.match(
+        JSON.stringify(request?.input.values),
+        /^\{"Name":"(?:Familie )?Sommer"\}$/,
+      );
+    }
+    for (const prompt of [
+      "Nimm die Vorlage Box mit dem Namen Sommer",
+      "Nimm die Vorlage Mond mit dem Namen Sommer",
+      "Nimm die Vorlage Türschild mit 3 Löchern und einem Rand",
+    ]) {
+      assert.equal(asked(prompt), null, prompt);
+    }
+  });
+
+  it("knows the field of a template by its document, where it has no other", () => {
+    const template = { id: "t", name: "Schild", document: one };
+    assert.deepEqual(namedTemplate(template), {
+      name: "Schild",
+      field: "Name",
+    });
+    assert.deepEqual(
+      namedTemplate({ ...template, document: signDocument(null) }),
+      { name: "Schild", field: null },
     );
   });
 });

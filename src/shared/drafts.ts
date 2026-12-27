@@ -5,6 +5,7 @@
  * of the model, and the tests.
  */
 import { clearedBackground } from "./document/background.ts";
+import { letteringLaid } from "./document/lettering-picture.ts";
 import {
   decodePng,
   encodePng,
@@ -18,6 +19,8 @@ export interface RegionEdit {
   readonly original: Pixels;
   /** From 0, kept, to 1, remade, for each pixel, as regionOf reads the user's mask. */
   readonly region: Float32Array;
+  /** Whether the picture is a design in black on white whose name changes, as letteringLaid lays it. */
+  readonly lettering?: boolean | undefined;
 }
 
 /** The PNGs of an edit of a region: the picture, and as asked with the region marked in colour, and the mask of the API of OpenAI. */
@@ -66,12 +69,14 @@ export function finishedDraft(
   }
   let made = pixels;
   if (edit) {
-    const { original, region } = edit;
-    made = composited(
-      original,
-      pixels,
-      feathered(region, original.width, original.height),
-    );
+    const { original, region, lettering } = edit;
+    made = lettering
+      ? letteringLaid(original, region, pixels)
+      : composited(
+          original,
+          pixels,
+          feathered(region, original.width, original.height),
+        );
   }
   if (clear && !hasClearBackground(made)) {
     // The model kept a background: the local removal takes the plain one away.

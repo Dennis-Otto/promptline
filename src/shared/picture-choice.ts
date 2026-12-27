@@ -5,6 +5,7 @@
  * file, so that the agent carries on with it rather than asks which one.
  */
 import type { ChatLog } from "./chat-log.ts";
+import type { LetteringDraft } from "./document/lettering.ts";
 
 /** A picture of a slideshow of the chat: its file and key, its number from 1, and how many the slideshow has. */
 export interface SlideChoice {
@@ -14,6 +15,8 @@ export interface SlideChoice {
   readonly count: number;
   /** Its preview, a JPEG or a PNG in a data URL, where the chat keeps one. */
   readonly thumb?: string;
+  /** The object that it draws with another name, where it was made for one. */
+  readonly lettering?: LetteringDraft;
 }
 
 /**
@@ -40,6 +43,7 @@ export function slideOf(
         number: index + 1,
         count: entry.pictures.length,
         ...(picture.thumb ? { thumb: picture.thumb } : {}),
+        ...(picture.lettering ? { lettering: picture.lettering } : {}),
       };
     }
   }
@@ -79,6 +83,10 @@ export function withChoice(
     choice.count > 1
       ? `picture ${choice.number} of the ${choice.count} of the slideshow`
       : "the new picture of the slideshow";
+  if (choice.lettering) {
+    const { id, text } = choice.lettering;
+    return `${prompt}\n\nThe user chose ${which} in the chat: ${file}\nIt draws the name ${text} in the design ${id}: change_name with this file as picture puts it into the design in the place of the one that is there. Place it nowhere else, and make no new pictures unless the user asks.`;
+  }
   return `${prompt}\n\nThe user chose ${which} in the chat: ${file}\nGo on with it at once, with what the user asked these pictures for: as a rule, place it with add_picture, or, where a picture of this job already took the place of a placeholder or of a picture of the drawing, put this one there with replace_picture; then go on as planned, such as vectorizing or engraving it. show_pictures shows it to you. Don't ask which picture again, and make no new pictures unless the user asks.`;
 }
 

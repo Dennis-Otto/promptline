@@ -68,6 +68,7 @@ import { crystalArtboard } from "../src/shared/document/crystal.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import { letteringPicture } from "../src/shared/document/lettering-picture.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
 import {
   createDocument,
@@ -87,6 +88,13 @@ import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import type { ModelUpdate } from "../src/shared/solid/model-delta.ts";
 import { tokenCountLine } from "./codex-rollouts.ts";
+import {
+  drawn,
+  JOINED,
+  MARKED,
+  SIGN,
+  signDocument,
+} from "./lettering-fixtures.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
@@ -2581,6 +2589,134 @@ describe("the chat of the app", () => {
       runs.at(-1)?.prompt ?? "",
       /Promptline ran open_in_xtool here on the computer first, for this message, which failed: Sign lie\(s\) on a hidden layer/,
     );
+  });
+
+  it("draws another name in a design, asked in the window or the chat, without the agent", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    // What the picture model would draw: the sign with a strip in the room of its name.
+    const folder = tempFolder("promptline-name-");
+    const drawing = path.join(folder, "drawn.png");
+    const picture = letteringPicture(SIGN, MARKED);
+    writeFileSync(drawing, encodePng(drawn(picture, picture.frame, [JOINED])));
+    const history = new History(signDocument());
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PICTURE_STAND_IN: drawing },
+      agents,
+    );
+    await fake.becomeReady();
+    const served = fake.served[0];
+    assert.ok(served);
+    const name = (id = "sign") => {
+      const object = history.document.objects[id];
+      return object?.kind === "path" ? object.lettering?.text : undefined;
+    };
+    const notes = () =>
+      chatOf(fake).entries.flatMap((entry) =>
+        entry.type === "note" ? [entry.text] : [],
+      );
+    const change = async (raw: unknown) =>
+      (await fake.handlers.get("change-name")?.(...([{}, raw] as never[]))) as
+        | { job: string }
+        | { refused: string };
+    const asked = await change({ id: "sign", text: " Sommer " });
+    assert.ok("job" in asked);
+    await served.pictureJobs?.wait(asked.job);
+    assert.equal(name(), "Sommer");
+    assert.equal(history.steps.at(-1)?.label, "Change the name to Sommer");
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    assert.match(notes().at(-1) ?? "", /^The name “Sommer” is in the design/);
+    // The slideshow of the chat knows what its pictures are for.
+    const slides = () =>
+      chatOf(fake).entries.findLast((entry) => entry.type === "pictures") as {
+        readonly pictures: readonly {
+          readonly path: string;
+          readonly lettering?: { readonly text: string };
+        }[];
+        readonly chosen?: number;
+      };
+    assert.deepEqual(
+      slides().pictures.map((each) => each.lettering?.text),
+      ["Sommer", "Sommer"],
+    );
+    for (const wrong of [undefined, { id: "gone", text: "Winter" }]) {
+      const refused = await change(wrong);
+      assert.match(
+        "refused" in refused ? refused.refused : "",
+        /That object holds no name to change/,
+      );
+    }
+    const events: { type: string; text?: string; name?: string }[] = [];
+    const event = {
+      sender: {
+        send: (channel: string, chat: (typeof events)[number]) => {
+          if (channel === "chat-event") {
+            events.push(chat);
+          }
+        },
+      },
+    };
+    const say = (...args: unknown[]) =>
+      fake.handlers.get("chat")?.(...([event, ...args] as never[]));
+    // In words: the chat draws it without the agent.
+    await say("Ändere den Namen in Winter");
+    assert.equal(runs.length, 0);
+    assert.equal(
+      events.find((each) => each.type === "tool")?.name,
+      "change_name",
+    );
+    assert.match(
+      events.findLast((each) => each.type === "text")?.text ?? "",
+      /^The picture model draws the name “Winter” in your design, 2 times/,
+    );
+    await served.pictureJobs?.wait("pictures-2");
+    assert.equal(name(), "Winter");
+    // Another of its pictures takes its place at once, and is no style of the project.
+    const steps = history.steps.length;
+    const second = slides().pictures[1]?.path;
+    await say("Take draft 2.", [], [], { path: second });
+    assert.equal(runs.length, 0);
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.label, "Change the name to Winter");
+    assert.equal(slides().chosen, 1);
+    assert.equal(history.document.styleReference, undefined);
+    assert.equal(Object.keys(history.document.objects).length, 1);
+    // With more than that asked, the agent reads what the picture is for.
+    await say("Take this one, but the sign larger.", [], [], { path: second });
+    assert.equal(runs.length, 1);
+    assert.match(
+      runs[0]?.prompt ?? "",
+      /It draws the name Winter in the design sign: change_name with this file/,
+    );
+    // A template of the user's with another name.
+    served.templates?.save("Schild", signDocument());
+    await say("Nimm die Vorlage Schild mit dem Namen Anna");
+    assert.equal(runs.length, 1);
+    await served.pictureJobs?.wait("pictures-3");
+    assert.deepEqual(
+      Object.keys(history.document.objects)
+        .map((id) => name(id))
+        .sort(),
+      ["Anna", "Winter"],
+    );
+    // A design that falls apart is said, and one that went meanwhile as well.
+    const files = slides().pictures.map((each) => each.path);
+    served.named?.(
+      { id: "sign", text: "Winter", pieces: 3, before: 1 },
+      { files },
+    );
+    assert.match(notes().at(-1) ?? "", /The design now falls into 3 pieces/);
+    served.named?.(null, { files });
+    assert.match(notes().at(-1) ?? "", /^None of these pictures could be laid/);
+    const said = notes().length;
+    served.named?.(null, { files, cancelled: true });
+    served.named?.(null, { why: "The plan is used up." });
+    assert.equal(notes().length, said);
   });
 
   it("answers a clear request about the one picture here, without the agent, which reads of it", async () => {

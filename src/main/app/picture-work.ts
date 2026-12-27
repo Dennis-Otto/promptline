@@ -5,12 +5,14 @@
 
 import type { Framed } from "../../shared/document/clip.ts";
 import type { StyleReference } from "../../shared/document/model.ts";
+import { slideOf } from "../../shared/picture-choice.ts";
 import {
   formatDollars,
   overBudget,
   PICTURE_CATALOG,
 } from "../../shared/picture-models.ts";
 import { pictureWhy } from "../../shared/picture-why.ts";
+import { type LetteringDone, letteringAsk } from "../lettering-job.ts";
 import { openRouterCredit } from "../openrouter.ts";
 import type { Made } from "../picture-jobs.ts";
 import {
@@ -54,10 +56,17 @@ export function startPictureWork(
   ipcMain.handle("picture-cancel", (_event, job: unknown) =>
     typeof job === "string" ? pictureJobs.cancel(job) : false,
   );
+  /** The name that a picture of the chat draws in a design; undefined for any other. */
+  const nameOf = (file: string) =>
+    slideOf(current.chatLog, { path: file })?.lettering;
   // The first picture that the user chooses of the chat becomes the style reference of
-  // the project, as one step of the user, which later pictures take as their style.
+  // the project, as one step of the user, which later pictures take as their style. One
+  // of a name in a design is black on white and shows no style.
   const styleSmall = (bytes: Uint8Array) => shrink(bytes, STYLE_PIXELS);
   const keepStyle = (file: string) => {
+    if (nameOf(file)) {
+      return;
+    }
     let bytes: Uint8Array;
     try {
       bytes = attached.read(file);
@@ -127,6 +136,21 @@ export function startPictureWork(
     return true;
   };
   ipcMain.handle("style-reference", (_event, raw: unknown) => changeStyle(raw));
+  /**
+   * Starts a job for the chat of the drawing that asked, though what it needs is read
+   * first and the user may be in another tab by then.
+   */
+  const startFor = (
+    drawing: object,
+    ...job: Parameters<typeof pictureJobs.start>
+  ) => {
+    current.startsFor = drawing;
+    try {
+      return pictureJobs.start(...job);
+    } finally {
+      current.startsFor = null;
+    }
+  };
   // One region of a picture of the chat remade, in the window or on the phone: a job
   // of the picture model, whose new pictures keep the rest exactly.
   const changeRegion = async (raw: unknown) => {
@@ -138,22 +162,55 @@ export function startPictureWork(
             read: attached.read,
             generate,
             work,
-            // For the chat that asked, though its mask is read first and the user may
-            // be in another tab by then.
-            start: (count, make, hooks) => {
-              current.startsFor = drawing;
-              try {
-                return pictureJobs.start(count, make, hooks);
-              } finally {
-                current.startsFor = null;
-              }
-            },
+            start: (count, make, hooks) =>
+              startFor(drawing, count, make, hooks),
           },
           ask,
         )
       : { problem: "mask" as const };
   };
   ipcMain.handle("region-edit", (_event, raw: unknown) => changeRegion(raw));
+  /** The word of the chat once a name was drawn: that it is in its design, or that it isn't. */
+  const named = (done: LetteringDone | null, made: Made) => {
+    if (done) {
+      noteInChat(
+        [
+          text("chat.nameDone", { name: done.text }),
+          ...(done.pieces > done.before
+            ? [text("chat.namePieces", { count: done.pieces })]
+            : []),
+        ].join(" "),
+      );
+    } else if ("files" in made && !made.cancelled) {
+      noteInChat(text("chat.nameNowhere"));
+    }
+  };
+  // Another name in a design, asked in the inspector, its sheet or the sheet of the
+  // templates: a job of the picture model, whose best picture takes its place.
+  ipcMain.handle("change-name", async (_event, raw: unknown) => {
+    const { id, text: name } = (raw ?? {}) as Record<string, unknown>;
+    const { drawing } = history;
+    try {
+      const { count, make, hooks } = await letteringAsk(
+        {
+          document: () => history.document,
+          generate,
+          read: attached.read,
+          work,
+          step: (label, operations) => {
+            changed(
+              history.commit({ label, author: { kind: "user" }, operations }),
+            );
+          },
+        },
+        { id: String(id), text: String(name) },
+        { done: named },
+      );
+      return { job: startFor(drawing, count, make, hooks) };
+    } catch (error) {
+      return { refused: (error as Error).message };
+    }
+  });
   // The user's templates, for the sheet of the library and the agents alike.
   const templates = new TemplateLibrary(paths.templates ?? null);
   // New pictures from the picture model that the user chose, none where it is off;
@@ -269,6 +326,8 @@ export function startPictureWork(
     keepStyle,
     changeStyle,
     changeRegion,
+    nameOf,
+    named,
     templates,
     generate,
   };

@@ -2,7 +2,8 @@
  * The user's own templates: a part of a drawing, or all of it, kept under a name in a
  * library of the app and put into another drawing later with its fields filled in.
  * The fields are the placeholders of its texts, such as {Name}, as a series fills
- * them, and its parameters that are numbers, such as the width of a sign. Plain
+ * them, its parameters that are numbers, such as the width of a sign, and the names
+ * within its outlines, which the picture model draws anew (lettering.ts). Plain
  * functions, for the window, the main process and the tests.
  */
 import { boxOf } from "./check.ts";
@@ -14,6 +15,8 @@ import {
   readsOf,
   renamedFormula,
 } from "./formula.ts";
+import { letteringText, MAX_LETTERING } from "./lettering.ts";
+import { LETTERING_FIELD, letterings } from "./lettering-edit.ts";
 import {
   type Document,
   DocumentError,
@@ -41,13 +44,25 @@ export interface Template {
   readonly document: Document;
 }
 
-/** The fields of a template: the placeholders of its texts, and its parameters that are numbers. */
+/**
+ * The fields of a template: the placeholders of its texts, its parameters that are
+ * numbers, and the names within its outlines, which the picture model draws anew.
+ */
 export interface TemplateFields {
   readonly texts: readonly string[];
+  readonly names: readonly TemplateNameField[];
   readonly parameters: readonly {
     readonly name: string;
     readonly value: string;
   }[];
+}
+
+/** A name within an outline of a template: its field, and the name that it has now. */
+export interface TemplateNameField {
+  readonly name: string;
+  readonly value: string;
+  /** The object of the template whose outline holds it. */
+  readonly id: Id;
 }
 
 /** A template as the sheet of the library shows it: with its fields and a small picture as SVG. */
@@ -145,7 +160,20 @@ export function templateOf(document: Document, ids: readonly Id[]): Document {
   };
 }
 
-/** The fields of a template: the placeholders of its texts, and its parameters that are plain numbers. */
+/** The names within the outlines of a template as fields: Name, and Name 2 and so on where it has more. */
+function nameFields(document: Document): TemplateNameField[] {
+  return letterings(document).map(({ id, lettering }, at) => ({
+    name: at === 0 ? LETTERING_FIELD : `${LETTERING_FIELD} ${at + 1}`,
+    value: lettering.text,
+    id,
+  }));
+}
+
+/**
+ * The fields of a template: the placeholders of its texts, its parameters that are plain
+ * numbers, and the names within its outlines. A text that says {Name} takes the name of
+ * the outline with it, as one field.
+ */
 export function templateFields(document: Document): TemplateFields {
   const parameters = Object.values(document.parameters ?? {})
     .filter((parameter) => namesOf(parameter.expression).length === 0)
@@ -155,11 +183,13 @@ export function templateFields(document: Document): TemplateFields {
     }));
   // A text that names a parameter, such as {width} of a tag that is so wide, says its
   // value: one field for both, as two of one name went against each other.
-  const named = new Set(parameters.map(({ name }) => name));
+  const names = nameFields(document);
+  const named = new Set([...parameters, ...names].map(({ name }) => name));
   return {
     texts: placeholders(document, Object.keys(document.objects)).filter(
       (name) => !named.has(name),
     ),
+    names,
     parameters,
   };
 }
@@ -235,7 +265,9 @@ function sameJob(one: Layer, other: Layer): boolean {
  * all named after it; its parameters with the values given, renamed where the
  * document has one of the name already; its texts with the values in place of their
  * placeholders, their outlines drawn anew; its left edge at x and its top edge at y
- * where given, else where it was. Why not where a value isn't one.
+ * where given, else where it was. A name within an outline stays the one that it is,
+ * and the names asked for in its place come with the ids of their objects, for the
+ * picture model to draw. Why not where a value isn't one.
  */
 export function insertTemplateEdit(
   target: Document,
@@ -243,16 +275,34 @@ export function insertTemplateEdit(
   values: Readonly<Record<string, string>>,
   outline: (text: TextObject, words: string) => string | null,
   at: { readonly x?: number | undefined; readonly y?: number | undefined } = {},
-): { label: string; operations: Operation[]; ids: Id[] } | string {
+):
+  | {
+      label: string;
+      operations: Operation[];
+      ids: Id[];
+      names: { readonly id: Id; readonly text: string }[];
+    }
+  | string {
   const source = template.document;
   const fresh = newIds(target);
+  const fields = templateFields(source);
   // What the texts say of a parameter of the template that they name.
-  const said = Object.fromEntries(
-    templateFields(source).parameters.map(({ name, value }) => [
+  const said = Object.fromEntries([
+    ...fields.names.map(({ name, value }) => [
+      name,
+      letteringText(values[name] ?? "") || value,
+    ]),
+    ...fields.parameters.map(({ name, value }) => [
       name,
       (values[name]?.trim() || value).replace(/^=/, ""),
     ]),
+  ]);
+  const longest = fields.names.find(
+    ({ name }) => (said[name] as string).length > MAX_LETTERING,
   );
+  if (longest) {
+    return `${longest.name}: a name has at most ${MAX_LETTERING} characters.`;
+  }
   // A parameter that the document has already gets a name of its own, with a number.
   const names = new Map<string, string>();
   const used = new Set([
@@ -406,5 +456,10 @@ export function insertTemplateEdit(
     label: `Insert ${template.name}`,
     operations,
     ids: [...inserted],
+    names: fields.names.flatMap(({ name, value, id }) =>
+      said[name] === value
+        ? []
+        : [{ id: ids.get(id) as Id, text: said[name] as string }],
+    ),
   };
 }

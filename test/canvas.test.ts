@@ -2873,6 +2873,7 @@ describe("mount", () => {
     picturePpi: async () => false,
     cancelPictures: async () => false,
     regionEdit: async () => ({ problem: "gone" as const }),
+    changeName: async () => ({ refused: "gone" }),
     styleReference: async () => false,
     workflow: async () => null,
     inlay: async () => null,

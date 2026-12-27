@@ -433,6 +433,7 @@ const ACT_HINTS: Readonly<Partial<Record<string, MessageKey>>> = {
   "topper:bar": "hint.topperBar",
   "outline-stroke": "hint.outlineStroke",
   code: "hint.code",
+  lettering: "hint.lettering",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
   "box:hinged": "hint.boxHinged",
@@ -2529,6 +2530,9 @@ function inspectPlain(
       ...("actions" in sides ? sides.actions : []),
       ...(object.kind === "path" && object.code
         ? [{ act: "code", label: text("code.edit") }]
+        : []),
+      ...(object.kind === "path" && object.lettering
+        ? [{ act: "lettering", label: text("lettering.change") }]
         : []),
       ...(object.style.stroke && object.style.strokeWidth > 0
         ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
