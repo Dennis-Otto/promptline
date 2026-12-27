@@ -24,7 +24,7 @@ An open order leads on to the other parts of Promptline, each of which opens its
 
 - *Preview to Approve…* makes [the page that your customer approves](3d.md#a-page-for-the-customer-to-approve), with the title, the customer, the pieces, the price and the day of the order on it already. Once they said yes, set the order to *Approved*.
 - *Product Picture…* makes [the picture for your shop](3d.md#product-pictures).
-- **Set to *Done*,** the order offers to [book what it took out of your stock](editor.md#your-stock): one blank for each piece, or a sheet for each plate as often as you said that it ran. Look at the numbers and press *Book Out*. The booking carries the number of the order, by which Promptline doesn't offer it twice. Without a stock, or where the stock has none of it, nothing is asked.
+- *Done* as its state offers to [book what it took out of your stock](editor.md#your-stock): one blank for each piece, or a sheet for each plate as often as you said that it ran. Look at the numbers and press *Book Out*. The booking carries the number of the order, by which Promptline doesn't offer it twice. Without a stock, or where the stock has none of it, nothing is asked.
 
 ## Which file really ran
 
