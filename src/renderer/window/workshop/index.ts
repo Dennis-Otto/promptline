@@ -67,7 +67,7 @@ async function bookDone(order: BookedOrder): Promise<void> {
     open.order,
   );
   if (
-    bookedFor(stock, why) ||
+    bookedFor(stock, why, open.order) ||
     (open.project !== "open" && open.project !== "there")
   ) {
     return;
@@ -94,7 +94,7 @@ async function bookDone(order: BookedOrder): Promise<void> {
       .length > 0
   ) {
     closeOrders();
-    await openStockSheet("book", { why, times });
+    await openStockSheet("book", { why, times, order: open.order.id });
   }
 }
 

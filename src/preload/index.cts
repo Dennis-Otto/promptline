@@ -334,8 +334,8 @@ contextBridge.exposeInMainWorld("app", {
     // The user's stock: listed, kept, counted by hand, deleted, an offcut found that takes
     // the drawing, the drawing laid onto one, and a job booked out as the user chose.
     stock: (): Promise<unknown> => ipcRenderer.invoke("stock"),
-    saveStock: (record: unknown): Promise<unknown> =>
-        ipcRenderer.invoke("stock-save", record),
+    saveStock: (record: unknown, from?: number): Promise<unknown> =>
+        ipcRenderer.invoke("stock-save", record, from),
     countStock: (id: string, count: number): Promise<unknown> =>
         ipcRenderer.invoke("stock-count", id, count),
     deleteStock: (id: string): Promise<unknown> =>
@@ -343,8 +343,8 @@ contextBridge.exposeInMainWorld("app", {
     fitStock: (): Promise<unknown> => ipcRenderer.invoke("stock-fit"),
     takeStock: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("stock-take", id),
-    bookStock: (choice: unknown): Promise<unknown> =>
-        ipcRenderer.invoke("stock-book", choice),
+    bookStock: (choice: unknown, order?: string): Promise<unknown> =>
+        ipcRenderer.invoke("stock-book", choice, order),
     onStockChanged: (listener: (stock: unknown) => void): void => {
         ipcRenderer.on("stock-changed", (_event, stock) => listener(stock));
     },

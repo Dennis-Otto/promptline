@@ -698,6 +698,7 @@ export interface AppApi {
   /** Keeps a record of the stock, in place of the one of its id or as a new one; the record kept, or why not. */
   saveStock(
     record: Omit<StockRecord, "id"> & { readonly id?: string },
+    from?: number,
   ): Promise<StockRecord | { refused: string }>;
   /** Another number of a record by hand, which its bookings keep. */
   countStock(id: string, count: number): Promise<StockRecord | null>;
@@ -707,8 +708,8 @@ export interface AppApi {
   fitStock(): Promise<{ of: number; fits: FitShown[] } | null>;
   /** Lays the drawing onto a sheet or an offcut and nests its parts there, one step; null where nothing moved. */
   takeStock(id: string): Promise<{ left: number; plates: number } | null>;
-  /** Books a job out of the stock as the user chose; the offcuts kept. */
-  bookStock(choice: BookChoice): Promise<StockRecord[]>;
+  /** Books a job out of the stock as the user chose, for an order where one is named, which remembers it; the offcuts kept. */
+  bookStock(choice: BookChoice, order?: string): Promise<StockRecord[]>;
   /** Hears of the stock after each change, also of an agent or of another computer. */
   onStockChanged(listener: (stock: StockRecord[]) => void): void;
   /** Hears which offcut a search tries now, and what it found. */

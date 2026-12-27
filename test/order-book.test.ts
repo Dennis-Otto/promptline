@@ -50,7 +50,7 @@ function drawing(power = 60, name = "Outline"): Document {
 }
 
 /** A book in a folder of its own, with what the app lends it as the test sets it. */
-function made() {
+function made(store = new RecordStore<BookedOrder>("orders", null, orderFrom)) {
   const folder = tempFolder("promptline-orders-");
   const project = path.join(folder, "Box.promptline");
   const xs = path.join(folder, "Box.xs");
@@ -70,7 +70,7 @@ function made() {
   };
   let id = 0;
   const book = new OrderBook({
-    store: new RecordStore<BookedOrder>("orders", null, orderFrom),
+    store,
     folder: () => folder,
     platform: process.platform,
     now: () => said.now,
@@ -142,9 +142,13 @@ describe("where a file of an order lies", () => {
     assert.deepEqual(candidates(place, "/home/me/cloud/lib", "linux"), [
       "/home/me/cloud/Work/Box.xs",
     ]);
+    // The one in the shared folder first: another file may lie at the path noted there.
     assert.deepEqual(candidates(place, "E:\\Cloud\\lib", "win32"), [
-      "D:\\Cloud\\Work\\Box.xs",
       "E:\\Cloud\\Work\\Box.xs",
+      "D:\\Cloud\\Work\\Box.xs",
+    ]);
+    assert.deepEqual(candidates(place, "D:\\Cloud\\lib", "win32"), [
+      "D:\\Cloud\\Work\\Box.xs",
     ]);
     assert.deepEqual(candidates({ here: "/a/b.xs" }, "/c", "linux"), [
       "/a/b.xs",
@@ -164,6 +168,46 @@ describe("where a file of an order lies", () => {
 });
 
 describe("the book of the orders", () => {
+  it("opens the file that ran, not another of its name at the path of the other computer", async () => {
+    const store = new RecordStore<BookedOrder>("orders", null, orderFrom);
+    const there = made(store);
+    const here = made(store);
+    const { id } = there.order();
+    await there.book.note([there.sent()]);
+    await there.book.ran(id);
+    const [run] = there.book.find(id).runs;
+    assert.ok(run);
+    // The service brought the file here; at the path noted there lies another one now.
+    writeFileSync(here.xs, "first");
+    writeFileSync(there.xs, "of another job");
+    assert.deepEqual(await here.book.fileOf(run), {
+      state: "same",
+      path: here.xs,
+    });
+    // The other way round, by what it holds and not by where it lies.
+    writeFileSync(here.xs, "of another job");
+    writeFileSync(there.xs, "first");
+    assert.deepEqual(await here.book.fileOf(run), {
+      state: "same",
+      path: there.xs,
+    });
+    // Where neither is the one that ran, the one of the shared folder is the changed one.
+    writeFileSync(there.xs, "of a third");
+    assert.deepEqual(await here.book.fileOf(run), {
+      state: "changed",
+      path: here.xs,
+    });
+  });
+
+  it("remembers that an order was booked out of the stock", () => {
+    const { book, order, said } = made();
+    const { id } = order();
+    book.booked(id);
+    assert.equal(book.find(id).booked, said.now.toISOString());
+    book.booked("gone");
+    assert.equal(book.list().length, 1);
+  });
+
   it("counts, finds, changes and removes", () => {
     const { book } = made();
     const one = book.add({ name: "Box" });

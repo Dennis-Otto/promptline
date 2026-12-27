@@ -350,6 +350,14 @@ describe("a record as the user keeps it", () => {
       kept.bookings?.map(({ by }) => by),
       [6, -1],
     );
+    // A form that opened with 5 of them, of which one was booked out meanwhile: what the
+    // user left alone stays as it is by now, and what they changed changes from there.
+    const alone = recordKept(before, { ...before, count: 5 }, NOW, 5);
+    assert.deepEqual(
+      [alone?.count, alone?.bookings?.length],
+      [4, before.bookings?.length],
+    );
+    assert.equal(recordKept(before, { ...before, count: 7 }, NOW, 5)?.count, 6);
     // Another kind of thing begins to count anew.
     const other = recordKept(
       before,

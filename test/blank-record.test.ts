@@ -126,6 +126,17 @@ describe("a blank of the shelf", () => {
     );
   });
 
+  it("says the same as it is read again, also of a cup measured in inches", () => {
+    // 2 7/8 and 3 1/4 inches, whose widths round otherwise than the diameters do.
+    for (const cup of [
+      { top: 73.025, bottom: 73.025 },
+      { top: 82.555, bottom: 64.335 },
+    ]) {
+      const once = glass({ cup });
+      assert.deepEqual(blankFrom(JSON.parse(JSON.stringify(once))), once);
+    }
+  });
+
   it("is none without an id, a name, a kind or its measures", () => {
     assert.equal(blankFrom(null), null);
     assert.equal(blank({ id: "a/b" }), null);

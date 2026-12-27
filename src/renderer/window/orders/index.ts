@@ -21,6 +21,7 @@ import type {
 import { askPage, tell } from "../../alerts/index.ts";
 import { showNote } from "../../canvas-note/index.ts";
 import { locale, text } from "../../language.ts";
+import { oneAtATime } from "../../one-at-a-time.ts";
 import {
   againText,
   askedHtml,
@@ -331,13 +332,13 @@ const ACTS: Record<string, () => Promise<unknown> | unknown> = {
     draft = null;
     showDetail();
   },
-  add: async () => {
+  add: oneAtATime(async () => {
     say("");
     const answer = took(await window.app.orders.add(allTyped()));
     if (answer) {
       await refresh();
     }
-  },
+  }),
   csv: async () => {
     const saved = await window.app.orders.csv();
     if (saved) {

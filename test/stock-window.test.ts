@@ -20,6 +20,7 @@ function app(document: Document = drawing([part("a", 10, 10, 60, 40)])) {
   const nesting = new Nesting(() => inProcessThread(25, 0));
   const looks: unknown[] = [];
   const steps: string[] = [];
+  const ordered: string[] = [];
   const made = startStock(
     {
       electron: {
@@ -38,7 +39,11 @@ function app(document: Document = drawing([part("a", 10, 10, 60, 40)])) {
           },
         },
       ],
-      current: { locale: "de", settings: DEFAULT_SETTINGS },
+      current: {
+        locale: "de",
+        settings: DEFAULT_SETTINGS,
+        orders: { book: { booked: (id: string) => ordered.push(id) } },
+      },
     } as never,
     {
       changed: (step: { label: string }) => steps.push(step.label),
@@ -49,7 +54,7 @@ function app(document: Document = drawing([part("a", 10, 10, 60, 40)])) {
   // biome-ignore lint/suspicious/noExplicitAny: each handle answers with its own fields.
   const call = async (name: string, ...args: unknown[]): Promise<any> =>
     handlers.get(name)?.({}, ...args);
-  return { ...made, call, sent, history, nesting, looks, steps };
+  return { ...made, call, sent, history, nesting, looks, steps, ordered };
 }
 
 describe("the stock of the window", () => {
@@ -67,6 +72,9 @@ describe("the stock of the window", () => {
     // In place of the one with its id, with a booking of the new number.
     const again = await call("stock-save", { ...saved, count: 9 });
     assert.deepEqual([again.id, again.bookings[0].by], [saved.id, 4]);
+    // From a form that opened with 5 of them.
+    const later = await call("stock-save", { ...saved, count: 6 }, 5);
+    assert.equal(later.count, 10);
     // One that another computer deleted meanwhile comes back as it was typed.
     const back = await call("stock-save", { ...saved, id: "gone" });
     assert.equal(back.id, "gone");
@@ -118,13 +126,18 @@ describe("the stock of the window", () => {
   });
 
   it("books a job out as it was chosen, also for a drawing of its own", async () => {
-    const { call, stock, book } = app();
+    const { call, stock, book, ordered } = app();
     stock.save(record());
-    const kept: StockRecord[] = await call("stock-book", {
-      take: [{ id: "sheet", count: 1 }],
-      keep: [{ plate: 0, place: "Regal 3", square: true }],
-      why: "Auftrag Sommer",
-    });
+    const kept: StockRecord[] = await call(
+      "stock-book",
+      {
+        take: [{ id: "sheet", count: 1 }],
+        keep: [{ plate: 0, place: "Regal 3", square: true }],
+        why: "Auftrag Sommer",
+      },
+      "order-1",
+    );
+    assert.deepEqual(ordered, ["order-1"]);
     assert.deepEqual([kept.length, kept[0]?.place], [1, "Regal 3"]);
     assert.equal(stock.find("sheet")?.count, 4);
     // What the page got wrong changes nothing.

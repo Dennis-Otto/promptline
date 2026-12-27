@@ -95,6 +95,8 @@ export interface BookedOrder {
   /** A small picture of the design, as a data URL. */
   readonly picture?: string;
   readonly project?: FilePlace;
+  /** When what it took was booked out of the stock, as an ISO time; none while it wasn't. */
+  readonly booked?: string;
   /** The files for xTool Studio, the oldest first. */
   readonly runs: readonly Run[];
 }
@@ -127,7 +129,8 @@ export function orderText(
       : text.replace(/[\s\p{Cc}]+/gu, " ")
   )
     .trim()
-    .slice(0, longest);
+    .slice(0, longest)
+    .trimEnd();
 }
 
 /** An ISO time, or undefined where it is none. */
@@ -240,6 +243,7 @@ export function orderFrom(raw: unknown): BookedOrder | null {
   }
   const price = wholeFrom(given.price, 0, MAX_PRICE);
   const place = placeFrom(project, PROJECT_ENDING);
+  const booked = timeFrom(given.booked);
   return {
     id,
     number,
@@ -261,6 +265,7 @@ export function orderFrom(raw: unknown): BookedOrder | null {
       ? { picture }
       : {}),
     ...(place ? { project: place } : {}),
+    ...(booked ? { booked } : {}),
     runs: Array.isArray(runs)
       ? runs.map(runFrom).filter((each) => each !== null)
       : [],

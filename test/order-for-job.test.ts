@@ -106,6 +106,9 @@ describe("what an order says to the other parts", () => {
     const booked = record({ bookings: [{ at: NOW, by: -1, count: 4, why }] });
     assert.equal(bookedFor([record(), booked], why), true);
     assert.equal(bookedFor([record(), booked], "No. 1 · 20 coasters"), false);
+    // What it took is used up and gone, or the user wrote another name: the order knows.
+    assert.equal(bookedFor([record()], why, order({ booked: NOW })), true);
+    assert.equal(bookedFor([record()], why, order()), false);
   });
 
   it("fills in the page to approve, with the price as the language writes it", () => {

@@ -28,6 +28,7 @@ import {
 } from "../../../shared/stock/take-stock.ts";
 import { askPage } from "../../alerts/index.ts";
 import { locale, text } from "../../language.ts";
+import { inTurn, oneAtATime } from "../../one-at-a-time.ts";
 import { stockPicture } from "../../stock-picture.ts";
 import {
   afterText,
@@ -74,9 +75,15 @@ type Showing =
       readonly kind: "form";
       draft: StockDraft;
       readonly shapes: readonly OfferedShape[];
+      /** How many there were as the form opened, which its number changes from. */
+      readonly from?: number | undefined;
     }
   | { readonly kind: "fit"; look: FitLook }
-  | { readonly kind: "book"; readonly plan: BookPlan };
+  | {
+      readonly kind: "book";
+      readonly plan: BookPlan;
+      readonly order?: string | undefined;
+    };
 
 let showing: Showing = { kind: "list" };
 
@@ -94,10 +101,11 @@ const fields = () =>
 /** Whether something is drawn that can lie on a sheet. */
 const isDrawn = () => (current ? allParts(current).length > 0 : false);
 
-/** What a job is booked out for, such as an order that is done: its name, and how many times the drawing was made. */
+/** What a job is booked out for, such as an order that is done: its name, how many times the drawing was made, and its id. */
 export interface BookedJob {
   readonly why?: string;
   readonly times?: number;
+  readonly order?: string;
 }
 
 /** Opens the sheet with the stock, with the search for an offcut, or with what the drawing takes from it for a job. */
@@ -191,7 +199,7 @@ function shapesHere(): OfferedShape[] {
 
 function openForm(draft: StockDraft) {
   const shapes = draft.kind === "offcut" ? shapesHere() : [];
-  showing = { kind: "form", draft, shapes };
+  showing = { kind: "form", draft, shapes, from: draft.count };
   stockTitle.textContent = text(
     draft.id ? "stock.formEdit" : `stock.formNew.${draft.kind}`,
   );
@@ -250,18 +258,18 @@ function newDraft(kind: StockKind): StockDraft {
   };
 }
 
-async function save() {
+const save = oneAtATime(async () => {
   if (showing.kind !== "form") {
     return;
   }
-  const { draft } = showing;
+  const { draft, from } = showing;
   const kept = readStockForm(fields(), draft, words());
   if (typeof kept === "string") {
     refuse(kept);
     return;
   }
   const { id, ...rest } = kept;
-  const saved = await window.app.saveStock(draft.id ? kept : rest);
+  const saved = await window.app.saveStock(draft.id ? kept : rest, from);
   if ("refused" in saved) {
     refuse(saved.refused);
     return;
@@ -271,7 +279,7 @@ async function save() {
   stockForm
     .querySelector<HTMLElement>(`[data-stock-edit="${saved.id}"]`)
     ?.focus();
-}
+});
 
 /** Deletes a record once the user agrees, as nothing brings it back. */
 async function remove(record: StockRecord) {
@@ -289,8 +297,15 @@ async function remove(record: StockRecord) {
   }
 }
 
+/** The clicks on more and less, of which none is lost however quickly they come. */
+const counting = inTurn();
+
 /** One more or one less of a record by hand, with the focus on the button still. */
-async function count(record: StockRecord, by: 1 | -1) {
+async function count({ id }: StockRecord, by: 1 | -1) {
+  const record = stock.find((each) => each.id === id);
+  if (!record) {
+    return;
+  }
   await window.app.countStock(record.id, record.count + by);
   setStock(await window.app.stock());
   showRows();
@@ -353,12 +368,12 @@ async function take(record: StockRecord) {
 }
 
 /** Shows what the drawing takes from the stock and what it leaves, before anything changes. */
-function showBook({ why, times }: BookedJob = {}) {
+function showBook({ why, times, order }: BookedJob = {}) {
   if (!current) {
     return;
   }
   const plan = bookOut(current, stock, { library: library.materials, times });
-  showing = { kind: "book", plan };
+  showing = { kind: "book", plan, order };
   stockTitle.textContent = text("stock.bookTitle");
   const { name = "" } =
     tabList?.tabs.find((each) => each.id === tabList?.active) ?? {};
@@ -388,14 +403,17 @@ function showAfter() {
 }
 
 /** Books what the user looked at and chose. */
-async function bookNow() {
+const bookNow = oneAtATime(async () => {
   if (showing.kind === "book") {
-    await window.app.bookStock(bookChoiceOf(showing.plan, fields()));
+    await window.app.bookStock(
+      bookChoiceOf(showing.plan, fields()),
+      showing.order,
+    );
     setStock(await window.app.stock());
     showList();
     focusFirst();
   }
-}
+});
 
 /** Copies what is to be bought again, which the button says for a moment. */
 async function copyBuying(button: HTMLElement) {
@@ -476,9 +494,9 @@ stockForm.addEventListener("click", (event) => {
   } else if (deleted) {
     void remove(deleted);
   } else if (less) {
-    void count(less, -1);
+    void counting(() => count(less, -1));
   } else if (more) {
-    void count(more, 1);
+    void counting(() => count(more, 1));
   } else if (shape && showing.kind === "form") {
     const { from: _, ...outline } = showing.shapes[
       Number(shape)

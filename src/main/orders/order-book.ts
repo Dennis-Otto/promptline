@@ -150,6 +150,17 @@ export class OrderBook {
     return this.#host.store.save(changedOrder(this.find(ref), changes));
   }
 
+  /** Notes that what an order took was booked out of the stock; nothing for one that is gone. */
+  booked(id: string): void {
+    const order = this.#host.store.find(id);
+    if (order) {
+      this.#host.store.save({
+        ...order,
+        booked: this.#host.now().toISOString(),
+      });
+    }
+  }
+
   remove(ref: string): BookedOrder {
     const order = this.find(ref);
     this.#host.store.remove(order.id);
@@ -166,7 +177,13 @@ export class OrderBook {
     return order.project ? this.#there(order.project) : null;
   }
 
-  async #there(place: Run["file"]): Promise<string | null> {
+  /**
+   * Where a file lies here; null where it isn't. Another one may lie at the path that the
+   * other computer noted, so the one with the digest comes first where there are two, then
+   * the one in the shared folder.
+   */
+  async #there(place: Run["file"], hash?: string): Promise<string | null> {
+    const found: string[] = [];
     for (const file of candidates(
       place,
       this.#host.folder(),
@@ -174,10 +191,17 @@ export class OrderBook {
     )) {
       const known = await stat(file).catch(() => null);
       if (known?.isFile()) {
-        return file;
+        found.push(file);
       }
     }
-    return null;
+    if (hash && found.length > 1) {
+      for (const file of found) {
+        if (digestOf(await readFile(file)) === hash) {
+          return file;
+        }
+      }
+    }
+    return found[0] ?? null;
   }
 
   /**
@@ -321,7 +345,7 @@ export class OrderBook {
     const { id: order } = this.find(ref);
     const run = this.#runOf(this.find(ref), id, ran);
     let facts: Partial<Pick<Run, "hash" | "values" | "edited">> = {};
-    const file = ran && !run.ran ? await this.#there(run.file) : null;
+    const file = ran && !run.ran ? await this.#there(run.file, run.hash) : null;
     if (file) {
       const bytes = await readFile(file);
       const hash = digestOf(bytes);
@@ -340,7 +364,7 @@ export class OrderBook {
 
   /** How the file of a run is now. */
   async fileOf(run: Run): Promise<RunFile> {
-    const path = await this.#there(run.file);
+    const path = await this.#there(run.file, run.hash);
     if (!path) {
       return { state: "missing" };
     }

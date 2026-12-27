@@ -189,16 +189,22 @@ function measuresFrom(
   }
   if (kind === "cup") {
     const given = (raw.cup ?? {}) as Partial<Cup>;
-    const cup = { ...given, handle: given.handle ?? 0 } as Cup;
-    if (cupProblem(cup)) {
+    const asked = { ...given, handle: given.handle ?? 0 } as Cup;
+    if (cupProblem(asked)) {
       return null;
     }
+    // Rounded first, so that the width is that of the cup which is kept.
+    const cup = {
+      ...asked,
+      top: hundredth(asked.top),
+      bottom: hundredth(asked.bottom),
+    };
     return {
       width: unrolledWidth(cup),
       height: hundredth(height),
       cup: {
-        top: hundredth(cup.top),
-        bottom: hundredth(cup.bottom),
+        top: cup.top,
+        bottom: cup.bottom,
         handle: cup.handle,
         ...(cup.grip ? { grip: cup.grip } : {}),
         ...(cup.motorEnd ? { motorEnd: cup.motorEnd } : {}),

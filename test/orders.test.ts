@@ -433,6 +433,8 @@ describe("an order as its file has it", () => {
     assert.equal(orderText(" a\n b ", 10), "a b");
     assert.equal(orderText("a\r\nb\u0007c", 10, true), "a\nb c");
     assert.equal(orderText("abcdef", 3), "abc");
+    // Cut short after a space, it says the same as it is read again.
+    assert.equal(orderText("ab cdef", 3), "ab");
   });
 });
 

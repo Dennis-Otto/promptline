@@ -27,7 +27,10 @@ export function placeOf(
   };
 }
 
-/** The paths that a place may have on this computer, the one noted first. */
+/**
+ * The paths that a place may have on this computer: that in the shared folder first, which
+ * is the same file on each computer, then the one noted, where another file may lie here.
+ */
 export function candidates(
   place: FilePlace,
   folder: string | null,
@@ -36,9 +39,11 @@ export function candidates(
   const path = pathsOf(platform);
   // A path of another system, as of a Mac on Windows, is none here.
   const here = path.isAbsolute(place.here) ? [path.normalize(place.here)] : [];
-  return folder && place.shared
-    ? [...here, path.resolve(folder, ...place.shared.split("/"))]
-    : here;
+  const shared =
+    folder && place.shared
+      ? [path.resolve(folder, ...place.shared.split("/"))]
+      : [];
+  return [...new Set([...shared, ...here])];
 }
 
 /** Whether a place is that of a file, which Windows and macOS find in any case. */

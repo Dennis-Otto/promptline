@@ -35,11 +35,17 @@ export function timesMade(order: BookedOrder, document: Document): number {
 export const orderWhy = (numbered: string, { name }: BookedOrder): string =>
   `${numbered} · ${name}`.slice(0, MAX_WHY).trim();
 
-/** Whether anything was booked out for this already, so that nobody is asked twice. */
+/**
+ * Whether anything was booked out for this order already, so that nobody is asked twice: it
+ * says so itself, as what it took may be used up and gone from the stock, and so does a
+ * booking of its name, as an agent makes one.
+ */
 export const bookedFor = (
   stock: readonly StockRecord[],
   why: string,
+  { booked }: Pick<BookedOrder, "booked"> = {},
 ): boolean =>
+  booked !== undefined ||
   stock.some(({ bookings }) => bookings?.some((each) => each.why === why));
 
 /** An amount of cents as a field takes it, with the comma of German. */

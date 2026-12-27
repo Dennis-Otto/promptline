@@ -427,12 +427,14 @@ export function buyingList(
 /**
  * A record as the user or an agent wants it kept, a new one or in place of another: with the
  * bookings that it has, one more where its number changed by hand, and since when it lies
- * there. Null where it says too little.
+ * there. A form says with `from` how many there were as it opened, so that what was booked
+ * out meanwhile stays booked out. Null where it says too little.
  */
 export function recordKept(
   before: StockRecord | null,
   given: unknown,
   at: string,
+  from?: number,
 ): StockRecord | null {
   const record = stockFrom({
     ...(given as object),
@@ -440,6 +442,10 @@ export function recordKept(
     since: (given as Partial<StockRecord>).since ?? before?.since ?? at,
   });
   return record && before && record.kind === before.kind
-    ? counted({ ...record, count: before.count }, record.count, at)
+    ? counted(
+        { ...record, count: before.count },
+        before.count + record.count - (from ?? before.count),
+        at,
+      )
     : record;
 }

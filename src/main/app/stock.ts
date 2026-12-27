@@ -85,7 +85,7 @@ export function startStock(
   ipcMain.handle("stock", () => stock.list());
   // A new record has no id yet, and gets one here; the answer names the record kept, or
   // says why none was.
-  ipcMain.handle("stock-save", (_event, raw: unknown) => {
+  ipcMain.handle("stock-save", (_event, raw: unknown, from: unknown) => {
     const asked = (raw ?? {}) as Partial<StockRecord>;
     const before = asked.id === undefined ? null : stock.find(asked.id);
     try {
@@ -94,6 +94,7 @@ export function startStock(
           before ?? null,
           { ...asked, id: asked.id ?? randomUUID() },
           now(),
+          Number.isInteger(from) ? (from as number) : undefined,
         ),
       );
     } catch (error) {
@@ -145,9 +146,12 @@ export function startStock(
         )
       : null;
   });
-  ipcMain.handle("stock-book", (_event, choice: unknown) =>
-    book(choiceFrom(choice)),
-  );
+  // An order that it is booked out for remembers it, so that nobody is asked again.
+  ipcMain.handle("stock-book", (_event, choice: unknown, order: unknown) => {
+    const kept = book(choiceFrom(choice));
+    current.orders.book.booked(String(order));
+    return kept;
+  });
   return { stock, book };
 }
 

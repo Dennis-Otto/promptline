@@ -32,6 +32,7 @@ import {
   readBlankForm,
 } from "../../blank-sheet.ts";
 import { locale, text } from "../../language.ts";
+import { oneAtATime } from "../../one-at-a-time.ts";
 import { stillThere } from "../../tools/select.ts";
 import {
   blanks,
@@ -212,7 +213,7 @@ async function smallPhoto(file: File): Promise<string | null> {
   }
 }
 
-async function save() {
+const save = oneAtATime(async () => {
   const kept = readBlankForm(
     blankFields(
       new FormData(blankForm) as Iterable<[string, FormDataEntryValue]>,
@@ -235,7 +236,7 @@ async function save() {
   setBlanks(await window.app.blanks());
   showList();
   blankForm.querySelector<HTMLElement>(`[data-blank="${saved.id}"]`)?.focus();
-}
+});
 
 /** Deletes a blank once the user agrees, as nothing brings it back. */
 async function remove(blank: BlankRecord) {
