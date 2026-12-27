@@ -227,7 +227,7 @@ npm start
 The [website](https://dennis-otto.github.io/promptline/) has every guide:
 
 - **Start:** [what Promptline does](docs/features.md), [your first project](docs/first-project.md) and [when something goes wrong](docs/troubleshooting.md)
-- **Draw:** [working by hand](docs/editor.md) with every shortcut, [parametric design](docs/parametric.md), [pictures](docs/pictures.md) and [in 3D before you cut](docs/3d.md)
+- **Draw:** [working by hand](docs/editor.md) with every shortcut, [parametric design](docs/parametric.md), [pictures](docs/pictures.md), [in 3D before you cut](docs/3d.md) and [one library on every computer](docs/library.md)
 - **Chat:** [the check and the chat](docs/check-and-chat.md), [on your phone](docs/phone.md) and [agents over MCP](docs/mcp.md)
 - **Make:** [xTool devices](docs/xtool-devices.md), with [plates](docs/xtool-devices.md#several-plates), [material tests](docs/xtool-devices.md#material-tests), [crystal](docs/xtool-devices.md#inside-a-crystal), [cups](docs/xtool-devices.md#round-a-cup-on-the-x1) and [the C1](docs/xtool-devices.md#cutting-on-the-c1)
 - **Behind it:** [concept](docs/concept.md), [performance](docs/performance.md), [security design](docs/security.md), [releases and installers](docs/releases.md), [roadmap](docs/roadmap.md) and [decisions](docs/decisions/README.md)

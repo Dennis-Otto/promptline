@@ -134,6 +134,7 @@ import {
   shapeSteps,
   toolsAndPointsSteps,
 } from "./e2e-shapes.mjs";
+import { sharingSteps } from "./e2e-sharing.mjs";
 import { rareSheetSteps } from "./e2e-sheets.mjs";
 import { sketchSteps } from "./e2e-sketch.mjs";
 import { smallPartsSteps } from "./e2e-small-parts.mjs";
@@ -565,6 +566,7 @@ const WALK = [
   ["canvas-menus", canvasMenuSteps],
   ["project-close", projectCloseSteps, ["project"]],
   ["settings", settingsSteps],
+  ["sharing", (page, app) => sharingSteps(page, app, { expect })],
   ["window", windowSteps, ["settings"]],
   ["order", orderSteps],
   ["plates", platesSteps],

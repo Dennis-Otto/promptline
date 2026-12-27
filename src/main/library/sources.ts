@@ -123,20 +123,27 @@ export function templateSource(
 function oneOfEachName(
   library: Pick<TemplateLibrary, "list" | "remove" | "rename">,
 ): void {
-  const all = library.list();
-  for (const [id, name] of distinctNames(all, MAX_TEMPLATE_NAME)) {
-    const mine = all.find((each) => each.id === id) as Template;
-    const same = all.some(
+  // By their ids, so that every computer keeps the same one of two.
+  const kept: Template[] = [];
+  for (const mine of library
+    .list()
+    .sort((one, two) => (one.id < two.id ? -1 : 1))) {
+    const same = kept.some(
       (each) =>
-        each.id < id &&
         each.name.toLowerCase() === mine.name.toLowerCase() &&
         isDeepStrictEqual(each.document, mine.document),
     );
     if (same) {
-      library.remove(id);
+      library.remove(mine.id);
     } else {
-      library.rename(id, name);
+      kept.push(mine);
     }
+  }
+  // The last first, so that no name is taken by one that gives it up later.
+  for (const [id, name] of [
+    ...distinctNames(kept, MAX_TEMPLATE_NAME),
+  ].reverse()) {
+    library.rename(id, name);
   }
 }
 

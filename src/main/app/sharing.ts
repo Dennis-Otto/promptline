@@ -66,6 +66,10 @@ export function startSharing(
   { text, changeSettings, onSettings }: SettingsPart,
   { templates }: PictureWorkPart,
   { recipes }: LibrariesPart,
+  // The word of the system that a file came, and how long after it both are brought
+  // together, which the tests give as fakes.
+  look: typeof watch = watch,
+  after: number = SHARE_AFTER,
 ) {
   const { app, dialog, ipcMain, shell } = electron;
   const sources = [
@@ -84,12 +88,9 @@ export function startSharing(
       }
     },
   });
-  let waiting: NodeJS.Timeout | null = null;
+  let waiting: NodeJS.Timeout | undefined;
   const together = () => {
-    if (waiting) {
-      clearTimeout(waiting);
-      waiting = null;
-    }
+    clearTimeout(waiting);
     return sync.sync().catch((error) => problems.record("app", error));
   };
   /** Brings both together soon, once for all that happens until then. */
@@ -97,15 +98,18 @@ export function startSharing(
     if (!sync.folder) {
       return;
     }
-    if (waiting) {
-      clearTimeout(waiting);
-    }
-    waiting = setTimeout(() => void together(), SHARE_AFTER);
+    clearTimeout(waiting);
+    waiting = setTimeout(() => void together(), after);
     waiting.unref();
   };
   /** A change of the user here: noted at once, with its time, then shared. */
   const changedHere = () => {
-    sync.note();
+    try {
+      sync.note();
+    } catch (error) {
+      // The disk takes nothing: the change itself holds, and the next look tries again.
+      problems.record("app", error);
+    }
     soon();
   };
   materials.onChange(changedHere);
@@ -122,7 +126,7 @@ export function startSharing(
     watching = null;
     if (sync.folder) {
       try {
-        watching = watch(sync.folder, { recursive: true }, soon);
+        watching = look(sync.folder, { recursive: true }, soon);
         watching.on("error", () => {
           watching?.close();
           watching = null;
@@ -142,7 +146,6 @@ export function startSharing(
     }
   }, SHARE_INTERVAL);
   app.on("browser-window-focus", soon);
-  app.on("before-quit", () => watching?.close());
   observe();
   void together();
 

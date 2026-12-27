@@ -30,10 +30,14 @@ function moment(at: number, locale: Locale): string {
   }).format(at);
 }
 
-/** What the library holds, such as 14 materials, 9 templates; shelves with nothing left out. */
-function holds(state: SharedLibraryState, text: Text): string {
+/** What the library holds, such as 14 materials, 1 template; shelves with nothing left out. */
+function holds(state: SharedLibraryState, locale: Locale, text: Text): string {
   return SHELVES.flatMap((shelf) => {
     const count = state.counts[shelf] ?? 0;
+    if (count === 1) {
+      const one = text(`sharing.shelf.${shelf}` as MessageKey);
+      return [`1 ${locale === "de" ? one : one.toLowerCase()}`];
+    }
     return count > 0
       ? [text(`sharing.count.${shelf}` as MessageKey, { count })]
       : [];
@@ -50,7 +54,7 @@ function asideName({ shelf, name }: AsideEntry, locale: Locale, text: Text) {
 }
 
 const button = (act: string, icon: string, label: string, extra = "") =>
-  `<button type="button" data-sharing="${act}"${extra}>${icon}<span>${escapeHtml(label)}</span></button>`;
+  `<button type="button" class="sharing-act" data-sharing="${act}"${extra}>${icon}<span>${escapeHtml(label)}</span></button>`;
 
 export function sharingHtml(
   state: SharedLibraryState,
@@ -74,13 +78,13 @@ export function sharingHtml(
       : text(
           `sharing.state.${state.state === "ready" ? "waiting" : state.state}` as MessageKey,
         );
-  const inside = holds(state, text);
+  const inside = holds(state, locale, text);
   const asides = state.aside
     .map(
       (each) =>
-        `<li><span>${escapeHtml(asideName(each, locale, text))}<small>${escapeHtml(moment(each.changed, locale))}</small></span>` +
-        `<button type="button" class="icon" data-sharing="back" data-file="${escapeHtml(each.file)}" title="${escapeHtml(text("sharing.back"))}" aria-label="${escapeHtml(text("sharing.back"))}"${disabled}>${iconSvg(Undo2)}</button>` +
-        `<button type="button" class="icon" data-sharing="forget" data-file="${escapeHtml(each.file)}" title="${escapeHtml(text("sharing.forget"))}" aria-label="${escapeHtml(text("sharing.forget"))}"${disabled}>${iconSvg(Trash2)}</button></li>`,
+        `<li><span class="sharing-name">${escapeHtml(asideName(each, locale, text))}<small class="sharing-time">${escapeHtml(moment(each.changed, locale))}</small></span>` +
+        `<button type="button" class="sharing-act icon" data-sharing="back" data-file="${escapeHtml(each.file)}" title="${escapeHtml(text("sharing.back"))}" aria-label="${escapeHtml(text("sharing.back"))}"${disabled}>${iconSvg(Undo2)}</button>` +
+        `<button type="button" class="sharing-act icon" data-sharing="forget" data-file="${escapeHtml(each.file)}" title="${escapeHtml(text("sharing.forget"))}" aria-label="${escapeHtml(text("sharing.forget"))}"${disabled}>${iconSvg(Trash2)}</button></li>`,
     )
     .join("");
   return (
@@ -88,9 +92,9 @@ export function sharingHtml(
     `<p class="sharing-folder" title="${escapeHtml(state.folder)}">${escapeHtml(state.folder)}</p>` +
     `<p class="${good ? "hint" : "refusal"}" role="status">${escapeHtml(said)}</p>` +
     (inside ? `<p class="hint">${escapeHtml(inside)}</p>` : "") +
-    `<div class="sharing-acts">${button("now", iconSvg(RefreshCw), text("sharing.now"), disabled)}${button("show", iconSvg(FolderOpen), text("sharing.show"))}${button("choose", iconSvg(FolderSync), text("sharing.other"), disabled)}<button type="button" data-sharing="leave"${disabled}>${escapeHtml(text("sharing.leave"))}</button></div>` +
+    `<div class="sharing-acts">${button("now", iconSvg(RefreshCw), text("sharing.now"), disabled)}${button("show", iconSvg(FolderOpen), text("sharing.show"))}${button("choose", iconSvg(FolderSync), text("sharing.other"), disabled)}<button type="button" class="sharing-act" data-sharing="leave"${disabled}>${escapeHtml(text("sharing.leave"))}</button></div>` +
     (asides
-      ? `<details class="sharing-aside"><summary>${escapeHtml(text("sharing.aside", { count: state.aside.length }))}</summary><p class="hint">${escapeHtml(text("sharing.aside.hint"))}</p><ul>${asides}</ul></details>`
+      ? `<details class="sharing-aside"><summary>${escapeHtml(text("sharing.aside", { count: state.aside.length }))}</summary><p class="hint">${escapeHtml(text("sharing.aside.hint"))}</p><ul class="sharing-list">${asides}</ul></details>`
       : "") +
     "</div>"
   );

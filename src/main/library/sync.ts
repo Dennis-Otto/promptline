@@ -117,6 +117,8 @@ export class LibrarySync {
   #seen = new Map<string, Seen>();
   #running: Promise<void> | null = null;
   #again = false;
+  /** Whether the file has what this computer remembers, which a full disk may have refused. */
+  #kept = true;
   /** Whether the sharing runs already, so that what goes missing was deleted by the user. */
   #begun = false;
 
@@ -184,7 +186,9 @@ export class LibrarySync {
       entries: Object.fromEntries(this.#entries),
     };
     if (this.#file) {
+      this.#kept = false;
       writeWholeSync(this.#file, `${JSON.stringify(this.#memory)}\n`);
+      this.#kept = true;
     }
   }
 
@@ -273,7 +277,7 @@ export class LibrarySync {
       }
     }
     this.#begun = true;
-    if (changed) {
+    if (changed || !this.#kept) {
       this.#keepMemory({});
     }
   }
@@ -421,6 +425,7 @@ export class LibrarySync {
       }
     }
     this.#keepMemory({ met: true });
+    this.#begun = true;
     await this.#write(folder, writes, entries, extra);
     return taken + writes.length + extra.length > 0;
   }

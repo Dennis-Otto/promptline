@@ -7953,6 +7953,76 @@ svg.setup-step-icon {
   opacity: 0.45;
 }
 
+/* The library that several computers share: its folder, how it stands, and what to do. */
+#settings .sharing {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+#settings .sharing-folder {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+#settings .sharing-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#settings .sharing-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--material-solid);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#settings .sharing-act:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#settings .sharing-act.icon {
+  padding: 0 6px;
+}
+
+#settings #library-sharing .sharing-act svg {
+  width: 14px;
+  height: 14px;
+}
+
+#settings .sharing-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#settings .sharing-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+#settings .sharing-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#settings .sharing-time {
+  margin-inline-start: 8px;
+  color: var(--text-secondary);
+}
+
 /* The MCP clients below the settings: a row each, the token of a new one shown once. */
 #settings #mcp-clients .mcp-hint {
   margin: 0 0 8px;
@@ -8051,76 +8121,6 @@ svg.setup-step-icon {
 #settings #mcp-clients .mcp-code .copy svg {
   width: 15px;
   height: 15px;
-}
-
-/* The library that several computers share: its folder, how it stands, and what to do. */
-#settings #library-sharing .sharing {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
-#settings #library-sharing .sharing-folder {
-  margin: 0;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-#settings #library-sharing .sharing-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-#settings #library-sharing button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 10px;
-  border: 0.5px solid var(--border);
-  border-radius: 6px;
-  background: var(--material-solid);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-#settings #library-sharing button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-#settings #library-sharing button.icon {
-  padding: 0 6px;
-}
-
-#settings #library-sharing button svg {
-  width: 14px;
-  height: 14px;
-}
-
-#settings #library-sharing .sharing-aside ul {
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-#settings #library-sharing .sharing-aside li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-
-#settings #library-sharing .sharing-aside li > span {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-#settings #library-sharing .sharing-aside small {
-  margin-inline-start: 8px;
-  color: var(--text-secondary);
 }
 
 /* The keys of other providers of pictures: a field each, or that one is saved. */
