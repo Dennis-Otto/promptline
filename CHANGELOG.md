@@ -7,6 +7,46 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.54.0](https://github.com/Dennis-Otto/promptline/compare/v1.53.0...v1.54.0) (2026-12-27)
+
+### Features
+
+- **100 mm wide is the motif, not its empty rim.** Where you remove a background, cut an object out, import a logo with a clear background or have the chat place one, the clear rim goes and the motif stays exactly where it was. Size, *centred* and the room on the plate go by what you see. Pictures round a cup, depth maps, prints on top of each other and pictures that something else goes by keep their frame.
+- **"I need it mirrored" is done at once.** The chat mirrors what you selected, or all that shows on the plate, on your computer and without the agent. Where letters are engraved on acrylic or glass, a button over the chat offers it for an engraving from behind.
+- **A photo over the whole canvas.** The chat lays a picture over the material, a plate or a shape from edge to edge in one step, and cuts it anew where you say *cut it at the top, not at the bottom*.
+- **Nesting a whole sheet as one.** Ask the chat to lay a test sheet of loose pieces onto an offcut as it is: it keeps its layout and finds the place that fits.
+- Dictate to the chat: click the microphone beside *Send* or press *Ctrl+Shift+D*, speak, and *Enter* puts your words into the message, for you to read and send. Whisper writes them down on your computer, in German and English, and nothing you say is kept or sent. Promptline downloads it once and asks you first.
+- **No job without power and speed by accident:** where no material is chosen, *Open in xTool Studio* and *Save xTool Files…* name the layers that have no values and ask first. xTool Studio started there with 1 % at 20 mm/s without a word. *Open All the Same* goes on where you set the values in xTool Studio.
+- **One deleted material comes back alone:** the window of the materials lists what you deleted of Promptline's, and a click brings it back with everything else as you set it. Only *Restore Defaults* did, which reset all of Promptline's materials.
+- **What is no clamp goes away by a word:** tell the agent that a holder found on the photo is none, such as the edge of the board, and it takes it away with the area round it.
+- Change the name in a finished design, such as a family's sign to cut, and keep everything else as it is. *Name in the Design…* marks where the name stands; another one is drawn there in the same look by the picture model, traced and put into the design by itself. No font has to match.
+- A template of such a design asks for the name: in *My Templates*, on the phone and in the chat, as with *Nimm die Vorlage Familienschild mit dem Namen Muster*. *Ändere den Namen in Muster* does the same for the design on the canvas, without the chat's agent.
+- *Picture Round a Cup…* makes a picture that goes all the way round a cup, a glass or a tumbler, and nobody sees where it begins. Type the size of your cup and what the picture shows: Promptline works out its shape, joins its ends, shows it on the cup in 3D and says honestly whether the join can still be seen. It joins the ends of a picture that you have as well, here on your computer, and keeps a handle free. The chat does the same: ask for *a picture all round the glass*.
+- The print can end in a flowing outline at the top and at the bottom, without a hard edge.
+- The check says where the ends of such a picture no longer meet, as after a change of its size or of the cup, and by how many mm.
+- Turn a picture into vectors with one click in the chat: attach it, or take one that the chat made, and press *Turn into vectors* or *Vectors for cutting*. Words such as *Mach daraus einen Vektor, 290 mm breit* do the same. It takes a second or two on your computer and nothing of your plan.
+- Vectors follow the picture much closer, and circles and straight lines come out exact: a ring that the picture shows a little oval becomes a true circle of one width, while letters keep their own curves. *Make Circles and Lines Exact* in the menu does it for any path.
+- *Round Corners* rounds the corners between curves too, such as the pointed inner tips of a lettering, all of them at once.
+- *In xTool Studio öffnen* and *Open it in xTool Studio* in the chat open the drawing at once, without the agent and its quota.
+
+### Bug fixes
+
+- Where the chat turns a part of an assembled piece round, it now hears which texts on it read from behind afterwards, so that it can turn them back at once.
+- Round parts with holding tabs go to xTool Studio as curves, not as hundreds of short lines, so their circles are exact and the project stays small.
+- Nesting no longer takes a material test, a jig, a folding box, vinyl with its weeding lines or an engraved word apart where it is the only group you nest, and moves a group whole where you named only a piece of it.
+- *Compare Raster Methods…* in a German window names the material in German, also where the chat chose it. It said *Birch plywood 3 mm*.
+- **Clamps kept free stay kept free.** Where the areas of two clamps overlapped, or a clamp lay at an angle, the chat found it open again, laid a second area over it and refused to open the job. A job now waits only for a clamp that one of its parts comes too near to.
+- **The frame of the bed is no row of clamps.** In bright light, Promptline took it for two dozen of them.
+- **Clear acrylic is no finding.** No camera sees the sheet, so each part on it was reported as off the material, after each change again. A print without a margin that covers a whole piece is none either.
+- **Where you said that the material lies stays with the next photo** of the same material.
+- **The agent leaves alone what you took back:** it hears with your next message what you undid, brought back or changed by hand, and doesn't draw it again.
+- **Long chats use far less of your limit.** Each step of the agent reads the whole chat again; after an evening, a single *Open in xTool Studio* read almost five million tokens. The agent now sums the chat up at 200,000 tokens and goes on, for Claude Code and Codex.
+- **Traced letterings and circles go to xTool Studio as curves,** not as thousands of short lines. The outlines of a traced sign took fourteen times the room.
+- **A part that lies in another is named with it,** as in *Back: 12 mm of its fingers and edges lie inside Lid*. The check of the 3D model and the assembly guide named only the first.
+- Where xTool Studio opened nothing, as you cancelled the question where to save, the agent says so. It guessed.
+- *Remove the background* over the field of the chat runs on your computer, as it was meant to. It went to the agent and cost part of your plan.
+- A sign or a letter on a clear background is traced at its edge. Its faint halo came along, so that every shape was a little too thick.
+
 ## [1.53.0](https://github.com/Dennis-Otto/promptline/compare/v1.52.0...v1.53.0) (2026-12-23)
 
 ### Features
