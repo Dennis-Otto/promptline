@@ -1,17 +1,41 @@
-// A name for clear acrylic, engraved from behind, walked as the user does: the button over
-// the chat turns it over, here on the computer and without the agent, and the answer names
-// it; mirrored, it needs the button no more. test/e2e.mjs runs these steps with its own
-// helpers.
+// A name for clear acrylic, engraved from behind, walked as the user does: typed into the
+// chat, and then with the button over it, the name turns over here on the computer,
+// without the agent, and the answer names it; mirrored, it needs the button no more.
+// test/e2e.mjs runs these steps with its own helpers.
+
+/** In the page: how often the chat has said that it mirrored the name. */
+const said = () =>
+  [...document.querySelectorAll("#messages .message.agent")].filter((each) =>
+    /^Mirrored side to side .*: Muster\.$/.test(each.textContent.trim()),
+  ).length;
 
 export async function mirrorSteps(page, _app, { expect }) {
+  const prompt = '.composer textarea[name="prompt"]';
   const chip = '.quick-actions [data-quick="mirror"]';
-  const across = () =>
-    page.evaluate(
-      async () =>
-        (await window.app.document()).objects["e2e-name"].transform[0],
-    );
   const steps = () =>
     page.evaluate(async () => (await window.app.history()).done.length);
+  const lies = (mirrored) =>
+    page.waitForFunction(
+      async (mirrored) =>
+        (await window.app.document()).objects["e2e-name"].transform[0] < 0 ===
+        mirrored,
+      mirrored,
+      { timeout: 20_000 },
+    );
+  /** The name turned over by one way of asking, in one step of the history, and back. */
+  const mirrors = async (way, ask) => {
+    const [before, answers] = [await steps(), await page.evaluate(said)];
+    await ask();
+    await lies(true);
+    await page.waitForFunction(`(${said})() > ${answers}`, null, {
+      timeout: 20_000,
+    });
+    const taken = (await steps()) - before;
+    expect(taken === 1, `Mirroring ${way} took ${taken} steps.`);
+    await page.waitForSelector(chip, { state: "detached" });
+    await page.evaluate(() => window.app.undo());
+    await lies(false);
+  };
   await page.evaluate(async () => {
     const shown = await window.app.document();
     const layer = shown.layers.find((each) => each.visible && !each.locked);
@@ -43,30 +67,12 @@ export async function mirrorSteps(page, _app, { expect }) {
       },
     ]);
   });
-  const before = await steps();
   await page.click('[data-panel="chat"]');
-  await page.click(chip);
-  await page.waitForFunction(
-    async () =>
-      (await window.app.document()).objects["e2e-name"].transform[0] < 0,
-    null,
-    { timeout: 20_000 },
-  );
-  await page.waitForFunction(
-    () =>
-      /^Mirrored side to side .*: Muster\.$/.test(
-        [...document.querySelectorAll("#messages .message.agent")]
-          .at(-1)
-          ?.textContent.trim() ?? "",
-      ),
-    null,
-    { timeout: 20_000 },
-  );
-  expect(
-    (await steps()) === before + 1,
-    `Mirroring took ${(await steps()) - before} steps.`,
-  );
-  await page.waitForSelector(chip, { state: "detached" });
-  await page.evaluate(() => window.app.undo());
-  expect((await across()) === 1, "The mirrored name didn't come back.");
+  // Typed first: the answers that the agent offered before stand in place of the buttons
+  // until the user writes.
+  await mirrors("by a message", async () => {
+    await page.fill(prompt, "Mirror it");
+    await page.press(prompt, "Enter");
+  });
+  await mirrors("by the button", () => page.click(chip));
 }
