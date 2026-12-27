@@ -74,6 +74,7 @@ import { note } from "../elements/index.ts";
 import { openFoldingSheet } from "../folding/index.ts";
 import { openIconSheet } from "../icons/index.ts";
 import { openInlaySheet } from "../inlay/index.ts";
+import { keepProblem } from "../kit/index.ts";
 import { PUZZLE_DEFAULTS, puzzleEdit, sheetsLoaded } from "../later/index.ts";
 import { layerList } from "../layers/index.ts";
 import { openLetteringSheet } from "../lettering/index.ts";
@@ -92,6 +93,7 @@ import {
 } from "../model-sheets/index.ts";
 import { openNamesSheet } from "../names/index.ts";
 import { openOrderSheet } from "../order/index.ts";
+import { openOrders } from "../orders/index.ts";
 import { showPanel } from "../panels/index.ts";
 import { openFlatSheet, openPapercraftSheet } from "../papercraft/index.ts";
 import { combine, smoothPaths, transformPath } from "../paths/index.ts";
@@ -512,6 +514,9 @@ export async function run(command: MenuCommand) {
       return;
     case "report-problem":
       void openProblemSheet();
+      return;
+    case "orders":
+      void openOrders().catch(keepProblem);
       return;
     case "prepare-order":
       openOrderSheet();

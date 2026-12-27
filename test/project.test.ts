@@ -1862,7 +1862,9 @@ describe("the plates of an order, saved", () => {
       1,
     );
     assert.ok(
-      lost.asked.includes("failed The files of the order couldn't be saved."),
+      lost.asked.includes(
+        "failed The files for xTool Studio couldn't be saved.",
+      ),
     );
     // A plate that can't be written after one that was takes that one away again: with
     // its own name, the name of the file is longer than any system lets one be.
@@ -1878,7 +1880,9 @@ describe("the plates of an order, saved", () => {
     );
     assert.equal(readdirSync(folder).length, 5);
     assert.ok(
-      half.asked.includes("failed The files of the order couldn't be saved."),
+      half.asked.includes(
+        "failed The files for xTool Studio couldn't be saved.",
+      ),
     );
     // A cut whose kerf the window can't make up for stops the files, and says why.
     const kerfed = applyAll(plate, [
@@ -1900,7 +1904,7 @@ describe("the plates of an order, saved", () => {
     assert.equal(await refusing.savePlates([plate, kerfed]), null);
     assert.ok(
       answered.asked.includes(
-        "failed The files of the order couldn't be saved.",
+        "failed The files for xTool Studio couldn't be saved.",
       ),
     );
     assert.equal(readdirSync(folder).length, 5);
@@ -1978,7 +1982,7 @@ describe("the plates of an order, saved", () => {
     assert.equal(await failing.savePlates([plate, plate]), null);
     assert.ok(
       answered.asked.includes(
-        "failed The files of the order couldn't be saved.",
+        "failed The files for xTool Studio couldn't be saved.",
       ),
     );
     assert.equal(readdirSync(folder).length, count);

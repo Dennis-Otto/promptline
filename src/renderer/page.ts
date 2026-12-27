@@ -100,6 +100,14 @@ import type { LiveStatus } from "../shared/live.ts";
 import type { NameAct, NameAsk, NameLook } from "../shared/name-look.ts";
 import type { NestLook, SentLook } from "../shared/nest-look.ts";
 import type {
+  AgainSaid,
+  OrderDraft,
+  OrderFields,
+  OrderHere,
+  OrderSaved,
+  OrdersView,
+} from "../shared/orders/page.ts";
+import type {
   NotifyStatus,
   PhoneFile,
   PhoneRun,
@@ -109,6 +117,8 @@ import { formatDollars } from "../shared/picture-models.ts";
 import { pictureWhy } from "../shared/picture-why.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
+import type { Answers, Outcome } from "../shared/results/page.ts";
+import type { Result } from "../shared/results/result.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
@@ -578,6 +588,54 @@ export interface AppApi {
   takeSharedBack(file: string): Promise<SharedLibraryState>;
   forgetShared(file: string): Promise<SharedLibraryState>;
   onLibrarySharing(listener: (state: SharedLibraryState) => void): void;
+  /** How the user's jobs came out, as app/results.ts answers it. */
+  readonly results: {
+    /** The results of a material, or all of them, the newest first. */
+    list(material?: string): Promise<readonly Result[]>;
+    /** Keeps what the user said of a job, with the values that the materials took. */
+    add(
+      answers: Answers,
+    ): Promise<readonly Outcome[] | { readonly refused: string }>;
+    remove(id: string): Promise<{ readonly refused: string } | null>;
+    /** A picture file as a small photo; null where it can't be read. */
+    photo(bytes: Uint8Array): Promise<string | null>;
+    onChanged(listener: () => void): void;
+  };
+  /** The orders of the user, as app/orders.ts answers them. */
+  readonly orders: {
+    list(): Promise<OrdersView>;
+    /** The order of the project that shows; null for none. */
+    here(): Promise<OrderHere | null>;
+    open(id: string): Promise<OrderSaved>;
+    /** What a new order starts from: the drawing that is open. */
+    draft(): Promise<OrderDraft>;
+    /** A new order of the project that shows, which is saved first where it has no file. */
+    add(fields: OrderFields): Promise<OrderSaved>;
+    save(id: string, fields: OrderFields): Promise<OrderSaved>;
+    remove(id: string): Promise<{ readonly refused: string } | null>;
+    /** Takes the picture of the order from the drawing that shows. */
+    picture(id: string): Promise<OrderSaved>;
+    /** Gives the order the project that is open, or the file that the user points at. */
+    project(id: string, from: "open" | "file"): Promise<OrderSaved>;
+    /** Opens the project of the order in a tab; false where it isn't there or the user cancelled. */
+    show(id: string): Promise<boolean>;
+    /** The price of so many pieces of the open drawing in cents; null where the quote lacks a figure. */
+    price(count: number): Promise<number | null>;
+    /** Notes that a file ran, or, with false, that it didn't. */
+    ran(id: string, run: string, ran: boolean): Promise<OrderSaved>;
+    /** Opens the project and the file that ran, one changed since only with `anyway`. */
+    again(
+      id: string,
+      run: string | undefined,
+      anyway: boolean,
+    ): Promise<AgainSaid>;
+    /** Saves the orders as a table where the user chooses; null where they cancel. */
+    csv(): Promise<
+      { readonly name: string } | { readonly problem: string } | null
+    >;
+    onChanged(listener: () => void): void;
+    onHere(listener: (order: OrderHere | null) => void): void;
+  };
   /** The user's library of materials, for every project. */
   materials(): Promise<LibraryView>;
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */

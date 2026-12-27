@@ -25,7 +25,7 @@ export type AppCommand = ProjectCommand | TabCommand;
 
 /**
  * The items of the menu File, which run a command of the project, and open the sheets
- * of the xTool devices and of the materials where the window can.
+ * of the orders, the xTool devices and the materials where the window can.
  */
 export function fileMenu(
   run: (command: AppCommand) => void,
@@ -36,6 +36,7 @@ export function fileMenu(
   showPhone?: () => void,
   showMaterials?: () => void,
   buildIn3d?: () => void,
+  showOrders?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -118,6 +119,7 @@ export function fileMenu(
     ...(buildIn3d
       ? [{ label: text("solidcraft.menu"), click: buildIn3d }]
       : []),
+    ...(showOrders ? [{ label: text("orders.menu"), click: showOrders }] : []),
     ...(prepareOrder
       ? [{ label: text("order.menu"), click: prepareOrder }]
       : []),
@@ -162,6 +164,7 @@ export function appMenu(
   showPhone?: () => void,
   showMaterials?: () => void,
   buildIn3d?: () => void,
+  showOrders?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     ...fileMenu(
@@ -173,6 +176,7 @@ export function appMenu(
       showPhone,
       showMaterials,
       buildIn3d,
+      showOrders,
     ),
     { type: "separator" },
     {
@@ -206,6 +210,7 @@ export function menuBar(
   showPhone?: () => void,
   showMaterials?: () => void,
   buildIn3d?: () => void,
+  showOrders?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -243,6 +248,7 @@ export function menuBar(
           showPhone,
           showMaterials,
           buildIn3d,
+          showOrders,
         ),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.

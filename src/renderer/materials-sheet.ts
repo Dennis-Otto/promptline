@@ -8,6 +8,7 @@
  * run them without a page.
  */
 import { Camera, type IconNode, ImagePlus, Plus, Trash2, Undo2 } from "lucide";
+import { valueText } from "../shared/document/laser-text.ts";
 import {
   type LibraryView,
   type ListedMaterial,
@@ -29,9 +30,7 @@ import {
   DEFAULT_MODULE,
   LASER_MODULES,
   type Laser,
-  type LaserField,
   type LaserModule,
-  laserFields as laserFieldsOf,
   laserOnly,
   laserProblem,
   type Material,
@@ -94,7 +93,7 @@ export function materialListHtml(
       return (
         `<button type="button" role="option" class="material-item" data-material="${escapeHtml(material.id)}" aria-selected="${material.id === chosen}" title="${name}" tabindex="${material.id === stop ? 0 : -1}">` +
         `<span class="material-item-name">${name}</span>` +
-        `<span class="material-item-thickness">${escapeHtml(formatValue(material.thickness, locale))} mm</span>` +
+        `<span class="material-item-thickness">${escapeHtml(valueText(material.thickness, locale))} mm</span>` +
         // A mark for the materials of the user's and those changed, as the details say.
         (material.origin === "built-in"
           ? ""
@@ -147,12 +146,6 @@ export function materialStep(
   return to === undefined || at < 0 || to < 0 || to >= count ? null : to;
 }
 
-/** A number as the fields show it, with the decimal mark of the language. */
-function formatValue(value: number, locale: Locale): string {
-  const shown = String(Math.round(value * 1000) / 1000);
-  return locale === "de" ? shown.replace(".", ",") : shown;
-}
-
 /** The three fields of what the laser does, named by a prefix, with their units. */
 function laserFields(
   prefix: string,
@@ -166,7 +159,7 @@ function laserFields(
       const unit = key === "power" ? "%" : key === "speed" ? "mm/s" : "×";
       const name = text(`materials.${key}`);
       return (
-        `<label class="material-value"><input class="material-input small value" name="${prefix}:${key}" value="${laser ? escapeHtml(formatValue(laser[key], locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.valueOf", { value: name, preset: label }))}" title="${escapeHtml(name)}">` +
+        `<label class="material-value"><input class="material-input small value" name="${prefix}:${key}" value="${laser ? escapeHtml(valueText(laser[key], locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.valueOf", { value: name, preset: label }))}" title="${escapeHtml(name)}">` +
         `<span class="unit">${unit}</span></label>`
       );
     })
@@ -252,8 +245,8 @@ export function materialDetailHtml(
   return (
     `<div class="material-fields" data-material="${escapeHtml(material.id)}">` +
     `<label class="material-field material-name"><span>${say("materials.name")}</span><input class="material-input" name="name" value="${escapeHtml(material.name[locale])}" maxlength="${MAX_MATERIAL_NAME}" autocomplete="off" spellcheck="false"></label>` +
-    `<label class="material-field"><span>${say("materials.thickness")}</span><span class="material-number"><input class="material-input number" name="thickness" value="${escapeHtml(formatValue(material.thickness, locale))}" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
-    `<label class="material-field" title="${say("materials.kerfHint")}"><span>${say("materials.kerf")}</span><span class="material-number"><input class="material-input number" name="kerf" value="${material.kerf ? escapeHtml(formatValue(material.kerf, locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
+    `<label class="material-field"><span>${say("materials.thickness")}</span><span class="material-number"><input class="material-input number" name="thickness" value="${escapeHtml(valueText(material.thickness, locale))}" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
+    `<label class="material-field" title="${say("materials.kerfHint")}"><span>${say("materials.kerf")}</span><span class="material-number"><input class="material-input number" name="kerf" value="${material.kerf ? escapeHtml(valueText(material.kerf, locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
     priceHtml(material.price, locale) +
     `<p class="material-origin">${say(`materials.origin.${material.origin}`)}</p>` +
     "</div>" +
@@ -301,7 +294,7 @@ function kerfsHtml(material: Material, locale: Locale): string {
     `<p class="material-hint">${say("materials.kerfsHint")}</p><div class="material-fields">` +
     LASER_MODULES.map((module) => {
       const own = material.kerfs?.[module];
-      return `<label class="material-field"><span>${escapeHtml(MODULE_NAMES[module])}</span><span class="material-number"><input class="material-input number" name="kerf:${module}" value="${own === undefined ? "" : escapeHtml(formatValue(own, locale))}" placeholder="${say("materials.kerfAsAbove")}" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.kerfOf", { module: MODULE_NAMES[module] }))}"><span class="unit">mm</span></span></label>`;
+      return `<label class="material-field"><span>${escapeHtml(MODULE_NAMES[module])}</span><span class="material-number"><input class="material-input number" name="kerf:${module}" value="${own === undefined ? "" : escapeHtml(valueText(own, locale))}" placeholder="${say("materials.kerfAsAbove")}" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.kerfOf", { module: MODULE_NAMES[module] }))}"><span class="unit">mm</span></span></label>`;
     }).join("") +
     "</div></details>"
   );
@@ -315,7 +308,7 @@ function priceHtml(price: MaterialPrice | undefined, locale: Locale): string {
   const text = textOf(locale);
   const say = (key: MessageKey) => escapeHtml(text(key));
   const value = (number: number | undefined) =>
-    number === undefined ? "" : escapeHtml(formatValue(number, locale));
+    number === undefined ? "" : escapeHtml(valueText(number, locale));
   const per = price?.per ?? "";
   const sheet = price?.per === "sheet" ? price : undefined;
   const field = (name: string, shown: string, label: string) =>
@@ -355,7 +348,7 @@ function keptNumber(
   before: number | undefined,
   locale: Locale,
 ): number | null {
-  return before !== undefined && typed === formatValue(before, locale)
+  return before !== undefined && typed === valueText(before, locale)
     ? before
     : numberOf(typed);
 }
@@ -595,39 +588,6 @@ export function presetAdded(
       ],
     },
   };
-}
-
-/** The values of a laser as the sheet of a preset says them, each with its unit. */
-const VALUE_UNITS: Readonly<Record<Exclude<LaserField, "beam">, string>> = {
-  power: " %",
-  speed: " mm/s",
-  passes: "×",
-  lines: "/cm",
-  dpi: " DPI",
-  dot: " µs",
-};
-
-/**
- * What a preset of a process keeps of a laser, in words: the values that the panel of
- * its module shows, such as "30 %, 200 µs, 300 DPI, 1×" for a picture on the diode.
- */
-export function laserText(
-  laser: Laser,
-  process: MaterialProcess,
-  module: LaserModule,
-  locale: Locale,
-): string {
-  return laserFieldsOf(process, module, laser.beam)
-    .flatMap((field) => {
-      if (field === "beam") {
-        return laser.beam ? [textOf(locale)(`layers.beam.${laser.beam}`)] : [];
-      }
-      const value = laser[field];
-      return value === undefined
-        ? []
-        : [`${formatValue(value, locale)}${VALUE_UNITS[field]}`];
-    })
-    .join(", ");
 }
 
 /** What the small sheet of a preset asks: its title, what it keeps, the name it starts from and its button. */

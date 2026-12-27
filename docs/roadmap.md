@@ -27,7 +27,7 @@ Released from 2 to 7 December 2026:
 - The camera of the X1: a photo of the bed under the drawing, the material found on it and its thickness measured by the red dot, after a yes of the user.
 - The C1 Color Cutter: its last scan of the mat under the drawing, print and cut, sticker sheets, kiss cuts and weeding lines.
 - Projects of xTool Studio opened, *Open in xTool Studio*, templates of your own, variants side by side, jigsaw puzzles, layered pictures and the astronomical clock as the sample project.
-- *Place on Material*, *Prepare an Order* and a setup at the first start.
+- *Place on Material*, *Lay Out a List on Plates* and a setup at the first start.
 
 ## Version 1.0
 

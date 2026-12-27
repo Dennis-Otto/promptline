@@ -315,7 +315,7 @@ describe("the sheet that prepares an order", () => {
     );
     assert.equal(
       orderOf(document, ["tag"], { ...form, each: 501 }, outline, RATES),
-      "An order makes at most 500 copies at once.",
+      "A list makes at most 500 copies at once.",
     );
     assert.equal(
       orderOf(tagOn(30.5, 30), ["tag"], form, outline, RATES, "de"),

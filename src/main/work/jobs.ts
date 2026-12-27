@@ -601,6 +601,8 @@ function unfolded(request: UnfoldModel): Unfolding {
 export const JOBS = {
   /** The design and the files of a project of xTool Studio, which the main process zips. */
   xs: (ask: XsAsk): XsMade => xsMade(ask),
+  /** The digest of a design alone, which tells whether a file holds the drawing as it is. */
+  design: (ask: Parameters<typeof designOf>[0]): string => designOf(ask),
   /** A file deflated as zipSync deflates it, on one of the threads side by side (thread.ts). */
   deflate: (bytes: Uint8Array): Uint8Array => deflateSync(bytes),
   /** The document as a file of DXF, and the names of the objects that it left out. */

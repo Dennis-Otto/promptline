@@ -83,6 +83,7 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import type { SharedLibraryState } from "../src/shared/library/shared-library.ts";
 import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
+import type { OpenOrder, OrderHere } from "../src/shared/orders/page.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
@@ -2195,6 +2196,104 @@ describe("the chat of the app", () => {
     };
     return { agents, runs, configs, commands, saved };
   }
+
+  it("notes the file for the order of the project, which the chat marks and lists here", async () => {
+    const folder = tempFolder("promptline-ordered-");
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Box.promptline"),
+      });
+    // No agent runs for what the chat does here itself.
+    const { agents, runs } = host("");
+    startApp(
+      fake.electron,
+      paths,
+      // The paths of the order are those of this system.
+      process.platform,
+      new History(welcomeDocument()),
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: path.join(folder, "opened.txt") },
+      agents,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    call("edit", {
+      label: "Rename",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { name: "Engraved" } },
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: { laser: { power: 60, speed: 12, passes: 1 } },
+        },
+        {
+          type: "set-material",
+          material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+        },
+        {
+          type: "set-artboard",
+          artboard: { width: 300, height: 200, machine: "x1" },
+        },
+      ],
+    });
+    const { order } = (await call("order-add", { name: "Box" })) as OpenOrder;
+    // The price as the sheet of the quote reckons it, which lacks a figure here.
+    assert.equal(await call("order-price", 2), null);
+    fake.answer(1);
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    const here = async () => (await call("order-here")) as OrderHere | null;
+    const until = Date.now() + 5_000;
+    while (!(await here())?.asked && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal((await here())?.asked?.name, "Box");
+    const said: string[] = [];
+    const event = {
+      sender: {
+        send: (
+          channel: string,
+          { type, text }: { type: string; text?: string },
+        ) => {
+          if (channel === "chat-event" && type === "text") {
+            said.push(String(text));
+          }
+        },
+      },
+    };
+    const say = (prompt: string) =>
+      fake.handlers.get("chat")?.(...([event, prompt, []] as never[]));
+    await say("That ran.");
+    await say("Which orders are open?");
+    assert.deepEqual(said, [
+      "Noted: Box ran.",
+      "1 open order:\n\n- **No. 1** Box · In production",
+    ]);
+    // How it came out is kept here as well, and the material takes what is suggested.
+    await say("Not cut through.");
+    assert.match(said[2] ?? "", /^Noted: Cut: Not through\. Suggestion: /);
+    await say("Next time like this");
+    assert.match(
+      said[3] ?? "",
+      /^Birch plywood 3 mm starts with .* next time\.$/,
+    );
+    const { results } = fake.served[0] ?? {};
+    assert.ok(results?.book.list("plywood-3")[0]?.kept);
+    assert.equal(runs.length, 0);
+    // The agent has the same orders over its tools.
+    const { orders } = fake.served[0] ?? {};
+    assert.ok(orders?.book.find(order.id).runs[0]?.ran);
+    // Orders… of the menu opens their sheet, in the title bar as in the menu bar of macOS.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Orders…")?.click?.();
+    assert.deepEqual(fake.sent.at(-1), ["menu-command", "orders"]);
+  });
 
   it("runs Claude Code with a token of its own, shows each event, and goes on with its session", async () => {
     const fake = fakeElectron(false);
@@ -7831,9 +7930,13 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "xTool Devices…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "devices"]);
-    // Prepare an Order… opens its sheet there too.
+    // Orders… and the list on plates open their sheets there too.
     bar.template[1]?.submenu
-      ?.find((item) => item.label === "Prepare an Order…")
+      ?.find((item) => item.label === "Orders…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "orders"]);
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Lay Out a List on Plates…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
     // On macOS the buttons of the window keep their place in a larger title bar; words of
@@ -7881,7 +7984,8 @@ describe("the project of the app", () => {
         "Export…",
         "Open in xTool Studio",
         "Save xTool Files…",
-        "Prepare an Order…",
+        "Orders…",
+        "Lay Out a List on Plates…",
         "xTool Devices…",
         "Materials…",
         "Phone…",
@@ -11227,7 +11331,7 @@ describe("the files of an order", () => {
       label?: string;
       click?: () => void;
     }[];
-    items.find((item) => item.label === "Prepare an Order…")?.click?.();
+    items.find((item) => item.label === "Lay Out a List on Plates…")?.click?.();
     assert.ok(
       fake.sent.some(
         ([channel, command]) =>
@@ -11248,7 +11352,7 @@ describe("the files of an order", () => {
       },
     )[1];
     ((file?.submenu ?? []) as { label?: string; click?: () => void }[])
-      .find((item) => item.label === "Prepare an Order…")
+      .find((item) => item.label === "Lay Out a List on Plates…")
       ?.click?.();
     assert.equal(prepared, 1);
     // Without the senders of the page, the menu of the title bar has neither item.
@@ -11261,7 +11365,7 @@ describe("the files of an order", () => {
       () => {},
     ).map((item) => item.label);
     assert.ok(!plain.includes("Report a Problem…"));
-    assert.ok(!plain.includes("Prepare an Order…"));
+    assert.ok(!plain.includes("Lay Out a List on Plates…"));
   });
 });
 

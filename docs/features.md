@@ -142,9 +142,11 @@ More: [The tools of the C1](xtool-devices.md#the-tools-of-the-c1), [prints on to
   <img src="images/screenshots/quote.png" alt="The sheet Quote for ten tool chests: material, laser and assembly of a piece, then costs, markup, VAT and the total, for one and for ten." width="1280">
 </picture>
 
+- **Orders.** *Orders…* keeps who wants what by when, and which file really ran, with the values of each layer. *Do It Again* opens exactly that file, or says what has changed since ([Orders](orders.md)).
+- **How it came out.** *Too light*, *good* or *burnt edges*: a click after the laser suggests the values for the next time by plain rules, and the material remembers what is proven ([Results](results.md)).
 - **Series.** A copy for each name of a list or each row of a table, the name fitted into the design.
 - **Names drawn into a design.** Where the name is part of the outline, as in a cake topper, the picture model draws each name of a list in the same hand. You read them side by side before they go onto the plates ([many names in a design](pictures.md#many-names-in-a-design)).
-- **Orders.** *Prepare an Order* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
+- **A list on plates.** *Lay Out a List on Plates* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
 - **Nesting** packs the parts by their real outlines, turned by the degree where they may, and keeps the largest rest of the sheet for the next job. You watch it try each layout.
 - **Plates** lie in rows on the canvas, each with its number and a name of your own, such as *Oak*. The bar of the plates says what lies on each and how long it takes.
 - **Larger than the bed.** A sign of 110 cm splits into numbered pieces that join by knobs or dovetails, their seams beside the letters, and the engraving goes on across them.

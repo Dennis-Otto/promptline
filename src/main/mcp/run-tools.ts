@@ -40,6 +40,12 @@ const IN_HISTORY =
 /** Why a tool that works a machine can't go inside run_tools. */
 const MACHINE =
   "it works the user's X1, C1 or O1 and may ask the user first: call it on its own";
+/** Why what the user says of a job can't go inside run_tools. */
+const RESULTS =
+  "it changes what the user's materials know of their jobs, which run_tools couldn't take back: call it on its own";
+/** Why a change of the user's orders can't go inside run_tools. */
+const ORDERS =
+  "it changes the user's list of orders, which run_tools couldn't take back: call it on its own";
 /** Why a change of the user's library can't go inside run_tools. */
 const LIBRARY =
   "it changes the user's library, which run_tools couldn't take back if a later call failed: call it on its own";
@@ -116,6 +122,14 @@ export const REFUSED: Readonly<Record<string, string>> = {
   show_3d: MACHINE,
   read_from_solidcraft: MACHINE,
   wait_for_solidcraft: MACHINE,
+  add_order: ORDERS,
+  update_order: ORDERS,
+  mark_run: ORDERS,
+  delete_order: ORDERS,
+  add_result: RESULTS,
+  delete_result: RESULTS,
+  keep_values: RESULTS,
+  make_again: "it opens xTool Studio: call it on its own",
   add_material: LIBRARY,
   update_material: LIBRARY,
   remove_material: LIBRARY,

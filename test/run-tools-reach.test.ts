@@ -102,6 +102,10 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   work: null,
   // A change of the library, not a look into it.
   materials: /\b(changingLibrary|keptRubber)\(/,
+  // What the user said of a job, not a look into it.
+  results: /\bresults\.(add|keep|remove)\(/,
+  // A change of the list of orders, not a look into it.
+  orders: /\borders\.book\.(add|change|remove|ran|again)\(/,
   depthModel: null,
   pictureModel: null,
   showDepth: null,

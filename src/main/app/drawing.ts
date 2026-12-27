@@ -83,6 +83,7 @@ export function startDrawing(
         window.setRepresentedFilename(current.project.file ?? "");
       }
     }
+    current.showOrder?.();
   };
   current.barOf = null;
   const changed = (document: Document) => {

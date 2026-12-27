@@ -262,7 +262,12 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `list_materials`, `set_material` | List the library of materials with their presets and prices, and set the material of the drawing |
+| `list_orders`, `get_order` | List the orders with what is late or due soon first, by `filter` and `search`, and read one with what went to xTool Studio for it and with which values, as [Orders](orders.md) describes; the contact data of the customer comes only with `contact` |
+| `add_order`, `update_order`, `delete_order` | Add an order for the project that shows, change its customer, its day, its price, its state or its project, and delete one |
+| `mark_run`, `make_again` | Note that a file really ran, the newest opened unless `run` names another, and open exactly the file that ran once more, where it is still the same |
+| `list_results`, `delete_result` | List how jobs on a material came out, with the values that are proven for each process, and delete one, as [Results](results.md) describes |
+| `add_result`, `keep_values` | Keep how a job came out, by the `verdict` of the user, `weak`, `good` or `strong`, and answer what to try next; and take those values for the material, and with `drawing` for the drawing, once the user agreed |
+| `list_materials`, `set_material` | List the library of materials with their presets, their proven values and their prices, and set the material of the drawing |
 | `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came, all or with `ids` one that was deleted |
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
 | `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |

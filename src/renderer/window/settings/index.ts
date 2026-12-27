@@ -47,6 +47,7 @@ import { showInspector } from "../inspector/index.ts";
 import { appearance } from "../kit/index.ts";
 import { showLayers } from "../layers/index.ts";
 import { offerKerf } from "../material-choice/index.ts";
+import { showOrderHere } from "../orders/index.ts";
 import { localizePage } from "../page/index.ts";
 import { openSetup, showSetup } from "../setup/index.ts";
 import { showSharing } from "../sharing/index.ts";
@@ -167,6 +168,7 @@ function applySettings(next: Settings) {
     if (tabList) {
       showTabs(tabList);
     }
+    showOrderHere();
     // The start page, over which the sheet of the first start asks for the language.
     setStartShown(false);
     if (current) {

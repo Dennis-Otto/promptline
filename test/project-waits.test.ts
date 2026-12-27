@@ -187,7 +187,7 @@ describe("what a project does once it waited", () => {
       `The drawing couldn't be opened in xTool Studio. ${OTHER_TAB}`,
       `The drawing couldn't be opened in xTool Studio. ${OTHER_TAB}`,
       `Box.svg couldn't be exported. ${OTHER_TAB}`,
-      `The files of the order couldn't be saved. ${OTHER_TAB}`,
+      `The files for xTool Studio couldn't be saved. ${OTHER_TAB}`,
     ]);
     assert.deepEqual(opened, []);
     assert.deepEqual(readdirSync(folder), ["Box.promptline"]);

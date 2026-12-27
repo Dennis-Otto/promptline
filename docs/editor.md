@@ -106,7 +106,7 @@ The inspector shows the few buttons that a selection needs most. *More…* holds
 - **Repeat** as a grid or in a circle, and place as many more copies as fit the free material.
 - **Order.** *Bring to Front*, *Bring Forward*, *Send Backward* and *Send to Back* move an object within its layer.
 - **Follow.** *Follow a side* keeps an object on a side of a path, *Centre on an object* on the middle of another ([Parametric design](parametric.md#objects-that-follow-a-side)).
-- **A series.** *Series of Names…* makes the design once for each name of a list; *Prepare an Order…* in the menu takes a table with quantities and saves a file for each plate.
+- **A series.** *Series of Names…* makes the design once for each name of a list; *Lay Out a List on Plates…* in the menu takes a table with quantities and saves a file for each plate.
 
 ## Change shapes
 

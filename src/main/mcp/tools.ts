@@ -25,6 +25,7 @@ import { MATERIAL_TOOLS } from "./material-tools.ts";
 import { NAME_LIST_TOOLS } from "./name-list-tools.ts";
 import { NAME_TOOLS } from "./name-tools.ts";
 import { OBJECT_TOOLS } from "./object-tools.ts";
+import { ORDER_TOOLS } from "./order-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
 import { PASS_TOOLS } from "./pass-tools.ts";
 import { PATH_TOOLS, STROKE_TOOLS } from "./path-tools.ts";
@@ -39,6 +40,7 @@ import { PLATE_TOOLS, XTOOL_FILE_TOOLS } from "./plate-tools.ts";
 import { PREVIEW_TOOLS } from "./preview-tools.ts";
 import { PRICE_TOOLS } from "./price-tools.ts";
 import { FOLLOW_TOOLS, SIDE_TOOLS } from "./relation-tools.ts";
+import { RESULT_TOOLS } from "./result-tools.ts";
 import {
   KEPT_ITEMS,
   MAX_ANSWERS,
@@ -66,6 +68,8 @@ export const TOOLS: readonly Tool[] = [
   ...EXPORT_TOOLS,
   ...OBJECT_TOOLS,
   ...MATERIAL_TOOLS,
+  ...ORDER_TOOLS,
+  ...RESULT_TOOLS,
   ...SERIES_TOOLS,
   ...NAME_TOOLS,
   ...NAME_LIST_TOOLS,

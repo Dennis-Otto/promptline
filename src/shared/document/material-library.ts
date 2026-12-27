@@ -618,6 +618,20 @@ export function presetsOf(
   ];
 }
 
+/** Whether two values are the same for a process on a module, as its panel shows them. */
+export function sameValues(
+  one: Laser,
+  two: Laser,
+  process: Process,
+  module: LaserModule,
+): boolean {
+  const shown = (values: Laser, field: LaserField) =>
+    field === "beam" ? (values.beam ?? BEAMS[0]) : values[field];
+  return laserFields(process, module, two.beam).every(
+    (field) => shown(one, field) === shown(two, field),
+  );
+}
+
 /**
  * The preset of a material whose values a layer has, by the layer's process: the same
  * of each value that its module shows, such as the dots of a picture on the diode in
@@ -633,15 +647,10 @@ export function matchingPreset(
   if (!laser) {
     return null;
   }
-  const fields = laserFields(layer.process, module, laser.beam);
-  const shown = (values: Laser, field: LaserField) =>
-    field === "beam" ? (values.beam ?? BEAMS[0]) : values[field];
   return (
     presetsOf(material, layer.process, module).find(
       (preset) =>
-        fields.every(
-          (field) => shown(preset.laser, field) === shown(laser, field),
-        ) &&
+        sameValues(preset.laser, laser, layer.process, module) &&
         (preset.kerf === undefined || preset.kerf === layer.kerf),
     ) ?? null
   );

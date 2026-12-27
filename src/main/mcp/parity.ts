@@ -62,6 +62,16 @@ const MATERIALS = [
   "rename_preset",
   "add_material_sample",
 ];
+const RESULTS = ["list_results", "add_result", "keep_values", "delete_result"];
+const ORDERS = [
+  "list_orders",
+  "get_order",
+  "add_order",
+  "update_order",
+  "mark_run",
+  "make_again",
+  "delete_order",
+];
 const SOLIDCRAFT = [
   "list_parts",
   "place_parts",
@@ -279,6 +289,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
   "command:model3d": ["offer_3d_view"],
   "command:crystal3d": ["show_crystal", "render_crystal"],
+  "command:orders": ORDERS,
   "command:prepare-order": ORDER,
   // The quote of the design, and its PDF.
   "command:quote": ["quote_price"],
@@ -567,6 +578,9 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-names": NAME_LISTS,
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
+  "sheet:orders-sheet": ORDERS,
+  // How a job came out: a word on each process, and the values that the material takes.
+  "sheet:result-sheet": RESULTS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],
   "sheet:grid-sheet": ["make_material_test"],
   "sheet:kerf-sheet": ["make_kerf_test"],
@@ -938,6 +952,18 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-preset-delete": ["rename_preset"],
   "click:data-sample-delete": ["add_material_sample"],
   "click:data-materials-act": MATERIALS,
+  // The orders. Their table with the contact data goes to a file by the user's own hand,
+  // and so does a project chosen in a dialog; both are buttons of data-orders-act.
+  "click:data-orders-act": ORDERS,
+  "click:data-order-open": ["get_order"],
+  "click:data-order-show": ["get_order"],
+  "click:data-order-run": ["mark_run", "make_again", "add_result"],
+  "click:data-order-asked": ["mark_run", "add_result"],
+  // A photo of the result is of the user's own hand, a button of data-result-act.
+  "click:data-result-act": RESULTS,
+  "click:data-result-delete": ["delete_result"],
+  // What another part offers for an order, whose own tools do it.
+  "click:data-order-action": "window",
   "click:data-material-back": ["restore_materials"],
   ...same(
     ["click:data-restore", "click:data-accept"],

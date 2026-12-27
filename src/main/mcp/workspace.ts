@@ -51,6 +51,7 @@ import type { MaterialStore } from "../material-store.ts";
 import type { NameLists } from "../name-lists.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
+import type { OrderBook } from "../orders/order-book.ts";
 import type { PaperParts } from "../papercraft-ipc.ts";
 import type { PictureDefaults } from "../picture-ask.ts";
 import type { JobHooks, Made, PictureJobs } from "../picture-jobs.ts";
@@ -59,6 +60,7 @@ import type { PictureOptions } from "../pictures.ts";
 import type { PictureDecoder } from "../print-passes.ts";
 import type { AskProduct } from "../product.ts";
 import type { MarksPlacedNote } from "../project.ts";
+import type { ResultBook } from "../results/result-book.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import type {
   BuildResult,
@@ -83,6 +85,24 @@ import type {
 import type { LiveRequest } from "../x1/live-ipc.ts";
 import type { DeviceTestReader } from "./device-test-tools.ts";
 import type { WebHost } from "./web-tools.ts";
+
+/** How the jobs of the user came out, as the tools reach it. */
+export interface ResultsHost {
+  readonly book: ResultBook;
+}
+
+/** The orders of the user as the tools reach them. */
+export interface OrdersHost {
+  readonly book: OrderBook;
+  /** The file of the project that shows; null for one without. */
+  readonly projectFile: () => string | null;
+  /** The same, saved first where it has none; an error for the agent where the user cancels. */
+  readonly saved: () => Promise<string>;
+  /** A small picture of the drawing, for its order; undefined for an empty one. */
+  readonly picture: () => Promise<string | undefined>;
+  /** The currency of the settings. */
+  readonly currency: () => string;
+}
 
 /** The document that the tools work on, and who calls them. */
 
@@ -453,6 +473,10 @@ export interface Workspace {
    * and changes none.
    */
   readonly materials?: MaterialLibrary | undefined;
+  /** The user's orders; without it, the client knows none. */
+  readonly orders?: OrdersHost | undefined;
+  /** How the user's jobs came out; without it, the client knows of none. */
+  readonly results?: ResultsHost | undefined;
   /**
    * The model of depth maps, which make_depth_map downloads at its first call; without
    * it, the client makes depth maps with the picture model alone.

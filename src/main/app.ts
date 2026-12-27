@@ -42,10 +42,12 @@ import { startMenus } from "./app/menus.ts";
 import { startModels } from "./app/models.ts";
 import { startNameLists } from "./app/name-lists.ts";
 import { startWindow } from "./app/opening.ts";
+import { orderShelf, startOrders } from "./app/orders.ts";
 import { startPhone } from "./app/phone.ts";
 import { startPictureWork } from "./app/picture-work.ts";
 import { startPictures } from "./app/pictures.ts";
 import { startProject } from "./app/project.ts";
+import { resultShelf, startResults } from "./app/results.ts";
 import { startServer } from "./app/server.ts";
 import { startSettings } from "./app/settings.ts";
 import { startSharing } from "./app/sharing.ts";
@@ -373,7 +375,13 @@ export function startApp(
       pictureWorkPart,
       wrapsPart,
     );
-    startGuides(host, settingsPart, asksPart, picturesPart, modelsPart);
+    const guidesPart = startGuides(
+      host,
+      settingsPart,
+      asksPart,
+      picturesPart,
+      modelsPart,
+    );
     const turnPart = startTurn(
       host,
       settingsPart,
@@ -458,7 +466,28 @@ export function startApp(
       historyPart,
       projectPart,
     );
-    startSharing(host, settingsPart, pictureWorkPart, librariesPart);
+    // The shelves are open before the sharing looks at them first: one that comes later
+    // lacked all its records then, as if the user had deleted them.
+    orderShelf(host);
+    resultShelf(host);
+    const { sync } = startSharing(
+      host,
+      settingsPart,
+      pictureWorkPart,
+      librariesPart,
+    );
+    const resultsPart = startResults(host, settingsPart, picturesPart);
+    startOrders(
+      host,
+      settingsPart,
+      asksPart,
+      picturesPart,
+      guidesPart,
+      projectPart,
+      filesPart,
+      sync,
+      resultsPart,
+    );
     startMenus(
       host,
       settingsPart,
