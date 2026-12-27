@@ -33,6 +33,7 @@ import type {
   TextModel,
   TriposrModel,
 } from "../image3d-model.ts";
+import type { Shelves } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { McpOptions, RunningMcp } from "../mcp/server.ts";
 import type { BedLaser } from "../mcp/workspace.ts";
@@ -110,6 +111,12 @@ export interface AppPaths {
   recipes?: string;
   /** The folder of the user's templates; without it, they stay in memory. */
   templates?: string;
+  /** The folder of the shelves of records, such as the blanks and the orders; without it, they stay in memory. */
+  shelves?: string;
+  /** The file of what this computer remembers of the shared library; without it, it stays in memory. */
+  sharing?: string;
+  /** The folder of the versions that a later one of another computer took the place of; without it, none is kept. */
+  sharingAside?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
   /** The file of the MCP clients that the user allows; without it, they stay in memory. */
@@ -411,6 +418,8 @@ export interface AppHost {
   readonly problems: Problems;
   readonly work: Work;
   readonly materials: MaterialStore;
+  /** The shelves of records of the user's library, which hold for every project. */
+  readonly shelves: Shelves;
   readonly live: LiveHost | undefined;
   readonly every: (run: () => void, ms: number) => void;
   readonly mcp: (options: McpOptions) => Promise<RunningMcp>;

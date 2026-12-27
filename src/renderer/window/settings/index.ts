@@ -49,6 +49,7 @@ import { showLayers } from "../layers/index.ts";
 import { offerKerf } from "../material-choice/index.ts";
 import { localizePage } from "../page/index.ts";
 import { openSetup, showSetup } from "../setup/index.ts";
+import { showSharing } from "../sharing/index.ts";
 import { showSidebarWidth } from "../sidebar/index.ts";
 import {
   bedView,
@@ -177,6 +178,7 @@ function applySettings(next: Settings) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
       showKeysSection();
+      void showSharing().then(showGroups);
       showGroups();
     }
     if (testsShown()) {
@@ -222,7 +224,9 @@ function applySettings(next: Settings) {
 
 export function openSettings() {
   settingsForm.innerHTML = settingsHtml(settings, locale);
-  void Promise.all([showMcpClients(), showProviderKeys()]).then(showGroups);
+  void Promise.all([showMcpClients(), showProviderKeys(), showSharing()]).then(
+    showGroups,
+  );
   if (!settingsSheet.open) {
     settingsSheet.showModal();
     openSettingsGroups();

@@ -105,6 +105,16 @@ export class MaterialStore {
     return libraryView(this.#stored);
   }
 
+  /** What the user changed of the library, as its file keeps it, for the computers that share it. */
+  stored(): StoredLibrary {
+    return this.#stored;
+  }
+
+  /** Keeps a library that another computer changed, checked by who gives it. */
+  keep(stored: StoredLibrary): void {
+    this.#change(stored);
+  }
+
   /** A material of the library by its id; a DocumentError where it has none. */
   find(id: string): Material {
     const material = this.list().find((each) => each.id === id);

@@ -135,6 +135,12 @@ valuesForm.addEventListener("submit", () => {
 });
 
 export function wireRecipes(): void {
+  // Another computer that shares the library changed them.
+  window.app.onRecipes((listed) => {
+    setRecipes(listed);
+    setStartShown(false);
+    repaint();
+  });
   void window.app.recipes().then((listed) => {
     setRecipes(listed);
     setStartShown(false);

@@ -26,11 +26,18 @@ export function startLibraries(
 ) {
   const { ipcMain } = electron;
   current.recipes = paths.recipes ? readRecipes(paths.recipes) : [];
+  const recipesHeard = new Set<() => void>();
   const keepRecipes = (next: Recipe[]) => {
     current.recipes = next;
     shortcuts.clear();
     if (paths.recipes) {
       writeRecipes(paths.recipes, current.recipes);
+    }
+    for (const window of appWindows()) {
+      window.webContents.send("recipes-changed", next);
+    }
+    for (const heard of recipesHeard) {
+      heard();
     }
     return current.recipes;
   };
@@ -120,6 +127,12 @@ export function startLibraries(
   // pictures, the selection or the drawing kept as one, renamed and deleted. A
   // change answers with the templates after it, or why it didn't happen.
   const listed = () => templates.list().map(templateView);
+  templates.onChange(() => {
+    shortcuts.clear();
+    for (const window of appWindows()) {
+      window.webContents.send("templates-changed");
+    }
+  });
   const changing = (change: () => void) => {
     try {
       change();
@@ -148,4 +161,17 @@ export function startLibraries(
       templates.remove(String(id));
     }),
   );
+  return {
+    /** The recipes of the chat, for the computers that share the library. */
+    recipes: {
+      list: (): readonly Recipe[] => current.recipes,
+      keep: keepRecipes,
+      onChange: (heard: () => void) => {
+        recipesHeard.add(heard);
+      },
+    },
+  };
 }
+
+/** What the other parts of the app take from this one. */
+export type LibrariesPart = ReturnType<typeof startLibraries>;

@@ -90,6 +90,7 @@ export function startSettings({
   ipcMain.handle("set-settings", (_event, changes: unknown) =>
     changeSettings(changes),
   );
+  const heard = new Set<() => void>();
   /** The settings with the changes that pass their checks, kept and sent to each window. */
   function changeSettings(changes: unknown) {
     const checked = checkSettings(current.settings, changes);
@@ -118,9 +119,23 @@ export function startSettings({
       scaleWindow(window);
       window.webContents.send("settings-changed", current.settings);
     }
+    for (const listener of heard) {
+      listener();
+    }
     return checked;
   }
-  return { localeOf, startOf, withStartMaterial, text, kept, changeSettings };
+  return {
+    localeOf,
+    startOf,
+    withStartMaterial,
+    text,
+    kept,
+    changeSettings,
+    /** Hears of each change of the settings, of a window as of the app. */
+    onSettings: (listener: () => void) => {
+      heard.add(listener);
+    },
+  };
 }
 
 /** What the other parts of the app take from this one. */
