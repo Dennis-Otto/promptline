@@ -3003,7 +3003,7 @@ describe("the chat of the app", () => {
       },
     };
     await fake.handlers.get("chat")?.(
-      ...([event, "Mach das für Anna, Sommer und Winter"] as never[]),
+      ...([event, "Mach das für die Namen Anna, Sommer und Winter"] as never[]),
     );
     assert.equal(runs.length, 0);
     assert.equal(
@@ -3016,6 +3016,19 @@ describe("the chat of the app", () => {
     );
     await served.pictureJobs?.wait("pictures-5");
     assert.match(notes().at(-1) ?? "", /^1 name is drawn into the design/);
+    // Where the message doesn't say that they are names, the agent reads it.
+    await fake.handlers.get("chat")?.(
+      ...([event, "Mach das für Anna, Sommer und Winter"] as never[]),
+    );
+    assert.equal(runs.length, 1);
+    // And where the library has no template of the name that it says.
+    await fake.handlers.get("chat")?.(
+      ...([
+        event,
+        "Nimm die Vorlage Stecker für die Namen Anna und Ben",
+      ] as never[]),
+    );
+    assert.equal(runs.length, 2);
     // They are there again after a start.
     assert.equal(readdirSync(path.join(folder, "names")).length, 1);
   });
