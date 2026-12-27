@@ -112,8 +112,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `label_parts` | Scores the letter of the guide onto each part, where the piece hides it ([part letters](#part-letters)) |
 | `offer_3d_view` | Offers the model in the chat, to turn in Promptline and on the phone ([the model in Promptline](3d.md#turn-the-model-in-promptline)) |
 | `render_3d` | Draws technical pictures of the model with shadows, such as a step or the parts apart ([pictures for guides](#pictures-for-guides)) |
-| `render_product` | Draws [product pictures](3d.md#product-pictures) of what the design is made into, from a box to a mug, a crystal or a night light, a turn or the parts coming together, as a picture, a GIF or a video |
-| `make_approval_sheet` | Makes [the page that a customer approves](3d.md#a-page-for-the-customer-to-approve): the product pictures, the names spelled out, the size, the material and a line to sign, as a PDF, a PNG or a JPEG |
+| `render_product` | Draws [product pictures](3d.md#product-pictures) of a box as of a mug, a crystal or a night light, as a picture, a GIF or a video |
+| `make_approval_sheet` | Makes [the page that a customer approves](3d.md#a-page-for-the-customer-to-approve), with pictures, names, size and a line to sign, as a PDF or a picture |
 | `build_in_solidcraft` | Builds the design in SolidCraft and checks it against the plates ([SolidCraft](3d.md#build-the-design-in-solidcraft)) |
 | `show_3d` | Shows a picture or a GIF of the model in SolidCraft, with joints moving or the parts apart |
 | `read_from_solidcraft` | Reads what the user changed in SolidCraft, and takes it into the plates where asked |

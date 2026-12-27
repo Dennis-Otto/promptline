@@ -161,6 +161,46 @@ describe("product pictures of everything that is sold, from the chat", () => {
     }
   });
 
+  it("show the front of a night light that is mirrored for an engraving from behind", async () => {
+    const plain = nightLight();
+    const behind = {
+      ...plain,
+      objects: Object.fromEntries(
+        Object.entries(plain.objects).map(([id, object]) => [
+          id,
+          {
+            ...object,
+            transform: [
+              -1,
+              0,
+              0,
+              1,
+              200 - object.transform[4],
+              object.transform[5],
+            ],
+          },
+        ]),
+      ),
+    } as unknown as Document;
+    const [first, second] = [workspace(plain), workspace(behind)];
+    await first.picture();
+    await second.picture();
+    assert.deepEqual(
+      sceneOf(second.asked[0], "night-light").model,
+      sceneOf(first.asked[0], "night-light").model,
+    );
+    await second.picture({ from_behind: false });
+    assert.notDeepEqual(
+      sceneOf(second.asked[1], "night-light").model,
+      sceneOf(first.asked[0], "night-light").model,
+    );
+    const { approval } = await approvalOf(second.space, {});
+    assert.deepEqual(
+      approval.texts.map(({ text }) => text),
+      ["Jonathan", "14.03.2026"],
+    );
+  });
+
   it("show the parts of a piece where the user asks for them", async () => {
     const { picture, asked } = workspace(boxDocument());
     await picture({ apart: true });

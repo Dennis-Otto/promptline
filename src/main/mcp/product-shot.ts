@@ -4,6 +4,7 @@
  * the pictures offers its file; the sheet that a customer approves shows it.
  */
 import { z } from "zod";
+import { fromTheFront } from "../../shared/document/from-behind.ts";
 import { colourByName } from "../../shared/document/own-look.ts";
 import {
   GOODS,
@@ -120,6 +121,12 @@ export const GOODS_INPUT = {
     })
     .optional()
     .describe("The size of the base in mm; to fit unless given"),
+  from_behind: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether the drawing is mirrored, as a clear flat sheet or a night light is engraved or printed from behind: the picture then shows it from the front, as the customer sees it. As the texts of the drawing say unless given, so give it only where its letters are outlines or a picture",
+    ),
   second: z
     .boolean()
     .optional()
@@ -204,7 +211,7 @@ export function shotGoods(
 ): GoodsFound {
   const { input, reasons } = goodsInput(args);
   const found = goodsOf(
-    workspace.history.document,
+    fromTheFront(workspace.history.document, args.from_behind),
     input.kind === undefined && parts ? { ...input, kind: "piece" } : input,
     libraryOf(workspace),
   );
@@ -298,7 +305,7 @@ export async function productShot(
   lead: string,
 ): Promise<ProductShot> {
   const { product, history } = workspace;
-  const document = history.document;
+  const document = fromTheFront(history.document, args.from_behind);
   const reasons: string[] = [];
   if (!product) {
     reasons.push(
@@ -307,7 +314,7 @@ export async function productShot(
   }
   let pose: Pose = {};
   checked(reasons, () => {
-    pose = viewPoses(document, {
+    pose = viewPoses(history.document, {
       ...NO_VIEW,
       pose: Object.fromEntries(
         (args.pose ?? []).map((each) => [each.joint, each.at]),

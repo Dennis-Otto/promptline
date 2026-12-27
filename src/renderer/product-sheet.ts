@@ -22,6 +22,8 @@ export interface ProductFields {
   readonly colour: string;
   readonly stand: string;
   readonly light: string;
+  /** Whether a flat sheet is engraved from behind, behind or front. */
+  readonly side: string;
   readonly background: string;
   readonly shape: string;
   readonly motion: string;
@@ -29,7 +31,15 @@ export interface ProductFields {
 }
 
 /** The names of the fields that show only for some of what a design is made into. */
-export type SomeField = "piece" | "body" | "colour" | "stand" | "light";
+export const SOME_FIELDS = [
+  "piece",
+  "body",
+  "colour",
+  "stand",
+  "light",
+  "side",
+] as const;
+export type SomeField = (typeof SOME_FIELDS)[number];
 
 const isVessel = (kind: GoodsKind) =>
   (VESSELS as readonly string[]).includes(kind);
@@ -56,6 +66,7 @@ export function fieldsFor(
     (kind === "crystal" && stand !== "" && stand !== "none")
       ? (["light"] as const)
       : []),
+    ...(kind === "night-light" || kind === "flat" ? (["side"] as const) : []),
   ]);
 }
 
@@ -157,6 +168,14 @@ export function productOptions(
       ],
       fields.light,
     ),
+    side: optionsHtml(
+      [
+        auto,
+        ["front", text("product.side.front")],
+        ["behind", text("product.side.behind")],
+      ],
+      fields.side,
+    ),
     background: optionsHtml(
       [
         auto,
@@ -188,7 +207,8 @@ export function goodsAsked(
   fields: ProductFields,
   shown: Pick<Shown, "kind" | "count"> | null,
 ): Readonly<Record<string, unknown>> {
-  const { kind, piece, body, colour, stand, light, background, turn } = fields;
+  const { kind, piece, body, colour, stand, light, side, background, turn } =
+    fields;
   const counts = shown
     ? fieldsFor(shown.kind, shown.count, fields)
     : new Set<SomeField>();
@@ -205,6 +225,7 @@ export function goodsAsked(
         ? { lit: false }
         : { light }
       : {}),
+    ...(said("side", side) ? { from_behind: side === "behind" } : {}),
     ...(background === "" ? {} : { background }),
     ...(turn === "" ? {} : { turn: Number(turn) }),
   };

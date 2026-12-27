@@ -359,14 +359,29 @@ export async function goodsSteps(
     await still("chat-approval");
 
     await draw("night-light");
-    await open("Automatic (Night light)", "kind,stand,light,background,motion");
+    await open(
+      "Automatic (Night light)",
+      "kind,stand,light,side,background,motion",
+    );
     await still("night-light");
     await pick("light", "blue");
     await still("night-light-blue");
+    // Drawn mirrored, for an engraving from behind, it shows its front: this one, whose
+    // letters read the right way round, comes out turned over then.
+    const front = await page.getAttribute("#product-form img", "src");
+    await pick("side", "behind");
+    expect(
+      front !== (await page.getAttribute("#product-form img", "src")),
+      "A night light engraved from behind looks as one from the front.",
+    );
+    await still("night-light-behind");
     await close();
 
     await draw("sign");
-    await open("Automatic (Single piece)", "kind,colour,background,motion");
+    await open(
+      "Automatic (Single piece)",
+      "kind,colour,side,background,motion",
+    );
     await pick("background", "wall");
     await still("sign-wall");
     await close();

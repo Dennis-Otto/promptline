@@ -18,6 +18,7 @@ import {
   productAsked,
   productOptions,
   type Shown,
+  SOME_FIELDS,
   type SomeField,
 } from "../../product-sheet.ts";
 import { keepProblem } from "../kit/index.ts";
@@ -84,6 +85,7 @@ function productFields(): ProductFields {
     colour: value("colour"),
     stand: value("stand"),
     light: value("light"),
+    side: value("side"),
     background: value("background"),
     shape: value("shape"),
     motion: value("motion") || "still",
@@ -108,9 +110,9 @@ function showOptions() {
   for (const row of productForm.querySelectorAll<HTMLElement>(
     ".product-field[data-field]",
   )) {
-    const name = row.dataset.field as string;
-    if (["piece", "body", "colour", "stand", "light"].includes(name)) {
-      row.hidden = !counts.has(name as SomeField);
+    const name = row.dataset.field as SomeField;
+    if (SOME_FIELDS.includes(name)) {
+      row.hidden = !counts.has(name);
     }
   }
   bestSide.disabled = fromBest;

@@ -14,6 +14,7 @@ import {
 } from "../../shared/approval-page.ts";
 import { MAX_VIEW_TITLE } from "../../shared/chat-log.ts";
 import { leanDocument } from "../../shared/document/check.ts";
+import { fromTheFront } from "../../shared/document/from-behind.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
 import { inkPrices, MAX_QUANTITY } from "../../shared/document/price.ts";
 import { quoteOf, toCents } from "../../shared/document/quote.ts";
@@ -134,10 +135,11 @@ async function pictures(
   const more =
     reasons.length > 0
       ? []
-      : furtherViews(workspace.history.document, goods, args.turn).slice(
-          0,
-          MOST_PICTURES - 1,
-        );
+      : furtherViews(
+          fromTheFront(workspace.history.document, args.from_behind),
+          goods,
+          args.turn,
+        ).slice(0, MOST_PICTURES - 1);
   const first = await productShot(
     workspace,
     {
@@ -243,7 +245,8 @@ export async function approvalOf(
   now: Date = new Date(),
 ): Promise<MadeApproval> {
   const locale = args.language ?? "en";
-  const { document } = workspace.history;
+  // The texts in the order in which the customer reads them.
+  const document = fromTheFront(workspace.history.document, args.from_behind);
   const {
     title = "",
     language: _language,

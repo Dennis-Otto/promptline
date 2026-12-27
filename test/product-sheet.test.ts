@@ -25,6 +25,7 @@ const fields = (more: Partial<ProductFields> = {}): ProductFields => ({
   colour: "",
   stand: "",
   light: "",
+  side: "",
   background: "",
   shape: "square",
   motion: "still",
@@ -55,13 +56,13 @@ describe("the sheet of the product picture", () => {
     assert.equal(of("glass"), "body");
     assert.equal(of("wine-glass"), "body");
     assert.equal(of("glass", { body: "steel" }), "body,colour");
-    assert.equal(of("flat", {}, 3), "piece,colour");
+    assert.equal(of("flat", {}, 3), "piece,colour,side");
     assert.equal(of("piece"), "");
     assert.equal(of("canvas"), "");
     assert.equal(of("crystal"), "stand");
     assert.equal(of("crystal", { stand: "none" }), "stand");
     assert.equal(of("crystal", { stand: "wood" }), "stand,light");
-    assert.equal(of("night-light"), "stand,light");
+    assert.equal(of("night-light"), "stand,light,side");
   });
 
   it("offers what the drawing says first, and only the backgrounds that fit", () => {
@@ -90,6 +91,7 @@ describe("the sheet of the product picture", () => {
     const night = productOptions(fields(), shown("night-light"), text);
     assert.doesNotMatch(night.stand, /value="none"/);
     assert.match(night.light, /value="off">/);
+    assert.match(night.side, /value="behind">Mirrored/);
     const piece = productOptions(fields(), shown("piece", { count: 2 }), text);
     assert.match(piece.motion, /value="assembly:video"/);
     assert.equal(
@@ -119,6 +121,7 @@ describe("the sheet of the product picture", () => {
         colour: "red",
         stand: "black",
         light: "blue",
+        side: "behind",
         background: "dark",
         turn: "-30",
       }),
@@ -129,6 +132,7 @@ describe("the sheet of the product picture", () => {
       piece: 2,
       stand: "black",
       light: "blue",
+      from_behind: true,
       background: "dark",
       turn: -30,
     });
