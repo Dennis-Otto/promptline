@@ -12470,6 +12470,23 @@ describe("depth maps in the app", () => {
       "problem" in
         ((await call("approval-save", null, "pdf")) as { problem: string }),
     );
+    // Its price from the quote, which says what it still needs.
+    const priced = (await call("approval", {
+      language: "de",
+      price: "quote",
+    })) as { needs: string[]; approval: { price: unknown } };
+    assert.equal(priced.approval.price, null);
+    assert.ok(priced.needs.length > 0);
+    assert.equal(requests().length, 2);
+    // The tools of the chat have the same paper and the same workshop.
+    const [served] = fake.served;
+    assert.deepEqual(served?.workshop?.(), { name: "", logo: "" });
+    assert.equal(
+      Buffer.from(
+        (await served?.printPaper?.("<p>Page</p>", "pdf")) ?? [],
+      ).toString(),
+      "%PDF-1.7",
+    );
     // None of it is on a card of the chat.
     assert.deepEqual(chatOf(fake).entries, []);
   });

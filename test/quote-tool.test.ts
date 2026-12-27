@@ -326,6 +326,7 @@ describe("the quote for the chat", () => {
     const offered: [string, string][] = [];
     const { call } = workspace({
       quoteRates: () => RATES,
+      workshop: () => ({ name: "Werkstatt Winter", logo: "" }),
       offerQuote: async (html, name) => {
         offered.push([html, name]);
         return `/chat/${name}`;
@@ -340,6 +341,7 @@ describe("the quote for the chat", () => {
     const [html, name] = offered[0] as [string, string];
     assert.equal(name, "Angebot Uhr.pdf");
     assert.match(html, /<h1>Angebot<\/h1><p class="about">Uhr<\/p>/);
+    assert.match(html, /<p class="workshop"><span>Werkstatt Winter<\/span>/);
     // In English and untitled unless asked.
     await call("quote_price", { pdf: true });
     assert.equal(offered[1]?.[1], "Quote Untitled.pdf");
