@@ -82,6 +82,7 @@ import { fallingParts } from "./small-parts.ts";
 import { deviceName, projectSteps } from "./steps.ts";
 import { unsafeForLaser } from "./unsafe-material.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
+import { wrapItems } from "./wrap-check.ts";
 import { rotaryItems } from "./x1-rotary.ts";
 
 /** The rule of the webs that hold, which the kits that Promptline draws keep as well. */
@@ -140,6 +141,9 @@ export const FINDINGS = [
   "rotary-size",
   "rotary-taper",
   "rotary-line",
+  // A picture that goes all the way round a cup (wrap-check.ts).
+  "wrap-gap",
+  "wrap-overlap",
   // The marks of the assembled piece (solid/mark-check.ts).
   ...MARK_KINDS,
 ] as const;
@@ -232,6 +236,8 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "rotary-size": "warning",
   "rotary-taper": "warning",
   "rotary-line": "warning",
+  "wrap-gap": "warning",
+  "wrap-overlap": "warning",
   "mark-covered": "warning",
   "mark-facing-in": "warning",
   "mark-upside-down": "warning",
@@ -1703,6 +1709,9 @@ export function checkReport(
       more,
       cup ? [cup] : ids,
     );
+  }
+  for (const { kind, id, size } of wrapItems(document)) {
+    add(kind, [id], boxed(document.objects[id] as DrawObject), { size });
   }
   // The tools of the C1, on the plates that it makes.
   for (const item of c1Items(document, madeOn("c1"))) {

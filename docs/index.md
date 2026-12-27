@@ -161,7 +161,7 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own pl
 
     ---
 
-    Cups, tumblers and bottles drawn as they stand, printed by the O1 or engraved by the X1 on their rotary attachments, the X1's experimental ([round a cup](xtool-devices.md#round-a-cup-on-the-x1)).
+    Cups, tumblers and bottles drawn as they stand, printed by the O1 or engraved by the X1 on their rotary attachments, the X1's experimental ([round a cup](xtool-devices.md#round-a-cup-on-the-x1)). A picture goes all the way round, and nobody sees where it begins ([all the way round](pictures.md#all-the-way-round-a-cup)).
 
 - :material-printer-outline:{ .lg .middle } **Print and cut**
 

@@ -40,14 +40,14 @@ function distance(rgba: Uint8Array, pixel: number, colour: Colour): number {
   );
 }
 
-/** The pixels along the edge of a picture, each once. */
-function edgeOf(width: number, height: number): number[] {
+/** The pixels along the edge of a picture, each once; its top and its bottom alone for one that goes all the way round a cup. */
+function edgeOf(width: number, height: number, wraps: boolean): number[] {
   const edge = new Set<number>();
   for (let x = 0; x < width; x += 1) {
     edge.add(x);
     edge.add((height - 1) * width + x);
   }
-  for (let y = 0; y < height; y += 1) {
+  for (let y = 0; y < height && !wraps; y += 1) {
     edge.add(y * width);
     edge.add(y * width + width - 1);
   }
@@ -70,8 +70,9 @@ export function backgroundOf(
   width: number,
   height: number,
   tolerance: number,
+  wraps = false,
 ): Colour | null {
-  const opaque = edgeOf(width, height).filter(
+  const opaque = edgeOf(width, height, wraps).filter(
     (pixel) => (rgba[pixel * 4 + 3] as number) >= CLEAR,
   );
   if (opaque.length === 0) {
@@ -91,16 +92,19 @@ export function backgroundOf(
  * of the colour of its background, within a tolerance as a share of the whole range,
  * or clear already, on to each neighbour that is so too; and the neighbours of what
  * went, up to twice the tolerance off, partly clear by how near they lie. Null where
- * it has no plain background. What went, as a share of the pixels.
+ * it has no plain background. What went, as a share of the pixels. A picture that goes
+ * all the way round a cup has its edges at the top and the bottom alone, and its right
+ * end goes on at its left one, so that the outline runs through where they meet.
  */
 export function clearedBackground(
   rgba: Uint8Array,
   width: number,
   height: number,
   tolerance = BACKGROUND_TOLERANCE,
+  wraps = false,
 ): { rgba: Uint8Array; share: number } | null {
   const reach = tolerance * 255;
-  const colour = backgroundOf(rgba, width, height, reach);
+  const colour = backgroundOf(rgba, width, height, reach, wraps);
   if (!colour) {
     return null;
   }
@@ -123,11 +127,11 @@ export function clearedBackground(
   /** Calls with each neighbour of a pixel: on its left, on its right, above and below. */
   const around = (pixel: number, call: (next: number) => void) => {
     const x = pixel % width;
-    if (x > 0) {
-      call(pixel - 1);
+    if (x > 0 || wraps) {
+      call(x > 0 ? pixel - 1 : pixel + width - 1);
     }
-    if (x < width - 1) {
-      call(pixel + 1);
+    if (x < width - 1 || wraps) {
+      call(x < width - 1 ? pixel + 1 : pixel - x);
     }
     if (pixel >= width) {
       call(pixel - width);
@@ -136,7 +140,7 @@ export function clearedBackground(
       call(pixel + width);
     }
   };
-  edgeOf(width, height).forEach(take);
+  edgeOf(width, height, wraps).forEach(take);
   for (let at = 0; at < found; at += 1) {
     around(queue[at] as number, take);
   }

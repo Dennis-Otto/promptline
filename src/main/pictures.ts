@@ -47,6 +47,12 @@ export interface PictureRequest {
   readonly style?: PictureStyle | undefined;
   /** One region of the first picture to remake, the rest kept exactly. */
   readonly region?: RegionEdit | undefined;
+  /**
+   * Whether the picture is a step of a longer work, such as one that goes all the way
+   * round a cup: it comes as the model made it, not laid into its region, and the chat
+   * doesn't show it.
+   */
+  readonly step?: boolean | undefined;
   /** The object that the pictures draw with another name, which the chat puts into it. */
   readonly lettering?: LetteringDraft | undefined;
 }
@@ -60,6 +66,8 @@ export interface PictureOptions {
   readonly clear?: boolean | undefined;
   readonly style?: PictureStyle | undefined;
   readonly region?: RegionEdit | undefined;
+  /** Whether it is a step of a longer work, which the chat doesn't show. */
+  readonly step?: boolean | undefined;
   readonly lettering?: LetteringDraft | undefined;
   readonly run?: JobRun | undefined;
 }
@@ -82,6 +90,7 @@ export function pictureRequest(
     ...(options.clear ? { clear: true } : {}),
     ...(options.style ? { style: options.style } : {}),
     ...(options.region ? { region: options.region } : {}),
+    ...(options.step ? { step: true } : {}),
     ...(options.lettering ? { lettering: options.lettering } : {}),
   };
 }
@@ -255,7 +264,7 @@ async function finished(
   folder: string,
   draft: number,
 ): Promise<string | null> {
-  if (!request.clear && !request.region) {
+  if (request.step || (!request.clear && !request.region)) {
     return file;
   }
   const made = await (host.work ?? inlineWork).run("finishedDraft", {
@@ -341,7 +350,7 @@ async function drafts(
           };
         }
         all.push(...files);
-        if (run) {
+        if (run && !request.step) {
           shown(host, files, run.id, request.lettering);
           run.landed(files);
         }
@@ -359,7 +368,7 @@ async function drafts(
   if (all.length === 0) {
     return { why: why ?? "No picture came.", ...cost };
   }
-  if (!run) {
+  if (!run && !request.step) {
     shown(host, all, undefined, request.lettering);
   }
   // Drafts that a cancelled job ended are no news.

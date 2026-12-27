@@ -731,6 +731,25 @@ describe("the drafts of a request for pictures", () => {
     assert.ok(
       (runs[0]?.seen.prompt ?? "").includes(regionWords("a hat", box, true)),
     );
+    // A step of a longer work takes what came as it is, which the chat doesn't show.
+    for (const run of [
+      undefined,
+      { id: "round", signal: new AbortController().signal, landed: () => {} },
+    ]) {
+      const step = pictureHost(home, [codex([startedOf("t-1")])]);
+      assert.deepEqual(
+        await chatPictures(
+          step.host,
+          pictureRequest("a hat", 1, [], undefined, {
+            region: { original, region },
+            step: true,
+          }),
+          run,
+        ),
+        { files: [a] },
+      );
+      assert.deepEqual(step.shown, []);
+    }
     // A picture that comes as a JPEG can't be laid into the region.
     const jpeg = pictureHost(home, [codex([startedOf("t-2")])]);
     assert.deepEqual(await chatPictures(jpeg.host, request), {

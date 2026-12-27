@@ -273,6 +273,7 @@ const EN = {
   "region.mask": "The marked spot couldn't be read. Mark it again.",
   "region.empty": "Mark the spot that changes first.",
   "chat.tool.generate_pictures": "Make pictures",
+  "chat.tool.make_wrap_picture": "Make a picture round a cup",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
   "chat.tool.wait_for_solidcraft": "Wait for SolidCraft",
   "chat.tool.cancel_pictures": "Cancel pictures",
@@ -3019,6 +3020,10 @@ const EN = {
     "The cup tapers, and the rollers of the RA3 carry straight ones only: hold it in the chuck, where xTool Studio measures it along its length.",
   "check.rotary-line":
     "{count} {count:line runs|lines run} round a cup on the rollers: xTool Studio advises the chuck for lines and the rollers for areas and pictures.",
+  "check.wrap-gap":
+    "The picture round the cup is {size} mm narrower than the way round, so a gap shows between its ends: make it as wide as the artboard.",
+  "check.wrap-overlap":
+    "The picture round the cup is {size} mm wider than the way round, so its ends don't meet: make it as wide as the artboard.",
   "model3d.product": "Product picture…",
   "model3d.productTitle": "Product picture",
   "model3d.productHint":
@@ -4711,6 +4716,95 @@ const EN = {
   "papercraft.name.printLayer": "Print",
   "papercraft.name.lineLayer": "Lines",
   "papercraft.name.step": "Add papercraft of {name}",
+  // A picture that goes all the way round a cup (wrap-sheet.ts).
+  "menu.wrapPicture": "Picture Round a Cup…",
+  "add.hint.wrap-picture":
+    "A new picture, or one of yours, all the way round a cup or a glass, without a visible join",
+  "words.wrap-picture":
+    "cup, mug, glass, tumbler, bottle, wrap, seamless, all round, panorama, endless, rotary, sublimation",
+  "inspector.wrapPicture": "Picture All Round…",
+  "hint.wrapPicture":
+    "Makes a picture that goes all the way round the cup, so that nobody sees where it begins",
+  "chat.wrapPicture": "Round a cup…",
+  "wrap.title": "Picture Round a Cup",
+  "wrap.name": "Round the cup",
+  "wrap.machine": "Device",
+  "wrap.measure": "Measured",
+  "wrap.measure.across": "Across",
+  "wrap.measure.round": "Round it, by tape",
+  "wrap.wide.across": "Diameter",
+  "wrap.wide.round": "Way round",
+  "wrap.top": "At the top",
+  "wrap.tapers": "Narrower at one end",
+  "wrap.bottom": "At the bottom",
+  "wrap.length": "Height of the print",
+  "wrap.handle": "Keep the handle free",
+  "wrap.gap": "Free at the handle",
+  "wrap.wideHandle": "The handle may take half of the way round at most.",
+  "wrap.source": "Picture",
+  "wrap.source.new": "New picture",
+  "wrap.source.own": "One of mine",
+  "wrap.own": "File",
+  "wrap.noFile": "None yet",
+  "wrap.noOwn": "Choose the picture whose ends are joined.",
+  "wrap.prompt": "What does it show?",
+  "wrap.promptHint":
+    "A quiet lake at dusk with a hut, watercolour, soft colours",
+  "wrap.scene": "What does it show? (optional)",
+  "wrap.sceneHint":
+    "In a few words, in case the picture model paints what lies between its ends",
+  "wrap.noPrompt": "Say what the picture shows.",
+  "wrap.unread": "The picture {name} can't be read.",
+  "wrap.edge": "Top and bottom",
+  "wrap.edge.full": "Straight and full",
+  "wrap.edge.flowing": "Flowing, no hard edge",
+  "wrap.join": "Joins the ends",
+  "wrap.join.auto": "Automatic",
+  "wrap.join.here": "This computer alone",
+  "wrap.join.model": "The picture model",
+  "wrap.joinHint":
+    "Joined here on the computer, it takes a second and costs nothing. Where that isn't good enough, the picture model paints what lies between the ends.",
+  "wrap.hint":
+    "Takes two to five minutes. You may close this sheet meanwhile: the chat shows the picture too.",
+  "wrap.off":
+    "No picture model is chosen under the chat, so only the ends of your own pictures are joined, here on the computer.",
+  "wrap.make": "Make Picture",
+  "wrap.joinEnds": "Join Its Ends",
+  "wrap.again": "Try Again",
+  "wrap.stop": "Stop",
+  "wrap.close": "Close",
+  "wrap.place": "Put on the Artboard",
+  "wrap.placed": "The picture lies round the cup on the artboard.",
+  "wrap.notPlaced": "The picture isn't in the chat any more.",
+  "wrap.cup": "The cup with the picture; the arrow keys turn it",
+  "wrap.turn": "Turned by {degrees}°",
+  "wrap.showJoin": "Show the Join",
+  "wrap.showHandle": "Show the Handle",
+  "wrap.showMotif": "Show the Motif",
+  "wrap.flat": "The picture twice side by side: its ends meet in the middle",
+  "wrap.flatHandle":
+    "The picture as it is printed, from one side of the handle to the other",
+  "wrap.waiting": "The preview shows the picture once it is there.",
+  "wrap.stage.draw": "The picture model paints the picture…",
+  "wrap.stage.join": "Its ends are joined here on the computer…",
+  "wrap.stage.bridge": "The picture model paints what lies between its ends…",
+  "wrap.stage.again":
+    "The join could still be seen: the picture model paints it once more…",
+  "wrap.stage.finish": "The picture is fitted to the cup…",
+  "wrap.failed": "There is no picture: {why}",
+  "wrap.said.own":
+    "The ends of the picture run on into each other as they are: nobody sees where it begins.",
+  "wrap.said.here":
+    "The ends of the picture are joined, here on the computer: nobody sees where it begins.",
+  "wrap.said.model":
+    "The ends of the picture are joined, what lies between them painted by the picture model: nobody sees where it begins.",
+  "wrap.said.visible":
+    "The join of the picture can still be seen where one looks for it. Try again, or have the picture model join the ends.",
+  "wrap.said.handle":
+    "The picture runs from one side of the handle to the other, its motif across from the handle.",
+  "wrap.said.shown":
+    "{share} % of its height is left, as the way round is so long for its height.",
+  "inspector.joined": "Its ends joined to go all the way round a cup",
   // A 3D model taken apart into flat parts (flat-sheet.ts).
   "menu.flatParts": "3D Model in Flat Parts…",
   "add.hint.flat-parts":
@@ -5439,6 +5533,7 @@ const DE: Record<MessageKey, string> = {
     "Die markierte Stelle ließ sich nicht lesen. Markiere sie noch einmal.",
   "region.empty": "Markiere zuerst die Stelle, die sich ändert.",
   "chat.tool.generate_pictures": "Bilder erzeugen",
+  "chat.tool.make_wrap_picture": "Rundum-Bild erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
   "chat.tool.wait_for_solidcraft": "Auf SolidCraft warten",
   "chat.tool.cancel_pictures": "Bilder abbrechen",
@@ -8221,6 +8316,10 @@ const DE: Record<MessageKey, string> = {
     "Der Becher ist konisch, die Rollen des RA3 tragen aber nur gerade: Spann ihn ins Spannfutter, dort vermisst ihn xTool Studio der Länge nach.",
   "check.rotary-line":
     "{count} {count:Linie läuft|Linien laufen} um einen Becher auf den Rollen: Für Linien rät xTool Studio zum Spannfutter, für Flächen und Bilder zu den Rollen.",
+  "check.wrap-gap":
+    "Das Bild rund um den Becher ist {size} mm schmaler als der Umfang, zwischen seinen Enden bleibt eine Lücke: Mach es so breit wie die Arbeitsfläche.",
+  "check.wrap-overlap":
+    "Das Bild rund um den Becher ist {size} mm breiter als der Umfang, seine Enden treffen sich nicht: Mach es so breit wie die Arbeitsfläche.",
   "model3d.product": "Produktbild …",
   "model3d.productTitle": "Produktbild",
   "model3d.productHint":
@@ -9950,6 +10049,98 @@ const DE: Record<MessageKey, string> = {
   "papercraft.name.printLayer": "Druck",
   "papercraft.name.lineLayer": "Linien",
   "papercraft.name.step": "Papercraft von {name} hinzufügen",
+  // Ein Bild rund um einen Becher (wrap-sheet.ts).
+  "menu.wrapPicture": "Bild rund um den Becher …",
+  "add.hint.wrap-picture":
+    "Ein neues oder eigenes Bild rund um Tasse oder Glas, ohne sichtbaren Übergang",
+  "words.wrap-picture":
+    "Tasse, Becher, Glas, Flasche, Rundum, rundherum, umlaufend, nahtlos, Panorama, endlos, Drehaufsatz, Tassendruck",
+  "inspector.wrapPicture": "Bild rundherum …",
+  "hint.wrapPicture":
+    "Macht ein Bild, das ganz um den Becher läuft, ohne dass man sieht, wo es anfängt",
+  "chat.wrapPicture": "Rund um den Becher …",
+  "wrap.title": "Bild rund um den Becher",
+  "wrap.name": "Rundum-Bild",
+  "wrap.machine": "Gerät",
+  "wrap.measure": "Gemessen",
+  "wrap.measure.across": "Quer",
+  "wrap.measure.round": "Rundherum, mit Maßband",
+  "wrap.wide.across": "Durchmesser",
+  "wrap.wide.round": "Umfang",
+  "wrap.top": "Oben",
+  "wrap.tapers": "An einem Ende schmaler",
+  "wrap.bottom": "Unten",
+  "wrap.length": "Höhe des Drucks",
+  "wrap.handle": "Henkel frei lassen",
+  "wrap.gap": "Frei am Henkel",
+  "wrap.wideHandle":
+    "Der Henkel darf höchstens die Hälfte des Umfangs einnehmen.",
+  "wrap.source": "Bild",
+  "wrap.source.new": "Neues Bild",
+  "wrap.source.own": "Eigenes Bild",
+  "wrap.own": "Datei",
+  "wrap.noFile": "Noch keine",
+  "wrap.noOwn": "Wähle das Bild, dessen Enden verbunden werden.",
+  "wrap.prompt": "Was soll es zeigen?",
+  "wrap.promptHint":
+    "Ein stiller See in der Dämmerung mit einer Hütte, Aquarell, sanfte Farben",
+  "wrap.scene": "Was zeigt es? (freiwillig)",
+  "wrap.sceneHint":
+    "In wenigen Worten, falls das Bildmodell malt, was zwischen den Enden liegt",
+  "wrap.noPrompt": "Schreib, was das Bild zeigen soll.",
+  "wrap.unread": "Das Bild {name} lässt sich nicht lesen.",
+  "wrap.edge": "Oben und unten",
+  "wrap.edge.full": "Gerade und voll",
+  "wrap.edge.flowing": "Fließend, ohne Kante",
+  "wrap.join": "Verbindet die Enden",
+  "wrap.join.auto": "Automatisch",
+  "wrap.join.here": "Nur dieser Computer",
+  "wrap.join.model": "Das Bildmodell",
+  "wrap.joinHint":
+    "Hier auf dem Computer dauert es eine Sekunde und kostet nichts. Reicht das nicht, malt das Bildmodell, was zwischen den Enden liegt.",
+  "wrap.hint":
+    "Dauert zwei bis fünf Minuten. Du kannst das Fenster solange schließen: Der Chat zeigt das Bild auch.",
+  "wrap.off":
+    "Unter dem Chat ist kein Bildmodell gewählt, deshalb werden nur die Enden eigener Bilder verbunden, hier auf dem Computer.",
+  "wrap.make": "Bild erzeugen",
+  "wrap.joinEnds": "Enden verbinden",
+  "wrap.again": "Noch einmal",
+  "wrap.stop": "Anhalten",
+  "wrap.close": "Schließen",
+  "wrap.place": "Auf die Arbeitsfläche",
+  "wrap.placed": "Das Bild liegt auf der Arbeitsfläche rund um den Becher.",
+  "wrap.notPlaced": "Das Bild ist nicht mehr im Chat.",
+  "wrap.cup": "Der Becher mit dem Bild; die Pfeiltasten drehen ihn",
+  "wrap.turn": "Um {degrees}° gedreht",
+  "wrap.showJoin": "Übergang zeigen",
+  "wrap.showHandle": "Henkel zeigen",
+  "wrap.showMotif": "Motiv zeigen",
+  "wrap.flat":
+    "Das Bild zweimal nebeneinander: In der Mitte treffen sich seine Enden",
+  "wrap.flatHandle":
+    "Das Bild, wie es gedruckt wird, von einer Seite des Henkels zur anderen",
+  "wrap.waiting": "Die Vorschau zeigt das Bild, sobald es da ist.",
+  "wrap.stage.draw": "Das Bildmodell malt das Bild …",
+  "wrap.stage.join": "Die Enden werden hier auf dem Computer verbunden …",
+  "wrap.stage.bridge": "Das Bildmodell malt, was zwischen den Enden liegt …",
+  "wrap.stage.again":
+    "Der Übergang war noch zu sehen: Das Bildmodell malt ihn noch einmal …",
+  "wrap.stage.finish": "Das Bild wird an den Becher angepasst …",
+  "wrap.failed": "Es gibt kein Bild: {why}",
+  "wrap.said.own":
+    "Die Enden des Bildes gehen von selbst ineinander über: Man sieht nicht, wo es anfängt.",
+  "wrap.said.here":
+    "Die Enden des Bildes sind verbunden, hier auf dem Computer: Man sieht nicht, wo es anfängt.",
+  "wrap.said.model":
+    "Die Enden des Bildes sind verbunden, das Stück dazwischen hat das Bildmodell gemalt: Man sieht nicht, wo es anfängt.",
+  "wrap.said.visible":
+    "Der Übergang ist noch zu sehen, wenn man ihn sucht. Versuch es noch einmal oder lass das Bildmodell die Enden verbinden.",
+  "wrap.said.handle":
+    "Das Bild läuft von einer Seite des Henkels zur anderen, das Motiv liegt dem Henkel gegenüber.",
+  "wrap.said.shown":
+    "Von seiner Höhe bleiben {share} %, weil der Umfang für die Höhe so lang ist.",
+  "inspector.joined":
+    "Seine Enden sind verbunden, damit es rund um einen Becher läuft",
   // Ein 3D-Modell, zerlegt in flache Teile (flat-sheet.ts).
   "menu.flatParts": "3D-Modell in flache Teile …",
   "add.hint.flat-parts":

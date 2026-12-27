@@ -153,6 +153,7 @@ import { waitForAnswers } from "./e2e-waits.ts";
 import { chosenSteps, stepTimes } from "./e2e-walk.ts";
 import { webSteps } from "./e2e-web.mjs";
 import { commandSteps, settingsSteps, windowSteps } from "./e2e-window.mjs";
+import { wrapSteps } from "./e2e-wrap.mjs";
 import { bedSteps, deviceSheetSteps, printCutSteps } from "./e2e-x1.mjs";
 
 /**
@@ -568,6 +569,12 @@ const WALK = [
   ["plates", platesSteps],
   ["xtool-again", xtoolAgainSteps],
   ["rotary", (page, app) => rotarySteps(page, app, { expect })],
+  [
+    "wrap",
+    (page, app) =>
+      wrapSteps(page, app, { expect, mcpClient, callTool, menuCommand }),
+    ["settings"],
+  ],
   ["c1-tools", c1ToolsSteps],
   ["multi-device", multiDeviceSteps],
   ["laser-modules", laserModulesSteps],

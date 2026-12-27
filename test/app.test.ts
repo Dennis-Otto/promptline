@@ -87,6 +87,7 @@ import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import type { ModelUpdate } from "../src/shared/solid/model-delta.ts";
+import type { WrapLook } from "../src/shared/wrap/look.ts";
 import { tokenCountLine } from "./codex-rollouts.ts";
 import {
   drawn,
@@ -101,6 +102,7 @@ import { sizedPdf } from "./pdf-fixtures.ts";
 import { smallCodec } from "./picture-codec.ts";
 import { assembledBox } from "./solidcraft-fakes.ts";
 import { tempFolder } from "./temp.ts";
+import { hills } from "./wrap-pixels.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -10009,6 +10011,104 @@ describe("the MCP clients of the settings", () => {
       command: string | null;
     };
     assert.equal(made.command, null);
+  });
+});
+
+describe("a picture that goes round a cup, in the app", () => {
+  const OWN = `data:image/png;base64,${Buffer.from(
+    encodePng(hills(240, 160, { slope: 0.05, light: 40, waves: 1.3 })),
+  ).toString("base64")}`;
+  const MUG = {
+    prompt: "",
+    cup: { top: 80, bottom: 80, handle: 0 },
+    length: 100,
+    edge: "full",
+    join: "here",
+  };
+
+  it("is made for the sheet, told in every window and in the chat, and laid round its cup", async () => {
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const options = fake.served[0] as McpOptions;
+    /** Asks for a picture, and what the windows hear at its end. */
+    const made = async (ask: object) => {
+      const { job } = (await call("wrap-picture", ask)) as { job: string };
+      await options.pictureJobs?.wait(job);
+      const looks = fake.sent
+        .filter(([channel]) => channel === "wrap-look")
+        .map(([, look]) => look as WrapLook)
+        .filter((look) => look.job === job);
+      const last = looks.at(-1) as WrapLook;
+      return {
+        stages: looks.flatMap((look) => ("stage" in look ? [look.stage] : [])),
+        made: "made" in last ? last.made : undefined,
+        why: "why" in last ? last.why : undefined,
+      };
+    };
+    // What the sheet can't send, and what no picture comes of.
+    assert.deepEqual(await call("wrap-picture", null), {
+      refused: "That is no picture round a cup.",
+    });
+    assert.match(
+      ((await call("wrap-picture", MUG)) as { refused: string }).refused,
+      /Say what the picture shows/,
+    );
+    const unread = await made({
+      ...MUG,
+      picture: "data:image/jpeg;base64,AAAA",
+    });
+    assert.match(unread.why ?? "", /The picture can't be read/);
+    // The ends of the user's own picture, joined here.
+    const { stages, made: look } = await made({ ...MUG, picture: OWN });
+    assert.deepEqual(stages, ["join", "finish"]);
+    assert.ok(look);
+    assert.match(look.url, /^data:image\/png;base64,/);
+    assert.equal(look.join.by, "here");
+    assert.deepEqual(look.cup, MUG.cup);
+    const { entries } = call("chat-log") as unknown as ChatLog;
+    assert.ok(entries.some((entry) => entry.type === "pictures"));
+    const note = entries.at(-1) as { type: string; text: string };
+    assert.equal(note.type, "note");
+    assert.match(note.text, /join/);
+    // Laid round its cup from the sheet; no other file is.
+    assert.equal(await call("wrap-place", 3), false);
+    assert.equal(await call("wrap-place", "/elsewhere/a.png"), false);
+    assert.equal(await call("wrap-place", look.file), true);
+    const rounds = () =>
+      Object.values(options.history.document.objects).filter(
+        (object) => object.kind === "image" && object.wraps,
+      );
+    assert.equal(rounds().length, 1);
+    assert.equal(options.history.document.artboard.machine, "x1-rotary");
+    // From the slideshow of the chat as well, in the place of the one before.
+    assert.equal(await call("picture-pick", look.file, true), true);
+    assert.equal(rounds().length, 1);
+    assert.equal(options.history.steps.at(-1)?.author.kind, "user");
+  });
+
+  it("says why where what makes it fails", async () => {
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const options = fake.served[0] as McpOptions;
+    const started = options.startWrap?.({
+      ...MUG,
+      edge: "full",
+      join: "here",
+      // Nothing that can be read as a picture at all.
+      picture: 3 as never,
+    });
+    assert.ok(started && "job" in started);
+    const made = await options.pictureJobs?.wait(started.job);
+    const { why } = made as { why: string };
+    assert.match(why, /startsWith/);
+    assert.deepEqual(
+      fake.sent.findLast(([channel]) => channel === "wrap-look"),
+      ["wrap-look", { job: started.job, why }],
+    );
   });
 });
 

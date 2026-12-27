@@ -264,3 +264,14 @@ export const flatLoaded = later(
     flat = module;
   },
 );
+
+// The sheet of a picture round a cup, with the view of the cup, which waits for its
+// module as it opens.
+export let wrap = {} as typeof import("../../wrap-parts.ts");
+
+export const wrapLoaded = later(
+  () => import("../../wrap-parts.ts"),
+  (module) => {
+    wrap = module;
+  },
+);

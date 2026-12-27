@@ -8,6 +8,8 @@
  * as soon as it is there (docs/decisions, "Pictures in the background").
  */
 
+import type { WrapReport } from "../shared/wrap/plan.ts";
+
 /**
  * What a request for pictures gives: their files, or why there are none; how many of
  * those asked for didn't come where only some did, and why; cancelled where the user or
@@ -20,6 +22,8 @@ export type Made =
       readonly missing?: { readonly count: number; readonly why: string };
       readonly cancelled?: true;
       readonly cost?: number;
+      /** How the ends of a picture that goes all the way round a cup join. */
+      readonly join?: WrapReport;
     }
   | { readonly why: string; readonly cancelled?: true; readonly cost?: number };
 
@@ -85,6 +89,8 @@ export interface JobHooks {
   readonly first?: (files: readonly string[]) => void;
   /** It ended: what it made, or why nothing. */
   readonly ready?: (made: Made) => void;
+  /** How many pictures it asks the picture model for at most, for what it will cost, where they aren't those that it gives. */
+  readonly asks?: number;
 }
 
 interface Job {
@@ -160,13 +166,13 @@ export class PictureJobs {
     make: (run: JobRun) => Promise<Made>,
     hooks: JobHooks | ((made: Made) => void) = {},
   ): string {
-    const { first, ready } =
-      typeof hooks === "function" ? { first: undefined, ready: hooks } : hooks;
+    const { first, ready, asks }: JobHooks =
+      typeof hooks === "function" ? { ready: hooks } : hooks;
     this.#count += 1;
     const id = `pictures-${this.#count}`;
     const started = this.#now();
     const stop = new AbortController();
-    const estimate = this.#estimate(count);
+    const estimate = this.#estimate(asks ?? count);
     const priced = estimate === undefined ? {} : { estimate };
     const job: Job = {
       done: Promise.resolve({ files: [] }),

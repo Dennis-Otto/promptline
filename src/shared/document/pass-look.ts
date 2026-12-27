@@ -6,6 +6,7 @@
  */
 import type { Pixels } from "../png.ts";
 import type { Matrix } from "./model.ts";
+import type { PictureMm } from "./pass-mask.ts";
 import type { Point } from "./path-data.ts";
 import type { Finish, PassInk } from "./print-passes.ts";
 
@@ -14,17 +15,17 @@ export interface Placed {
   readonly transform: Matrix;
   readonly width: number;
   readonly height: number;
+  /** Whether it goes all the way round a cup. */
+  readonly wraps?: true | undefined;
 }
 
-/** The size of a picture on the canvas, in mm, as its transform scales it. */
-export function placedSize(picture: Placed): {
-  width: number;
-  height: number;
-} {
+/** The size of a picture on the canvas, in mm, as its transform scales it, and whether it goes all the way round a cup. */
+export function placedSize(picture: Placed): PictureMm {
   const [a, b, c, d] = picture.transform;
   return {
     width: picture.width * Math.hypot(a, b),
     height: picture.height * Math.hypot(c, d),
+    ...(picture.wraps ? { wraps: true } : {}),
   };
 }
 

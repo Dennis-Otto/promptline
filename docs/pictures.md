@@ -168,6 +168,22 @@ A character of a film, a logo or a brand is your decision: what is fine for priv
 
 The picture model may still refuse it by its own rules, which Promptline can't switch off and the agent doesn't try to get past. The chat then says so and names what works without it: a picture of the motif that you send, which *Vectorize for the Laser* traces into lines.
 
+## All the way round a cup
+
+A picture for a cup, a glass or a tumbler has no left and no right edge: its ends meet on the back, and nobody should see where. *Picture Round a Cup…* in the **+** menu, *Round a cup…* behind the button under the chat and *Picture All Round…* in the inspector of a cup open a sheet for it. In the chat, ask for *a picture all round the glass, a quiet lake at dusk*.
+
+- **Your cup.** Type how wide it is, or how far a tape goes round it, and how high the print is. *Narrower at one end* takes the diameter at the bottom as well, and *Keep the handle free* the width that stays empty there. The sheet works out the shape of the picture from these.
+- **A new picture.** Say what it shows. The picture model paints a stretch of a panorama whose quiet parts lie at its ends. *Flowing, no hard edge* lets the print end at the top and at the bottom in the shapes of the picture, on the bare cup.
+- **One of your own.** Choose *One of mine* and a file, or select a picture on the canvas first: only its ends are joined.
+- **How the ends join.** First Promptline tries it here on your computer, in a few seconds and for nothing: it lays the ends over each other where they are most alike, cuts along the line where they differ least and evens out what is left. Where that would take too much of the picture, or the join could still be seen, the picture model paints what lies between the ends, with both of them in view. *Joins the ends* leaves it to one of the two.
+- **An honest answer.** Promptline measures the join against every other place of the same picture, by its colours and by its lines, and says whether somebody who looks for it still sees it. *Try Again* makes another one.
+- **See it first.** The cup turns under the pointer and with the arrow keys, with *Show the Join* in front, and below it lies the picture twice side by side.
+- **Onto the artboard.** *Put on the Artboard* lays the artboard round the cup and the picture round it, exactly as wide as the cup is round and below everything else, so that names and motifs lie on it. The next one takes its place. What later makes its pixels anew, such as 500 PPI, the dots of an engraving or the white under a print, works round and round as well, so that the ends stay joined. Where you change the size of the picture or of the cup, the check says by how many mm the ends miss each other.
+
+With a handle, the ends lie on both sides of it and never meet; the motif lies across from it. Where the print is more than twice as high as the cup is round, as on a pen, the way is too short for the picture model to paint between the ends, so they are joined here alone.
+
+[Decision 0800](decisions/0800-a-picture-round-a-cup-is-joined-here-first-and-measured.md) says why it works so. [Round a cup](xtool-devices.md#round-a-cup) says how the O1 and the X1 take it.
+
 ## Where the pictures are kept
 
 A picture on the canvas is part of the project file, with its prompt, its provider and its model where it was generated. What the chat makes, such as new pictures, guides and exports, stays in the data of the app, in `chat-files` beside the settings, so that a chat opened again after a restart still has them. The project keeps small previews of the new pictures.

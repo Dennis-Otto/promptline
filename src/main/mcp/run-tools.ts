@@ -66,6 +66,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   checkpoint: IN_HISTORY,
   restore_checkpoint: IN_HISTORY,
   generate_pictures: PICTURES,
+  make_wrap_picture: PICTURES,
   wait_for_pictures: PICTURES,
   cancel_pictures:
     "it stops a job of pictures, which run_tools couldn't start again: call it on its own",

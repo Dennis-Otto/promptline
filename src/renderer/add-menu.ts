@@ -13,6 +13,7 @@ import {
   Box,
   Boxes,
   Cake,
+  Coffee,
   Cog,
   Combine,
   Crosshair,
@@ -78,6 +79,7 @@ export const ADD_ICONS: Readonly<Partial<Record<MenuCommand, IconNode>>> = {
   "align-marks": LocateFixed,
   icon: Shapes,
   template: LayoutTemplate,
+  "wrap-picture": Coffee,
   import: ImagePlus,
 };
 

@@ -147,6 +147,7 @@ import {
 } from "../../shared/document/pass-look.ts";
 import {
   maskShare,
+  type PictureMm,
   PREVIEW_SIDE,
   passMask,
   passPixels,
@@ -216,6 +217,13 @@ import {
   letterEdit,
 } from "../../shared/solid/part-letters.ts";
 import { solidParts } from "../../shared/solid/parts.ts";
+import {
+  wrapBridge,
+  wrapBridged,
+  wrapFinished,
+  wrapHere,
+} from "../../shared/wrap/finish.ts";
+import type { Ring } from "../../shared/wrap/make.ts";
 import { jobFont } from "../font.ts";
 import { fileModel, paperFailure } from "../papercraft.ts";
 import { regionEditOf } from "../region-job.ts";
@@ -1031,7 +1039,7 @@ export const JOBS = {
     mirror,
   }: {
     pixels: PassSource;
-    size: { width: number; height: number };
+    size: PictureMm;
     mask: PassMask;
     ink: PassInk;
     mirror: boolean;
@@ -1066,7 +1074,7 @@ export const JOBS = {
     masks,
   }: {
     pixels: PassSource;
-    size: { width: number; height: number };
+    size: PictureMm;
     masks: readonly PassMask[];
   }): (number | null)[] => {
     const pixels = smallOf(source, PREVIEW_SIDE);
@@ -1116,6 +1124,39 @@ export const JOBS = {
       onScan: scan !== null,
     };
   },
+  /** The ends of a picture that goes round a cup joined here (shared/wrap/finish.ts); null where it can't be read. */
+  wrapHere: ({ pixels, ratio }: { pixels: PassSource; ratio: number }) => {
+    const picture = readSource(pixels);
+    return picture && wrapHere(picture, ratio);
+  },
+  /** What the picture model is asked for the bridge between the ends of a picture that wrapHere read. */
+  wrapBridge: ({ pixels, ratio }: { pixels: PassSource; ratio: number }) =>
+    wrapBridge(readSource(pixels) as Pixels, ratio),
+  /** The picture with the bridge that the model made; null where that can't be read. */
+  wrapBridged: ({
+    pixels,
+    made,
+    ratio,
+  }: {
+    pixels: PassSource;
+    made: PassSource;
+    ratio: number;
+  }) => {
+    const bridge = readSource(made);
+    return bridge && wrapBridged(readSource(pixels) as Pixels, bridge, ratio);
+  },
+  /** The picture as the cup takes it, as a PNG. */
+  wrapFinished: ({
+    ring,
+    ratio,
+    handle,
+    clear,
+  }: {
+    ring: Ring;
+    ratio: number;
+    handle: number;
+    clear: boolean;
+  }): Uint8Array => encodePng(wrapFinished(ring, ratio, handle, clear)),
   /** The share of a picture, 0 to 1, that the mask of a pass prints on, as passMask makes it (pass-cover.ts). */
   passShare: ({
     pixels,
@@ -1123,7 +1164,7 @@ export const JOBS = {
     mask,
   }: {
     pixels: Pixels;
-    size: { width: number; height: number };
+    size: PictureMm;
     mask: PassMask;
   }): number => maskShare(passMask(pixels, size, mask)),
   /**
@@ -1385,7 +1426,7 @@ export interface PassPreview {
   readonly box: Box | null;
   readonly picture: Placed;
   /** The picture's size as placed, in mm. */
-  readonly size: { readonly width: number; readonly height: number };
+  readonly size: PictureMm;
   /** The passes that show, in their order. */
   readonly prints: readonly {
     readonly ink: PassInk;

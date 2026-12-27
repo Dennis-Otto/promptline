@@ -94,6 +94,10 @@ async function replacePicture(
       height,
       original: undefined,
       raster: undefined,
+      // Only a picture made for it goes round a cup in the place of another.
+      ...(picture.wraps || workspace.origin?.(file)?.wraps
+        ? { wraps: workspace.origin?.(file)?.wraps }
+        : {}),
     },
   };
   const engraving = picture.raster

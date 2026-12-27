@@ -764,7 +764,8 @@ describe("a value typed into the inspector", () => {
         ["artboardHeight", "H", "150"],
       ],
     );
-    // Its size is the cup's: no turn, no fit.
+    // A picture that goes all the way round it, and its size is the cup's: no turn, no fit.
+    assert.ok(shown.actions?.some((action) => action.act === "wrap-picture"));
     assert.ok(
       !shown.actions?.some(
         (action) => action.act === "swap" || action.act === "fit",

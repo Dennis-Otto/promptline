@@ -838,6 +838,16 @@
             </button>
             <button
               type="button"
+              id="picture-round"
+              class="chat-toggle"
+              title="Makes a picture that goes all the way round the cup, so that nobody sees where it begins"
+              data-i18n="chat.wrapPicture"
+              data-i18n-title="hint.wrapPicture"
+            >
+              Round a cup…
+            </button>
+            <button
+              type="button"
               id="style-reference"
               class="style-reference"
               aria-label="Style of the project"
@@ -1024,6 +1034,66 @@
         <h2 id="flat-title" data-i18n="flat.title">3D Model in Flat Parts</h2>
       </header>
       <form id="flat-form" method="dialog"></form>
+    </dialog>
+    <!-- A picture all the way round a cup: the cup and the wish at the left, the picture
+         rolled round the cup and twice side by side at the right. -->
+    <dialog id="wrap-sheet" class="glass sheet" aria-labelledby="wrap-title">
+      <header>
+        <h2 id="wrap-title" data-i18n="wrap.title">Picture Round a Cup</h2>
+      </header>
+      <div class="wrap-columns">
+        <form id="wrap-form" method="dialog"></form>
+        <section class="wrap-shown">
+          <canvas
+            id="wrap-cup"
+            tabindex="0"
+            role="slider"
+            aria-valuemin="0"
+            aria-valuemax="359"
+            aria-valuenow="0"
+            aria-label="The cup with the picture; the arrow keys turn it"
+            data-i18n-label="wrap.cup"
+          ></canvas>
+          <div class="wrap-turns">
+            <button
+              type="button"
+              class="wrap-turn"
+              data-wrap="join"
+              data-i18n="wrap.showJoin"
+            >
+              Show the Join
+            </button>
+            <button
+              type="button"
+              class="wrap-turn"
+              data-wrap="motif"
+              data-i18n="wrap.showMotif"
+            >
+              Show the Motif
+            </button>
+          </div>
+          <div class="wrap-flat" hidden>
+            <canvas id="wrap-flat" role="img"></canvas>
+          </div>
+          <p class="wrap-said" role="status"></p>
+          <div class="wrap-place" hidden>
+            <button
+              type="button"
+              class="wrap-put"
+              data-wrap="place"
+              data-i18n="wrap.place"
+            >
+              Put on the Artboard
+            </button>
+          </div>
+        </section>
+      </div>
+      <input
+        type="file"
+        id="wrap-file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+      >
     </dialog>
     <!-- The icons of the library: a search, the size and the layer, and a grid to click. -->
     <dialog id="icon-sheet" class="glass sheet" aria-labelledby="icon-title">
