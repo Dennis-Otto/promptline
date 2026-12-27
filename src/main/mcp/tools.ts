@@ -10,6 +10,7 @@ import { z } from "zod";
 import { ARRANGE_TOOLS, GROUP_TOOLS } from "./arrange-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
 import { atommTools } from "./atomm-tools.ts";
+import { BLANK_TOOLS } from "./blank-tools.ts";
 import { CAMERA_TOOLS } from "./camera-tools.ts";
 import { CODE_TOOLS } from "./code-tools.ts";
 import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
@@ -65,6 +66,7 @@ export const TOOLS: readonly Tool[] = [
   ...EXPORT_TOOLS,
   ...OBJECT_TOOLS,
   ...MATERIAL_TOOLS,
+  ...BLANK_TOOLS,
   ...SERIES_TOOLS,
   ...NAME_TOOLS,
   ...STICKER_TOOLS,

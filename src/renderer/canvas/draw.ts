@@ -9,9 +9,15 @@ import {
   BED_SHOWN,
   type Bed,
   type BedView,
+  inZone,
 } from "../../shared/document/bed.ts";
 import { c1ToolOf } from "../../shared/document/c1-tools.ts";
 import { rgbOf } from "../../shared/document/compare.ts";
+import {
+  type BlankShape,
+  blankOn,
+  blankPlates,
+} from "../../shared/document/document-blank.ts";
 import { polylines } from "../../shared/document/dxf.ts";
 import {
   type Gradient,
@@ -1406,6 +1412,10 @@ function drawBackdrop(
   if (!look) {
     drawTurnedFronts(kit, canvas, document, view.scale);
   }
+  // The blank that the drawing is for, as the window shows it under the drawing.
+  if (shown && !look) {
+    drawBlanks(kit, canvas, document, view.scale, colors.background);
+  }
   canvas.restore();
   // The grid on every sheet, the artboard and each place beside it, as large as it is.
   if (grid) {
@@ -1426,6 +1436,87 @@ function drawBackdrop(
   }
   boardEdge.delete();
   canvas.restore();
+}
+
+/** The colour of the line round where a blank takes print, quiet beside those of the drawing. */
+export const BLANK_COLOR = "#8e8e93";
+
+/** How much of the artboard shows where a blank that is no rectangle has nothing to print on. */
+const BESIDE_BLANK = 0.75;
+
+/** The path data of what of its artboard lies beside a blank, kept for its outline. */
+const besidePaths = new WeakMap<BlankShape, string>();
+
+/**
+ * What of an artboard lies beside a blank: the artboard with the outline of the blank as a
+ * hole in it, whose loops turn against it, and against each other where one lies in another,
+ * as a path without a rule of its own is filled by how its lines turn.
+ */
+export function besideBlank(
+  outline: BlankShape,
+  width: number,
+  height: number,
+): string {
+  const known = besidePaths.get(outline);
+  if (known !== undefined) {
+    return known;
+  }
+  const loops = outline.map((loop, at) => {
+    const twice = loop.reduce((sum, [x, y], next) => {
+      const [nx, ny] = loop[(next + 1) % loop.length] as Point;
+      return sum + x * ny - nx * y;
+    }, 0);
+    const within = outline.filter(
+      (other, index) => index !== at && inZone([other], loop[0] as Point),
+    ).length;
+    return twice > 0 === (within % 2 === 0) ? [...loop].reverse() : loop;
+  });
+  const path = `M0 0 L${width} 0 L${width} ${height} L0 ${height} Z ${zonePath(loops)}`;
+  besidePaths.set(outline, path);
+  return path;
+}
+
+/**
+ * The blank that the drawing lies on, on each plate that is one of it: what lies beside a
+ * round one under a veil of the canvas's colour, its rim as a thin line, and where it takes
+ * print as a dashed one, which the check goes by.
+ */
+function drawBlanks(
+  kit: Kit,
+  canvas: Canvas,
+  document: Document,
+  scale: number,
+  veil: string,
+): void {
+  const { outline, area } = blankOn(document) ?? {};
+  const { width, height } = document.artboard;
+  for (const plate of outline || area ? blankPlates(document) : []) {
+    canvas.save();
+    canvas.concat(rows([1, 0, 0, 1, ...plateCornerOf(document, plate)]));
+    const rim = outline ? keptPath(kit, zonePath(outline)) : null;
+    if (outline && rim) {
+      const line = paint(kit, BLANK_COLOR, "stroke", 1 / scale);
+      canvas.drawPath(rim, line);
+      line.delete();
+      const fade = paint(kit, veil, "fill");
+      fade.setAlphaf(BESIDE_BLANK);
+      canvas.drawPath(
+        keptPath(kit, besideBlank(outline, width, height)) as Path,
+        fade,
+      );
+      fade.delete();
+    }
+    const inner = area ? keptPath(kit, zonePath(area)) : null;
+    if (inner) {
+      const line = paint(kit, BLANK_COLOR, "stroke", 1 / scale);
+      const dash = kit.PathEffect.MakeDash([5 / scale, 4 / scale], 0);
+      line.setPathEffect(dash);
+      canvas.drawPath(inner, line);
+      dash.delete();
+      line.delete();
+    }
+    canvas.restore();
+  }
 }
 
 /** The colour of what the plate of a back shows of its front, turned over. */

@@ -3,6 +3,7 @@
  * field.
  */
 
+import { leaveBlankEdit } from "../../../shared/blanks/use-blank.ts";
 import { type Alignment, alignEdit } from "../../../shared/document/align.ts";
 import { BACKGROUND_TOLERANCE } from "../../../shared/document/background.ts";
 import { DEFAULT_BLEED } from "../../../shared/document/bleed.ts";
@@ -77,6 +78,7 @@ import { boundsOf, nudgeRun, stillThere } from "../../tools/select.ts";
 import type { Edit } from "../../tools/shapes.ts";
 import { sizesEdit, textEdit, wordsEdit } from "../../tools/text.ts";
 import { traceJob } from "../answers/index.ts";
+import { openBlankSheet } from "../blanks/index.ts";
 import { openCodeSheet } from "../codes/index.ts";
 import { run } from "../commands/index.ts";
 import { openCompare } from "../compare/index.ts";
@@ -1373,6 +1375,12 @@ export function wireInspectorActions(): void {
         if (change) {
           void keepOwnMachines(change.machines, change.edit);
         }
+      } else if (what === "blanks") {
+        void openBlankSheet();
+      } else if (what === "save-blank") {
+        void openBlankSheet("current");
+      } else if (what === "leave-blank") {
+        void commit(leaveBlankEdit(current));
       } else if (what.startsWith("plate-")) {
         // The machine of the plate shown, or its sides; a new back shows its plate.
         const before = platesOf(current);

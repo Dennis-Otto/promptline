@@ -77,6 +77,7 @@ export const MENU_COMMANDS = [
   "shortcuts",
   "devices",
   "materials",
+  "blanks",
   "solidcraft",
   "model3d",
   "crystal3d",

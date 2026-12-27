@@ -21,6 +21,7 @@ import { objectSheets } from "../solid/sheets.ts";
 import { type SlotBoard, slotBoards, slotPlay } from "../solid/slot-play.ts";
 import { helpsToBuild } from "../solid/upright.ts";
 import { type Bed, type Box, inZone, type Point, zoneTestOf } from "./bed.ts";
+import { blankItems } from "./blank-check.ts";
 import { c1Items } from "./c1-check.ts";
 import { cutsVinyl } from "./c1-tools.ts";
 import { mayBeClear } from "./clear-material.ts";
@@ -124,6 +125,8 @@ export const FINDINGS = [
   "light-area",
   "picture-line",
   "off-blank",
+  // Where the blank of the drawing takes print (blank-check.ts).
+  "blank-area",
   // The tools of the C1 (c1-check.ts).
   "fill-open",
   "pen-outline",
@@ -222,6 +225,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "light-area": "warning",
   "picture-line": "warning",
   "off-blank": "warning",
+  "blank-area": "warning",
   "fill-open": "warning",
   "pen-outline": "warning",
   "tool-unlisted": "warning",
@@ -836,7 +840,7 @@ export function offZonePoint(
 }
 
 /** The first point of the outline of an object, every mm along it, that a test takes; null for none. */
-function outlinePoint(
+export function outlinePoint(
   object: DrawObject,
   takes: (point: Point) => boolean,
 ): Point | null {
@@ -1687,6 +1691,10 @@ export function checkReport(
   // What the back of a plate engraves off its blank lands on the sheet round it.
   for (const id of offBlank(document)) {
     add("off-blank", [id], boxed(document.objects[id] as DrawObject));
+  }
+  // What reaches beyond where the blank of the drawing takes print.
+  for (const { id, at } of blankItems(document)) {
+    add("blank-area", [id], at);
   }
   // Whether an object lies on a plate that a machine makes.
   const madeOn = (id: string) => (object: DrawObject) => {

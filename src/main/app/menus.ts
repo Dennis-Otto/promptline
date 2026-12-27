@@ -110,6 +110,7 @@ export function startMenus(
         solid
           ? () => window?.webContents.send("menu-command", "solidcraft")
           : undefined,
+        () => window?.webContents.send("menu-command", "blanks"),
       ),
     ).popup({
       ...(window ? { window } : {}),
@@ -146,6 +147,7 @@ export function startMenus(
                 ? () =>
                     appWindow()?.webContents.send("menu-command", "solidcraft")
                 : undefined,
+              () => appWindow()?.webContents.send("menu-command", "blanks"),
             ),
           )
         : null,

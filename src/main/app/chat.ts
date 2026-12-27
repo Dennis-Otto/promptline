@@ -17,6 +17,7 @@ import {
   withAttachments,
   withReferences,
 } from "../../shared/attachments.ts";
+import { blankFrom } from "../../shared/blanks/blank-record.ts";
 import {
   type ChatAgent,
   type LoggedChip,
@@ -67,6 +68,7 @@ import { retryMessage, STALL_AFTER, watchdog } from "../agents/watchdog.ts";
 import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
+import { blankRequestOf } from "../local-blank.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
 import {
   type LocalRequest,
@@ -99,7 +101,16 @@ import type { TurnPart } from "./turn.ts";
 const OTHER_WAIT = 5000;
 
 export function startChat(
-  { electron, history, environment, agents, work, current }: AppHost,
+  {
+    electron,
+    history,
+    environment,
+    agents,
+    work,
+    materials,
+    shelves,
+    current,
+  }: AppHost,
   { text }: SettingsPart,
   { showTitles, showTurns }: DrawingPart,
   { convertWebp, codexToken }: AsksPart,
@@ -113,7 +124,7 @@ export function startChat(
   }: PicturesPart,
   { keepStyle, templates, generate, nameOf, named }: PictureWorkPart,
   { workHere }: ModelsPart,
-  { served }: ServerPart,
+  { served, modules }: ServerPart,
   {
     warned,
     rollouts,
@@ -127,6 +138,7 @@ export function startChat(
   { inTurn, chosenPicture, claudeTurn, endTurn }: TurnPart,
 ) {
   const { ipcMain, net } = electron;
+  const blanks = shelves.open("blanks", blankFrom);
   // A message of the chat: the agent that the chat chose works on it, Claude Code or
   // Codex, and the page shows each event.
   ipcMain.handle(
@@ -187,6 +199,7 @@ export function startChat(
                 references,
                 current.opened.plate,
               ) ??
+              blankRequestOf(prompt, () => blanks.list()) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
               )))
@@ -213,6 +226,10 @@ export function startChat(
               current.opened.openInXtool(plate, ids, print),
             generate,
             pictureJobs,
+            // A blank brings its material and the values of the laser along.
+            materials,
+            modules,
+            blanks,
             templates,
             nameOf,
             named,

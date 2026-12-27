@@ -515,6 +515,11 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.materials",
   }),
+  menu("blanks", "blanks.menu", "laser", {
+    always: true,
+    acts: ["blanks"],
+    words: "words.blanks",
+  }),
   // The measured kerf of the drawing's material, to the boxes, kits and layers of the design.
   menu("apply-kerf", "menu.applyKerf", "laser", {
     always: true,

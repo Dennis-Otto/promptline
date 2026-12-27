@@ -5,6 +5,7 @@
  */
 
 import type { z } from "zod";
+import type { BlankRecord } from "../../shared/blanks/blank-record.ts";
 import type { O1Board } from "../../shared/camera/board.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Area, MosaicPlan } from "../../shared/camera/mosaic.ts";
@@ -47,6 +48,7 @@ import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { KeptGuide, ReadGuide } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
 import type { LetteringTold } from "../lettering-job.ts";
+import type { RecordStore } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
@@ -439,6 +441,8 @@ export interface Workspace {
   readonly nameOf?: ((file: string) => LetteringDraft | undefined) | undefined;
   /** Hears that another name is in its design, or that it didn't come there, for a word in the chat. */
   readonly named?: LetteringTold["done"] | undefined;
+  /** The user's blanks, which hold for every project; without them, the client keeps none. */
+  readonly blanks?: Blanks | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">
@@ -529,6 +533,12 @@ export interface Workspace {
       ) => Promise<{ readonly file: string } | { readonly refused: string }>)
     | undefined;
 }
+
+/** What the tools take of the user's shelf of blanks. */
+export type Blanks = Pick<
+  RecordStore<BlankRecord>,
+  "list" | "find" | "save" | "remove"
+>;
 
 /** What the tools take of the user's library of materials. */
 export type MaterialLibrary = Pick<

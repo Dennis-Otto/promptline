@@ -46,6 +46,7 @@ const REVIEWED: readonly FindingKind[] = [
   "light-area",
   "picture-line",
   "off-blank",
+  "blank-area",
   "print-height",
   "print-limit",
   "too-thick",
@@ -149,6 +150,8 @@ const MEANING: Record<
     "is a picture to be cut or scored, of which the machine makes nothing: put it on a layer that engraves in raster or prints",
   "off-blank": () =>
     "lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over",
+  "blank-area": () =>
+    "reaches beyond where the blank takes print or engraving, such as onto its rim, its edge or beside it: move it within the area that get_document gives as blank.area, or make it smaller",
   "print-height": (problem) =>
     `are cut by the ${problem.machine} after a print of the O1 higher than ${problem.size} mm, which xTool Studio warns of, as the laser head may touch it`,
   "print-limit": (problem) =>

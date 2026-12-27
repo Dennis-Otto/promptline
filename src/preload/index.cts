@@ -305,6 +305,17 @@ contextBridge.exposeInMainWorld("app", {
     onMaterials: (listener: (view: unknown) => void): void => {
         ipcRenderer.on("materials", (_event, view) => listener(view));
     },
+    // The user's blanks: listed, kept, deleted, and one taken for this drawing or a new one.
+    blanks: (): Promise<unknown> => ipcRenderer.invoke("blanks"),
+    saveBlank: (blank: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("blank-save", blank),
+    deleteBlank: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("blank-delete", id),
+    takeBlank: (id: string, fresh: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("blank-take", id, fresh),
+    onBlanksChanged: (listener: (blanks: unknown) => void): void => {
+        ipcRenderer.on("blanks-changed", (_event, blanks) => listener(blanks));
+    },
     // The user's templates: listed, the selection or the drawing saved as one,
     // renamed and deleted.
     templates: (): Promise<unknown> => ipcRenderer.invoke("templates"),

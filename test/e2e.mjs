@@ -8,6 +8,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { agentGapsSteps, batchSteps, sizesSteps } from "./e2e-agent.mjs";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
+import { blankSteps } from "./e2e-blanks.mjs";
 import { byHandSteps } from "./e2e-by-hand.mjs";
 import { c1ToolsSteps, matSteps, startScanSteps } from "./e2e-c1.mjs";
 import {
@@ -734,6 +735,17 @@ const WALK = [
   [
     "lettering",
     (page, app) => letteringSteps(page, app, { expect, menuCommand }),
+  ],
+  [
+    "blanks",
+    (page, app) =>
+      blankSteps(page, app, {
+        expect,
+        menuCommand,
+        mcpClient,
+        callTool,
+        useFakeClaude,
+      }),
   ],
   ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],

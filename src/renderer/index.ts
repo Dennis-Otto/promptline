@@ -10,6 +10,7 @@
 
 import { wireAddMenu } from "./window/add-menu/index.ts";
 import { wireAnswers } from "./window/answers/index.ts";
+import { wireBlanks } from "./window/blanks/index.ts";
 import { wireCanvasClicks } from "./window/canvas-clicks/index.ts";
 import { wireCanvasMenu } from "./window/canvas-menu/index.ts";
 import { wireChat } from "./window/chat/index.ts";
@@ -100,6 +101,7 @@ wireChat();
 wireChatPictures();
 wireChatActions();
 wireRecipes();
+wireBlanks();
 wireStartActions();
 wirePalette();
 wireInspectorActions();

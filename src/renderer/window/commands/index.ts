@@ -57,6 +57,7 @@ import {
 import { removeEdit, stillThere } from "../../tools/select.ts";
 import { generatedEdit } from "../../tools/shapes.ts";
 import { flipEdit } from "../../tools/transform.ts";
+import { openBlankSheet } from "../blanks/index.ts";
 import { openBoxSheet } from "../box/index.ts";
 import { openChatFind } from "../chat-rows/index.ts";
 import { openCodeSheet } from "../codes/index.ts";
@@ -541,6 +542,9 @@ export async function run(command: MenuCommand) {
       return;
     case "materials":
       openMaterialsSheet();
+      return;
+    case "blanks":
+      void openBlankSheet();
       return;
     case "solidcraft":
       void buildInSolidcraft();

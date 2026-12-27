@@ -43,6 +43,7 @@ import type {
   ObjectReference,
   ReferenceKind,
 } from "../shared/attachments.ts";
+import type { BlankRecord } from "../shared/blanks/blank-record.ts";
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { ChatMessage } from "../shared/chat-patch.ts";
@@ -590,6 +591,18 @@ export interface AppApi {
   ): Promise<LibraryView | { refused: string }>;
   /** Hears of each change of the library, an agent's too. */
   onMaterials(listener: (view: LibraryView) => void): void;
+  /** The user's blanks, which hold for every project. */
+  blanks(): Promise<BlankRecord[]>;
+  /** Keeps a blank, in place of the one of its id or as a new one; the blank kept, or why not. */
+  saveBlank(
+    blank: Omit<BlankRecord, "id"> & { readonly id?: string },
+  ): Promise<BlankRecord | { refused: string }>;
+  /** Deletes a blank; whether there was one. */
+  deleteBlank(id: string): Promise<boolean>;
+  /** Lays the drawing that shows, or a new one in a tab, onto a blank; whether it did. */
+  takeBlank(id: string, fresh: boolean): Promise<boolean>;
+  /** Hears of the blanks after each change, also of an agent or of another computer. */
+  onBlanksChanged(listener: (blanks: BlankRecord[]) => void): void;
   /** The user's templates, by their names, with their fields and pictures. */
   templates(): Promise<TemplateView[]>;
   /** Hears that the templates changed, as an agent or another computer changed them. */

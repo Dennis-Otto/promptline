@@ -1,7 +1,8 @@
 /**
  * The price of a job: the material that its parts take, the box around them on the
- * sheet of each plate, the time that the laser runs at the rate of an hour of the machine, the
- * setup once per order, and a markup on all of it, for one piece and for a quantity.
+ * sheet of each plate, or the blank that the drawing is for, the time that the laser runs
+ * at the rate of an hour of the machine, the setup once per order, and a markup on all of
+ * it, for one piece and for a quantity.
  * Where the O1 prints or the C1 cuts any of it, the time is that of each step on its
  * device, and the ink of the O1 counts as well (device-cost.ts).
  */
@@ -14,6 +15,7 @@ import {
   stepCosts,
 } from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
+import { blankOn } from "./document-blank.ts";
 import { jobTime } from "./job.ts";
 import { outlineLength } from "./length.ts";
 import { outlineBox } from "./measure.ts";
@@ -97,8 +99,14 @@ export interface Price {
   readonly each: number;
 }
 
-/** The area of the parts of each document, which never changes once made. */
-const areas = new WeakMap<Document, number | null>();
+/** What the parts of a document take of their material: an area in mm², on so many plates. */
+interface PartsArea {
+  readonly area: number;
+  readonly plates: number;
+}
+
+/** What the parts of each document take, which never changes once made. */
+const areas = new WeakMap<Document, PartsArea | null>();
 
 /**
  * The area of the material of a document in mm², of the box around what the machine
@@ -106,7 +114,7 @@ const areas = new WeakMap<Document, number | null>();
  * it makes nothing. A box around all plates would count the space between them. A back
  * is made of the material of its front, so it takes none of its own.
  */
-function partsArea(document: Document): number | null {
+function partsArea(document: Document): PartsArea | null {
   const made = withoutHelpers(document);
   const byPlate = new Map<number, Id[]>();
   for (const layer of made.layers) {
@@ -132,7 +140,10 @@ function partsArea(document: Document): number | null {
   });
   return boxes.length === 0
     ? null
-    : boxes.reduce((area, box) => area + box.width * box.height, 0);
+    : {
+        area: boxes.reduce((area, box) => area + box.width * box.height, 0),
+        plates: boxes.length,
+      };
 }
 
 /**
@@ -206,16 +217,21 @@ function priceAnew(
   if (!areas.has(document)) {
     areas.set(document, partsArea(document));
   }
-  const area = areas.get(document) as number | null;
-  if (area === null) {
+  const parts = areas.get(document) as PartsArea | null;
+  if (!parts) {
     return null;
   }
+  const { area, plates } = parts;
   const pieces = Math.min(MAX_QUANTITY, Math.max(1, Math.round(quantity)));
   const devices = bySteps(document) ? devicePrices(document, rates) : undefined;
   const seconds = devices
     ? devices.reduce((sum, device) => sum + device.seconds, 0)
     : jobTime(document).seconds;
-  const material = (area / 1_000_000) * rates.materialPrice;
+  // A drawing for a blank takes one on each plate, by what it costs; any other its area.
+  const blank = blankOn(document)?.price;
+  const material = blank
+    ? plates * blank
+    : (area / 1_000_000) * rates.materialPrice;
   const laser = (seconds / 3600) * rates.hourlyRate;
   const ink = (devices ?? []).reduce((sum, device) => sum + device.ink, 0);
   const cost = rates.setupCost + pieces * (material + laser + ink);

@@ -21,6 +21,7 @@ import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { crystalProblem, lookProblem, modelProblem } from "./crystal.ts";
 import { type CupEnd, type CupGrip, cupProblem } from "./cup.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
+import type { DocumentBlank } from "./document-blank.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
@@ -815,6 +816,11 @@ export interface Document {
   readonly styleReference?: StyleReference;
   /** The last series on the O1's board, for its next round; none until one was laid. */
   readonly series?: BoardSeries;
+  /**
+   * The blank that the drawing is for, as it was on the user's shelf when it was taken;
+   * none for a drawing of no blank, as one of an older Promptline (document-blank.ts).
+   */
+  readonly blank?: DocumentBlank;
 }
 
 /**

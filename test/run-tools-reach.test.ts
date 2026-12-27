@@ -97,6 +97,8 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   nesting: null,
   papercraft: null,
   icons: null,
+  // A change of the shelf, not a look into it.
+  blanks: /\bblanks[^;]*\.save\(|\bblanksOf\(\w+\)\.remove\(/,
   templates: /\.save\(\{?\s*name\b|\btemplates[^;]*\.save\(/,
   work: null,
   // A change of the library, not a look into it.

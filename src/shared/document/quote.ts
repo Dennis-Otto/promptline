@@ -16,6 +16,7 @@ import { zoneArea } from "./bed.ts";
 import { boardScanned } from "./board-plate.ts";
 import { type InkPrices, stepCosts } from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
+import { blankOn } from "./document-blank.ts";
 import { documentMaterial } from "./look.ts";
 import type { Material, MaterialPrice } from "./materials.ts";
 import { type Document, type Id, plateNameOf } from "./model.ts";
@@ -65,7 +66,7 @@ export interface QuotePlate {
   readonly sheets?: readonly number[];
 }
 
-/** The material of the design, as the library names and prices it. */
+/** The material of the design, as the library names and prices it, or the blank that it is for. */
 export interface QuoteMaterial {
   readonly id: string;
   readonly name: { readonly en: string; readonly de: string };
@@ -100,7 +101,8 @@ function blanksOf(document: Document, at: number): number {
  * What a design takes, plate by plate: each machine's time and the ink of the O1, by
  * the prices of the inks, and the material of its parts; plates that make nothing are
  * left out, and a back counts with its front, whose material it is made of. The material
- * is that of the drawing, priced as the library has it.
+ * is that of the drawing, priced as the library has it; a drawing for a blank that has a
+ * price takes the blank itself, by the piece.
  */
 export function quoteJob(
   document: Document,
@@ -110,13 +112,20 @@ export function quoteJob(
   const id = documentMaterial(document);
   const known = library.find((each) => each.id === id);
   const kept = document.material?.name ?? id;
-  const material: QuoteMaterial | null = id
+  const blank = blankOn(document);
+  const material: QuoteMaterial | null = blank?.price
     ? {
-        id,
-        name: known ? known.name : { en: kept as string, de: kept as string },
-        price: known?.price ?? null,
+        id: blank.id,
+        name: { en: blank.name, de: blank.name },
+        price: { per: "piece", amount: blank.price },
       }
-    : null;
+    : id
+      ? {
+          id,
+          name: known ? known.name : { en: kept as string, de: kept as string },
+          price: known?.price ?? null,
+        }
+      : null;
   // The machines of each plate, in the order that they first make something on it,
   // and the objects that they make.
   const byPlate = new Map<
@@ -155,7 +164,7 @@ export function quoteJob(
       byPlate.delete(plate);
     }
   }
-  const thickness = known?.thickness ?? null;
+  const thickness = blank?.thickness ?? known?.thickness ?? null;
   const sheets = objectSheets(document, thickness);
   const plates = [...byPlate]
     .sort(([a], [b]) => a - b)

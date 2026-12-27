@@ -5,6 +5,7 @@
  * variables.
  */
 
+import type { BlankRecord } from "../../../shared/blanks/blank-record.ts";
 import type {
   DeviceTestsState,
   MarkStates,
@@ -513,6 +514,12 @@ export const startPage = document.querySelector("#start-page") as HTMLElement;
 export let startShown = false;
 export function setStartShown(value: typeof startShown): void {
   startShown = value;
+}
+
+/** The user's blanks, which hold for every project. */
+export let blanks: BlankRecord[] = [];
+export function setBlanks(value: BlankRecord[]): void {
+  blanks = value;
 }
 
 /** The recipes of the chat, the newest first. */

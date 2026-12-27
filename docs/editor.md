@@ -149,6 +149,19 @@ The buttons of the status bar switch the views; the same are in the context menu
 - **A name drawn into the design** can change too, such as that of a family in a round sign, without a font: [the name in a design](pictures.md#another-name-in-a-design) says how. A template asks for it as the field *Name*.
 - **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
 
+## Your blanks
+
+A blank is what you buy ready to be decorated: a tumbler, a wine glass, a block of crystal, a slate, an acrylic light with its base, a canvas. You measure it once, and from then on one click makes a drawing for it. *My Blanks…* in the menu and in the search of the commands (Ctrl+K, or ⌘K on a Mac) shows them, and so do the start page and the inspector of the artboard.
+
+- **Keep one.** *New blank…* asks for its name, its kind and its measures: the diameters and the height of a cup, the three sides of a crystal, where the usual sizes fill in with a click, or the width, height, thickness and corner radius of a flat piece. *Keep this drawing's…* takes what the drawing is set to. A flat piece of another shape takes its outline *From the selection*, such as one that was traced from a scan.
+- **Where it takes print.** Margins at each edge, such as 12 mm below the rim of a glass, or an outline of its own from the selection. The canvas shows it as a dashed line. What reaches beyond is a finding of [the check](check-and-chat.md#findings-with-their-places), with its place.
+- **Take one.** A click on it lays this drawing onto it, or a new one, whichever is chosen below: the artboard gets its size and a machine that takes it, with its material and the values of the layers for that. This is one step, and one undo takes it back. What you drew stays where it is. A further plate of the same size is one more of the blank.
+- **What it costs.** With its price, the price in the inspector and [the quote](xtool-devices.md#a-quote-for-a-job) reckon with whole blanks instead of the area of the parts.
+- **Where it came from.** *Buying and note* keeps the supplier, the article number, a link, a note and a small photo. The link opens in your browser once you click *Open*, and only an address that begins with `https://`.
+- **In the chat.** *Take my blank Wine glass 350 ml* and *What blanks do I have?* run at once on your computer. Send the page of a catalog, and the agent fills in a blank for each row that you want and asks for what the page doesn't say.
+
+The project keeps what it needs of the blank, so that it opens the same on another computer and after you deleted the blank. Another size of the artboard, or *Leave the blank* in the inspector, ends it.
+
 ## Projects, tabs and files
 
 - **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next, though not under an open sheet, which works on the drawing behind it. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.

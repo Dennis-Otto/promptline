@@ -130,7 +130,7 @@ describe("the crystal in the inspector", () => {
     // An artboard of no crystal has none of it.
     const plain = inspect(createDocument(), [], bounds, "de");
     assert.equal(plain.crystal, undefined);
-    assert.doesNotMatch(inspectorHtml(plain, "de"), /crystal-look/);
+    assert.doesNotMatch(inspectorHtml(plain, "de"), /data-act="crystal-/);
   });
 
   it("changes the shape of the block or makes it one that is sold, keeping its margin and points", () => {

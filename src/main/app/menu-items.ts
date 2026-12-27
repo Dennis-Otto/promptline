@@ -36,6 +36,7 @@ export function fileMenu(
   showPhone?: () => void,
   showMaterials?: () => void,
   buildIn3d?: () => void,
+  showBlanks?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -125,6 +126,7 @@ export function fileMenu(
     ...(showMaterials
       ? [{ label: text("materials.menu"), click: showMaterials }]
       : []),
+    ...(showBlanks ? [{ label: text("blanks.menu"), click: showBlanks }] : []),
     ...(showPhone ? [{ label: text("phone.menu"), click: showPhone }] : []),
     { type: "separator" },
     {
@@ -162,6 +164,7 @@ export function appMenu(
   showPhone?: () => void,
   showMaterials?: () => void,
   buildIn3d?: () => void,
+  showBlanks?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     ...fileMenu(
@@ -173,6 +176,7 @@ export function appMenu(
       showPhone,
       showMaterials,
       buildIn3d,
+      showBlanks,
     ),
     { type: "separator" },
     {
@@ -206,6 +210,7 @@ export function menuBar(
   showPhone?: () => void,
   showMaterials?: () => void,
   buildIn3d?: () => void,
+  showBlanks?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -243,6 +248,7 @@ export function menuBar(
           showPhone,
           showMaterials,
           buildIn3d,
+          showBlanks,
         ),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.

@@ -73,6 +73,7 @@ const SOLIDCRAFT = [
 ];
 const ORDER = ["personalize_design", "make_series", "save_xtool_files"];
 const IMPORT = ["import_svg", "add_picture", "import_xs"];
+const BLANKS = ["list_blanks", "use_blank", "save_blank", "delete_blank"];
 const TEMPLATES = [
   "list_templates",
   "insert_template",
@@ -273,6 +274,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:act:cut-order": ["order_cuts"],
   "command:devices": DEVICES,
   "command:materials": MATERIALS,
+  "command:blanks": BLANKS,
   "command:solidcraft": SOLIDCRAFT,
   // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
   "command:model3d": ["offer_3d_view"],
@@ -561,6 +563,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:icon-sheet": ["search_icons", "add_icon"],
   "sheet:lettering-sheet": ["mark_name", "change_name", "save_template"],
   "click:data-lettering": ["mark_name", "change_name", "save_template"],
+  "sheet:blank-sheet": BLANKS,
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],
@@ -808,6 +811,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["set_plate_back"],
   ),
   ...same(["act:save-machine", "act:remove-machine"], ["save_machine"]),
+  "act:save-blank": ["save_blank"],
+  "act:leave-blank": ["use_blank"],
   "act:fit": ["move_objects", "set_artboard"],
   ...same(["act:box:lid", "act:box:outer", "act:box:hinged"], ["update_box"]),
   "act:folding:*": ["update_folding"],
@@ -946,6 +951,17 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "click:data-live": ["live_view"],
   "click:data-icon": ["search_icons", "add_icon"],
+  ...same(["click:data-start-blank", "click:data-blank"], ["use_blank"]),
+  "click:data-blank-act": BLANKS,
+  ...same(
+    [
+      "click:data-blank-edit",
+      "click:data-blank-copy",
+      "click:data-blank-usual",
+    ],
+    ["save_blank"],
+  ),
+  "click:data-blank-delete": ["delete_blank"],
   ...same(["click:data-template-act", "click:data-template"], TEMPLATES),
   ...same(
     ["click:data-template-rename", "click:data-template-delete"],

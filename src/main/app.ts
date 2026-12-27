@@ -19,6 +19,7 @@ import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { textOf } from "../shared/i18n.ts";
 import { startAsks } from "./app/asks.ts";
+import { startBlanks } from "./app/blanks.ts";
 import { startChat } from "./app/chat.ts";
 import { startChatFiles } from "./app/chat-files.ts";
 import { startChatLog } from "./app/chat-log.ts";
@@ -447,6 +448,7 @@ export function startApp(
       historyPart,
       projectPart,
     );
+    startBlanks(host, drawingPart, projectPart);
     startSharing(host, settingsPart, pictureWorkPart, librariesPart);
     startMenus(
       host,

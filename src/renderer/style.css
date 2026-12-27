@@ -6691,6 +6691,10 @@ svg.start-icon {
   align-items: center;
 }
 
+#start-page .start-more {
+  color: var(--text-secondary);
+}
+
 /* The × that deletes a recipe, shown on the hover of its row. */
 #start-page .start-remove {
   flex: none;
@@ -11746,4 +11750,305 @@ body.device-testing #step-bar {
 
 .messages .message.agent::before {
   content: "\200b" / var(--agent);
+}
+
+/* The sheet of the user's blanks: the search and the buttons in a row, the blanks as tiles
+   with their pictures, which scroll, and what a click takes one for beside the button that
+   closes; and the form of one, whose picture is beside its name. */
+#blank-sheet {
+  width: min(640px, calc(100vw - 48px));
+}
+
+#blank-sheet .blank-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+#blank-sheet .blank-find {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+#blank-sheet .blank-button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--fill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#blank-sheet .blank-button:disabled {
+  opacity: 0.45;
+}
+
+#blank-sheet .blank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  align-content: start;
+  gap: 10px;
+  min-height: 120px;
+  max-height: min(340px, 46vh);
+  margin-top: 12px;
+  padding: 10px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+/* With a search, the sheet stays as high as it is while the tiles come and go. */
+#blank-sheet .blank-top:has(input:not([hidden])) + .blank-grid {
+  height: min(340px, 46vh);
+}
+
+#blank-sheet .blank-tile {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+}
+
+#blank-sheet .blank-take,
+#blank-sheet .blank-shown {
+  display: grid;
+  /* Of its own height, so that a tall picture shrinks into it. */
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  height: 96px;
+  padding: 8px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--material-solid);
+}
+
+#blank-sheet .blank-picture {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+#blank-sheet svg.blank-picture {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+#blank-sheet :is(.blank-body, .blank-edge, .blank-base, .blank-area) {
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 1.25px;
+  vector-effect: non-scaling-stroke;
+}
+
+#blank-sheet .blank-body {
+  fill: color-mix(in srgb, var(--text-secondary) 14%, transparent);
+}
+
+#blank-sheet .blank-base {
+  fill: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+}
+
+#blank-sheet .blank-area {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+
+#blank-sheet .blank-take:is(:hover, :focus-visible),
+#blank-sheet .blank-tile.chosen .blank-take {
+  border-color: var(--accent);
+}
+
+#blank-sheet .blank-name,
+#blank-sheet .blank-size {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#blank-sheet .blank-size {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#blank-sheet .blank-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+#blank-sheet .blank-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+#blank-sheet .blank-icon:is(:hover, :focus-visible) {
+  background: var(--fill);
+  color: var(--text);
+}
+
+#blank-sheet .blank-note {
+  grid-column: 1 / -1;
+  margin: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#blank-sheet fieldset {
+  min-width: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+#blank-sheet legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#blank-sheet .blank-into {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 0 auto 0 0;
+  font-size: 12px;
+}
+
+#blank-sheet .blank-into legend {
+  float: left;
+  margin: 0;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+#blank-sheet .blank-check {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+#blank-sheet .blank-machines {
+  font-size: 12px;
+}
+
+#blank-sheet .blank-machine {
+  margin-inline-end: 14px;
+}
+
+#blank-sheet .blank-fields {
+  max-height: min(66vh, 600px);
+  overflow-y: auto;
+  /* Room for the ring of what has the focus, which the scrolling cuts off. */
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
+#blank-sheet .blank-head {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 6px;
+}
+
+#blank-sheet .blank-shown {
+  height: 142px;
+  background: var(--fill);
+}
+
+#blank-sheet .blank-field {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+/* Up to the edge where no button follows. */
+#blank-sheet .blank-field > :nth-child(2):last-child {
+  grid-column: 2 / -1;
+}
+
+#blank-sheet .blank-heading .blank-field:first-child {
+  margin-top: 0;
+}
+
+#blank-sheet .blank-label {
+  color: var(--text-secondary);
+}
+
+#blank-sheet :is(.blank-field, .blank-measure) :is(input, select, textarea) {
+  min-width: 0;
+  user-select: text;
+}
+
+#blank-sheet .blank-field textarea {
+  resize: vertical;
+}
+
+#blank-sheet .blank-number {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+#blank-sheet .blank-figure {
+  width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+#blank-sheet .blank-unit {
+  color: var(--text-secondary);
+}
+
+#blank-sheet .blank-measures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+#blank-sheet .blank-measure {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+#blank-sheet :is(.blank-usual, .blank-own, .blank-row) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+#blank-sheet .blank-row {
+  margin-top: 0;
+}
+
+#blank-sheet .blank-label:empty {
+  display: none;
+}
+
+#blank-sheet .blank-more {
+  margin-top: 14px;
+  font-size: 12px;
+}
+
+#blank-sheet .blank-buying {
+  font-weight: 600;
 }

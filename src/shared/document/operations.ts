@@ -7,6 +7,7 @@
 import { type Assembly, assemblyProblem } from "./assembly.ts";
 import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
+import { type DocumentBlank, documentBlankProblem } from "./document-blank.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import { inlayPartProblem } from "./inlay-part.ts";
@@ -145,6 +146,11 @@ export type Operation =
       /** The last series on the O1's board, all of it at once, or none. */
       readonly type: "set-series";
       readonly series: BoardSeries | null;
+    }
+  | {
+      /** The blank that the drawing is for, or none. */
+      readonly type: "set-blank";
+      readonly blank: DocumentBlank | null;
     }
   | {
       /** How a project on several devices goes from one to the next, all of it at once, or none. */
@@ -583,6 +589,19 @@ function applyWhole(
             ? rest
             : { ...rest, series: operation.series },
         inverse: { type: "set-series", series: document.series ?? null },
+      };
+    }
+    case "set-blank": {
+      const problem =
+        operation.blank === null ? null : documentBlankProblem(operation.blank);
+      if (problem) {
+        throw new DocumentError(`The blank is wrong: ${problem}.`);
+      }
+      const { blank: _blank, ...rest } = document;
+      return {
+        document:
+          operation.blank === null ? rest : { ...rest, blank: operation.blank },
+        inverse: { type: "set-blank", blank: document.blank ?? null },
       };
     }
     case "set-workflow": {

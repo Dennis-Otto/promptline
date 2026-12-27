@@ -267,6 +267,15 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material on a laser module |
 | `apply_kerf` | Brings every box, kit and layer of the design to the kerf that was measured |
 
+### The user's blanks
+
+| Tool | What it does |
+| --- | --- |
+| `list_blanks` | Lists the user's [blanks](editor.md#your-blanks) with their sizes, where they take print, their machines and their prices, and the one that the drawing is for |
+| `use_blank` | Lays the drawing onto a blank, by its name, or leaves the one that it lies on |
+| `save_blank` | Keeps a new blank, such as a row of a catalog, or changes one, and says what it doesn't know yet |
+| `delete_blank` | Deletes a blank for good |
+
 ### Layers, the artboard and machines
 
 | Tool | What it does |

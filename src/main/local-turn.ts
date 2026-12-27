@@ -7,7 +7,9 @@
  * agent would call, at once. A message that asks for more, names something
  * else or is unclear goes to the agent, as does one whose local tool fails, with why.
  */
+
 import type { ObjectReference } from "../shared/attachments.ts";
+import type { BlankRecord } from "../shared/blanks/blank-record.ts";
 import { freeName } from "../shared/document/copies.ts";
 import { letteringText, MAX_LETTERING } from "../shared/document/lettering.ts";
 import { letterings } from "../shared/document/lettering-edit.ts";
@@ -15,6 +17,7 @@ import type { Document } from "../shared/document/model.ts";
 import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import { blankAnswer } from "./local-blank.ts";
 import { mirrorAnswer } from "./local-mirror.ts";
 import { MOST_WORDS, wordsOf } from "./local-words.ts";
 import { pickedPlace } from "./pictures.ts";
@@ -35,9 +38,13 @@ export interface LocalRequest {
     | "open_in_xtool"
     | "change_name"
     | "insert_template"
-    | "transform_objects";
+    | "transform_objects"
+    | "use_blank"
+    | "list_blanks";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
+  /** The blank of the user's that it takes, or all of them, for its answer. */
+  readonly blanks?: readonly BlankRecord[];
   /** What it mirrors, by name, and how many objects of the plate stay as they are, for its answer. */
   readonly about?: { readonly names: readonly string[]; readonly left: number };
 }
@@ -415,6 +422,9 @@ export function localAnswer(
   }
   if (local.tool === "change_name" || local.tool === "insert_template") {
     return nameAnswer(locale, result);
+  }
+  if (local.tool === "use_blank" || local.tool === "list_blanks") {
+    return blankAnswer(locale, local);
   }
   if (local.tool === "transform_objects") {
     return mirrorAnswer(
