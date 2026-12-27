@@ -5,6 +5,7 @@
 
 import { APPROVAL_STYLE, approvalBody } from "../../../shared/approval-page.ts";
 import type { Locale } from "../../../shared/i18n.ts";
+import { goodsName } from "../../../shared/product/approval.ts";
 import { locale, text } from "../../language.ts";
 import { currencySign } from "../../price-view.ts";
 import {
@@ -238,7 +239,10 @@ productForm.addEventListener("submit", async (event) => {
       productAsked(
         productFields(),
         shown,
-        activeTabName.slice(0, 200) || text("product.title"),
+        // The file of a drawing without a name takes that of what it shows.
+        activeTabName.startsWith(text("window.untitled"))
+          ? goodsName(shown?.kind ?? "piece", text, "product.title")
+          : activeTabName.slice(0, 200),
         await windowRecordsMp4(),
       ),
     );

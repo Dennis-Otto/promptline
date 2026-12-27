@@ -227,6 +227,7 @@ async function productDrawn(
         whole.middle,
         whole.radius,
         false,
+        subject.upright ?? false,
       ),
     );
     const distance = Math.max(...each.map((shot) => shot.distance));
@@ -241,6 +242,7 @@ async function productDrawn(
       whole.middle,
       whole.radius,
       true,
+      subject.upright ?? false,
     );
     shots = plan.frames.map(() => shot);
   }

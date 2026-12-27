@@ -353,6 +353,7 @@ export const APPROVAL_TOOLS: readonly Tool[] = [
       const {
         pictures: _pictures,
         workshop: { name: workshop },
+        note: toCustomer,
         ...says
       } = approval;
       return {
@@ -361,6 +362,7 @@ export const APPROVAL_TOOLS: readonly Tool[] = [
         files: files.map(({ file }) => file),
         text: JSON.stringify({
           ...says,
+          toCustomer,
           workshop,
           files,
           note: "The chat shows each file on a card with Download: tell the user that it is there, and which names the customer should check. Look at the page here: every text of the product has to stand in it.",

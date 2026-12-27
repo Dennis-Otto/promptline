@@ -18,10 +18,16 @@ import { colourWord } from "../document/own-look.ts";
 import { plateOf } from "../document/plate-objects.ts";
 import type { Bounds } from "../document/region.ts";
 import { placeholders } from "../document/series.ts";
-import { formatNumber, type Locale, type MessageKey, textOf } from "../i18n.ts";
+import {
+  formatNumber,
+  type Locale,
+  type MessageKey,
+  type Text,
+  textOf,
+} from "../i18n.ts";
 import { isLetter } from "../solid/marks.ts";
 import { solidModel } from "../solid/model.ts";
-import { drawnBox, type Goods } from "./goods.ts";
+import { drawnBox, type Goods, type GoodsKind } from "./goods.ts";
 import { vesselShape } from "./vessel.ts";
 
 /** A text of the design as the customer reads it: how often it is there, and whether a code says it. */
@@ -49,8 +55,22 @@ interface Shown {
   readonly object: DrawObject;
   readonly process: Process;
   readonly plate: number;
-  readonly box: Bounds | null;
+  readonly box: Bounds;
 }
+
+/** What a product is called, such as Mug; by the other words where plates or one plate are anything, as their kind names none. */
+export function goodsName(
+  kind: GoodsKind,
+  text: Text,
+  other: "approval.single" | "product.title",
+): string {
+  return text(
+    kind === "piece" || kind === "flat" ? other : `product.kind.${kind}`,
+  );
+}
+
+/** Where a text lies whose font hasn't drawn it yet: the customer checks it all the same. */
+const NOWHERE: Bounds = { x: 0, y: 0, width: 0, height: 0 };
 
 /** How far apart two texts may stand, in mm, and still be read as one line. */
 const LINE = 4;
@@ -63,12 +83,10 @@ function shownObjects(document: Document, goods: Goods): Shown[] {
       : "sheet" in goods && typeof goods.sheet !== "string"
         ? goods.sheet
         : { plate: (goods as { readonly plate: number }).plate, box: null };
-  const inside = (area: Bounds, box: Bounds | null) => {
-    const x = (box?.x ?? 0) + (box?.width ?? 0) / 2 - area.x;
-    const y = (box?.y ?? 0) + (box?.height ?? 0) / 2 - area.y;
-    return (
-      box !== null && x >= 0 && y >= 0 && x <= area.width && y <= area.height
-    );
+  const inside = (area: Bounds, box: Bounds) => {
+    const x = box.x + box.width / 2 - area.x;
+    const y = box.y + box.height / 2 - area.y;
+    return x >= 0 && y >= 0 && x <= area.width && y <= area.height;
   };
   return document.layers
     .filter((layer) => layer.visible)
@@ -85,7 +103,7 @@ function shownObjects(document: Document, goods: Goods): Shown[] {
           return [];
         }
         const plate = plateOf(document, id);
-        const box = boxSeen(object);
+        const box = boxSeen(object) ?? NOWHERE;
         return own === null ||
           (own.plate === plate && (own.box === null || inside(own.box, box)))
           ? [{ object, process, plate, box }]
@@ -93,12 +111,9 @@ function shownObjects(document: Document, goods: Goods): Shown[] {
       }),
     )
     .sort((a, b) => {
-      const [top, other] = [a.box?.y ?? 0, b.box?.y ?? 0];
+      const down = a.box.y - b.box.y;
       return (
-        a.plate - b.plate ||
-        (Math.abs(top - other) > LINE
-          ? top - other
-          : (a.box?.x ?? 0) - (b.box?.x ?? 0))
+        a.plate - b.plate || (Math.abs(down) > LINE ? down : a.box.x - b.box.x)
       );
     });
 }
@@ -275,30 +290,30 @@ function makingOf(
         : goods.kind === "night-light"
           ? "approval.made.glowing"
           : "approval.made.engraved";
-  const ways = shown.flatMap(({ process, plate }): MadeWay[] => {
+  const marks: MadeWay[] = [];
+  const outlines: MadeWay[] = [];
+  for (const { process, plate } of shown) {
     const { machine } = plateArtboard(document, plate);
     const prints = isO1(machine) || process === "print-and-cut";
     const cuts = process === "cut" || process === "print-and-cut";
     // A design round a vessel is made by its rotary, whatever flat artboard it was drawn on.
     if ("vessel" in goods) {
-      return [goods.engraved ? engraved : "approval.made.printed"];
+      marks.push(goods.engraved ? engraved : "approval.made.printed");
+      continue;
     }
-    const mark: MadeWay | null = prints
-      ? "approval.made.printed"
-      : cuts || machine === "c1"
-        ? null
-        : process === "score"
-          ? "approval.made.scored"
-          : engraved;
-    const cut: MadeWay | null =
-      !cuts || isO1(machine)
-        ? null
-        : machine === "c1"
-          ? "approval.made.knife"
-          : "approval.made.cut";
-    return [mark, cut].filter((way) => way !== null);
-  });
-  return [...new Set(ways)].map((way) => text(way));
+    if (prints) {
+      marks.push("approval.made.printed");
+    } else if (!cuts && machine !== "c1") {
+      marks.push(process === "score" ? "approval.made.scored" : engraved);
+    }
+    if (cuts && !isO1(machine)) {
+      outlines.push(
+        machine === "c1" ? "approval.made.knife" : "approval.made.cut",
+      );
+    }
+  }
+  // What is on it first, then its shape, wherever each lies on the plate.
+  return [...new Set([...marks, ...outlines])].map((way) => text(way));
 }
 
 /** What the drawing says of the product that a customer approves, in the language of the sheet. */
@@ -321,7 +336,7 @@ export function approvalFacts(
         ? goods.colour
         : null;
   return {
-    product: text(`product.kind.${goods.kind}`),
+    product: goodsName(goods.kind, text, "approval.single"),
     texts: textsOf(shown),
     open: placeholders(
       document,

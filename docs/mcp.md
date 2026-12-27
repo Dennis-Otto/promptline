@@ -112,7 +112,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `label_parts` | Scores the letter of the guide onto each part, where the piece hides it ([part letters](#part-letters)) |
 | `offer_3d_view` | Offers the model in the chat, to turn in Promptline and on the phone ([the model in Promptline](3d.md#turn-the-model-in-promptline)) |
 | `render_3d` | Draws technical pictures of the model with shadows, such as a step or the parts apart ([pictures for guides](#pictures-for-guides)) |
-| `render_product` | Draws [product pictures](3d.md#product-pictures), a turn or the parts coming together, as a picture, a GIF or a video |
+| `render_product` | Draws [product pictures](3d.md#product-pictures) of what the design is made into, from a box to a mug, a crystal or a night light, a turn or the parts coming together, as a picture, a GIF or a video |
+| `make_approval_sheet` | Makes [the page that a customer approves](3d.md#a-page-for-the-customer-to-approve): the product pictures, the names spelled out, the size, the material and a line to sign, as a PDF, a PNG or a JPEG |
 | `build_in_solidcraft` | Builds the design in SolidCraft and checks it against the plates ([SolidCraft](3d.md#build-the-design-in-solidcraft)) |
 | `show_3d` | Shows a picture or a GIF of the model in SolidCraft, with joints moving or the parts apart |
 | `read_from_solidcraft` | Reads what the user changed in SolidCraft, and takes it into the plates where asked |
@@ -574,7 +575,9 @@ Both keep the rules of `make_assembly_guide`: every step has words, at least one
 
 #### Product pictures
 
-[Product pictures](3d.md#product-pictures) says what `render_product` draws, in which shapes and sizes, and how it animates.
+[Product pictures](3d.md#product-pictures) says what `render_product` draws, in which shapes and sizes, and how it animates. It works out what the design is made into, which `made_into` changes; `body`, `color`, `width`, `height`, `depth`, `stand`, `base`, `light` and `lit` say what no drawing holds, such as the colour of a bought mug, each optional.
+
+`make_approval_sheet` takes the same, and what stands on the page beside the drawing: `customer`, `quantity`, `price` (`quote` for that of `quote_price`), `due`, `note`, and `texts` for the words in a picture, which only one who looks at it can read. It refuses while a text of the drawing holds a placeholder such as `{Name}`, and where the quote lacks a figure that it needs.
 
 ### Hinges, locks and the assembly
 

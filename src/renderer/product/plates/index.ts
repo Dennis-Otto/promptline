@@ -248,6 +248,7 @@ export async function platesSubject(
     // Light goes through a clear sheet onto the floor below it.
     contact: look.clear ? 0.12 : 0.62,
     band: hung ? model.thickness + GAP : model.thickness * 4,
+    upright: alone,
     soft: alone,
     backlit: alone && !hung,
     ...(hung ? { wall: model.thickness + GAP } : {}),

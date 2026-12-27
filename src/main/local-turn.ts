@@ -2,9 +2,10 @@
  * A message of the chat that Promptline answers here on the computer, without the agent
  * and its quota: one short, clear request about one picture, of the drawing or sent with
  * the message, such as "stell das frei", "mach daraus einen Vektor, 290 mm breit", "make
- * a depth map" or "lies den Text", to open the drawing in xTool Studio, or to draw
- * another name in a design or a template of the user's, which runs the tool that the
- * agent would call, at once. A message that asks for more, names something
+ * a depth map" or "lies den Text", to open the drawing in xTool Studio, to draw another
+ * name in a design or a template of the user's, or to picture the product for a shop or
+ * for its customer (local-product.ts), which runs the tool that the agent would call, at
+ * once. A message that asks for more, names something
  * else or is unclear goes to the agent, as does one whose local tool fails, with why.
  */
 import type { ObjectReference } from "../shared/attachments.ts";
@@ -16,6 +17,7 @@ import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { mirrorAnswer } from "./local-mirror.ts";
+import { productAnswer } from "./local-product.ts";
 import { MOST_WORDS, wordsOf } from "./local-words.ts";
 import { pickedPlace } from "./pictures.ts";
 
@@ -35,7 +37,9 @@ export interface LocalRequest {
     | "open_in_xtool"
     | "change_name"
     | "insert_template"
-    | "transform_objects";
+    | "transform_objects"
+    | "render_product"
+    | "make_approval_sheet";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
   /** What it mirrors, by name, and how many objects of the plate stay as they are, for its answer. */
@@ -421,6 +425,9 @@ export function localAnswer(
       locale,
       local.about as NonNullable<LocalRequest["about"]>,
     );
+  }
+  if (local.tool === "render_product" || local.tool === "make_approval_sheet") {
+    return productAnswer(locale, local.tool, result);
   }
   const text = textOf(locale);
   const { name } = local.picture as { name: string };

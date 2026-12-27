@@ -229,7 +229,7 @@ describe("product pictures and animations, from the chat", () => {
       }),
       {
         error:
-          "Only a PNG has a clear background: take png, or the background white or grey for a JPEG, a GIF or a video.",
+          "Only a PNG has a clear background: take png, or another background for a JPEG, a GIF or a video.",
       },
     );
     // Without parts, or with some that lie nowhere yet, in the words of the window.
@@ -237,6 +237,18 @@ describe("product pictures and animations, from the chat", () => {
       await productFromWindow(
         workspace(createDocument()).space,
         { title: "None" },
+        "de",
+      ),
+      {
+        error:
+          "Noch nichts zu zeigen: Zeichne zuerst den Entwurf, auf einer Ebene, die gefertigt wird.",
+      },
+    );
+    // The 3D view asks for the parts put together, whatever is drawn beside them.
+    assert.deepEqual(
+      await productFromWindow(
+        workspace(createDocument()).space,
+        { title: "None", made_into: "piece" },
         "de",
       ),
       {

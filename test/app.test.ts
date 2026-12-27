@@ -89,6 +89,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import type { ModelUpdate } from "../src/shared/solid/model-delta.ts";
 import type { WrapLook } from "../src/shared/wrap/look.ts";
 import { tokenCountLine } from "./codex-rollouts.ts";
+import { mug } from "./goods-fixtures.ts";
 import {
   drawn,
   JOINED,
@@ -204,6 +205,15 @@ function fakeElectron(
       isCrashed: () => this.crashed,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
+      // The tools for developers, which take the picture of a page.
+      debugger: {
+        attach: () => {},
+        detach: () => {},
+        sendCommand: async (command: string) =>
+          command === "Page.getLayoutMetrics"
+            ? { cssContentSize: { height: 1123 } }
+            : { data: "" },
+      },
     };
     isDestroyed() {
       return false;
@@ -12404,6 +12414,109 @@ describe("depth maps in the app", () => {
     assert.deepEqual(chatOf(fake).entries, []);
     fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
     assert.equal(chatOf(fake).entries.at(-1)?.type, "download");
+  });
+
+  it("shows a small product picture and the page to approve, and saves the page where the user chooses", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", new History(mug()), fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{}, ...args] as never[]));
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1,
+      0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3,
+    ]);
+    const requests = () =>
+      fake.sent.filter(([channel]) => channel === "model-product");
+    /** Draws the picture that the window is asked for next. */
+    const draw = async (which: number) => {
+      await until(() => requests().length === which);
+      fake.ipcListeners.get("model-product-answer")?.(
+        ...([
+          { sender: window.webContents },
+          (requests()[which - 1] as [string, { id: number }])[1].id,
+          { bytes: jpeg, preview: jpeg },
+        ] as never[]),
+      );
+    };
+    const preview = call("product-preview", { title: "Preview" });
+    await draw(1);
+    assert.equal(((await preview) as { kind: string }).kind, "mug");
+    const page = call("approval", { language: "de" });
+    await draw(2);
+    const { approval } = (await page) as {
+      approval: { texts: { text: string }[]; pictures: string[] };
+    };
+    assert.deepEqual(
+      approval.texts.map(({ text }) => text),
+      ["Emma"],
+    );
+    // Saved with the picture that it shows already, or not where the user cancels.
+    assert.equal(await call("approval-save", { language: "de" }, "pdf"), null);
+    const folder = tempFolder("promptline-approval-");
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async (options: { defaultPath: string }) => ({
+        canceled: false,
+        filePath: path.join(folder, options.defaultPath),
+      });
+    assert.deepEqual(await call("approval-save", { language: "de" }, "pdf"), {
+      name: "Vorschau zur Freigabe Tasse.pdf",
+    });
+    assert.equal(requests().length, 2);
+    assert.ok(
+      "problem" in
+        ((await call("approval-save", null, "pdf")) as { problem: string }),
+    );
+    // None of it is on a card of the chat.
+    assert.deepEqual(chatOf(fake).entries, []);
+  });
+
+  it("makes the page to approve in the chat, without the agent, on a card below the message that asked for it", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", new History(mug()), fake.mcp, {}, {
+      ask: async () => {
+        throw new Error("No agent is asked.");
+      },
+    } as never);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1,
+      0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3,
+    ]);
+    const asked = () =>
+      fake.sent.find(([channel]) => channel === "model-product")?.[1] as
+        | { id: number }
+        | undefined;
+    const said = fake.handlers.get("chat")?.(
+      ...([
+        { sender: { send: () => {} } },
+        "Make a preview to approve",
+      ] as never[]),
+    );
+    await until(() => asked() !== undefined);
+    fake.ipcListeners.get("model-product-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()?.id,
+        { bytes: jpeg, preview: jpeg },
+      ] as never[]),
+    );
+    await said;
+    const { entries } = chatOf(fake);
+    assert.deepEqual(
+      entries.map(({ type }) => type),
+      ["user", "tool", "tool-result", "download", "text", "done"],
+    );
+    assert.match(
+      JSON.stringify(entries),
+      /Please have a look at what it says: “Emma”/,
+    );
   });
 
   it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {

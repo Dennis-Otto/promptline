@@ -223,7 +223,7 @@ export function productAsk(
   }
   if (background === "transparent" && format !== "png") {
     reasons.push(
-      "Only a PNG has a clear background: take png, or the background white or grey for a JPEG, a GIF or a video.",
+      "Only a PNG has a clear background: take png, or another background for a JPEG, a GIF or a video.",
     );
   }
   const most = MOST_PIXELS[kind];

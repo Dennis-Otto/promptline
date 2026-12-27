@@ -135,6 +135,7 @@ export async function panelSubject(
     objects: [front, sides],
     contact: 0.62,
     band: background === "wall" ? depth + GAP[made] : 12,
+    upright: true,
     lay: () => corners,
     soft: true,
     ...(background === "wall"

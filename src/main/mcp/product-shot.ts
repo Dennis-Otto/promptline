@@ -131,10 +131,18 @@ export const GOODS_INPUT = {
 /** What a tool took of what the design is made into. */
 export type GoodsArgs = z.infer<z.ZodObject<typeof GOODS_INPUT>>;
 
-/** The colours of light by a plain word, beside those of the things. */
+/** The colours of light by a plain word: those of lamps, which are clearer than those of things. */
 const LIGHTS: readonly (readonly [RegExp, string])[] = [
   [/warm/, "#ffd9a0"],
   [/white|weiß|weiss|cold|kalt|cool/, "#eaf2ff"],
+  [/orange/, "#ff8f35"],
+  [/yellow|gelb/, "#ffd23c"],
+  [/turquoise|t(?:ü|ue)rkis|petrol|cyan/, "#2fd6d8"],
+  [/pink|rosa|magenta/, "#ff5fb0"],
+  [/purple|violet|lila/, "#9b5cff"],
+  [/green|gr(?:ü|ue)n/, "#3fe07a"],
+  [/blue|blau/, "#3d76ff"],
+  [/\bred\b|\brot/, "#ff4a3d"],
 ];
 
 /** A colour as #rrggbb, or by a plain word; null where it is neither. */

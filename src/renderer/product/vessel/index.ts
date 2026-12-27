@@ -318,6 +318,7 @@ export async function vesselSubject(
     objects,
     contact: glass ? 0.2 : 0.62,
     band: height * 0.08,
+    upright: true,
     light: "lamps",
     lay: () => corners,
     seen: (eye: Vector3) => {

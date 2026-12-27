@@ -114,7 +114,7 @@ describe("the options of a product picture", () => {
       ).reasons,
       [
         "A turntable moves, which a JPEG doesn't: take gif, webm or mp4.",
-        "Only a PNG has a clear background: take png, or the background white or grey for a JPEG, a GIF or a video.",
+        "Only a PNG has a clear background: take png, or another background for a JPEG, a GIF or a video.",
       ],
     );
     const many = productAsk(

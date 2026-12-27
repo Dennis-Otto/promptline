@@ -119,13 +119,6 @@ export function paperFile(
 export type PaperSaved =
   { readonly file: string } | { readonly problem: string };
 
-/** What the dialog of the system calls each kind of file, by its ending. */
-const KINDS: Readonly<Record<string, string>> = {
-  pdf: "PDF",
-  png: "PNG",
-  jpg: "JPEG",
-};
-
 /**
  * A paper saved where the user chooses, with the name given: the file, or why it
  * couldn't be written, such as over one that a viewer still has open; null where the
@@ -140,7 +133,7 @@ export async function savePaper(
   const ending = path.extname(name).slice(1);
   const chosen = await electron.dialog.showSaveDialog({
     defaultPath: name,
-    filters: [{ name: KINDS[ending] ?? ending, extensions: [ending] }],
+    filters: [{ name: ending.toUpperCase(), extensions: [ending] }],
   });
   if (chosen.canceled || !chosen.filePath) {
     return null;

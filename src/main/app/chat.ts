@@ -64,10 +64,12 @@ import {
   steerPrompt,
 } from "../agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "../agents/watchdog.ts";
+import { keptDownload } from "../chat-download.ts";
 import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
+import { productRequestOf } from "../local-product.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -80,7 +82,7 @@ import {
   untilStopped,
 } from "../local-turn.ts";
 import { askedNow } from "../mcp/asked.ts";
-import type { Workspace } from "../mcp/workspace.ts";
+import type { ToolImage, Workspace } from "../mcp/workspace.ts";
 import { reviewPrompt } from "../review.ts";
 import { readableFiles } from "../webp.ts";
 import { withoutRim } from "../without-rim.ts";
@@ -91,6 +93,7 @@ import type { AppHost } from "./host.ts";
 import type { ModelsPart } from "./models.ts";
 import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
+import type { ProductsPart } from "./products.ts";
 import type { ServerPart } from "./server.ts";
 import type { SettingsPart } from "./settings.ts";
 import type { TurnPart } from "./turn.ts";
@@ -110,9 +113,12 @@ export function startChat(
     attached,
     shownPictures,
     processes,
+    folders,
+    offered: offerCard,
   }: PicturesPart,
   { keepStyle, templates, generate, nameOf, named }: PictureWorkPart,
   { workHere }: ModelsPart,
+  { products }: ProductsPart,
   { served }: ServerPart,
   {
     warned,
@@ -189,6 +195,12 @@ export function startChat(
               ) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
+              ) ??
+              productRequestOf(
+                prompt,
+                history.document,
+                references,
+                current.locale,
               )))
         );
       };
@@ -201,10 +213,19 @@ export function startChat(
         current.openTurn = null;
         const { TOOLS } = await import("../mcp/tools.ts");
         const before = new Set(history.steps);
+        // The cards of the files that it makes, which follow the message in the chat.
+        const cards: (() => void)[] = [];
+        const { drawing } = history;
         // On the drawing that is open now, also where the user goes to another tab.
         const workspace = askedNow<Workspace>(
           {
+            ...products(),
             ...workHere(stopping.signal),
+            offerFile: async (bytes, name) => {
+              const kept = keptDownload(bytes, name, folders.exports());
+              cards.push(() => offerCard(kept, name, false, drawing));
+              return kept.file;
+            },
             machines: () => current.settings.machines,
             bedCell: () => current.settings.bedCell,
             attachment: attached.read,
@@ -280,7 +301,14 @@ export function startChat(
               local,
               file ? await place(file) : local.picture?.id,
             );
-            return { input, result: await run(local.tool, input) };
+            const result = await run(local.tool, input);
+            return {
+              input,
+              // Of a picture or a page, what it says of it, without its bytes.
+              result: ("image" in (result as object)
+                ? JSON.parse((result as ToolImage).text)
+                : result) as unknown,
+            };
           };
           const { input, result } = await untilStopped(here(), stopping.signal);
           saidHere();
@@ -292,6 +320,9 @@ export function startChat(
             ok: true,
             text: JSON.stringify(result),
           });
+          for (const card of cards) {
+            card();
+          }
           emit({
             type: "text",
             text: localAnswer(current.locale, local, result),

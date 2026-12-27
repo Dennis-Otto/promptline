@@ -337,6 +337,27 @@ export async function goodsSteps(
     await page.click('#approval-form [value="cancel"]');
     await page.waitForSelector("#approval-sheet", { state: "hidden" });
 
+    // The same page asked in the chat, which makes it here, without the agent, on a card
+    // below the message.
+    await page.click('[data-panel="chat"]');
+    const prompt = '.composer textarea[name="prompt"]';
+    await page.fill(prompt, "Make a preview to approve");
+    await page.press(prompt, "Enter");
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .message.agent")].some(
+          (each) =>
+            /is above, ready to download.*“Emma”/s.test(each.textContent),
+        ),
+      null,
+      { timeout: 60_000 },
+    );
+    expect(
+      (await inChat("Preview to approve Mug.pdf")) > 0,
+      "The page asked in the chat is on no card of it.",
+    );
+    await still("chat-approval");
+
     await draw("night-light");
     await open("Automatic (Night light)", "kind,stand,light,background,motion");
     await still("night-light");

@@ -174,6 +174,7 @@ export async function crystalSubject(
     objects,
     contact: 0,
     band: 10,
+    upright: true,
     light: "dark",
     glows: 0.35,
     mirrored: 0.3,

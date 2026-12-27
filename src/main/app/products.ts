@@ -19,7 +19,7 @@ export function startProducts(
 ) {
   const { ipcMain } = electron;
   /** The open drawing as the tools take it, with what a picture and a sheet of it need. */
-  const space = (): Workspace => {
+  const products = (): Workspace => {
     const { drawing } = history;
     return {
       history,
@@ -41,14 +41,14 @@ export function startProducts(
   // makes it, on a card of the chat; and a small one before it, for the sheet alone.
   ipcMain.handle("product-picture", async (_event, asked: unknown) =>
     (await import("../mcp/product-pictures.ts")).productFromWindow(
-      space(),
+      products(),
       asked,
       current.locale,
     ),
   );
   ipcMain.handle("product-preview", async (_event, asked: unknown) =>
     (await import("../mcp/product-pictures.ts")).previewFromWindow(
-      space(),
+      products(),
       asked,
       current.locale,
     ),
@@ -56,7 +56,7 @@ export function startProducts(
   // The sheet to approve: what its page says, and its file saved where the user chooses.
   ipcMain.handle("approval", async (_event, asked: unknown) =>
     (await import("../approval.ts")).windowApproval(
-      space(),
+      products(),
       asked,
       current.locale,
     ),
@@ -66,7 +66,7 @@ export function startProducts(
     async (_event, asked: unknown, format: unknown) => {
       const saved = await (await import("../approval.ts")).saveApproval(
         electron,
-        space(),
+        products(),
         asked,
         format,
         text,
@@ -76,4 +76,8 @@ export function startProducts(
         : saved;
     },
   );
+  return { products };
 }
+
+/** What the other parts of the app take from this one. */
+export type ProductsPart = ReturnType<typeof startProducts>;

@@ -72,6 +72,8 @@ export interface Subject {
   readonly band: number;
   /** Lays out a frame, and gives the corners of what shows, which the camera frames. */
   readonly lay: (frame: ProductFrame) => readonly Vector3[];
+  /** Whether what stands upright is upright in the picture too, however the camera looks down; not unless it says. */
+  readonly upright?: boolean;
   /** The light that it takes; of a room unless it says. */
   readonly light?: StudioLight;
   /** Whether its shadow is that of a wider lamp, as of one piece alone; so unless it says, but in a room. */
@@ -242,6 +244,39 @@ export function geometryOf(triangles: Triangles): BufferGeometry {
   return geometry;
 }
 
+/** The steepest view that keeps its uprights upright, in radians; steeper, the picture would stretch. */
+const SHIFTED = (26 * Math.PI) / 180;
+
+/**
+ * Has a camera look at a place from a direction. `upright` as photographers of products
+ * do with a lens that shifts: the camera stays level and the lens moves down, so that
+ * what stands upright, such as the wall of a mug beside the middle of the picture, is
+ * upright in it too, where a tilted camera lets it lean.
+ */
+function aimed(
+  camera: PerspectiveCamera,
+  aspect: number,
+  { target, distance }: Shot,
+  { yaw, pitch }: { readonly yaw: number; readonly pitch: number },
+  upright: boolean,
+  around: number,
+): Vector3 {
+  const eye = new Vector3(...aimEye(yaw, pitch));
+  camera.position.copy(target).addScaledVector(eye, distance);
+  camera.near = Math.max(0.1, distance - around);
+  camera.far = distance + around;
+  if (upright && Math.abs(pitch) <= SHIFTED) {
+    camera.lookAt(target.clone().setZ(camera.position.z));
+    const down = Math.tan(pitch) / (2 * Math.tan((FOV * Math.PI) / 360));
+    camera.setViewOffset(aspect, 1, 0, down, aspect, 1);
+  } else {
+    camera.lookAt(target);
+    camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld();
+  return eye;
+}
+
 /**
  * The camera of a frame, close enough that the piece fills the picture as FILL says:
  * from the direction of the frame, at the distance where the sphere round it fits,
@@ -256,22 +291,24 @@ export function fitted(
   middle: Vector3,
   radius: number,
   centre: boolean,
-): { readonly target: Vector3; readonly distance: number } {
+  upright: boolean,
+): Shot {
   const camera = new PerspectiveCamera(FOV, aspect, 1, 1000);
   camera.up.set(0, 0, 1);
-  const eye = new Vector3(...aimEye(yaw, pitch));
   const half = (FOV * Math.PI) / 360;
   const across = Math.atan(Math.tan(half) * aspect);
   const round = Math.max(radius, 1);
   let distance = round / Math.sin(Math.min(half, across));
   const target = middle.clone();
   const place = () => {
-    camera.position.copy(target).addScaledVector(eye, distance);
-    camera.lookAt(target);
-    camera.near = Math.max(0.1, distance - round * 4);
-    camera.far = distance + round * 4;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
+    aimed(
+      camera,
+      aspect,
+      { target, distance },
+      { yaw, pitch },
+      upright,
+      round * 4,
+    );
   };
   place();
   for (let step = 0; step < 3 && corners.length > 0; step += 1) {
@@ -526,13 +563,14 @@ export function studioFor(
   const camera = new PerspectiveCamera(FOV, aspect, 1, 1000);
   camera.up.set(0, 0, 1);
   const shoot: Studio["shoot"] = (frame, shot, taken) => {
-    const eye = new Vector3(...aimEye(frame.yaw, frame.pitch));
-    camera.position.copy(shot.target).addScaledVector(eye, shot.distance);
-    camera.lookAt(shot.target);
-    camera.near = Math.max(0.1, shot.distance - radius * 4);
-    camera.far = shot.distance + radius * 4;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
+    const eye = aimed(
+      camera,
+      aspect,
+      shot,
+      frame,
+      subject.upright ?? false,
+      radius * 4,
+    );
     scene.environmentRotation.copy(lightRotation(light, frame.yaw));
     aimLamp(eye);
     subject.seen?.(eye);

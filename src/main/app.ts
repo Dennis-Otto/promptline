@@ -362,7 +362,12 @@ export function startApp(
       wrapsPart,
     );
     startGuides(host, settingsPart, asksPart, picturesPart, modelsPart);
-    startProducts(host, settingsPart, drawingPart, picturesPart);
+    const productsPart = startProducts(
+      host,
+      settingsPart,
+      drawingPart,
+      picturesPart,
+    );
     const turnPart = startTurn(
       host,
       settingsPart,
@@ -380,6 +385,7 @@ export function startApp(
       picturesPart,
       pictureWorkPart,
       modelsPart,
+      productsPart,
       serverPart,
       chatLogPart,
       turnPart,

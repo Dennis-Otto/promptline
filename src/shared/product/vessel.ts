@@ -113,7 +113,7 @@ function margins(
     return usual;
   }
   const room = Math.max(0, height - more - length);
-  const share = rim + foot > 0 ? rim / (rim + foot) : 1;
+  const share = rim / (rim + foot);
   return [room * share, room * (1 - share)];
 }
 

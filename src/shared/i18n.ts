@@ -830,6 +830,13 @@ const EN = {
     "Before you start the machine: the check finds {count} {count:error|errors}, on {objects}. The panel Check shows where.",
   "chat.localMirrored":
     "Mirrored side to side about the common middle, without the agent and its quota: {names}.",
+  "chat.localProduct":
+    "The product picture is above, ready to download, drawn here on the computer, without the agent and its quota. For another colour, background or side, or a turn as a GIF or a video, write what you want or take Product Picture… in the menu.",
+  "chat.localApproval":
+    "The page for your customer to approve is above, ready to download, made here on the computer, without the agent and its quota. For a price, a day or a note on it, write what you want or take Preview to Approve… in the menu.",
+  "chat.localApprovalTexts": "Please have a look at what it says: {texts}.",
+  "chat.localQuoted": "“{text}”",
+  "chat.localApprovalNoTexts": "The design has no text to check.",
   "chat.localAndMore": "{names} and {count} more",
   "chat.localMirrorLeft":
     "{count} {count:object|objects} of the plate stayed as {count:it is|they are}: what is locked, marks and what stands for something real, such as a clamp.",
@@ -4093,6 +4100,7 @@ const EN = {
   "approval.body.glass": "Glass",
   "approval.of.canvas": "Canvas on a wooden frame",
   "approval.of.crystal": "Crystal glass (K9)",
+  "approval.single": "Custom-made piece",
   "approval.made.inside": "Engraved by laser inside the crystal",
   "approval.made.frosted": "Engraved by laser, frosted white",
   "approval.made.steel": "Engraved by laser, the bright steel shows",
@@ -6252,6 +6260,13 @@ const DE: Record<MessageKey, string> = {
     "Bevor du die Maschine startest: Die Prüfung findet {count} {count:Fehler|Fehler} an {objects}. Wo, zeigt der Bereich Prüfung.",
   "chat.localMirrored":
     "Waagerecht um die gemeinsame Mitte gespiegelt, ohne Agent und ohne Kontingent: {names}.",
+  "chat.localProduct":
+    "Das Produktbild liegt oben zum Herunterladen bereit, hier auf dem Computer gezeichnet, ohne Agent und ohne Kontingent. Für eine andere Farbe, Seite oder einen anderen Hintergrund, oder eine Drehung als GIF oder Video schreib einfach, was du möchtest, oder nimm „Produktbild …“ im Menü.",
+  "chat.localApproval":
+    "Die Vorschau zur Freigabe für deinen Kunden liegt oben zum Herunterladen bereit, hier auf dem Computer gemacht, ohne Agent und ohne Kontingent. Für einen Preis, einen Termin oder eine Notiz darauf schreib einfach, was du möchtest, oder nimm „Vorschau zur Freigabe …“ im Menü.",
+  "chat.localApprovalTexts": "Sieh dir bitte an, was darauf steht: {texts}.",
+  "chat.localQuoted": "„{text}“",
+  "chat.localApprovalNoTexts": "Das Motiv hat keinen Text zum Prüfen.",
   "chat.localAndMore": "{names} und {count} weitere",
   "chat.localMirrorLeft":
     "{count} {count:Objekt|Objekte} der Platte {count:blieb|blieben}, wie {count:es ist|sie sind}: Gesperrtes, Passermarken und was für etwas Echtes steht, etwa eine Klemme.",
@@ -9564,6 +9579,7 @@ const DE: Record<MessageKey, string> = {
   "approval.body.glass": "Glas",
   "approval.of.canvas": "Leinwand auf Holzrahmen",
   "approval.of.crystal": "Kristallglas (K9)",
+  "approval.single": "Einzelanfertigung",
   "approval.made.inside": "Mit dem Laser im Inneren des Kristalls graviert",
   "approval.made.frosted": "Mit dem Laser graviert, mattweiß",
   "approval.made.steel": "Mit dem Laser graviert, der helle Stahl kommt hervor",

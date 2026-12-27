@@ -161,8 +161,8 @@ export async function nightLightSubject(
   const part = model.parts[0] as ModelPart;
   const { lit } = base;
   const light = new Color(base.light);
-  // What glows is nearly white in its middle, as the light is bright there.
-  const bright = light.clone().lerp(new Color("#ffffff"), 0.42);
+  // What glows is a little whiter than the light, as it is bright there.
+  const bright = light.clone().lerp(new Color("#ffffff"), 0.2);
   const lifted = base.height - sunk;
   const triangles = partMesh(part, model.thickness);
   /** One group of the triangles of the plate: a face or its walls. */
@@ -298,6 +298,7 @@ export async function nightLightSubject(
     objects: [...objects, ...stand.objects],
     contact: lit ? 0 : 0.62,
     band: base.height * 0.6,
+    upright: true,
     light: lit ? "dark" : "lamps",
     ...(lit ? { glows: 1 } : {}),
     lay: () => corners,

@@ -186,7 +186,7 @@ The inspector shows a quick price as you draw. A quote goes further.
 - **Assembly.** The minutes of a piece come from the time of the newest assembly guide of the chat, the upper end of a range such as *30–45 min* or *30 min to 1 h*, unless you type them; *1:30 h*, *1 h 30* and *1½ h* are read as well.
 - **The totals.** The costs of a piece, the extra work once per order, the markup on all of it as a share of the costs, the net price, the VAT and the total, for one piece and for the count, with the price of each. Money is reckoned in cents, each line rounded half up.
 - **Your figures, under *Quote* in the settings:** the machine rate and the labour rate per hour, the extra minutes per order for setup, sanding and packing, the markup on the costs, such as 30 for 30 %, the VAT (0 for a small business, else such as 19) and the currency, EUR unless you choose another. None of them has a figure of its own until you give it, and the quote names each figure that it still needs, such as a material without a price, instead of making one up.
-- **As a PDF.** *Save as PDF…* saves the quote on A4 where you choose, sober in black and grey, with the design, the date and the count. The chat offers it as a file with `quote_price` and `pdf`, in English or German.
+- **As a PDF.** *Save as PDF…* saves the quote on A4 where you choose, sober in black and grey, with the design, the date and the count. The chat offers it as a file with `quote_price` and `pdf`, in English or German. The name and the logo of your workshop, under *Workshop* in the settings, stand at its top where you gave them, as on [the preview that a customer approves](3d.md#a-page-for-the-customer-to-approve).
 
 ## X1
 
