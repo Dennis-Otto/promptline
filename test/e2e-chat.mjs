@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { MESSAGES } from "../src/shared/i18n.ts";
 import {
   agentSays,
   closeChatOptions,
@@ -41,6 +42,22 @@ export async function composerSteps(page, app) {
     (icons) => icons.length,
   );
   expect(placeholders === 0, `${placeholders} icons were not drawn.`);
+  // The empty field is one line high beside its buttons, whose example fits in either
+  // language.
+  for (const locale of ["de", "en"]) {
+    const high = await page.$eval(
+      '.composer textarea[name="prompt"]',
+      (field, words) => {
+        field.placeholder = words;
+        return field.clientHeight;
+      },
+      MESSAGES[locale]["chat.placeholder"],
+    );
+    expect(
+      high < 40,
+      `The empty field of the chat is ${high} px high (${locale}).`,
+    );
+  }
 
   // A file chosen for the chat waits as a chip above the field, which its button takes
   // off again.
@@ -460,7 +477,7 @@ export async function composerSteps(page, app) {
   );
   const placeholderAfter = await page.getAttribute(prompt, "placeholder");
   expect(
-    placeholderAfter === "Draw a box of 10 × 8 cm…",
+    placeholderAfter === "A box of 10 × 8 cm…",
     `After the turn the field says "${placeholderAfter}".`,
   );
   await page.fill(prompt, "");

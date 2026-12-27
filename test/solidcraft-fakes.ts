@@ -154,9 +154,12 @@ export const LID_JOINT: NonNullable<Assembly["joints"]> = {
 
 /** A design file of SolidCraft that keeps some pictures, as a zip with its document.json. */
 export function designZip(canvases: readonly unknown[] = []): Uint8Array {
-  return zipSync({
-    "document.json": strToU8(JSON.stringify({ canvases })),
-  });
+  // At a time of its own: one of the clock changes its bytes every two seconds, as if
+  // the user had saved the design again between two looks at it.
+  return zipSync(
+    { "document.json": strToU8(JSON.stringify({ canvases })) },
+    { mtime: new Date(2026, 0, 1) },
+  );
 }
 
 /** What a fake of SolidCraft answers a step, or throws. */

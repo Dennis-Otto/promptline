@@ -188,8 +188,12 @@ def wait_for(url: str, seconds: int = 600) -> None:
 
 def without_version(page: Page) -> None:
     """Hides the version of the latest release in the header of the website, which
-    would change the picture with every release."""
-    page.add_style_tag(content=".md-source__facts { display: none; }")
+    would change the picture with every release, and the controls of its film, whose
+    ring turns as if it loaded while the film stands still for less motion."""
+    page.add_style_tag(
+        content=".md-source__facts { display: none; }"
+        " video::-webkit-media-controls { display: none !important; }"
+    )
 
 
 def photograph(
