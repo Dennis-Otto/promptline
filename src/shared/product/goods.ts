@@ -17,6 +17,7 @@ import { blankOn, blankPlates } from "../document/document-blank.ts";
 import { type Look, mixColour } from "../document/look.ts";
 import { isO1 } from "../document/machines.ts";
 import {
+  backAt,
   type Document,
   plateArtboard,
   plateCornerOf,
@@ -233,11 +234,17 @@ export function drawnBox(document: Document, plate: number): Bounds | null {
   return corners.length > 0 ? boundsOf([corners]) : null;
 }
 
-/** The plates, counted from 0, that anything is drawn on. */
+/** The plates, counted from 0, that anything is drawn on; the back of one counts with its front, as it is the same piece. */
 function drawnPlates(document: Document): number[] {
-  return Array.from({ length: platesOf(document) }, (_, plate) => plate).filter(
-    (plate) => drawnBox(document, plate) !== null,
-  );
+  const plates = Array.from(
+    { length: platesOf(document) },
+    (_, plate) => plate,
+  ).filter((plate) => drawnBox(document, plate) !== null);
+  return [
+    ...new Set(
+      plates.map((plate) => (backAt(document, plate) ? plate - 1 : plate)),
+    ),
+  ];
 }
 
 /** The blanks that were traced on a scan and carry something, as plates. */

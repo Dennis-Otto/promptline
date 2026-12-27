@@ -172,12 +172,19 @@ export function askedLettering(text: string): string {
 /**
  * What an outline becomes with another name: the outline that its picture was traced to,
  * where that picture lay over it, also where it was made another size since, and what it
- * says and where. `area` is the room of the name in the mm of the new outline. Null where
- * the path is no closed outline any more.
+ * says and where. `area` is the room of the name in the mm of the new outline, and `whole`
+ * all of it where the path holds only a part, as its name is an edge of it and shorter.
+ * Null where the path is no closed outline any more.
  */
 export function letteringPatch(
   path: Pick<Path, "d" | "name"> & { readonly lettering: Lettering },
-  { text, area }: Pick<LetteringDraft, "text" | "area">,
+  {
+    text,
+    area,
+    whole,
+  }: Pick<LetteringDraft, "text" | "area"> & {
+    readonly whole?: LetteringBox;
+  },
   d: string,
 ): {
   readonly d: string;
@@ -199,9 +206,17 @@ export function letteringPatch(
     ? d
     : (transformedPath(d, [scaleX, 0, 0, scaleY, dx, dy]) as string);
   const name = path.name.replace(path.lettering.text, () => text);
+  const room = whole
+    ? {
+        x: whole.x * scaleX + dx,
+        y: whole.y * scaleY + dy,
+        width: whole.width * scaleX,
+        height: whole.height * scaleY,
+      }
+    : now;
   return {
     d: laid,
-    lettering: { text, area: sharesOf(now, outlineBox(laid) as Bounds) },
+    lettering: { text, area: sharesOf(room, outlineBox(laid) as Bounds) },
     ...(name === path.name ? {} : { name }),
   };
 }

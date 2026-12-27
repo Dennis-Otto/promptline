@@ -69,9 +69,9 @@ export function records(input: string, separator: string | null): string[][] {
   return rows.filter((each) => each.some(Boolean));
 }
 
-/** How many a cell of the column of the quantity orders: a whole number, else one. */
+/** How many a cell of the column of the quantity orders, also as "x3": a whole number, else one. */
 function ordered(cell: string | undefined): number {
-  const count = Number.parseInt(cell ?? "", 10);
+  const count = Number.parseInt((cell ?? "").replace(/^[x×]\s*/i, ""), 10);
   return Number.isInteger(count) ? Math.max(0, count) : 1;
 }
 

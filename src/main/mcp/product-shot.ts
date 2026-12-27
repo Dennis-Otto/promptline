@@ -22,6 +22,7 @@ import {
   hidesHandle,
   showsParts,
 } from "../../shared/product/goods-scene.ts";
+import { fromBack, isAssembled } from "../../shared/product/pieces.ts";
 import type { ProductScene } from "../../shared/product/scene.ts";
 import { BODIES } from "../../shared/product/vessel.ts";
 import {
@@ -125,7 +126,7 @@ export const GOODS_INPUT = {
     .boolean()
     .optional()
     .describe(
-      "Whether the drawing is mirrored, as a clear flat sheet or a night light is engraved or printed from behind: the picture then shows it from the front, as the customer sees it. As the texts of the drawing say unless given, so give it only where its letters are outlines or a picture",
+      "Whether the drawing is mirrored, as clear flat sheets or a night light are engraved or printed from behind: the picture then shows it from the front, as the customer sees it. As the texts of the drawing say unless given, so give it only where its letters are outlines or a picture",
     ),
   second: z
     .boolean()
@@ -223,6 +224,8 @@ export type ShotArgs = GoodsArgs &
   ProductInput & {
     readonly pose?: readonly z.infer<typeof jointAt>[] | undefined;
     readonly bare?: string | undefined;
+    /** Of a flat sheet its back, as the page to approve shows it beside the front. */
+    readonly back?: boolean | undefined;
   };
 
 /** A product picture that the window drew, with what it shows. */
@@ -259,7 +262,11 @@ function plates(
   ask: ProductAsk | null,
   reasons: string[],
 ): { readonly scene: ProductScene; readonly plan: ProductPlan } | null {
-  const document = workspace.history.document;
+  const drawn = workspace.history.document;
+  // What is put together stands as it was placed; plates that lie there are seen from the front.
+  const document = isAssembled(drawn)
+    ? drawn
+    : fromTheFront(drawn, args.from_behind);
   const {
     reasons: lacking,
     model,
@@ -323,7 +330,7 @@ export async function productShot(
   });
   // Who asks for the parts coming in, or for a lid open, means the plates put together.
   const {
-    goods,
+    goods: front,
     count,
     reasons: wrong,
   } = shotGoods(
@@ -332,6 +339,7 @@ export async function productShot(
     args.pose !== undefined || showsParts({ ...args, pose }),
   );
   reasons.push(...wrong);
+  const goods = args.back ? fromBack(document, front) : front;
   const { ask, reasons: refused } = productAsk(
     { ...args, background: args.background ?? goodsBackground(goods) },
     pose,

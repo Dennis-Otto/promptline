@@ -12,18 +12,25 @@ import { MATERIALS } from "../src/shared/document/materials.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import type { Locale } from "../src/shared/i18n.ts";
 import { paperDate, paperHeader } from "../src/shared/paper.ts";
-import { approvalFacts, sizeText } from "../src/shared/product/approval.ts";
+import {
+  type ApprovalFacts,
+  approvalFacts,
+  sizeText,
+} from "../src/shared/product/approval.ts";
 import { type GoodsInput, goodsOf } from "../src/shared/product/goods.ts";
+import { eachGoods } from "../src/shared/product/pieces.ts";
 import {
   crystal,
   drawing,
   mug,
+  mugs,
   nightLight,
   print,
   shape,
   sign,
   square,
   tumbler,
+  twoSided,
   words,
 } from "./goods-fixtures.ts";
 import { assembledBox, boxDocument } from "./solidcraft-fakes.ts";
@@ -32,13 +39,18 @@ const facts = (
   document: Document,
   locale: Locale = "de",
   input: GoodsInput = {},
-) =>
-  approvalFacts(
+) => {
+  const found = goodsOf(document, input, MATERIALS);
+  return approvalFacts(
     document,
-    goodsOf(document, input, MATERIALS).goods,
+    found.goods,
     MATERIALS,
     locale,
+    eachGoods(document, input, MATERIALS, found),
   );
+};
+
+const textsOf = ({ texts }: ApprovalFacts) => texts.map(({ text }) => text);
 
 describe("what a customer checks of a product", () => {
   it("spells out the texts, the names within outlines and the codes, line by line", () => {
@@ -89,6 +101,48 @@ describe("what a customer checks of a product", () => {
     assert.deepEqual(open, []);
   });
 
+  it("lists the texts on the back of a sheet, which belongs to the piece", () => {
+    for (const flip of ["sideways", "upside-down"] as const) {
+      const both = facts(twoSided(flip), "en");
+      assert.deepEqual(textsOf(both), ["Anna", "Ben"]);
+      assert.deepEqual([both.pieces, both.pictured], [1, 1]);
+      assert.deepEqual(both.size, ["10 × 6 cm, 3 mm thick"]);
+      // What has no outline is as large as its plate, on both sides.
+      assert.deepEqual(
+        textsOf(facts(twoSided(flip), "en", { kind: "panel" })),
+        ["Anna", "Ben"],
+      );
+    }
+    assert.deepEqual(facts(twoSided("sideways", ["{Datum}"])).open, ["Datum"]);
+  });
+
+  it("lists the texts of all pieces where none was chosen, as the price is that of all", () => {
+    const three = mugs("Anna", "Ben", "{Name}");
+    const all = facts(three, "en");
+    assert.deepEqual(textsOf(all), ["Anna", "Ben", "{Name}"]);
+    assert.deepEqual(all.open, ["Name"]);
+    assert.deepEqual([all.pieces, all.pictured], [3, 1]);
+    // Their designs are as wide as their names; the size is that of the one in the picture.
+    assert.deepEqual(all.size, [
+      "Ø 82 mm, 10.1 cm high",
+      "Design 24 × 10 mm (the piece in the picture)",
+    ]);
+    const second = facts(three, "en", { piece: 2 });
+    assert.deepEqual(textsOf(second), ["Ben"]);
+    assert.deepEqual([second.pieces, second.open], [1, []]);
+    // Names that are cut out beside each other are all in the one picture.
+    const cut = drawing({ width: 300, height: 100 }, [], {
+      cut: ["Anna", "Ben"].map((text, at) =>
+        shape(text, square(10 + at * 100, 10, 50 + at * 9), {
+          lettering: { text },
+        } as unknown as Partial<DrawObject>),
+      ),
+    });
+    const beside = facts(cut, "en");
+    assert.equal(beside.product, "Custom-made piece");
+    assert.deepEqual([beside.pieces, beside.pictured], [2, 2]);
+  });
+
   it("names the placeholders that no name has taken yet, of the piece shown alone", () => {
     const two = drawing(
       { width: 300, height: 100 },
@@ -100,7 +154,9 @@ describe("what a customer checks of a product", () => {
         ],
       },
     );
-    assert.deepEqual(facts(two, "en", { kind: "flat" }).open, ["Name"]);
+    assert.deepEqual(facts(two, "en", { kind: "flat", piece: 1 }).open, [
+      "Name",
+    ]);
     const second = facts(two, "en", { kind: "flat", piece: 2 });
     assert.deepEqual(second.open, []);
     assert.deepEqual(
@@ -248,6 +304,8 @@ const approval = (more: Partial<Approval> = {}): Approval => ({
   note: "",
   workshop: { name: "", logo: "" },
   pictures: ["data:image/jpeg;base64,AAAA"],
+  pieces: 1,
+  pictured: 1,
   ...more,
 });
 
@@ -361,6 +419,24 @@ describe("the page that a customer approves", () => {
     );
   });
 
+  it("says whose texts these are, where the drawing gives several pieces", () => {
+    const says = (more: Partial<Approval>, locale: Locale = "en") =>
+      /<p class="quiet">([^<]*)</.exec(
+        approvalBody(approval(more), locale),
+      )?.[1];
+    const each = "It is made letter by letter as it stands here.";
+    assert.equal(says({}), each);
+    assert.equal(
+      says({ pieces: 3 }),
+      `These are the texts of all 3 pieces together. The picture shows one of them. ${each}`,
+    );
+    assert.equal(
+      says({ pieces: 3, pictured: 3 }),
+      `These are the texts of all 3 pieces together. ${each}`,
+    );
+    assert.match(says({ pieces: 3 }, "de") ?? "", /aller 3 Stücke zusammen/);
+  });
+
   it("is a page of its own that runs nothing, with a name for its file", () => {
     const html = approvalPage(approval(), "de");
     assert.match(html, /^<!doctype html><html lang="de">/);
@@ -375,6 +451,115 @@ describe("the page that a customer approves", () => {
       approvalFileName(" ", "jpg", "en"),
       "Preview to approve Untitled.jpg",
     );
+  });
+});
+
+/** What of a page is on its second sheet: "texts", "note", both or none. */
+function secondOf(more: Partial<Approval>): string {
+  const [, first = "", second = ""] = approvalBody(approval(more), "de").split(
+    '<div class="sheet">',
+  );
+  // The line to sign is on the first sheet always, and the hint below it.
+  assert.match(first, /Unterschrift.*können leicht davon abweichen/s);
+  const there = (part: string) => second.includes(`class="${part}`);
+  assert.equal(first.includes("auf der nächsten Seite"), second !== "");
+  for (const part of ["note", "texts"]) {
+    assert.ok(!(there(part) && first.includes(`class="${part}`)), part);
+  }
+  return [
+    ...(there("texts") ? ["texts"] : []),
+    ...(there("note") ? ["note"] : []),
+  ].join(" and ");
+}
+
+describe("what of the page goes onto its second sheet", () => {
+  const list = (count: number, name = "Annabelle") =>
+    Array.from({ length: count }, (_, at) => ({
+      text: `${name} ${at + 1}`,
+      times: 1,
+      code: false,
+    }));
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, at) => `Punkt ${at + 1}`).join("\n");
+  const full: Partial<Approval> = {
+    customer: "Familie Muster",
+    price: { cents: 4550, currency: "EUR", vat: 19 },
+    due: "15. Januar 2027",
+    workshop: { name: "Werkstatt Winter", logo: LOGO },
+    making: ["Mit dem Laser graviert", "Mit dem Laser geschnitten"],
+  };
+
+  it("is nothing where the pictures keep their room", () => {
+    assert.equal(secondOf({ ...full, texts: list(9) }), "");
+    assert.equal(secondOf({ ...full, texts: list(24) }), "");
+    assert.equal(
+      secondOf({ ...full, texts: list(3), note: "Bis Freitag prüfen" }),
+      "",
+    );
+    // Smaller letters keep the names beside the picture before a sheet of their own does.
+    const nine = { ...full, texts: list(9), customer: "", note: "Bis Freitag" };
+    assert.equal(secondOf(nine), "");
+    assert.match(approvalBody(approval(nine), "de"), /texts small/);
+    // A page of little beside its texts has room for a longer note.
+    assert.equal(secondOf({ texts: list(3), note: lines(5) }), "");
+  });
+
+  it("is the note where that is what takes the room, and both where both do", () => {
+    // As these were found: the line to sign lay below the edge of the page.
+    assert.equal(
+      secondOf({ ...full, texts: list(24), note: lines(10) }),
+      "note",
+    );
+    assert.equal(
+      secondOf({ ...full, texts: list(3), note: lines(14) }),
+      "note",
+    );
+    assert.equal(
+      secondOf({ ...full, texts: [], note: "Bitte prüfen. ".repeat(42) }),
+      "note",
+    );
+    assert.equal(
+      secondOf({ ...full, texts: list(40), note: lines(14) }),
+      "texts and note",
+    );
+  });
+
+  it("is the texts where they are many, long or beside a note", () => {
+    assert.equal(secondOf({ ...full, texts: list(25) }), "texts");
+    assert.equal(
+      secondOf({ ...full, texts: list(24), note: "Bis Freitag prüfen" }),
+      "texts",
+    );
+    const long = "Zur Hochzeit von Annabelle und Maximilian am 12. Mai";
+    assert.equal(secondOf({ ...full, texts: list(12, long) }), "texts");
+    // Capitals are wider than small letters, and Chinese ones wider still.
+    const size = (text: string) =>
+      /class="texts (\w+)/.exec(
+        approvalBody(approval({ texts: list(4, text) }), "de"),
+      )?.[1];
+    assert.equal(size("herzlich willkommen, mia"), "large");
+    assert.equal(size("HERZLICH WILLKOMMEN, MIA"), "middle");
+    assert.equal(size("祝新婚快乐百年好合永结同心白头偕老"), "middle");
+  });
+
+  it("takes the way that leaves most to the pictures where none leaves enough", () => {
+    const rows = Array.from(
+      { length: 16 },
+      (_, at) => `Teil ${at + 1}: 30 × 20 cm, 3 mm dick`,
+    );
+    // The rows are longer than the texts, so that those may stay.
+    assert.equal(secondOf({ ...full, texts: list(3), size: rows }), "");
+    assert.equal(
+      secondOf({ ...full, texts: list(3), size: rows, note: lines(9) }),
+      "note",
+    );
+  });
+
+  it("never cuts the page off, whatever it says", () => {
+    const sheet = /\.sheet \{([^}]*)\}/.exec(APPROVAL_STYLE)?.[1] ?? "";
+    assert.match(sheet, /min-height: 297mm/);
+    assert.doesNotMatch(sheet, /[^-]height: 297mm;.*overflow: hidden/);
+    assert.ok(!sheet.includes("overflow"));
   });
 });
 

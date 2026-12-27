@@ -80,6 +80,48 @@ describe("a list of names", () => {
     assert.equal(names("Anna\t2"), "Anna×2");
   });
 
+  it("reads several names with how many of each in one line", () => {
+    assert.equal(names("Anna;2;Ben;3"), "Anna×2 Ben×3");
+    assert.equal(names("Anna, 2, Ben, 3"), "Anna×2 Ben×3");
+    assert.equal(names("Anna\t2\tBen\t3"), "Anna×2 Ben×3");
+    assert.equal(names("Anna, x2, Ben, Clara, 3x,"), "Anna×2 Ben×1 Clara×3");
+    // Also of a design with a text, whose row has one more cell.
+    assert.equal(names("Anna;2;Ben;3", ["Datum"]), "Anna×2 Ben×3");
+    assert.deepEqual(nameList("Anna;7;2", ["Alter"]).rows, [
+      { Name: "Anna", Alter: "7" },
+      { Name: "Anna", Alter: "7" },
+    ]);
+    // Numbers that belong to no name leave the line as it is.
+    assert.equal(names("Anna, 2, 3, Ben"), "Anna, 2, 3, Ben×1");
+    assert.equal(names("2, Anna, 3, Ben"), "2, Anna, 3, Ben×1");
+  });
+
+  it("goes without the commas behind the names of its lines", () => {
+    assert.equal(names("Anna,\nBen,\nClara"), "Anna×1 Ben×1 Clara×1");
+    assert.equal(names("Anna;\nBen x2;\nClara, 3,"), "Anna×1 Ben×2 Clara×3");
+    assert.equal(names("Name\nAnna,\nBen ;"), "Anna×1 Ben×1");
+    // One within a cell of a table belongs to the name.
+    assert.equal(
+      names('Name;Anzahl\n"Sommer, Anna";2\nWinter, Ben;1'),
+      "Sommer, Anna×2 Winter, Ben×1",
+    );
+    assert.equal(names("Name\nSommer, Anna"), "Sommer, Anna×1");
+  });
+
+  it("reads how many with an x in a cell of its own", () => {
+    assert.equal(names("Name;Menge\nAnna;2\nBen;x3"), "Anna×2 Ben×3");
+    assert.equal(names("Ben;x3\nAnna, x2\nClara;4x"), "Ben×3 Anna×2 Clara×4");
+    assert.deepEqual(nameList("Anna;x2", ["Datum"]).rows, [
+      { Name: "Anna" },
+      { Name: "Anna" },
+    ]);
+  });
+
+  it("takes a name as one, however its accents are written", () => {
+    const list = nameList("Zo\u00eb\nZoe\u0308");
+    assert.deepEqual(list.names, [{ text: "Zo\u00eb", count: 2 }]);
+  });
+
   it("reads a table by its headings, as orders do", () => {
     assert.equal(names("Name;Anzahl\nAnna;2\nBen;0"), "Anna×2");
     assert.equal(
@@ -132,6 +174,9 @@ describe("a list of names", () => {
     assert.equal(list.tooMany, true);
     assert.equal(list.rows.length, MAX_SERIES);
     assert.deepEqual(list.names, [{ text: "Anna", count: MAX_SERIES }]);
+    // No name with a number in it, which would be drawn as it is.
+    assert.deepEqual(nameList("1000x Anna\nBen x1000").names, []);
+    assert.equal(nameList("1000x Anna\nBen x1000").tooMany, true);
   });
 
   it("goes without the names that the user leaves out", () => {

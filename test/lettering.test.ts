@@ -54,6 +54,8 @@ describe("a name within the outline of a design", () => {
   it("is a tidy text and a box within the outline", () => {
     assert.equal(letteringText("  Familie \n Muster "), "Familie Muster");
     assert.equal(letteringProblem(MARKED), null);
+    // An older drawing may hold a letter and its accent as two characters.
+    assert.equal(letteringProblem({ ...MARKED, text: "Zoe\u0308" }), null);
     const { area } = MARKED;
     for (const wrong of [
       undefined,

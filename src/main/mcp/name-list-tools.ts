@@ -4,6 +4,7 @@
  * to check their letters; and the finished pieces laid onto the plates.
  */
 import { z } from "zod";
+import { letteringText } from "../../shared/document/lettering.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import { MAX_SERIES } from "../../shared/document/series.ts";
 import { orderFileText } from "../../shared/document/table.ts";
@@ -170,7 +171,7 @@ export const NAME_LIST_TOOLS: readonly Tool[] = [
   tool({
     name: "draw_names",
     title: "Draw a list of names into a design",
-    description: `Draws each name of a list into the same design in the place of the name that mark_name marked, in the same hand, as change_name does for one: for a dozen cake toppers, baubles or signs that differ in their names. Use it, not change_name again and again and not personalize_design, wherever the name is part of the outline of the design, whatever the user calls it ("make this for Anna, Ben and Clara", "take my template Cake topper for these names"). The design is one of the drawing, or a template of the user's library with template. names is a name for each piece; list takes them as text, one per line, or as a table whose first line names the columns, with a column Quantity for how many and further columns for the texts of the design that say {Column}; file reads such a list from a file of the chat, such as a CSV of orders. It takes the place of the list that the design had; without any of them, the list that it has goes on where it stopped, such as at a limit of the plan. Each name is drawn once, whatever its quantity, and a name drawn before costs nothing. It takes about a minute a name, one after the other in the background: it answers at once with the job, so end your turn; the chat shows how far it is and says when they are there, and the user can work on. With preview, nothing is drawn: it says how many names are new, how many pictures they take, about how long and, where a key pays for them, what they cost. Preview first and ask the user where more than ${ASK_FROM} names are new. again draws names of the list once more, such as a misspelled one, and keeps their drafts. cancel_pictures with the job stops it; what is drawn stays. The sheet Names from a List… of the window shows the user the same list. Then review_names, and lay_out_names once the user is content.`,
+    description: `Draws each name of a list into the same design in the place of the name that mark_name marked, in the same hand, as change_name does for one: for a dozen cake toppers, baubles or signs that differ in their names. Use it, not change_name again and again and not personalize_design, wherever the name is part of the outline of the design, whatever the user calls it ("make this for Anna, Ben and Clara", "take my template Cake topper for these names"). The design is one of the drawing, or a template of the user's library with template. names is a name for each piece; list takes them as text, one per line, or as a table whose first line names the columns, with a column Quantity for how many and further columns for the texts of the design that say {Column}; file reads such a list from a file of the chat, such as a CSV of orders. It takes the place of the list that the design had, and a name left out of that one is in it again; without any of them, the list that it has goes on where it stopped, such as at a limit of the plan. Each name is drawn once, whatever its quantity, and a name drawn before costs nothing. It takes about a minute a name, one after the other in the background: it answers at once with the job, so end your turn; the chat shows how far it is and says when they are there, and the user can work on. With preview, nothing is drawn: it says how many names are new, how many pictures they take, about how long and, where a key pays for them, what they cost. Preview first and ask the user where more than ${ASK_FROM} names are new. again draws names of the list once more, such as a misspelled one, and keeps their drafts. cancel_pictures with the job stops it; what is drawn stays. The sheet Names from a List… of the window shows the user the same list. Then review_names, and lay_out_names once the user is content.`,
     input: {
       ...DESIGN,
       names: z
@@ -227,7 +228,9 @@ export const NAME_LIST_TOOLS: readonly Tool[] = [
       };
       return said(
         workspace,
-        input.preview ? lists.look(ask) : lists.draw(ask, input.again),
+        input.preview
+          ? lists.look(ask)
+          : lists.draw(ask, input.again?.map(letteringText)),
       );
     },
   }),
@@ -258,11 +261,12 @@ export const NAME_LIST_TOOLS: readonly Tool[] = [
       };
       let look = lists.look(ask);
       const changes = (["next", "out", "in"] as const).flatMap((act) =>
-        (input[act] ?? []).map((name) => ({ act, name })),
+        (input[act] ?? []).map((name) => ({ act, name: letteringText(name) })),
       );
+      const show = input.show?.map(letteringText);
       for (const { name } of [
         ...changes,
-        ...(input.show ?? []).map((each) => ({ name: each })),
+        ...(show ?? []).map((each) => ({ name: each })),
       ]) {
         if (!look.tiles.some((tile) => tile.text === name)) {
           throw new DocumentError(
@@ -273,7 +277,6 @@ export const NAME_LIST_TOOLS: readonly Tool[] = [
       for (const { act, name } of changes) {
         look = lists.change(ask, name, act);
       }
-      const { show } = input;
       const { images, order } = await shownNames(
         workspace,
         show
@@ -295,7 +298,7 @@ export const NAME_LIST_TOOLS: readonly Tool[] = [
     name: "lay_out_names",
     title: "Lay the pieces of a list of names onto the plates",
     description:
-      "Makes the pieces of a list that draw_names drew: the design once for each row, as often as its quantity asks, each with its name in its outline and the texts of the design filled by the same row, named after the name, and nests them onto as many plates as they take, beside the app, which shows each as it comes. All of it is one step that undo takes back. The design of the drawing takes the first of them; a template comes into the drawing with them. Names that aren't drawn yet or are left out stay out. Only once the user has looked at the names. Returns the pieces with their names, how many no plate took, how many plates the drawing takes, and the names that are missing.",
+      "Makes the pieces of a list that draw_names drew: the design once for each row, as often as its quantity asks, each with its name in its outline and the texts of the design filled by the same row, named after the name, and nests them onto as many plates as they take, beside the app, which shows each as it comes. All of it is one step that undo takes back. The design of the drawing takes the first of them; a template comes into the drawing with them. Names that aren't drawn yet or are left out stay out. Only once the user has looked at the names. Returns the pieces with their names, how many no plate took, how many plates the drawing takes, the names that are missing, and in leftOut those that the user left out: say both.",
     input: DESIGN,
     readOnly: false,
     run: async (workspace, input) => {
@@ -316,8 +319,12 @@ export const NAME_LIST_TOOLS: readonly Tool[] = [
           "The nesting ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing changed; lay the names out again if the user still wants it.",
         );
       }
-      const { missing, ...rest } = laid;
-      return { ...rest, ...(missing.length > 0 ? { missing } : {}) };
+      const { missing, out, ...rest } = laid;
+      return {
+        ...rest,
+        ...(missing.length > 0 ? { missing } : {}),
+        ...(out.length > 0 ? { leftOut: out } : {}),
+      };
     },
   }),
 ];

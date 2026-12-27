@@ -7808,6 +7808,11 @@ svg.setup-step-icon {
   margin: 0;
 }
 
+/* A price that can't be read; the note beside the field says why. */
+#approval-sheet .product-field input[aria-invalid="true"] {
+  color: var(--danger);
+}
+
 /* A picture among the settings, such as the logo of the workshop, with its buttons. */
 #settings .setting-picture {
   display: inline-flex;

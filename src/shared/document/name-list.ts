@@ -42,8 +42,17 @@ const NAME_HEADING =
 const LAST_TWO = /^(.+?)\s+(?:und|and|&|\+)\s+(.+)$/i;
 
 /** "2x Anna" and "Anna x2": how many of a name, written beside it. */
-const TIMES_BEFORE = /^(\d{1,3})\s*[x×]\s+(.+)$/i;
-const TIMES_AFTER = /^(.+?)\s+[x×]\s*(\d{1,3})$/i;
+const TIMES_BEFORE = /^(\d{1,6})\s*[x×]\s+(.+)$/i;
+const TIMES_AFTER = /^(.+?)\s+[x×]\s*(\d{1,6})$/i;
+
+/** A cell that says how many alone: "3", "x3" or "3x". */
+const TIMES_ALONE = /^(?:[x×]\s*)?(\d{1,3})(?:\s*[x×])?$/i;
+
+/** "Anna, 2" and "Anna, x2": how many behind the comma. */
+const TIMES_LISTED = /^(.+?)\s*,\s*(?:[x×]\s*)?(\d{1,3})(?:\s*[x×])?$/i;
+
+/** A line or a name without the commas and semicolons behind it, as a list of lines may have them. */
+const bare = (line: string) => line.trim().replace(/[\s,;]+$/, "");
 
 /**
  * The names of a line that lists several, such as "Anna, Ben und Clara": split at the
@@ -68,6 +77,25 @@ export function namesInLine(line: string): string[] {
     : names;
 }
 
+/**
+ * The names of a line that says how many behind them, such as "Anna, 2, Ben, 3", each as a
+ * line of its own; none for a line that is one row of a table, or says no number so.
+ */
+function countedInLine(line: string, fields: readonly string[]): string[] {
+  const cells = line.split(/[\t,;]/).map((cell) => letteringText(cell));
+  const counts = cells.map((cell) => TIMES_ALONE.test(cell));
+  return cells.length <= fields.length + 1 ||
+    !counts.includes(true) ||
+    // A number that follows no name says something else.
+    counts.some((count, at) => count && counts[at - 1] !== false)
+    ? []
+    : cells.flatMap((cell, at) =>
+        counts[at] || cell === ""
+          ? []
+          : [counts[at + 1] ? `${cell};${cells[at + 1]}` : cell],
+      );
+}
+
 /** A cell as a table with tabs keeps it. */
 const quoted = (cell: string) =>
   /["\t\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
@@ -86,7 +114,7 @@ const COUNT = "Quantity";
 function plainCells(line: string, fields: readonly string[]): string[] {
   const separator = ["\t", ";"].find((each) => line.includes(each)) ?? null;
   const cells = separator ? (records(line, separator)[0] ?? []) : [line];
-  const counted = /^(.+?)\s*,\s*(\d{1,3})$/.exec(line);
+  const counted = TIMES_LISTED.exec(line);
   if (!separator && counted) {
     cells.splice(0, 1, counted[1] as string);
     cells[fields.length] = counted[2] as string;
@@ -105,7 +133,7 @@ function plainCells(line: string, fields: readonly string[]): string[] {
     separator &&
     cells.length <= fields.length &&
     cells.length > 1 &&
-    /^\d{1,3}$/.test(cells.at(-1) as string)
+    TIMES_ALONE.test(cells.at(-1) as string)
   ) {
     cells[fields.length] = cells.pop() as string;
   }
@@ -150,10 +178,13 @@ function asTable(input: string, fields: readonly string[]): string {
   // One line may list several names; "Anna, 2" is one of them with how many.
   const several =
     lines.length === 1 && !first.includes("\t") ? namesInLine(first) : [];
+  const counted = lines.length === 1 ? countedInLine(bare(first), fields) : [];
   const plain =
-    several.length > 0 && !several.some((name) => /^\d+$/.test(name))
-      ? several
-      : lines.map((line) => line.trim());
+    counted.length > 0
+      ? counted
+      : several.length > 0 && !several.some((name) => TIMES_ALONE.test(name))
+        ? several
+        : lines.map(bare);
   const cells = plain.map((line) => plainCells(line, fields));
   // A field that no line fills stays out, so that its text says that it is missing.
   const filled = fields.flatMap((field, at) =>
@@ -194,7 +225,7 @@ export function nameList(
     asTable(input, columns),
     columns,
   ).entries()) {
-    const name = letteringText(ordered.row[LETTERING_FIELD] ?? "");
+    const name = letteringText(bare(ordered.row[LETTERING_FIELD] ?? ""));
     if (name === "" || name.length > MAX_LETTERING) {
       skipped.push({ row: at + 1, why: name === "" ? "empty" : "long" });
       continue;

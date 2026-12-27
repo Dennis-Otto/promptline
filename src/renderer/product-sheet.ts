@@ -6,6 +6,7 @@
  */
 import { COLOUR_WORDS } from "../shared/document/own-look.ts";
 import type { MessageKey, Text } from "../shared/i18n.ts";
+import { typedPrice } from "../shared/orders/change.ts";
 import { GOODS, type GoodsKind } from "../shared/product/goods.ts";
 import { BODIES, VESSELS } from "../shared/product/vessel.ts";
 import {
@@ -44,11 +45,15 @@ export type SomeField = (typeof SOME_FIELDS)[number];
 const isVessel = (kind: GoodsKind) =>
   (VESSELS as readonly string[]).includes(kind);
 
-/** Which fields count for what a design is made into, of which the drawing gives so many. */
+/**
+ * Which fields count for what a design is made into, of which the drawing gives so many;
+ * `lying` where it is plates that nothing puts together, each as flat as one alone.
+ */
 export function fieldsFor(
   kind: GoodsKind,
   count: number,
   { body, stand }: Pick<ProductFields, "body" | "stand">,
+  lying = false,
 ): ReadonlySet<SomeField> {
   const glass =
     body === "glass" ||
@@ -66,7 +71,9 @@ export function fieldsFor(
     (kind === "crystal" && stand !== "" && stand !== "none")
       ? (["light"] as const)
       : []),
-    ...(kind === "night-light" || kind === "flat" ? (["side"] as const) : []),
+    ...(kind === "night-light" || kind === "flat" || lying
+      ? (["side"] as const)
+      : []),
   ]);
 }
 
@@ -96,6 +103,8 @@ const BACKGROUND_WORDS: Readonly<Record<ProductBackground, MessageKey>> = {
 export interface Shown {
   readonly kind: GoodsKind;
   readonly count: number;
+  /** Whether it is plates that lie there, as nothing puts them together. */
+  readonly lying?: boolean;
   readonly backgrounds: readonly ProductBackground[];
 }
 
@@ -117,7 +126,6 @@ export function productOptions(
         ]
       : auto;
   const backgrounds = shown?.backgrounds ?? PRODUCT_BACKGROUNDS;
-  const pieces = shown?.count ?? 1;
   return {
     kind: optionsHtml(
       [
@@ -127,11 +135,15 @@ export function productOptions(
       fields.kind,
     ),
     piece: optionsHtml(
-      Array.from(
-        { length: pieces },
-        (_, at): Option => [String(at + 1), String(at + 1)],
-      ),
-      fields.piece || "1",
+      [
+        // One that isn't chosen is all of them on the page to approve.
+        ["", text("product.whichAll")],
+        ...Array.from(
+          { length: shown?.count ?? 1 },
+          (_, at): Option => [String(at + 1), String(at + 1)],
+        ),
+      ],
+      fields.piece,
     ),
     body: optionsHtml(
       [
@@ -205,12 +217,12 @@ export function productOptions(
 /** What the design is made into, as the fields say, for render_product and make_approval_sheet. */
 export function goodsAsked(
   fields: ProductFields,
-  shown: Pick<Shown, "kind" | "count"> | null,
+  shown: Pick<Shown, "kind" | "count" | "lying"> | null,
 ): Readonly<Record<string, unknown>> {
   const { kind, piece, body, colour, stand, light, side, background, turn } =
     fields;
   const counts = shown
-    ? fieldsFor(shown.kind, shown.count, fields)
+    ? fieldsFor(shown.kind, shown.count, fields, shown.lying)
     : new Set<SomeField>();
   const said = (name: SomeField, value: string) =>
     counts.has(name) && value !== "";
@@ -283,6 +295,46 @@ function typed(value: string): number | null {
     : number;
 }
 
+/**
+ * Whether the page is to show a price of the user's own that can't be read as one: a
+ * page without the price that the user typed would go to the customer unnoticed.
+ */
+export function isPriceWrong({
+  price,
+  own,
+}: Pick<ApprovalFields, "price" | "own">): boolean {
+  const cents = typedPrice(own);
+  return (
+    price === "own" &&
+    (cents === undefined || (cents === null && own.trim() !== ""))
+  );
+}
+
+/**
+ * The drawing that the fields of a sheet were filled in for, told apart from another by
+ * its tab: two tabs can have the same name, and the customer of one is none of the other.
+ * A tab as it began takes the drawing of a file that is opened there, so what was typed
+ * before anything was drawn in it counts no more.
+ */
+export class ChosenDrawing {
+  #tab: number | undefined;
+  #blank = true;
+  #number = 0;
+
+  /** The number of the drawing of a tab: the same until the sheet opens for another. */
+  of(
+    tab: number | undefined,
+    document: { readonly objects: object } | undefined,
+  ): number {
+    if (this.#blank || tab !== this.#tab) {
+      this.#number += 1;
+    }
+    this.#tab = tab;
+    this.#blank = Object.keys(document?.objects ?? {}).length === 0;
+    return this.#number;
+  }
+}
+
 /** What the page to approve asks for, with the product as its own sheet shows it. */
 export function approvalAsked(
   fields: ApprovalFields,
@@ -290,7 +342,7 @@ export function approvalAsked(
 ): Readonly<Record<string, unknown>> {
   const { title, language, customer, quantity, texts, price, own, due, note } =
     fields;
-  const amount = typed(own);
+  const cents = typedPrice(own) ?? null;
   const words = texts
     .split(/\r?\n/)
     .map((line) => line.trim().slice(0, 500))
@@ -305,8 +357,8 @@ export function approvalAsked(
     ...(words.length > 0 ? { texts: words } : {}),
     ...(price === "quote"
       ? { price: "quote" }
-      : price === "own" && amount !== null
-        ? { price: amount }
+      : price === "own" && cents !== null
+        ? { price: cents / 100 }
         : {}),
     ...(due ? { due } : {}),
     ...(note.trim() ? { note: note.trim().slice(0, 600) } : {}),

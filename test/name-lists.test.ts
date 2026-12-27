@@ -123,6 +123,43 @@ describe("a list of names for a design", () => {
     assert.equal(lists.change(ask(), "Anna", "in").tiles[0]?.out, undefined);
   });
 
+  it("starts a new list without the names that the last one left out", async () => {
+    const chat = await withNames("Anna\nBen");
+    const { lists } = chat;
+    const left = (asked: NameAsk) =>
+      lists
+        .look(asked)
+        .tiles.filter((tile) => tile.out)
+        .map((tile) => tile.text);
+    lists.change(ask(), "Anna", "out");
+    assert.deepEqual(left(ask()), ["Anna"]);
+    // Lines of the chat or of an agent are a list of their own.
+    assert.deepEqual(left(ask("Anna\nBen\nClara")), []);
+    // The sheet edits the list that is there, until its pieces are laid.
+    const typed = (rows: string) => ask(rows, { edits: true });
+    assert.deepEqual(left(typed("Anna\nBen\nClara")), ["Anna"]);
+    const laid = await lay(chat, typed("Anna\nBen"));
+    assert.deepEqual(laid?.out, ["Anna"]);
+    assert.deepEqual(laid?.missing, []);
+    chat.history.undo();
+    assert.deepEqual(left(typed("Anna\nBen")), ["Anna"]);
+    assert.deepEqual(left(typed("Anna\nClara")), []);
+    // Once it is worked on again, it is the list that is there.
+    lists.change(typed("Anna\nClara"), "Clara", "out");
+    assert.deepEqual(left(typed("Anna\nClara\nEmil")), ["Clara"]);
+  });
+
+  it("makes at most as many of each as a series, and says that it cut the number", () => {
+    const { lists } = namesChat();
+    const many = lists.look(ask("Anna", { each: 150 }));
+    assert.equal(many.plan.pieces, 150);
+    assert.equal("cut" in many, false);
+    const cut = lists.look(ask("Anna", { each: 501 }));
+    assert.equal(cut.each, 500);
+    assert.equal(cut.plan.pieces, 500);
+    assert.equal(cut.cut, true);
+  });
+
   it("has a name that was drawn by itself, and gives an order those that are drawn", async () => {
     const { lists, history } = namesChat();
     assert.equal(lists.drawn(["sign"]), null);

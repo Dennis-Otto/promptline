@@ -23,9 +23,15 @@ export const MAX_LETTERING = 60;
 /** The least side of the room of a name, as a share. */
 export const LEAST_AREA = 0.02;
 
-/** A name as it is kept, its spaces tidied. */
+/** A text with its spaces tidied. */
+const spaced = (text: string) => text.trim().replace(/\s+/g, " ");
+
+/**
+ * A name as it is kept: its spaces tidied, and each letter with its accent as the one
+ * character that a keyboard writes, so that "Zoë" of a table of a Mac is the same name.
+ */
 export function letteringText(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
+  return spaced(text).normalize("NFC");
 }
 
 /** A room of a name in shares, to a millionth of the outline. */
@@ -43,7 +49,8 @@ export function letteringProblem(raw: unknown): string | null {
   return typeof text === "string" &&
     text.length > 0 &&
     text.length <= MAX_LETTERING &&
-    text === letteringText(text) &&
+    // A drawing may hold a letter and its accent as two characters.
+    text === spaced(text) &&
     share(x, 0) &&
     share(y, 0) &&
     share(width, LEAST_AREA) &&

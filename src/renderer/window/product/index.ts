@@ -5,15 +5,19 @@
 
 import { APPROVAL_STYLE, approvalBody } from "../../../shared/approval-page.ts";
 import type { Locale } from "../../../shared/i18n.ts";
+import { MAX_PRICE } from "../../../shared/orders/book.ts";
 import type { ApprovalStart } from "../../../shared/orders/for-job.ts";
 import { goodsName } from "../../../shared/product/approval.ts";
+import { quotedText } from "../../../shared/product/pieces.ts";
 import { locale, text } from "../../language.ts";
 import { currencySign } from "../../price-view.ts";
 import {
   type ApprovalFields,
   approvalAsked,
+  ChosenDrawing,
   fieldsFor,
   goodsAsked,
+  isPriceWrong,
   type ProductFields,
   previewAsked,
   productAsked,
@@ -24,7 +28,7 @@ import {
 } from "../../product-sheet.ts";
 import { keepProblem } from "../kit/index.ts";
 import { windowRecordsMp4 } from "../model-sheets/index.ts";
-import { current, settings } from "../state/index.ts";
+import { current, currentTab, settings } from "../state/index.ts";
 import { activeTabName } from "../tabs/index.ts";
 
 const find = <T extends HTMLElement>(within: ParentNode, what: string) =>
@@ -55,7 +59,8 @@ const bestSide = find<HTMLButtonElement>(
 let shown: Shown | null = null;
 
 /** The drawing that the fields were chosen for, which another starts afresh. */
-let chosenFor: string | null = null;
+const drawings = new ChosenDrawing();
+let chosenFor: number | null = null;
 
 /** Whether the picture is seen from its best side, as the slider wasn't moved. */
 let fromBest = true;
@@ -109,7 +114,7 @@ function showOptions() {
     }
   }
   const counts = shown
-    ? fieldsFor(shown.kind, shown.count, productFields())
+    ? fieldsFor(shown.kind, shown.count, productFields(), shown.lying)
     : new Set<SomeField>();
   for (const row of productForm.querySelectorAll<HTMLElement>(
     ".product-field[data-field]",
@@ -176,7 +181,7 @@ function queuePreview() {
 
 /** Another drawing starts with what it says itself. */
 function startFields() {
-  const drawing = `${activeTabName} ${current?.artboard.machine ?? ""}`;
+  const drawing = drawings.of(currentTab, current);
   if (chosenFor !== drawing) {
     chosenFor = drawing;
     shown = null;
@@ -347,9 +352,34 @@ function fitPage() {
 
 new ResizeObserver(fitPage).observe(approvalStage);
 
+const ownPrice = find<HTMLInputElement>(approvalForm, '[name="own"]');
+
+/** Says at the field of the price that it can't be read, and whether it can't. */
+function refusesPrice(): boolean {
+  const wrong = isPriceWrong(approvalFields());
+  ownPrice.title = wrong
+    ? text("orders.wrongPrice", { most: MAX_PRICE / 100 })
+    : "";
+  if (wrong) {
+    ownPrice.setAttribute("aria-invalid", "true");
+  } else {
+    ownPrice.removeAttribute("aria-invalid");
+  }
+  return wrong;
+}
+
 async function showApproval() {
   approvals += 1;
   const mine = approvals;
+  if (refusesPrice()) {
+    // The page shows what it said before, and goes nowhere without its price.
+    for (const button of approvalButtons) {
+      button.disabled = true;
+    }
+    approvalWait.textContent = "";
+    delete approvalForm.dataset.waiting;
+    return;
+  }
   approvalWait.textContent = text("approval.wait");
   approvalForm.dataset.waiting = "";
   const asked = approvalAsk();
@@ -386,6 +416,7 @@ async function showApproval() {
       ...(made.needs.length > 0
         ? [text("approval.needs", { needs: made.needs.join("; ") })]
         : []),
+      ...(made.quoted ? [quotedText(made.quoted, text)] : []),
     ];
     approvalWarning.textContent = warnings.join(" ");
     approvalWarning.hidden = warnings.length === 0;
@@ -466,6 +497,9 @@ approvalSheet.addEventListener("close", () => {
 });
 
 async function saveApproval(format: "pdf" | "jpeg") {
+  if (refusesPrice()) {
+    return;
+  }
   for (const button of approvalButtons) {
     button.disabled = true;
   }

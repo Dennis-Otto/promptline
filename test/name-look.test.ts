@@ -133,6 +133,16 @@ describe("how the names of a list stand", () => {
     const some = look(ROWS, { out: ["Anna", "Clara"] });
     assert.equal(tileOf(some, "Clara").out, true);
     assert.deepEqual(some.plan.fresh, ["Emil"]);
+    // Nor do they count as drawn before.
+    assert.deepEqual([some.plan.pieces, some.plan.names], [3, 3]);
+    assert.match(
+      namesPlanHtml(some, "chatgpt", 0, "en"),
+      /3 pieces, 3 different names\. 1 name is new: .* 2 were drawn before/,
+    );
+    assert.doesNotMatch(
+      namesPlanHtml(look("Anna", { out: ["Anna"] }), "chatgpt", 0, "en"),
+      /Type the names/,
+    );
     assert.deepEqual(readyNames(some), { names: 2, pieces: 2, missing: 1 });
     assert.deepEqual(readyNames(look()), { names: 3, pieces: 4, missing: 2 });
   });
@@ -190,6 +200,7 @@ describe("what the window asks of a list", () => {
     assert.deepEqual(nameAskFrom({ source: { ids: ["a", 3] }, drafts: 1 }), {
       source: { ids: ["a"] },
       drafts: 1,
+      edits: true,
     });
     assert.deepEqual(
       nameAskFrom({
@@ -203,11 +214,12 @@ describe("what the window asks of a list", () => {
         rows: "Anna",
         each: 2,
         drafts: 2,
+        edits: true,
       },
     );
     assert.deepEqual(
       nameAskFrom({ source: { template: "t" }, rows: 1, each: "2" }),
-      { source: { template: "t", values: {} }, drafts: 2 },
+      { source: { template: "t", values: {} }, drafts: 2, edits: true },
     );
     assert.equal(nameAskFrom(null), null);
     assert.equal(nameAskFrom({ source: { template: 3 } }), null);
@@ -306,6 +318,10 @@ describe("the sheet of a list", () => {
       look(`Name;Quantity\n;1\n${"x".repeat(61)};1\nAnna;500\nBen;1`),
     );
     assert.equal(wrong.split('class="names-line warn"').length, 4);
+    assert.match(
+      plan({ ...look("Anna"), cut: true }),
+      /warn">A list makes at most 500 of each/,
+    );
   });
 
   it("says why the list stopped, and when it can go on", () => {

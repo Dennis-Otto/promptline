@@ -99,10 +99,10 @@ export function namesPlanHtml(
   locale: Locale,
 ): string {
   const text = textOf(locale);
-  const { plan, stopped, run, skipped, tooMany } = look;
+  const { plan, tiles, stopped, run, skipped, tooMany, cut } = look;
   const line = (words: string, warns = false) =>
     `<p class="names-line${warns ? " warn" : ""}">${escapeHtml(words)}</p>`;
-  if (plan.names === 0 && skipped.length === 0 && !tooMany) {
+  if (tiles.length === 0 && skipped.length === 0 && !tooMany) {
     return line(text("names.empty"));
   }
   const stops = stopped
@@ -129,6 +129,7 @@ export function namesPlanHtml(
             }`),
     ),
     ...(stops ? [line(stops, true)] : []),
+    ...(cut ? [line(text("names.cut", { max: MAX_SERIES }), true)] : []),
     ...(tooMany
       ? [line(text("order.tooMany", { max: MAX_SERIES }), true)]
       : []),

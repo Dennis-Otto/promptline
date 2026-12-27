@@ -6,8 +6,10 @@ import { PRODUCT_INPUT } from "../src/main/mcp/product-pictures.ts";
 import {
   type ApprovalFields,
   approvalAsked,
+  ChosenDrawing,
   fieldsFor,
   goodsAsked,
+  isPriceWrong,
   type ProductFields,
   previewAsked,
   productAsked,
@@ -15,6 +17,7 @@ import {
   type Shown,
 } from "../src/renderer/product-sheet.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { typedCents } from "../src/shared/orders/for-job.ts";
 
 const text = textOf("en");
 
@@ -58,6 +61,8 @@ describe("the sheet of the product picture", () => {
     assert.equal(of("glass", { body: "steel" }), "body,colour");
     assert.equal(of("flat", {}, 3), "piece,colour,side");
     assert.equal(of("piece"), "");
+    // Plates that nothing puts together may be mirrored as a flat sheet is.
+    assert.equal([...fieldsFor("piece", 1, fields(), true)].join(), "side");
     assert.equal(of("canvas"), "");
     assert.equal(of("crystal"), "stand");
     assert.equal(of("crystal", { stand: "none" }), "stand");
@@ -96,7 +101,7 @@ describe("the sheet of the product picture", () => {
     assert.match(piece.motion, /value="assembly:video"/);
     assert.equal(
       piece.piece,
-      '<option value="1" selected>1</option><option value="2">2</option>',
+      '<option value="" selected>All, the first in the picture</option><option value="1">1</option><option value="2">2</option>',
     );
     assert.match(
       productOptions(fields({ piece: "2" }), shown("flat", { count: 2 }), text)
@@ -137,6 +142,16 @@ describe("the sheet of the product picture", () => {
       turn: -30,
     });
     taken(lamp);
+    // Which one is asked for only where the user chose it: the page is for all else.
+    assert.deepEqual(goodsAsked(fields(), shown("flat", { count: 3 })), {});
+    assert.deepEqual(
+      goodsAsked(fields({ side: "behind" }), shown("piece", { lying: true })),
+      { from_behind: true },
+    );
+    assert.deepEqual(
+      goodsAsked(fields({ side: "behind" }), shown("piece")),
+      {},
+    );
     assert.deepEqual(
       goodsAsked(fields({ light: "off" }), shown("night-light")),
       { lit: false },
@@ -228,12 +243,65 @@ describe("the sheet of the page to approve", () => {
     assert.equal(asks({ price: "quote" }).price, "quote");
   });
 
-  it("takes no price that is none, and one piece at least", () => {
-    for (const own of ["", "abc", "-3"]) {
-      assert.equal(asks({ price: "own", own }).price, undefined);
+  it("reads a price as German and English write it", () => {
+    for (const [own, price] of [
+      ["49,90", 49.9],
+      ["49.9", 49.9],
+      ["1.200", 1200],
+      ["1,200", 1200],
+      ["1 200", 1200],
+      ["1.234,50 €", 1234.5],
+      ["1,234.50", 1234.5],
+      ["\u20ac\u00a01\u202f234,50", 1234.5],
+      // As an order of a price fills it in.
+      [typedCents(123_450, "de"), 1234.5],
+      [typedCents(123_450, "en"), 1234.5],
+    ] as const) {
+      assert.equal(asks({ price: "own", own }).price, price, own);
+      assert.equal(isPriceWrong({ price: "own", own }), false, own);
     }
+  });
+
+  it("refuses a price that can't be read, rather than leaving it out", () => {
+    for (const own of ["abc", "-3", "1.2345", "ca. 50", "€", "12,3456"]) {
+      assert.equal(isPriceWrong({ price: "own", own }), true, own);
+      assert.equal(asks({ price: "own", own }).price, undefined);
+      // It counts only where the page shows it.
+      assert.equal(isPriceWrong({ price: "quote", own }), false);
+    }
+    // Nothing is typed yet.
+    assert.equal(isPriceWrong({ price: "own", own: " " }), false);
+    assert.equal(asks({ price: "own", own: "" }).price, undefined);
+  });
+
+  it("takes one piece at least", () => {
     assert.equal(asks({ quantity: "" }).quantity, 1);
     assert.equal(asks({ quantity: "0" }).quantity, 1);
     assert.equal(asks({ quantity: "2.6" }).quantity, 3);
+  });
+});
+
+describe("the drawing that the fields are for", () => {
+  const drawn = { objects: { name: {} } };
+  const blank = { objects: {} };
+
+  it("is that of its tab, however the tabs are named", () => {
+    const drawings = new ChosenDrawing();
+    const first = drawings.of(1, drawn);
+    // The same drawing, changed and saved under a name meanwhile.
+    assert.equal(drawings.of(1, { objects: { name: {}, more: {} } }), first);
+    const second = drawings.of(2, drawn);
+    assert.notEqual(second, first);
+    assert.notEqual(drawings.of(1, drawn), second);
+  });
+
+  it("is another once a file is opened in a tab as it began", () => {
+    const drawings = new ChosenDrawing();
+    const before = drawings.of(1, blank);
+    const opened = drawings.of(1, drawn);
+    assert.notEqual(opened, before);
+    assert.equal(drawings.of(1, drawn), opened);
+    // Before any document came.
+    assert.notEqual(drawings.of(undefined, undefined), opened);
   });
 });

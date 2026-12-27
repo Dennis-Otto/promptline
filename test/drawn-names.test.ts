@@ -7,6 +7,7 @@ import {
   familyFrom,
   inFamily,
   keptNamesFrom,
+  type LetteredOutline,
   MAX_NAME_DRAFTS,
   type NameFamily,
   namesMissing,
@@ -21,11 +22,20 @@ import {
 import {
   letteredPath,
   letteringPatch,
+  outlineBox,
 } from "../src/shared/document/lettering-edit.ts";
-import type { Document } from "../src/shared/document/model.ts";
+import type { Document, Path } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { transformedPath } from "../src/shared/document/path-data.ts";
-import { MARKED, SIGN, signDocument } from "./lettering-fixtures.ts";
+import {
+  MARKED,
+  SIGN,
+  STAKE_NAME,
+  signDocument,
+  stake,
+} from "./lettering-fixtures.ts";
+
+type LetteredPath = Path & LetteredOutline;
 
 /** The sign with a strip of another height as its name, so that each name has an outline of its own. */
 const signWith = (y: number) => SIGN.replaceAll("55", `${y}`);
@@ -169,6 +179,74 @@ describe("the names of a design", () => {
   });
 });
 
+describe("a design whose name is its edge", () => {
+  const cake: NameFamily = [
+    { text: "Ben", width: 40 },
+    { text: "Annabelle", width: 100 },
+  ].reduce(
+    (family, { text, width }) =>
+      withDrafts(family, text, [{ d: stake(width), pieces: 1 }]),
+    newFamily("cake", { d: stake(100), lettering: STAKE_NAME }),
+  );
+  /** The drawing with the piece of a name, made from the piece that it is of now. */
+  const madeOf = (document: Document, text: string): Document =>
+    applyAll(document, [
+      {
+        type: "update-object",
+        id: "sign",
+        patch: drawnPatch(
+          document,
+          drawnNames(cake, letteredPath(document, "sign") as LetteredPath),
+          { Name: text },
+        ),
+      },
+    ]).document;
+  const start = applyAll(signDocument(), [
+    {
+      type: "update-object",
+      id: "sign",
+      patch: { d: stake(100), lettering: STAKE_NAME },
+    },
+  ]).document;
+  const boxOf = (document: Document) =>
+    outlineBox((letteredPath(document, "sign") as LetteredPath).d);
+
+  it("gives pieces of the same size, also from the piece of a shorter name", () => {
+    const ben = madeOf(start, "Ben");
+    assert.deepEqual(boxOf(ben), { x: 30, y: 0, width: 40, height: 60 });
+    // The piece belongs to the family, and its names come out as large as from the design.
+    for (const from of [ben, madeOf(ben, "Annabelle"), madeOf(ben, "Ben")]) {
+      assert.deepEqual(boxOf(madeOf(from, "Ben")), boxOf(ben));
+      assert.deepEqual(boxOf(madeOf(from, "Annabelle")), boxOf(start));
+      assert.deepEqual(boxOf(madeOf(from, "Muster")), boxOf(start));
+    }
+  });
+
+  it("keeps a name that was drawn into such a piece in its size", () => {
+    const ben = letteredPath(madeOf(start, "Ben"), "sign") as LetteredPath;
+    const drawn = {
+      text: "Clara",
+      drafts: [{ d: stake(60), pieces: 1 }],
+      before: 1,
+      seconds: 9,
+    };
+    const clara = outlineOfName(withName(cake, ben, drawn), "Clara");
+    assert.deepEqual(outlineBox(clara?.d as string), {
+      x: 20,
+      y: 0,
+      width: 60,
+      height: 60,
+    });
+    // An outline that is none of the design leaves its names as they are.
+    const other = { ...ben, lettering: { ...ben.lettering, text: "Emil" } };
+    assert.equal(withName(cake, other, drawn), cake);
+    assert.deepEqual(
+      drawnNames(cake, { ...other, id: "sign" }).now,
+      drawnNames(cake, { ...cake.base, id: "sign", lettering: STAKE_NAME }).now,
+    );
+  });
+});
+
 describe("the names in a file", () => {
   it("come back as they were", () => {
     const drawn = {
@@ -185,6 +263,25 @@ describe("the names in a file", () => {
       drawn,
     );
     assert.deepEqual(familyFrom("one", family()), family());
+    const laid = { rows: "Anna", each: 1, out: ["Ben"], laid: true };
+    assert.deepEqual(keptNamesFrom(laid), laid);
+  });
+
+  it("are found with their accents written either way", () => {
+    const [one, two] = ["Zo\u00eb", "Zoe\u0308"];
+    const zoe = { d: SIGN, lettering: { ...MARKED, text: two } };
+    // The design of an older drawing, and a name of an older file.
+    const drawn = newFamily("one", zoe);
+    assert.equal(drawn.base.text, one);
+    assert.equal(inFamily(drawn, zoe), true);
+    assert.ok(outlineOfName(drawn, one));
+    const file = {
+      base: { ...drawn.base, text: two },
+      names: [{ text: "Chloe\u0301", drafts: [{ d: ANNA, pieces: 1 }] }],
+    };
+    const read = familyFrom("one", file);
+    assert.equal(read?.base.text, one);
+    assert.equal(outlineOfName(read as NameFamily, "Chlo\u00e9")?.d, ANNA);
   });
 
   it("go without what isn't right", () => {
@@ -234,7 +331,7 @@ describe("the names in a file", () => {
       keptNamesFrom({ rows: "Anna", each: 900.4, out: [1, "Anna"] }),
       {
         rows: "Anna",
-        each: 100,
+        each: 500,
         out: ["Anna"],
       },
     );
@@ -248,14 +345,15 @@ describe("the names in a file", () => {
 
 describe("a series with the drawn names", () => {
   const document = signDocument();
+  const sign = letteredPath(document, "sign") as LetteredPath;
 
   it("has the outlines of the names that are drawn", () => {
-    const all = drawnNames(withAnna(), "sign");
+    const all = drawnNames(withAnna(), sign);
     assert.deepEqual(all.outlines, [
       { text: "Muster", d: SIGN },
       { text: "Anna", d: ANNA },
     ]);
-    const some = drawnNames(withAnna(), "sign", ["Anna", "Ben"]);
+    const some = drawnNames(withAnna(), sign, ["Anna", "Ben"]);
     assert.deepEqual(some.outlines, [{ text: "Anna", d: ANNA }]);
     assert.deepEqual(
       namesMissing(some, [
@@ -276,7 +374,7 @@ describe("a series with the drawn names", () => {
         patch: { d: larger(SIGN) },
       },
     ]).document;
-    const drawn = drawnNames(withAnna(), "sign");
+    const drawn = drawnNames(withAnna(), sign);
     const patch = drawnPatch(wide, drawn, { Name: "Anna" }) as {
       d: string;
       name: string;
@@ -306,9 +404,7 @@ describe("a series with the drawn names", () => {
   });
 
   it("changes the outline alone, and names each piece after its name", () => {
-    const fill = drawnFill(document, drawnNames(withAnna(), "sign"));
-    const sign = letteredPath(document, "sign");
-    assert.ok(sign);
+    const fill = drawnFill(document, drawnNames(withAnna(), sign));
     assert.equal(
       (fill.change(sign, { Name: "Anna" }) as { d: string }).d,
       ANNA,

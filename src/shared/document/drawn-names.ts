@@ -27,7 +27,12 @@ import { type Document, DocumentError, type Id, type Path } from "./model.ts";
 import type { ObjectPatch } from "./operations.ts";
 import { parsePath } from "./path-data.ts";
 import type { Bounds } from "./region.ts";
-import { rowName, type SeriesOwn, type SeriesRow } from "./series.ts";
+import {
+  MAX_SERIES,
+  rowName,
+  type SeriesOwn,
+  type SeriesRow,
+} from "./series.ts";
 
 /** A draft of a name: the whole design with it as one outline, and in how many pieces. */
 export interface NameDraft {
@@ -60,6 +65,8 @@ export interface KeptNames {
   readonly rows: string;
   readonly each: number;
   readonly out: readonly string[];
+  /** Whether its pieces were laid onto the plates since, so that other lines are a list of its own. */
+  readonly laid?: true;
 }
 
 /** A design with the names drawn into it. */
@@ -129,27 +136,33 @@ function sameArea(one: RegionShare, other: RegionShare): boolean {
 const draftArea = (base: NameBase, d: string): RegionShare =>
   sharesOf(base.room, outlineBox(d) as Bounds);
 
-/** Whether a design is the one of a family, or one of the pieces that were made of it. */
-export function inFamily(
+/** The outline of a family that a design has now: that of the design itself, or of a name drawn into it; null for another design. */
+function outlineIn(
   { base, names }: NameFamily,
   { d, lettering }: LetteredOutline,
-): boolean {
-  const { text, area } = lettering;
+): Pick<NameBase, "d" | "text" | "area"> | null {
+  const { area } = lettering;
+  const text = letteringText(lettering.text);
   if (
     text === base.text &&
     sameArea(area, base.area) &&
     sameOutline(d, base.d)
   ) {
-    return true;
+    return base;
   }
-  return names.some(
-    (name) =>
-      name.text === text &&
-      name.drafts.some(
-        (draft) =>
-          sameOutline(d, draft.d) && sameArea(area, draftArea(base, draft.d)),
-      ),
-  );
+  const draft = names
+    .filter((name) => name.text === text)
+    .flatMap((name) => name.drafts)
+    .find(
+      (each) =>
+        sameOutline(d, each.d) && sameArea(area, draftArea(base, each.d)),
+    );
+  return draft ? { d: draft.d, text, area: draftArea(base, draft.d) } : null;
+}
+
+/** Whether a design is the one of a family, or one of the pieces that were made of it. */
+export function inFamily(family: NameFamily, design: LetteredOutline): boolean {
+  return outlineIn(family, design) !== null;
 }
 
 /** A family for a design that has none: no name drawn yet, and an empty list. */
@@ -165,7 +178,12 @@ export function newFamily(
   }
   return {
     id,
-    base: { d, text: lettering.text, area: lettering.area, room },
+    base: {
+      d,
+      text: letteringText(lettering.text),
+      area: lettering.area,
+      room,
+    },
     names: [],
     list: { rows: "", each: 1, out: [] },
   };
@@ -230,12 +248,16 @@ export function withName(
 ): NameFamily {
   const { base } = family;
   const { text, before, seconds } = drawn;
+  // The piece may hold less than the whole room, as where its name is the widest part of
+  // it and shorter than that of the design: its outline of the family has the same share.
+  const own = outlineIn(family, { d, lettering });
   const area = letteringRoom(d, lettering);
   const drafts = drawn.drafts.flatMap((draft) => {
     const laid =
+      own &&
       area &&
       letteringPatch(
-        { d: base.d, name: "", lettering: base },
+        { d: own.d, name: "", lettering: own },
         { text, area },
         draft.d,
       );
@@ -278,10 +300,10 @@ function draftsFrom(raw: unknown): NameDraft[] {
 /** The names of a file, each checked, those without a draft left out. */
 function namesFrom(raw: unknown): DrawnName[] {
   return (Array.isArray(raw) ? raw : []).flatMap((each) => {
-    const { text, drafts: kept, chosen, seconds } = record(each);
+    const { text: said, drafts: kept, chosen, seconds } = record(each);
     const drafts = draftsFrom(kept);
-    return typeof text === "string" &&
-      text === letteringText(text) &&
+    const text = typeof said === "string" ? said.normalize("NFC") : "";
+    return text === letteringText(text) &&
       text !== "" &&
       text.length <= MAX_LETTERING &&
       drafts.length > 0
@@ -302,16 +324,17 @@ function namesFrom(raw: unknown): DrawnName[] {
 
 /** A list as the window or a file gives it, checked: what isn't right is as if it wasn't there. */
 export function keptNamesFrom(raw: unknown): KeptNames {
-  const { rows, each, out } = record(raw);
+  const { rows, each, out, laid } = record(raw);
   return {
     rows: typeof rows === "string" ? rows : "",
     each:
       typeof each === "number" && Number.isFinite(each)
-        ? Math.min(100, Math.max(1, Math.round(each)))
+        ? Math.min(MAX_SERIES, Math.max(1, Math.round(each)))
         : 1,
     out: (Array.isArray(out) ? out : []).filter(
       (name): name is string => typeof name === "string",
     ),
+    ...(laid === true ? { laid } : {}),
   };
 }
 
@@ -332,7 +355,7 @@ export function familyFrom(id: string, raw: unknown): NameFamily | null {
     id,
     base: {
       d,
-      text: text as string,
+      text: letteringText(text as string),
       area: area as RegionShare,
       room: box,
       ...(Number.isInteger(pieces) ? { pieces: pieces as number } : {}),
@@ -348,21 +371,25 @@ export interface DrawnNames {
   readonly id: Id;
   /** The room of the name in the mm of the outlines. */
   readonly room: LetteringBox;
+  /** What of that room the design has now: less where its name is an edge of it and doesn't fill the room. */
+  readonly now: LetteringBox;
   readonly outlines: readonly { readonly text: string; readonly d: string }[];
 }
 
-/** The outlines of a family for some names, or for all of them that are drawn. */
+/** The outlines of a family for some names, or for all of them that are drawn, to lay over a design of it as it is now. */
 export function drawnNames(
   family: NameFamily,
-  id: Id,
+  design: LetteredOutline & { readonly id: Id },
   wanted?: readonly string[],
 ): DrawnNames {
+  const own = outlineIn(family, design) ?? family.base;
   const texts = wanted ?? [
     ...new Set([family.base.text, ...family.names.map((name) => name.text)]),
   ];
   return {
-    id,
+    id: design.id,
     room: family.base.room,
+    now: letteringRoom(own.d, own) as LetteringBox,
     outlines: texts.flatMap((text) => {
       const outline = outlineOfName(family, text);
       return outline ? [{ text, d: outline.d }] : [];
@@ -391,14 +418,16 @@ export function namesMissing(
  */
 export function drawnPatch(
   document: Document,
-  { id, room, outlines }: DrawnNames,
+  { id, room, now, outlines }: DrawnNames,
   row: SeriesRow,
 ): ObjectPatch {
   const text = nameIn(row);
   const outline = outlines.find((each) => each.text === text);
   const path = letteredPath(document, id);
   const patch =
-    outline && path && letteringPatch(path, { text, area: room }, outline.d);
+    outline &&
+    path &&
+    letteringPatch(path, { text, area: now, whole: room }, outline.d);
   if (!patch) {
     throw new DocumentError(
       `The name “${text}” isn't drawn into the design yet.`,

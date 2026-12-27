@@ -18,6 +18,7 @@ import { colourWord } from "../document/own-look.ts";
 import { plateOf } from "../document/plate-objects.ts";
 import type { Bounds } from "../document/region.ts";
 import { placeholders } from "../document/series.ts";
+import { backOf } from "../document/sides.ts";
 import {
   formatNumber,
   type Locale,
@@ -28,6 +29,7 @@ import {
 import { isLetter } from "../solid/marks.ts";
 import { solidModel } from "../solid/model.ts";
 import { drawnBox, type Goods, type GoodsKind } from "./goods.ts";
+import { piecesOf, sheetBack } from "./pieces.ts";
 import { vesselShape } from "./vessel.ts";
 
 /** A text of the design as the customer reads it: how often it is there, and whether a code says it. */
@@ -48,6 +50,9 @@ export interface ApprovalFacts {
   readonly material: string | null;
   readonly colour: string | null;
   readonly making: readonly string[];
+  /** Whose texts these are: how many pieces the drawing gives, and how many of them the pictures show. */
+  readonly pieces: number;
+  readonly pictured: number;
 }
 
 /** An object that the product shows, and the process that makes it. */
@@ -75,14 +80,34 @@ const NOWHERE: Bounds = { x: 0, y: 0, width: 0, height: 0 };
 /** How far apart two texts may stand, in mm, and still be read as one line. */
 const LINE = 4;
 
-/** The objects of the product, as one reads them: line by line, each from the left. */
-function shownObjects(document: Document, goods: Goods): Shown[] {
-  const own =
-    goods.kind === "piece"
-      ? null
-      : "sheet" in goods && typeof goods.sheet !== "string"
-        ? goods.sheet
-        : { plate: (goods as { readonly plate: number }).plate, box: null };
+/** A face of a product: the plate that it is drawn on, and its box there; all of the plate where it has none. */
+interface Face {
+  readonly plate: number;
+  readonly box: Bounds | null;
+}
+
+/** The faces of a product, its back too where the drawing has one; null for all that is drawn. */
+function facesOf(document: Document, goods: Goods): readonly Face[] | null {
+  if (goods.kind === "piece") {
+    return null;
+  }
+  if ("sheet" in goods && typeof goods.sheet !== "string") {
+    const back = sheetBack(document, goods.sheet);
+    return back ? [goods.sheet, back] : [goods.sheet];
+  }
+  const { plate } = goods as { readonly plate: number };
+  return [
+    { plate, box: null },
+    ...(backOf(document, plate) ? [{ plate: plate + 1, box: null }] : []),
+  ];
+}
+
+/** The objects of the products, as one reads them: line by line, each from the left. */
+function shownObjects(document: Document, all: readonly Goods[]): Shown[] {
+  const found = all.map((goods) => facesOf(document, goods));
+  const faces = found.includes(null)
+    ? null
+    : (found as readonly (readonly Face[])[]).flat();
   const inside = (area: Bounds, box: Bounds) => {
     const x = box.x + box.width / 2 - area.x;
     const y = box.y + box.height / 2 - area.y;
@@ -104,8 +129,12 @@ function shownObjects(document: Document, goods: Goods): Shown[] {
         }
         const plate = plateOf(document, id);
         const box = boxSeen(object) ?? NOWHERE;
-        return own === null ||
-          (own.plate === plate && (own.box === null || inside(own.box, box)))
+        return faces === null ||
+          faces.some(
+            (face) =>
+              face.plate === plate &&
+              (face.box === null || inside(face.box, box)),
+          )
           ? [{ object, process, plate, box }]
           : [];
       }),
@@ -245,6 +274,22 @@ function sizeOf(
   }
 }
 
+/** The size of the product shown; what another of the pieces has otherwise is said to be that of the one shown. */
+function sizesOf(
+  document: Document,
+  goods: Goods,
+  all: readonly Goods[],
+  library: readonly Material[],
+  locale: Locale,
+): string[] {
+  const others = all.map((each) => sizeOf(document, each, library, locale));
+  return sizeOf(document, goods, library, locale).map((line, at) =>
+    others.every((lines) => lines[at] === line)
+      ? line
+      : textOf(locale)("approval.sizeShown", { size: line }),
+  );
+}
+
 /** The name of the material: that of the drawing, else what such a product is made of; null where nothing says it. */
 function materialOf(
   document: Document,
@@ -316,15 +361,23 @@ function makingOf(
   return [...new Set([...marks, ...outlines])].map((way) => text(way));
 }
 
-/** What the drawing says of the product that a customer approves, in the language of the sheet. */
+/**
+ * What the drawing says of the product that a customer approves, in the language of the
+ * sheet. `all` are the products that the page is for, where the drawing gives several: the
+ * customer checks the texts of each of them, though the pictures show one.
+ */
 export function approvalFacts(
   document: Document,
   goods: Goods,
   library: readonly Material[],
   locale: Locale,
+  all: readonly Goods[] = [goods],
 ): ApprovalFacts {
   const text = textOf(locale);
-  const shown = shownObjects(document, goods);
+  const shown = shownObjects(document, all);
+  // Parts that lie on their plates show all in one picture, whether one or several pieces.
+  const lying =
+    goods.kind === "piece" ? piecesOf(document, { goods, count: 1 }) : null;
   // The colour of a glaze or a coat, or one that the user gave a sheet; glass and bare
   // metal are of their own.
   const colour =
@@ -342,9 +395,11 @@ export function approvalFacts(
       document,
       shown.map(({ object }) => object.id),
     ),
-    size: sizeOf(document, goods, library, locale),
+    size: sizesOf(document, goods, all, library, locale),
     material: materialOf(document, goods, library, locale),
     colour: colour && text(`colour.${colourWord(colour)}`),
     making: makingOf(document, goods, shown, locale),
+    pieces: lying ?? all.length,
+    pictured: lying ?? 1,
   };
 }

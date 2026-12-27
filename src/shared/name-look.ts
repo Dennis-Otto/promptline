@@ -49,7 +49,7 @@ export interface NameTile extends CountedName {
   readonly own?: true;
 }
 
-/** What a list takes: its pieces, the names that aren't drawn yet, their pictures and about how long. */
+/** What a list takes without the names left out: its pieces, the names that aren't drawn yet, their pictures and about how long. */
 export interface NamePlan {
   readonly pieces: number;
   readonly names: number;
@@ -106,6 +106,8 @@ export interface NameLook {
   /** The list as it was typed or read, and how many of each row. */
   readonly rows: string;
   readonly each: number;
+  /** More of each row were asked for than a series makes. */
+  readonly cut?: true;
   readonly run: NameRun | null;
   readonly stopped: NameStop | null;
 }
@@ -173,16 +175,17 @@ export function nameLook(
       ...(text === base.text && !drawn ? { own: true as const } : {}),
     };
   });
-  const fresh = tiles
-    .filter((tile) => tile.d === undefined && !tile.out)
+  const wanted = tiles.filter((tile) => !tile.out);
+  const fresh = wanted
+    .filter((tile) => tile.d === undefined)
     .map((tile) => tile.text);
   return {
     base: base.text,
     fields,
     tiles,
     plan: {
-      pieces: list.rows.length,
-      names: list.names.length,
+      pieces: wanted.reduce((sum, tile) => sum + tile.count, 0),
+      names: wanted.length,
       fresh,
       pictures: fresh.length * drafts,
       seconds: fresh.length * secondsEach(family),
@@ -262,6 +265,8 @@ export interface NameAsk {
   readonly rows?: string | undefined;
   readonly each?: number | undefined;
   readonly drafts: number;
+  /** The rows are those of the sheet, where the user edits the list that the design has. */
+  readonly edits?: true;
 }
 
 /** What the user does with a name of the list: another draft, left out, or taken in again. */
@@ -290,6 +295,7 @@ export function nameAskFrom(raw: unknown): NameAsk | null {
       ...(typeof rows === "string" ? { rows } : {}),
       ...(typeof each === "number" ? { each } : {}),
       drafts: drafts === 1 ? 1 : NAME_DRAFTS,
+      edits: true,
     }
   );
 }

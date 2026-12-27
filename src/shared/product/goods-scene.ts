@@ -31,6 +31,7 @@ import {
   vesselLook,
   vesselTurn,
 } from "./goods.ts";
+import { sheetBack } from "./pieces.ts";
 import type { LightBase, ProductScene } from "./scene.ts";
 import { moreTurns, vesselShape } from "./vessel.ts";
 
@@ -370,12 +371,15 @@ export interface FurtherView {
   /** Whether the light of its base is on, and what lies behind it. */
   readonly lit?: boolean;
   readonly background?: ProductBackground;
+  /** Of a flat sheet its back, straight from there. */
+  readonly back?: true;
 }
 
 /**
  * What else a customer looks at beside the first picture, taken from a turn of so many
  * degrees or from the best side: the sides of a vessel that it hides, an acrylic by day
- * with its light off, and what is flat straight from the front, as it is drawn.
+ * with its light off, and what is flat straight from the front, as it is drawn, and from
+ * the back where the drawing has one.
  */
 export function furtherViews(
   document: Document,
@@ -392,8 +396,14 @@ export function furtherViews(
     case "crystal":
     case "canvas":
     case "panel":
-    case "flat":
       return [{ turn: 0, tilt: 0 }];
+    case "flat":
+      return [
+        { turn: 0, tilt: 0 },
+        ...(sheetBack(document, goods.sheet)
+          ? [{ turn: 0, tilt: 0, back: true as const }]
+          : []),
+      ];
     default:
       return moreTurns(
         markSpans(document, goods.plate),

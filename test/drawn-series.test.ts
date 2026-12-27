@@ -92,7 +92,7 @@ const anna: DrawnNames = drawnNames(
   withDrafts(newFamily("one", { d: SIGN, lettering: MARKED }), "Anna", [
     { d: ANNA, pieces: 1 },
   ]),
-  "sign",
+  { id: "sign", d: SIGN, lettering: MARKED },
 );
 
 /** What the worker makes of a design and the rows of its names. */

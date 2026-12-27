@@ -24,20 +24,24 @@ import type { AskProduct } from "../src/main/product.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
 import { History } from "../src/shared/document/history.ts";
 import { MATERIALS } from "../src/shared/document/materials.ts";
-import type { Document } from "../src/shared/document/model.ts";
+import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 import {
   crystal,
   drawing,
   mug,
+  mugs,
   nightLight,
   print,
+  shape,
   sign,
+  square,
   tumbler,
+  twoSided,
   words,
 } from "./goods-fixtures.ts";
-import { boxDocument } from "./solidcraft-fakes.ts";
+import { assembledBox, boxDocument } from "./solidcraft-fakes.ts";
 import { tempFolder } from "./temp.ts";
 
 type Request = Parameters<AskProduct>[0];
@@ -89,6 +93,34 @@ function workspace(document: Document, more: Partial<Workspace> = {}) {
       call("render_product", { title: "Probe", ...args }),
   };
 }
+
+/** A drawing in a plywood that Promptline knows. */
+const onPlywood = (document: Document): Document => ({
+  ...document,
+  material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+});
+
+/** The prices of a workshop, of which the quote needs nothing more for a plywood. */
+const PRICED = {
+  materials: {
+    list: () =>
+      MATERIALS.map((material) =>
+        material.id === "plywood-3"
+          ? { ...material, price: { per: "m2" as const, amount: 50 } }
+          : material,
+      ),
+    save: async () => MATERIALS,
+  },
+  quoteRates: () => ({
+    ...DEFAULT_SETTINGS,
+    machineRate: 30,
+    labourRate: 20,
+    jobMinutes: 0,
+    quoteMargin: 0,
+    vatRate: 19,
+  }),
+  work: inlineWork,
+} as unknown as Partial<Workspace>;
 
 const heading = ({ plan }: Request) =>
   Math.round(((plan.frames[0]?.yaw ?? Number.NaN) * -180) / Math.PI) + 0;
@@ -201,6 +233,41 @@ describe("product pictures of everything that is sold, from the chat", () => {
     );
   });
 
+  it("show the front of clear plates that aren't put together, too", async () => {
+    // Two tags of clear acrylic, whose names are engraved from behind.
+    const tags = (mirrored: boolean) =>
+      drawing(
+        { width: 200, height: 100, machine: "x1" },
+        ["Anna", "Ben"].map((name, at) =>
+          words(name, name, 0, 0, {
+            transform: mirrored
+              ? [-1, 0, 0, 1, 70 + at * 100, 50]
+              : [1, 0, 0, 1, 130 - at * 100, 50],
+          } as Partial<DrawObject>),
+        ),
+        {
+          cut: [
+            shape("first", square(20, 20, 60)),
+            shape("second", square(120, 20, 60)),
+          ],
+          material: "Acryl klar 3 mm",
+        },
+      );
+    const seen = async (document: Document, args = {}) => {
+      const { picture, asked } = workspace(document);
+      await picture(args);
+      const { model } = sceneOf(asked[0], "plates");
+      return model.parts
+        .map(({ front }) => JSON.stringify(front))
+        .sort()
+        .join();
+    };
+    const front = await seen(tags(false));
+    assert.equal(await seen(tags(true)), front);
+    assert.notEqual(await seen(tags(true), { from_behind: false }), front);
+    assert.equal(await seen(tags(false), { from_behind: false }), front);
+  });
+
   it("show the parts of a piece where the user asks for them", async () => {
     const { picture, asked } = workspace(boxDocument());
     await picture({ apart: true });
@@ -217,11 +284,21 @@ describe("the small picture of the sheet of the window", () => {
       picture: `data:image/jpeg;base64,${Buffer.from(SMALL).toString("base64")}`,
       kind: "night-light",
       count: 1,
+      lying: false,
       background: "dark",
       backgrounds: ["white", "grey", "dark"],
     });
     assert.equal(asked[0]?.width, 768);
     assert.deepEqual(offered, []);
+    // Plates that nothing puts together take the side that they are drawn on.
+    const lying = async (document: Document) => {
+      const shown = await previewFromWindow(workspace(document).space, {
+        title: "Preview",
+      });
+      return "error" in shown ? shown.error : shown.lying;
+    };
+    assert.equal(await lying(boxDocument()), true);
+    assert.equal(await lying(assembledBox()), false);
   });
 
   it("says in the words of the window why there is none", async () => {
@@ -355,6 +432,51 @@ describe("the sheet to approve, from the chat", () => {
     assert.equal(asked.length, 3);
   });
 
+  it("shows the back of a sheet beside its front, with the texts of both", async () => {
+    const { space, asked } = workspace(twoSided("sideways"));
+    const { approval } = await approvalOf(space, {});
+    assert.deepEqual(
+      approval.texts.map(({ text }) => text),
+      ["Anna", "Ben"],
+    );
+    assert.equal(approval.pictures.length, 3);
+    const [angled, front, back] = asked.map((request) =>
+      JSON.stringify(sceneOf(request, "plates").model.parts[0]?.front),
+    );
+    assert.equal(front, angled);
+    assert.notEqual(back, front);
+    assert.notEqual(back, "[]");
+    // Of a sheet of one side there is no such picture.
+    assert.equal(
+      (await approvalOf(workspace(sign()).space, {})).approval.pictures.length,
+      2,
+    );
+  });
+
+  it("is for all pieces that the drawing gives, unless the user chose one", async () => {
+    const three = workspace(mugs("Anna", "Ben", "Mia"));
+    const { text } = await three.sheet({ quantity: 3 });
+    const says = JSON.parse(text);
+    assert.deepEqual(
+      says.texts.map(({ text }: { text: string }) => text),
+      ["Anna", "Ben", "Mia"],
+    );
+    assert.match(
+      three.pages[0]?.html ?? "",
+      /These are the texts of all 3 pieces together\. The picture shows one of them\./,
+    );
+    const one = await approvalOf(three.space, { piece: 2 });
+    assert.deepEqual(
+      one.approval.texts.map(({ text }) => text),
+      ["Ben"],
+    );
+    // An open name on a piece that no picture shows.
+    await assert.rejects(
+      workspace(mugs("Anna", "{Name}")).sheet(),
+      /still hold \{Name\}/,
+    );
+  });
+
   it("tries a picture again that failed", async () => {
     let fails = true;
     const { space, asked } = workspace(mug());
@@ -380,33 +502,14 @@ describe("the sheet to approve, from the chat", () => {
   });
 
   it("gives the price of the quote, or says what the quote lacks", async () => {
-    const board = {
-      ...sign(),
-      material: { id: "plywood-3", name: "Birch plywood 3 mm" },
-    };
-    const priced = MATERIALS.map((material) =>
-      material.id === "plywood-3"
-        ? { ...material, price: { per: "m2" as const, amount: 50 } }
-        : material,
-    );
-    const rates = {
-      ...DEFAULT_SETTINGS,
-      machineRate: 30,
-      labourRate: 20,
-      jobMinutes: 0,
-      quoteMargin: 0,
-      vatRate: 19,
-    };
-    const { space } = workspace(board, {
-      materials: { list: () => priced, save: async () => priced },
-      quoteRates: () => rates,
-      work: inlineWork,
-    } as unknown as Partial<Workspace>);
-    const { approval, needs } = await approvalOf(space, {
+    const board = onPlywood(sign());
+    const { space } = workspace(board, PRICED);
+    const { approval, needs, quoted } = await approvalOf(space, {
       price: "quote",
       quantity: 3,
     });
     assert.deepEqual(needs, []);
+    assert.deepEqual(quoted, { times: 3, pieces: 1 });
     assert.equal(approval.price?.vat, 19);
     assert.ok((approval.price?.cents ?? 0) > 100);
     // The minutes that putting it together takes, by its newest guide.
@@ -427,6 +530,59 @@ describe("the sheet to approve, from the chat", () => {
       workspace(board).sheet({ price: "quote" }),
       /The quote gives no price yet, as it needs/,
     );
+  });
+
+  it("quotes the drawing as often as it takes for the quantity, and never a price that may be a wrong one", async () => {
+    const coasters = onPlywood(
+      drawing({ width: 300, height: 100, machine: "x1" }, [], {
+        cut: [0, 1, 2].map((at) =>
+          shape(`coaster-${at}`, square(10 + at * 90, 10, 80)),
+        ),
+      }),
+    );
+    const { space, sheet, pages } = workspace(coasters, PRICED);
+    const of = async (args: object) => {
+      const { approval, quoted } = await approvalOf(space, {
+        price: "quote",
+        ...args,
+      });
+      return { cents: approval.price?.cents, quoted };
+    };
+    const flat = { made_into: "flat" as const };
+    const once = await of(flat);
+    assert.deepEqual(once.quoted, { times: 1, pieces: 3 });
+    // Three of them are the drawing once, not three times.
+    assert.equal((await of({ ...flat, quantity: 3 })).cents, once.cents);
+    const seven = await of({ ...flat, quantity: 7 });
+    assert.deepEqual(seven.quoted, { times: 3, pieces: 3 });
+    assert.ok(
+      Math.abs((seven.cents ?? 0) - 3 * (once.cents ?? Number.NaN)) <= 3,
+    );
+    // Whether these are one product or three, the drawing doesn't say.
+    for (const args of [
+      { quantity: 3 },
+      { ...flat, quantity: 2 },
+      { ...flat, piece: 1 },
+    ]) {
+      const unclear = await of(args);
+      assert.equal(unclear.cents, undefined);
+      assert.equal(unclear.quoted?.times, null);
+      await assert.rejects(
+        sheet({ price: "quote", ...args }),
+        /may be a wrong one: ask the user/,
+      );
+    }
+    pages.splice(0);
+    const says = JSON.parse(
+      (await sheet({ ...flat, price: "quote", quantity: 7 })).text,
+    );
+    assert.match(says.priceFor, /made 3 times, which gives 9 pieces/);
+    // The customer reads the price alone.
+    assert.ok(!pages[0]?.html.includes("which gives"));
+    // The user's own price is what they say it is.
+    const own = JSON.parse((await sheet({ price: 60, quantity: 3 })).text);
+    assert.equal(own.priceFor, undefined);
+    assert.equal(own.price.cents, 6000);
   });
 
   it("refuses a page with an open placeholder, or where nothing can be drawn", async () => {

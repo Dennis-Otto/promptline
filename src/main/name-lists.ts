@@ -39,7 +39,7 @@ import {
   designTexts,
   type PersonalRequest,
 } from "../shared/document/personalize.ts";
-import { placeholders } from "../shared/document/series.ts";
+import { MAX_SERIES, placeholders } from "../shared/document/series.ts";
 import {
   insertTemplateEdit,
   type Template,
@@ -75,6 +75,16 @@ interface Design {
   readonly template?: Template;
 }
 
+/** The names of a design with the list that is asked for. */
+interface Asked {
+  readonly design: Design;
+  readonly family: NameFamily;
+  readonly list: NameList;
+  readonly fields: readonly string[];
+  /** Whether more of each were asked for than a series makes. */
+  readonly cut: boolean;
+}
+
 /** A series ready for the worker: the drawing with the design in it, the steps that brought a template there, and what is made. */
 export interface NameSeries {
   readonly document: Document;
@@ -82,6 +92,10 @@ export interface NameSeries {
   readonly request: PersonalRequest;
   /** The names of the list that aren't drawn yet, which the series leaves out. */
   readonly missing: readonly string[];
+  /** Those that the user left out. */
+  readonly out: readonly string[];
+  /** Keeps that the pieces are on the plates, so that the next list starts anew. */
+  laid(): void;
 }
 
 export class NameLists {
@@ -112,18 +126,19 @@ export class NameLists {
   }
 
   /** The names of a design with the list that is asked for, or the one that it had. */
-  #asked(ask: NameAsk): {
-    readonly design: Design;
-    readonly family: NameFamily;
-    readonly list: NameList;
-    readonly fields: readonly string[];
-  } {
+  #asked(ask: NameAsk): Asked {
     const design = this.#design(ask.source);
     const kept = this.#host.store.of(design.path);
+    const { rows = kept.list.rows, each = kept.list.each } = ask;
+    // What was left out belongs to its list. The sheet edits that list, until its pieces
+    // are laid; whoever else gives lines gives a list of their own.
+    const other =
+      ask.rows !== undefined &&
+      (!ask.edits || (kept.list.laid === true && rows !== kept.list.rows));
     const list: KeptNames = keptNamesFrom({
-      rows: ask.rows ?? kept.list.rows,
-      each: ask.each ?? kept.list.each,
-      out: kept.list.out,
+      rows,
+      each,
+      out: other ? [] : kept.list.out,
     });
     const fields = placeholders(design.document, design.design);
     return {
@@ -131,17 +146,17 @@ export class NameLists {
       family: { ...kept, list },
       list: nameList(list.rows, fields, list.each),
       fields: fields.filter((field) => field !== LETTERING_FIELD),
+      cut: each > MAX_SERIES,
     };
   }
 
   #look(
     family: NameFamily,
-    list: NameList,
-    fields: readonly string[],
+    { list, fields, cut }: Pick<Asked, "list" | "fields" | "cut">,
     drafts: number,
-  ) {
+  ): NameLook {
     const { runs } = this.#host;
-    return nameLook(
+    const look = nameLook(
       family,
       list,
       fields,
@@ -149,12 +164,13 @@ export class NameLists {
       runs.run(family.id),
       runs.end(family.id),
     );
+    return cut ? { ...look, cut } : look;
   }
 
   /** How a list stands, and what the rest of it takes; nothing starts and nothing is kept. */
   look(ask: NameAsk): NameLook {
-    const { family, list, fields } = this.#asked(ask);
-    return this.#look(family, list, fields, ask.drafts);
+    const asked = this.#asked(ask);
+    return this.#look(asked.family, asked, ask.drafts);
   }
 
   /**
@@ -163,7 +179,8 @@ export class NameLists {
    * whose names are all drawn starts nothing. A DocumentError where it has no name.
    */
   draw(ask: NameAsk, again?: readonly string[]): NameLook {
-    const { family, list, fields } = this.#asked(ask);
+    const asked = this.#asked(ask);
+    const { family, list } = asked;
     if (list.tooMany) {
       throw new DocumentError(
         "The list asks for more pieces than a series makes at once.",
@@ -181,7 +198,7 @@ export class NameLists {
     const run = this.#host.runs.run(family.id);
     const busy = new Set([...(run?.waiting ?? []), run?.drawing]);
     const wanted = new Set(
-      again ?? this.#look(family, list, fields, ask.drafts).plan.fresh,
+      again ?? this.#look(family, asked, ask.drafts).plan.fresh,
     );
     const names = list.names
       .map((name) => name.text)
@@ -194,12 +211,13 @@ export class NameLists {
     } else {
       this.#host.store.put(family);
     }
-    return this.#look(family, list, fields, ask.drafts);
+    return this.#look(family, asked, ask.drafts);
   }
 
   /** Takes the next draft of a name, leaves it out of the pieces or takes it in again. */
   change(ask: NameAsk, name: string, act: NameAct): NameLook {
-    const { family, list, fields } = this.#asked(ask);
+    const asked = this.#asked(ask);
+    const { family } = asked;
     const out = family.list.out.filter((each) => each !== name);
     const next: NameFamily =
       act === "next"
@@ -212,7 +230,7 @@ export class NameLists {
             },
           };
     this.#host.store.put(next);
-    return this.#look(next, list, fields, ask.drafts);
+    return this.#look(next, asked, ask.drafts);
   }
 
   /** Keeps a name that was drawn by itself, so that a list of its design has it already. */
@@ -229,9 +247,7 @@ export class NameLists {
       return null;
     }
     const family = this.#host.store.of(design.path);
-    return family.names.length === 0
-      ? null
-      : drawnNames(family, design.path.id);
+    return family.names.length === 0 ? null : drawnNames(family, design.path);
   }
 
   /**
@@ -245,13 +261,23 @@ export class NameLists {
     const wanted = withoutNames(list, family.list.out);
     const outlines = drawnNames(
       family,
-      design.path.id,
+      design.path,
       wanted.names.map((name) => name.text),
     );
     const missing = namesMissing(outlines, wanted.rows);
     const { rows } = withoutNames(wanted, missing);
     // The list that the pieces are made of is the one that the design keeps.
     this.#host.store.put(family);
+    const said = {
+      missing,
+      out: list.names
+        .map((name) => name.text)
+        .filter((name) => family.list.out.includes(name)),
+      laid: () => {
+        const now = this.#host.store.of(design.path);
+        this.#host.store.put({ ...now, list: { ...now.list, laid: true } });
+      },
+    };
     if (rows.length === 0) {
       throw new DocumentError(
         "No name of the list is drawn yet, or all of them are left out.",
@@ -263,7 +289,7 @@ export class NameLists {
         document,
         operations: [],
         request: drawnRequest(document, design.design, rows, outlines),
-        missing,
+        ...said,
       };
     }
     const { source } = ask;
@@ -291,7 +317,7 @@ export class NameLists {
         ...outlines,
         id: inserted.path.id,
       }),
-      missing,
+      ...said,
     };
   }
 }
@@ -328,12 +354,13 @@ async function outlinesOf(
     );
 }
 
-/** What came of the pieces of a list: how many, on how many plates, what no plate took and which names were missing. */
+/** What came of the pieces of a list: how many, on how many plates, what no plate took, and which names were missing or left out. */
 export interface NamesLaid {
   readonly copies: PersonalResult["copies"];
   readonly left: number;
   readonly plates: number;
   readonly missing: readonly string[];
+  readonly out: readonly string[];
 }
 
 /**
@@ -356,10 +383,8 @@ export async function laidNames(
 ): Promise<NamesLaid | null> {
   const { history } = app;
   const start = history.document;
-  const { document, operations, request, missing } = await lists.series(
-    ask,
-    app.system,
-  );
+  const { document, operations, request, missing, out, laid } =
+    await lists.series(ask, app.system);
   const fonts = await personalFonts(document, request, app.system);
   if (history.document !== start) {
     // Changed, or another drawing is open, while the fonts were read.
@@ -381,6 +406,7 @@ export async function laidNames(
   if (outcome.kind === "cancelled") {
     return null;
   }
+  laid();
   const { copies, left, plates } = outcome.result;
-  return { copies, left, plates, missing };
+  return { copies, left, plates, missing, out };
 }

@@ -37,6 +37,7 @@ import {
   sign,
   square,
   tumbler,
+  twoSided,
   words,
 } from "./goods-fixtures.ts";
 import { assembledBox, BOX_PARTS, boxDocument } from "./solidcraft-fakes.ts";
@@ -626,6 +627,11 @@ describe("the scene and the camera of what a design is made into", () => {
     for (const document of [crystal(), print(), sign()]) {
       assert.deepEqual(views(document), [{ turn: 0, tilt: 0 }]);
     }
+    // A board that is engraved on both sides is one piece, which shows both.
+    assert.deepEqual(views(twoSided("sideways")), [
+      { turn: 0, tilt: 0 },
+      { turn: 0, tilt: 0, back: true },
+    ]);
   });
 
   it("refuses the parts of a piece for what has none, and a wall for what doesn't hang", () => {

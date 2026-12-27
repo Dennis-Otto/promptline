@@ -17,6 +17,7 @@ import {
   NOTHING_DRAWN,
 } from "../../shared/product/goods.ts";
 import { backgroundsOf } from "../../shared/product/goods-scene.ts";
+import { isAssembled } from "../../shared/product/pieces.ts";
 import { problemText } from "../../shared/solid/check.ts";
 import { solidParts } from "../../shared/solid/parts.ts";
 import {
@@ -267,6 +268,8 @@ export interface ProductPreview {
   readonly kind: GoodsKind;
   /** How many of them the drawing gives, to choose from. */
   readonly count: number;
+  /** Whether its parts lie on their plates, as nothing puts them together. */
+  readonly lying: boolean;
   readonly background: ProductBackground;
   readonly backgrounds: readonly ProductBackground[];
 }
@@ -291,6 +294,7 @@ export async function previewFromWindow(
       picture: `data:image/jpeg;base64,${Buffer.from(made.preview).toString("base64")}`,
       kind: goods.kind,
       count,
+      lying: goods.kind === "piece" && !isAssembled(workspace.history.document),
       background: ask.background,
       backgrounds: backgroundsOf(goods),
     };

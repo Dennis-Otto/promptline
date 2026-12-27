@@ -3,11 +3,12 @@
  * is, the texts and names in it spelled out in plain letters, its size, its material
  * and how it is made, how many, and where the user wants it the price and the day; room
  * for changes, and a line to approve it with the date and a signature. One page on A4
- * in the look of the quote (paper.ts); a long list of names goes onto a second. Plain
+ * in the look of the quote (paper.ts); a long list of names or a long note goes onto a
+ * second, so that the line to sign is never cut off (product/approval-room.ts). Plain
  * functions, so that the window shows the page that the main process prints.
  */
 import { money } from "./document/quote.ts";
-import { formatNumber, type Locale, textOf } from "./i18n.ts";
+import { formatNumber, type Locale, type MessageKey, textOf } from "./i18n.ts";
 import {
   escaped,
   paperFileName,
@@ -17,6 +18,7 @@ import {
   type Workshop,
 } from "./paper.ts";
 import type { ApprovalFacts, ApprovalText } from "./product/approval.ts";
+import { roomOf } from "./product/approval-room.ts";
 
 /** A price on the sheet: in cents, with the VAT in percent that it holds; none for a business that charges none. */
 export interface ApprovalPrice {
@@ -44,27 +46,17 @@ export interface Approval extends ApprovalFacts {
 /** The most pictures on the sheet. */
 export const MOST_PICTURES = 3;
 
-/** How many lines of texts stand on the first page at most; more go onto a page of their own. */
-const FIRST_PAGE = 24;
-
-/** The size of the letters of the texts by how many lines they take, up to so many. */
-const SIZES = [
-  [4, "large"],
-  [9, "middle"],
-  [FIRST_PAGE, "small"],
-] as const;
-
-/** How many characters of a text fit on a line, about. */
-const LINE = 42;
-
-/** The style of the sheet: a page of a fixed height, whose pictures take what the words leave. */
+/**
+ * The style of the sheet: a page of A4, whose pictures take what the words leave, which
+ * approval-room.ts reckons from the sizes here. Should the words take more than that all
+ * the same, the sheet grows onto the next page rather than losing its end.
+ */
 const STYLE = `
 @page { size: A4; margin: 0; }
-.sheet { display: flex; flex-direction: column; width: 210mm; height: 297mm; padding: 13mm 16mm 11mm; background: #fff; overflow: hidden; page-break-after: always; }
+.sheet { display: flex; flex-direction: column; width: 210mm; min-height: 297mm; padding: 13mm 16mm 11mm; background: #fff; box-decoration-break: clone; page-break-after: always; }
 .sheet:last-child { page-break-after: auto; }
-.sheet + .sheet { height: auto; min-height: 297mm; overflow: visible; box-decoration-break: clone; }
 .sheet header { margin-bottom: 5mm; }
-.pictures { display: grid; flex: 1 1 60mm; gap: 3mm; min-height: 60mm; max-height: 116mm; }
+.pictures { display: grid; flex: 1 0 40mm; gap: 3mm; max-height: 116mm; }
 .pictures.two, .pictures.three { grid-template-columns: 1.9fr 1fr; }
 .pictures.three { grid-template-rows: 1fr 1fr; }
 .pictures.three > :first-child { grid-row: 1 / 3; }
@@ -90,9 +82,9 @@ h2 { font-size: 10pt; font-weight: 600; margin: 0 0 1mm; }
 .about-it .price td { font-weight: 600; }
 .about-it .price small { font-weight: normal; color: #55555c; margin-left: 1.5mm; }
 .note { margin: 4mm 0 0; padding: 2.5mm 3.5mm; border-left: 1.5pt solid #1d1d22; background: #f4f4f6; white-space: pre-line; }
-.changes { margin-top: 5mm; }
+.changes { margin-top: 5mm; break-inside: avoid; }
 .changes div { height: 7.5mm; border-bottom: 0.5pt solid #a9a9b1; }
-.approve { margin-top: 5mm; border: 1pt solid #1d1d22; border-radius: 1.5mm; padding: 3.5mm 4.5mm 3mm; }
+.approve { margin-top: 5mm; break-inside: avoid; border: 1pt solid #1d1d22; border-radius: 1.5mm; padding: 3.5mm 4.5mm 3mm; }
 .boxes { display: flex; gap: 10mm; font-weight: 600; }
 .boxes i { display: inline-block; width: 4mm; height: 4mm; margin-right: 2.2mm; border: 1pt solid #1d1d22; border-radius: 0.6mm; vertical-align: -0.6mm; }
 .sign { display: grid; grid-template-columns: 1fr 2fr; gap: 8mm; margin-top: 11mm; }
@@ -100,16 +92,22 @@ h2 { font-size: 10pt; font-weight: 600; margin: 0 0 1mm; }
 .differs { margin: 3mm 0 0; color: #55555c; font-size: 8.5pt; }
 `;
 
-/** How many lines the texts take on the page, about. */
-function linesOf(texts: readonly ApprovalText[]): number {
-  return texts.reduce(
-    (sum, { text }) =>
-      sum +
-      text
-        .split("\n")
-        .reduce((lines, line) => lines + Math.ceil(line.length / LINE), 0),
-    0,
-  );
+/** A text as the list shows it: a code says that it is one. */
+const shownText = ({ text, code }: ApprovalText, locale: Locale) =>
+  code ? textOf(locale)("approval.code", { text }) : text;
+
+/** How often a text is there, where more than once. */
+const timesText = ({ times }: ApprovalText, locale: Locale) =>
+  times > 1 ? textOf(locale)("approval.times", { count: times }) : "";
+
+/** What stands above the texts: whose they are, where the drawing gives several pieces. */
+function hintOf({ pieces, pictured }: ApprovalFacts, locale: Locale): string {
+  const text = textOf(locale);
+  return [
+    ...(pieces > 1 ? [text("approval.textsAll", { count: pieces })] : []),
+    ...(pictured < pieces ? [text("approval.pictureOne")] : []),
+    text("approval.textsHint"),
+  ].join(" ");
 }
 
 /** The list of the texts, each letter by letter, with how often it is there where more than once. */
@@ -118,12 +116,11 @@ function textList(
   size: string,
   locale: Locale,
 ): string {
-  const text = textOf(locale);
   return `<ul class="texts ${size}">${texts
-    .map(
-      (each) =>
-        `<li>${escaped(each.code ? text("approval.code", { text: each.text }) : each.text)}${each.times > 1 ? `<small>${escaped(text("approval.times", { count: each.times }))}</small>` : ""}</li>`,
-    )
+    .map((each) => {
+      const times = timesText(each, locale);
+      return `<li>${escaped(shownText(each, locale))}${times ? `<small>${escaped(times)}</small>` : ""}</li>`;
+    })
     .join("")}</ul>`;
 }
 
@@ -131,8 +128,7 @@ function textList(
 export function approvalBody(approval: Approval, locale: Locale): string {
   const text = textOf(locale);
   const { texts, price, workshop } = approval;
-  const lines = linesOf(texts);
-  const size = SIZES.find(([most]) => lines <= most)?.[1];
+  const hint = hintOf(approval, locale);
   const header = (more = "") =>
     paperHeader({
       title: text("approval.title"),
@@ -145,21 +141,54 @@ export function approvalBody(approval: Approval, locale: Locale): string {
       ],
       workshop,
     });
-  const row = (label: string, values: readonly string[], kind = "") =>
-    values.length > 0
-      ? `<tr${kind ? ` class="${kind}"` : ""}><th scope="row">${escaped(label)}</th><td>${values.map((value) => `<div>${value}</div>`).join("")}</td></tr>`
-      : "";
-  const said = (label: string, value: string | null) =>
-    row(label, value ? [escaped(value)] : []);
+  const vat = price?.vat
+    ? text("approval.inclVat", { rate: formatNumber(locale, price.vat) })
+    : "";
+  const facts: readonly (readonly [
+    label: MessageKey,
+    values: readonly (string | null)[],
+    small?: string,
+  ])[] = [
+    ["approval.product", [approval.product]],
+    ["approval.size", approval.size],
+    ["approval.material", [approval.material]],
+    ["approval.colour", [approval.colour]],
+    ["approval.making", approval.making],
+    ["approval.quantity", [formatNumber(locale, approval.quantity)]],
+    [
+      "approval.price",
+      [price && money(price.cents, price.currency, locale)],
+      vat,
+    ],
+    ["approval.due", [approval.due]],
+  ];
+  const rows = facts.flatMap(([label, values, small]) => {
+    const lines = values.filter((value): value is string => !!value);
+    return lines.length > 0 ? [{ label, lines, small }] : [];
+  });
+  const { size, noteBelow } = roomOf({
+    title: approval.title,
+    customer: approval.customer,
+    workshop,
+    hint,
+    texts: texts.map((each) =>
+      `${shownText(each, locale)} ${timesText(each, locale)}`.trimEnd(),
+    ),
+    rows: rows.map(({ lines, small }) =>
+      small ? [`${lines[0]} ${small}`] : lines,
+    ),
+    note: approval.note,
+  });
+  const note = `<p class="note">${escaped(approval.note)}</p>`;
   const pictures = approval.pictures.slice(0, MOST_PICTURES);
   const count = ["none", "one", "two", "three"][pictures.length] as string;
   const spelled =
     texts.length === 0
       ? `<p class="quiet">${escaped(text("approval.noTexts"))}</p>`
-      : `<p class="quiet">${escaped(text("approval.textsHint"))}</p>${
-          size
-            ? textList(texts, size, locale)
-            : `<p>${escaped(text("approval.textsNext", { count: texts.length }))}</p>`
+      : `<p class="quiet">${escaped(hint)}</p>${
+          size === "many"
+            ? `<p>${escaped(text("approval.textsNext", { count: texts.length }))}</p>`
+            : textList(texts, size, locale)
         }`;
   const first =
     header() +
@@ -167,35 +196,27 @@ export function approvalBody(approval: Approval, locale: Locale): string {
       .map((src) => `<div><img src="${escaped(src)}" alt=""></div>`)
       .join("")}</div>` +
     `<div class="words"><section><h2>${escaped(text("approval.texts"))}</h2>${spelled}</section><section><table class="about-it"><tbody>` +
-    said(text("approval.product"), approval.product) +
-    row(text("approval.size"), approval.size.map(escaped)) +
-    said(text("approval.material"), approval.material) +
-    said(text("approval.colour"), approval.colour) +
-    row(text("approval.making"), approval.making.map(escaped)) +
-    said(text("approval.quantity"), formatNumber(locale, approval.quantity)) +
-    (price
-      ? row(
-          text("approval.price"),
-          [
-            escaped(money(price.cents, price.currency, locale)) +
-              (price.vat
-                ? `<small>${escaped(text("approval.inclVat", { rate: formatNumber(locale, price.vat) }))}</small>`
-                : ""),
-          ],
-          "price",
-        )
-      : "") +
-    said(text("approval.due"), approval.due) +
+    rows
+      .map(
+        ({ label, lines, small }) =>
+          `<tr${label === "approval.price" ? ' class="price"' : ""}><th scope="row">${escaped(text(label))}</th><td>${lines.map((line) => `<div>${escaped(line)}${small ? `<small>${escaped(small)}</small>` : ""}</div>`).join("")}</td></tr>`,
+      )
+      .join("") +
     "</tbody></table></section></div>" +
-    (approval.note ? `<p class="note">${escaped(approval.note)}</p>` : "") +
+    (approval.note === ""
+      ? ""
+      : noteBelow
+        ? `<p class="differs">${escaped(text("approval.noteNext"))}</p>`
+        : note) +
     `<section class="changes"><h2>${escaped(text("approval.changes"))}</h2><div></div><div></div></section>` +
     `<section class="approve"><div class="boxes"><span><i></i>${escaped(text("approval.asShown"))}</span><span><i></i>${escaped(text("approval.withChanges"))}</span></div>` +
     `<div class="sign"><span>${escaped(text("approval.signDate"))}</span><span>${escaped(text("approval.signature"))}</span></div></section>` +
     `<p class="differs">${escaped(text("approval.differs"))}</p>`;
-  const second = size
-    ? ""
-    : `<div class="sheet">${header(" · 2")}<h2>${escaped(text("approval.texts"))}</h2><p class="quiet">${escaped(text("approval.textsHint"))}</p>${textList(texts, "many", locale)}</div>`;
-  return `<div class="paper"><div class="sheet">${first}</div>${second}</div>`;
+  const second =
+    (size === "many"
+      ? `<h2>${escaped(text("approval.texts"))}</h2><p class="quiet">${escaped(hint)}</p>${textList(texts, size, locale)}`
+      : "") + (noteBelow ? note : "");
+  return `<div class="paper"><div class="sheet">${first}</div>${second ? `<div class="sheet">${header(" · 2")}${second}</div>` : ""}</div>`;
 }
 
 /** The style of the sheet, for the window that shows it. */

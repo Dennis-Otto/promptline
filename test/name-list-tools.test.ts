@@ -230,6 +230,22 @@ describe("review_names", () => {
     );
   });
 
+  it("knows a name however its accents are written", async () => {
+    const { space, asked, done } = await drawn(["Zo\u00eb"]);
+    const accent = "Zoe\u0308";
+    const answer = await run(space, "review_names", {
+      show: [accent],
+      out: [accent],
+    });
+    assert.equal(
+      namesOf(JSON.parse(answer.text as string)),
+      "Zo\u00eb:left out",
+    );
+    await run(space, "draw_names", { again: [accent] });
+    await done();
+    assert.equal(asked.length, 2);
+  });
+
   it("says how the names stand where there is no picture of them", async () => {
     const none = await run(chat().space, "review_names");
     assert.deepEqual(none, { design: "Muster", pieces: 0, names: [] });
@@ -266,10 +282,10 @@ describe("lay_out_names", () => {
     assert.equal(history.steps.length, 1);
     history.undo();
     await run(space, "review_names", { out: ["Ben"] });
-    const { lists } = chat();
-    assert.ok(lists);
     const some = await run(space, "lay_out_names");
     assert.equal((some.copies as unknown[]).length, 1);
+    assert.deepEqual(some.leftOut, ["Ben"]);
+    assert.equal("leftOut" in laid, false);
     const sign = Object.values(history.document.objects)[0] as Path;
     assert.equal(sign.lettering?.text, "Anna");
   });

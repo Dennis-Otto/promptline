@@ -8,7 +8,9 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  type PlateBack,
   type Process,
+  plateCorner,
 } from "../src/shared/document/model.ts";
 
 const IDENTITY = [1, 0, 0, 1, 0, 0] as const;
@@ -104,6 +106,43 @@ export const mug = (
     engraved,
     { material },
   );
+
+/** A mug on each of so many plates, with a name of its own. */
+export const mugs = (...names: readonly string[]): Document => ({
+  ...mug(
+    names.map((name, at) => {
+      const [x, y] = plateCorner({ width: 207.5, height: 92 }, at);
+      return words(`name-${at}`, name, x + 92, y + 50);
+    }),
+  ),
+  plates: names.length,
+});
+
+/** A board of 100 by 60 mm on one plate, with a name, and what is on its back on the next. */
+export function twoSided(
+  flip: PlateBack["flip"],
+  back: readonly string[] = ["Ben"],
+): Document {
+  const size = { width: 200, height: 100 };
+  const [x, y] = plateCorner(size, 1);
+  return {
+    ...drawing(
+      { ...size, machine: "x1" },
+      [
+        words("front", "Anna", 30, 40),
+        // In the middle of the board as it lies there, whichever way it is turned.
+        ...back.map((text, at) =>
+          words(`back-${at}`, text, x + 100, y + 45 + at * 15),
+        ),
+      ],
+      { cut: [shape("board", square(20, 10, 100, 60))] },
+    ),
+    plates: 2,
+    plateBacks: [
+      { plate: 1, flip, align: "jig", blank: { x: 0, y: 0, ...size } },
+    ],
+  };
+}
 
 /** A tapered tumbler that the X1 engraves. */
 export const tumbler = (material: string | null = null) =>
