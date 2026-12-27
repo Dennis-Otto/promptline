@@ -85,7 +85,7 @@ describe("the sheet that asks how a job came out", () => {
       'Corner "one"',
       "en",
     );
-    assert.match(html, /<strong>Sign<\/strong>/);
+    assert.match(html, /<strong class="result-name">Sign<\/strong>/);
     assert.match(html, /Not through.*Good.*Burnt edges/);
     assert.match(html, /name="verdict:1" value="weak"/);
     assert.match(html, /A &lt;b&gt;/);
@@ -266,7 +266,10 @@ describe("the sheet that asks how a job came out", () => {
   });
 
   it("shows the photo with what takes it away", () => {
-    assert.match(resultPhotoHtml(PHOTO, "en"), /<img src="data:.*no-photo/);
+    assert.match(
+      resultPhotoHtml(PHOTO, "en"),
+      /<img class="result-shown" src="data:.*no-photo/,
+    );
     assert.match(resultPhotoHtml(undefined, "de"), /data-result-act="photo"/);
   });
 });
@@ -292,7 +295,7 @@ describe("the results in the sheet of a material", () => {
     assert.match(html, /Fine &lt;b&gt;/);
     assert.match(
       html,
-      /<details><summary>1 older<\/summary>.*data-result-delete="2"/,
+      /<details class="result-older"><summary class="result-more">1 older<\/summary>.*data-result-delete="2"/,
     );
     assert.match(html, /Delete the result of 7 Dec 2026/);
     const once = materialResultsHtml([result("7", "good")], "de");

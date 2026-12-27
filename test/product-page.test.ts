@@ -131,9 +131,13 @@ function request(format: ProductFormat): Omit<ProductRequest, "ticket"> {
   ).ask;
   assert.ok(made);
   return {
-    model,
+    scene: {
+      kind: "plates",
+      alone: false,
+      model,
+      look: productLook(assembledBox()),
+    },
     plan: productPlan(model, order, made),
-    look: productLook(assembledBox()),
     background: "white",
     format,
     width: 2,

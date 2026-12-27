@@ -105,6 +105,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   make_assembly_guide: OFFERED,
   edit_assembly_guide: OFFERED,
   render_product: OFFERED,
+  make_approval_sheet: OFFERED,
   offer_3d_view: OFFERED,
   import_atomm:
     "it downloads a file of Atomm, and may wait for the user to sign in there: call it on its own",

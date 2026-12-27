@@ -46,6 +46,7 @@ import { orderShelf, startOrders } from "./app/orders.ts";
 import { startPhone } from "./app/phone.ts";
 import { startPictureWork } from "./app/picture-work.ts";
 import { startPictures } from "./app/pictures.ts";
+import { startProducts } from "./app/products.ts";
 import { startProject } from "./app/project.ts";
 import { resultShelf, startResults } from "./app/results.ts";
 import { startServer } from "./app/server.ts";
@@ -382,6 +383,12 @@ export function startApp(
       picturesPart,
       modelsPart,
     );
+    const productsPart = startProducts(
+      host,
+      settingsPart,
+      drawingPart,
+      picturesPart,
+    );
     const turnPart = startTurn(
       host,
       settingsPart,
@@ -400,6 +407,7 @@ export function startApp(
       pictureWorkPart,
       namesPart,
       modelsPart,
+      productsPart,
       serverPart,
       chatLogPart,
       turnPart,

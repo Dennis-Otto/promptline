@@ -5,7 +5,10 @@ import { localAnswer, localRequestOf } from "../src/main/local-turn.ts";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { quickActions } from "../src/renderer/quick-actions.ts";
-import { mayNeedMirror } from "../src/shared/document/from-behind.ts";
+import {
+  fromTheFront,
+  mayNeedMirror,
+} from "../src/shared/document/from-behind.ts";
 import { History } from "../src/shared/document/history.ts";
 import { boxOfIds } from "../src/shared/document/measure.ts";
 import {
@@ -310,6 +313,25 @@ describe("letters on a sheet that may be clear", () => {
         false,
       );
     }
+  });
+
+  it("show their front in a product picture, once they are mirrored", () => {
+    const right = written();
+    assert.equal(fromTheFront(right), right);
+    // Without a text, a drawing says nothing of its side.
+    const empty = createDocument();
+    assert.equal(fromTheFront(empty), empty);
+    const mirrored = written({ transform: [-1, 0, 0, 1, 180, 40] });
+    const front = fromTheFront(mirrored);
+    assert.deepEqual(front.objects.name?.transform, [1, 0, 0, 1, 20, 40]);
+    // Kept, so that what is worked out for it is as well.
+    assert.equal(fromTheFront(mirrored), front);
+    // As the user says, whatever its texts say.
+    assert.equal(fromTheFront(mirrored, false), mirrored);
+    assert.deepEqual(
+      fromTheFront(right, true).objects.name?.transform,
+      [-1, 0, 0, 1, 180, 40],
+    );
   });
 
   it("get a quick action whose message runs here", () => {

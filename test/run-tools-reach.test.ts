@@ -64,6 +64,9 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   rates: null,
   quoteRates: null,
   offerQuote: /\bofferQuote\b/,
+  workshop: null,
+  // Only the bytes of a page, which offerFile puts into the chat.
+  printPaper: null,
   machines: null,
   bedCell: null,
   modules: /\bmodules\.set\(/,

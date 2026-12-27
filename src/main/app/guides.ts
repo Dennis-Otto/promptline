@@ -11,6 +11,7 @@ import {
   guideFileName,
   guidePictureNames,
 } from "../../shared/assembly-guide.ts";
+import { workshopOf } from "../../shared/settings.ts";
 import { keptDownload } from "../chat-download.ts";
 import { THUMB_PIXELS } from "../chat-pictures.ts";
 import {
@@ -112,6 +113,8 @@ export function startGuides(
       quote,
       ask.design || text("window.untitled"),
       localeOf(current.settings),
+      new Date(),
+      workshopOf(current.settings),
     );
     const saved = await saveQuotePdf(
       electron,

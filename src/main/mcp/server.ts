@@ -102,6 +102,10 @@ export interface McpOptions {
   readonly quoteRates?: Workspace["quoteRates"];
   /** A quote as a PDF that the chat offers to download, for quote_price. */
   readonly offerQuote?: Workspace["offerQuote"];
+  /** Who makes the products, for quote_price and make_approval_sheet. */
+  readonly workshop?: Workspace["workshop"];
+  /** A page made into a PDF or a picture, for make_approval_sheet. */
+  readonly printPaper?: Workspace["printPaper"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
   readonly machines?: Workspace["machines"];
   /** How wide a cell of the user's bed is, for check_document. */
@@ -231,7 +235,8 @@ export const INSTRUCTIONS = [
   'For a piece of boards that the user describes, such as a birdhouse ("Vogelhaus, 20 cm hoch"), a shelf, an organizer, a stand or a house for dolls, call make_board_kit with all of its boards where they lie in space, rather than drawing parts with fingers and slots: it makes the joints, lays the parts onto plates and puts them together in 3D. Choose sizes that suit its use, such as the hole of a birdhouse for its bird, look at it once with render_3d, engrave what the user asked for on the parts, and offer the model with offer_3d_view. A round body of layers, such as an animal or a bowl, is for make_flat_parts with solid.',
   "For a model of 3D as a file (STL, 3MF, OBJ, GLB), such as one that Claude or a CAD app built, that the user wants from wood or acrylic, call make_flat_parts rather than drawing its parts: it takes the model apart into boards with their holes and joints, or into layers, lays them onto plates and puts them together in 3D, ready for offer_3d_view and make_assembly_guide; tell the user what its notes say.",
   "Once you placed the parts with place_parts or built them, offer the model with offer_3d_view: the user turns it in the chat, in the window and on the phone, takes it apart and moves its joints, without SolidCraft. Say in a sentence what it shows, as its answer says.",
-  "For product photos of the piece before it is cut, for a shop or Instagram, call render_product: a picture in the colour and grain of the material on white, light grey or clear, a turntable or the parts coming together as a GIF or a video, in square, portrait or story shape; the chat offers the file to download.",
+  "For product photos of what is sold before it is made, for a shop or Instagram, call render_product, for a mug, a tumbler, a glass, a crystal, a canvas, a sign or a night light as well as for a piece of plates: a picture in the look of its material on white, light grey, dark, on a wall or clear, a turntable or the parts coming together as a GIF or a video, in square, portrait or story shape; the chat offers the file to download.",
+  'For what a customer checks before the product is made, such as "Vorschau zur Freigabe", "send the customer a preview" or "a proof", call make_approval_sheet: a page with the product pictures, every name spelled out, the size, the material and a line to sign, as a PDF or a picture for a messenger. Say which names to look over; a price, a day or a customer stands on it only where the user said so.',
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   'The length of a word, a name or a line of letters is its width, as one reads along it: "the name 10 cm long" means 100 mm wide. Where a size could mean either side, say in your first sentence which side you took.',
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
@@ -541,6 +546,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         rates: options.rates,
         quoteRates: options.quoteRates,
         offerQuote: options.offerQuote,
+        workshop: options.workshop,
+        printPaper: options.printPaper,
         machines: options.machines,
         bedCell: options.bedCell,
         modules: options.modules,

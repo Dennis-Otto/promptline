@@ -319,12 +319,20 @@ export function modelForPictures(
   reasons.push(...ordered(order));
   checked(reasons, () => noLayersHiddenForViews(workspace));
   checked(reasons, () => noModelGaps(workspace, what));
-  if (bare !== undefined && !workspace.said?.(bare)) {
-    reasons.push(
-      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
-    );
-  }
+  reasons.push(...bareProblems(workspace, bare));
   return { reasons, model, order };
+}
+
+/** Why pictures don't leave the engravings out: the user didn't write the words that the tool gave for it. */
+export function bareProblems(
+  workspace: Workspace,
+  bare: string | undefined,
+): string[] {
+  return bare === undefined || workspace.said?.(bare)
+    ? []
+    : [
+        `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
+      ];
 }
 
 /**

@@ -11,6 +11,12 @@ import {
 } from "../../shared/document/assembly.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import { type Locale, textOf } from "../../shared/i18n.ts";
+import {
+  type GoodsKind,
+  goodsKind,
+  NOTHING_DRAWN,
+} from "../../shared/product/goods.ts";
+import { backgroundsOf } from "../../shared/product/goods-scene.ts";
 import { problemText } from "../../shared/solid/check.ts";
 import { solidParts } from "../../shared/solid/parts.ts";
 import {
@@ -25,29 +31,16 @@ import {
   PRODUCT_FORMATS,
   PRODUCT_MOTIONS,
   PRODUCT_SHAPES,
-  productAsk,
-  productDocument,
+  type ProductBackground,
   productFileName,
-  productLook,
-  productPlan,
-  productSize,
   SHOWN_PIXELS,
   TURN_FRAMES,
   TURN_SECONDS,
   VIDEO_FPS,
 } from "../../shared/solid/product.ts";
-import { LOOKS, type Pose } from "../../shared/solid/views.ts";
-import { viewPoses } from "../solidcraft/build.ts";
-import {
-  bareModel,
-  bareWords,
-  checked,
-  jointAt,
-  modelForPictures,
-  modelGaps,
-  NO_VIEW,
-  refusedFor,
-} from "./model-stills.ts";
+import { LOOKS } from "../../shared/solid/views.ts";
+import { bareWords, jointAt, modelGaps } from "./model-stills.ts";
+import { GOODS_INPUT, productShot } from "./product-shot.ts";
 import type { ToolImage, Workspace } from "./workspace.ts";
 
 /** The input of render_product, which the command of the 3D view takes as well. */
@@ -63,7 +56,7 @@ export const PRODUCT_INPUT = {
     .enum(PRODUCT_MOTIONS)
     .optional()
     .describe(
-      "still: a picture, unless given; turntable: the camera goes once round the piece, as it turns on a turntable; assembly: the parts come in one after another, in the order of place_parts, each the way that it goes in, until the piece stands whole",
+      "still: a picture, unless given; turntable: the camera goes once round the piece, as it turns on a turntable, and sways from side to side of one that hangs on a wall; assembly: the parts come in one after another, in the order of place_parts, each the way that it goes in, until the piece stands whole",
     ),
   format: z
     .enum(PRODUCT_FORMATS)
@@ -75,7 +68,7 @@ export const PRODUCT_INPUT = {
     .enum(PRODUCT_BACKGROUNDS)
     .optional()
     .describe(
-      "white (unless given), grey: light grey with a soft gradient, or transparent: clear, for a PNG alone, with the soft shadow kept",
+      "white, grey: light grey with a soft gradient, dark: a dark room, in which glass and light show best, wall: a plain wall that a sign, a canvas or a panel hangs on, or transparent: clear, for a PNG alone, with the soft shadow kept; the one that suits what is made unless given",
     ),
   shape: z
     .enum(PRODUCT_SHAPES)
@@ -96,7 +89,7 @@ export const PRODUCT_INPUT = {
     .enum(LOOKS)
     .optional()
     .describe(
-      "From where the camera looks, as show_3d; unless given, or turn and tilt, from the front right and a little above, as a product is photographed",
+      "From where the camera looks, as show_3d; unless given, or turn and tilt, as such a product is photographed: from the front right and a little above, a mug from where its design reads best",
     ),
   turn: z
     .number()
@@ -104,7 +97,7 @@ export const PRODUCT_INPUT = {
     .max(180)
     .optional()
     .describe(
-      "Degrees round the piece from the front, positive to the right, such as 35 for the front right; for a view of your own instead of look",
+      "Degrees round the piece from the front, positive to the right, such as 35 for the front right, 180 for the back, and of a mug or a glass the middle of the artboard in front at 0; for a view of your own instead of look",
     ),
   tilt: z
     .number()
@@ -112,7 +105,7 @@ export const PRODUCT_INPUT = {
     .max(90)
     .optional()
     .describe(
-      "Degrees from above the floor, 0 level with it, 90 straight from above; 22 unless given",
+      "Degrees from above the floor, 0 level with it, 90 straight from above; 22 for plates put together and less for the others unless given",
     ),
   parts: z
     .number()
@@ -150,72 +143,33 @@ export const PRODUCT_INPUT = {
       `How long an animation takes: ${TURN_SECONDS} for a turn unless given, an assembly about 0.6 for each part and a moment at its end`,
     ),
   bare: bareWords,
+  ...GOODS_INPUT,
 };
 
 /** What render_product takes. */
 type ProductArgs = z.infer<z.ZodObject<typeof PRODUCT_INPUT>>;
 
 /**
- * A product picture or an animation of the model, by the checks of render_3d: drawn
- * in the window, offered in the chat on a card to download and kept as a file of the
- * chat, with a small JPEG of it for the agent to look at.
+ * A product picture or an animation of what the design is made into: drawn in the
+ * window, offered in the chat on a card to download and kept as a file of the chat,
+ * with a small JPEG of it for the agent to look at.
  */
 export async function madeProduct(
   workspace: Workspace,
   args: ProductArgs,
 ): Promise<ToolImage> {
-  const { product, offerFile } = workspace;
-  const document = workspace.history.document;
-  const { reasons, model, order } = modelForPictures(
-    workspace,
-    Boolean(product && offerFile),
-    args.bare,
-    "A product picture",
-    productDocument(document),
+  const { offerFile } = workspace;
+  const { made, ask, goods, plan, width, height, ms } = await productShot(
+    // A client that offers no file has nowhere to put the picture.
+    offerFile ? workspace : { ...workspace, product: undefined },
+    args,
+    "The product picture waits",
   );
-  let pose: Pose = {};
-  checked(reasons, () => {
-    pose = viewPoses(document, {
-      ...NO_VIEW,
-      pose: Object.fromEntries(
-        (args.pose ?? []).map((each) => [each.joint, each.at]),
-      ),
-    }).pose;
-  });
-  const { ask, reasons: refused } = productAsk(args, pose);
-  reasons.push(...refused);
-  if (
-    ask?.motion === "assembly" &&
-    model &&
-    Math.min(ask.parts ?? order.length, order.length) < 2
-  ) {
-    reasons.push(
-      "An assembly takes 2 parts at least, and the model shows 1: place the parts with place_parts, or take a picture or a turntable.",
-    );
-  }
-  if (reasons.length > 0 || !model || !ask || !product || !offerFile) {
-    throw refusedFor(reasons, "The product picture waits");
-  }
-  const plan = productPlan(model, order, ask);
-  const { width, height } = productSize(ask.shape, ask.format, ask.pixels);
-  const started = Date.now();
-  const made = await product({
-    model: args.bare === undefined ? model : bareModel(model),
-    plan,
-    look: productLook(document),
-    background: ask.background,
-    format: ask.format,
-    width,
-    height,
-  });
-  if ("unavailable" in made) {
-    throw new DocumentError(
-      `The product picture wasn't drawn: ${made.unavailable}.`,
-    );
-  }
-  const took = Date.now() - started;
   const name = productFileName(args.title, ask.format);
-  const file = await offerFile(made.bytes, name);
+  const file = await (offerFile as NonNullable<typeof offerFile>)(
+    made.bytes,
+    name,
+  );
   const moving = formatKind(ask.format) !== "picture";
   return {
     image: made.preview,
@@ -223,6 +177,7 @@ export async function madeProduct(
     files: [file],
     text: JSON.stringify({
       title: args.title,
+      made_into: goods.kind,
       file,
       name,
       format: ask.format,
@@ -236,17 +191,48 @@ export async function madeProduct(
           }
         : {}),
       bytes: made.bytes.length,
-      ms: took,
+      ms,
       note: `The chat shows the ${moving ? "animation" : "picture"} on a card with Download, which saves it where the user chooses: tell the user that it is there. The picture here is a small ${moving ? "frame of it" : "copy of it"} for you to look at; the file is a file of the chat as well.`,
     }),
   };
 }
 
+/** Why a product picture of the window can't be made, in the words of the window rather than with the tools of an agent. */
+export function windowReason(
+  workspace: Workspace,
+  args: Pick<ProductArgs, "made_into">,
+  error: unknown,
+  locale: Locale,
+): string {
+  if (!(error instanceof DocumentError)) {
+    throw error;
+  }
+  const text = textOf(locale);
+  const { document } = workspace.history;
+  if ((args.made_into ?? goodsKind(document)) !== "piece") {
+    return error.message.includes(NOTHING_DRAWN)
+      ? text("product.empty")
+      : error.message;
+  }
+  const { missing, moving } = modelGaps(workspace);
+  const gaps = [...missing, ...moving];
+  return solidParts(document).length === 0
+    ? text("model3d.empty")
+    : gaps.length > 0
+      ? text("model3d.productGaps", {
+          gaps: gaps.map((gap) => problemText(gap, text)).join(" "),
+        })
+      : error.message;
+}
+
+/** What the window says where it asked for something that no sheet of it can ask. */
+const WRONG_ASK = {
+  error: "The window asked for a product picture that it can't make.",
+};
+
 /**
- * A product picture that the command of the 3D view asks for, with its options, which
- * render_product checks as it checks the agent's: its file and its name for the window,
- * or why not, a model that isn't whole yet in the words of the window rather than with
- * the tools of an agent.
+ * A product picture that the window asks for with its options, which render_product
+ * checks as it checks the agent's: its file and its name, or why not.
  */
 export async function productFromWindow(
   workspace: Workspace,
@@ -257,9 +243,7 @@ export async function productFromWindow(
 > {
   const parsed = z.object(PRODUCT_INPUT).safeParse(asked);
   if (!parsed.success) {
-    return {
-      error: "The window asked for a product picture that it can't make.",
-    };
+    return WRONG_ASK;
   }
   try {
     const made = await madeProduct(workspace, parsed.data);
@@ -269,21 +253,48 @@ export async function productFromWindow(
     };
     return { file, name };
   } catch (error) {
-    if (!(error instanceof DocumentError)) {
-      throw error;
-    }
-    const text = textOf(locale);
-    const { missing, moving } = modelGaps(workspace);
-    const gaps = [...missing, ...moving];
+    return { error: windowReason(workspace, parsed.data, error, locale) };
+  }
+}
+
+/** The longer side of the small picture that the sheet of the window shows, in pixels. */
+const SHEET_PIXELS = 768;
+
+/** A small picture of a product for the sheet of the window, with what the design is made into and the backgrounds that fit it. */
+export interface ProductPreview {
+  /** The picture as a data URL, which the page may show. */
+  readonly picture: string;
+  readonly kind: GoodsKind;
+  /** How many of them the drawing gives, to choose from. */
+  readonly count: number;
+  readonly background: ProductBackground;
+  readonly backgrounds: readonly ProductBackground[];
+}
+
+/** A product picture as the sheet of the window shows it before it is made: small, and on no card of the chat. */
+export async function previewFromWindow(
+  workspace: Workspace,
+  asked: unknown,
+  locale: Locale = "en",
+): Promise<ProductPreview | { readonly error: string }> {
+  const parsed = z.object(PRODUCT_INPUT).safeParse(asked);
+  if (!parsed.success) {
+    return WRONG_ASK;
+  }
+  try {
+    const { made, goods, count, ask } = await productShot(
+      workspace,
+      { ...parsed.data, pixels: SHEET_PIXELS },
+      "The product picture waits",
+    );
     return {
-      error:
-        solidParts(workspace.history.document).length === 0
-          ? text("model3d.empty")
-          : gaps.length > 0
-            ? text("model3d.productGaps", {
-                gaps: gaps.map((gap) => problemText(gap, text)).join(" "),
-              })
-            : error.message,
+      picture: `data:image/jpeg;base64,${Buffer.from(made.preview).toString("base64")}`,
+      kind: goods.kind,
+      count,
+      background: ask.background,
+      backgrounds: backgroundsOf(goods),
     };
+  } catch (error) {
+    return { error: windowReason(workspace, parsed.data, error, locale) };
   }
 }

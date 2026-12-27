@@ -13,6 +13,7 @@ import {
   DEFAULT_SETTINGS,
   MODULE_SETTINGS,
   modulesOf,
+  workshopOf,
 } from "../../shared/settings.ts";
 import { pageView } from "../agent-view.ts";
 import { keptDownload } from "../chat-download.ts";
@@ -26,6 +27,7 @@ import { openStep } from "../device-steps.ts";
 import { GEOMETRY_TIMEOUT, pageCompare } from "../geometry.ts";
 import { iconLibrary } from "../icons.ts";
 import { livePause } from "../mcp/live-pause.ts";
+import { paperFile } from "../paper-print.ts";
 import { designFile, type ViewAsk } from "../solidcraft/build.ts";
 import { keptView } from "../solidcraft/views.ts";
 import { pageStills } from "../stills.ts";
@@ -193,6 +195,10 @@ export function startServer(
     rates: () => current.settings,
     quoteRates: () => current.settings,
     offerQuote: (html, name) => current.quoteInChat(html, name),
+    // The name and the logo of the workshop, and the page of a sheet to approve on paper.
+    workshop: () => workshopOf(current.settings),
+    printPaper: (html, format) =>
+      paperFile(electron, html, format, folders.exports()),
     machines: () => current.settings.machines,
     bedCell: () => current.settings.bedCell,
     // The user's own machines, kept in the settings as the inspector keeps them.

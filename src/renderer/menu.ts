@@ -85,6 +85,8 @@ export const MENU_COMMANDS = [
   "orders",
   "prepare-order",
   "quote",
+  "product-picture",
+  "approval",
   "device-offset",
   "device-test",
   "series",

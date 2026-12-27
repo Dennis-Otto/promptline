@@ -1,11 +1,11 @@
 /**
- * An assembly guide as a PDF: its page printed by a hidden window without scripts, on
- * A4 with the page numbers at the foot, and kept in a folder of its own, which the
+ * An assembly guide as a PDF: its page printed by a hidden window without scripts
+ * (paper-print.ts), on A4 with the page numbers at the foot, and kept in a folder of its own, which the
  * chat offers to download; beside it what the guide is made of, its steps and its
  * pictures, which the phone shows step by step and an edit makes anew. docs/mcp.md
  */
-import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -16,10 +16,10 @@ import {
   guideSourceFrom,
 } from "../shared/assembly-guide.ts";
 import { textOf } from "../shared/i18n.ts";
-import type { ElectronApi } from "./app/host.ts";
+import { onPaper, PAPER, type PaperElectron } from "./paper-print.ts";
 
 /** What printing and saving a guide needs of Electron. */
-export type GuideElectron = Pick<ElectronApi, "BrowserWindow">;
+export type GuideElectron = PaperElectron;
 
 /** The foot of each page: its number of all, small and grey. */
 export const GUIDE_FOOTER =
@@ -61,41 +61,26 @@ export function guidePage(kept: KeptGuide): string {
   );
 }
 
-/**
- * The page of a guide printed as a PDF, in a hidden window that runs no script, from
- * a file of its own, which goes again after.
- */
-export async function guidePdf(
+/** The page of a guide printed as a PDF, with the number of each page at its foot. */
+export function guidePdf(
   electron: GuideElectron,
   html: string,
   folder = tmpdir(),
 ): Promise<Uint8Array> {
-  const file = path.join(folder, `promptline-guide-${randomUUID()}.html`);
-  writeFileSync(file, html, { mode: 0o600 });
-  const window = new electron.BrowserWindow({
-    show: false,
-    webPreferences: {
-      javascript: false,
-      sandbox: true,
-      contextIsolation: true,
-    },
-  });
-  try {
-    await window.loadFile(file);
-    return new Uint8Array(
-      await window.webContents.printToPDF({
-        pageSize: "A4",
-        printBackground: true,
-        preferCSSPageSize: true,
-        displayHeaderFooter: true,
-        headerTemplate: "<span></span>",
-        footerTemplate: GUIDE_FOOTER,
-      }),
-    );
-  } finally {
-    window.destroy();
-    rmSync(file, { force: true });
-  }
+  return onPaper(
+    electron,
+    html,
+    async (page) =>
+      new Uint8Array(
+        await page.printToPDF({
+          ...PAPER,
+          displayHeaderFooter: true,
+          headerTemplate: "<span></span>",
+          footerTemplate: GUIDE_FOOTER,
+        }),
+      ),
+    folder,
+  );
 }
 
 /**

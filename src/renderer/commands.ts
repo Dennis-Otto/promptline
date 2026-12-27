@@ -553,6 +553,14 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.quote",
   }),
+  menu("product-picture", "product.menu", "laser", {
+    always: true,
+    words: "words.product-picture",
+  }),
+  menu("approval", "approval.menu", "laser", {
+    always: true,
+    words: "words.approval",
+  }),
   menu("device-offset", "offset.menu", "laser", {
     always: true,
     words: "words.device-offset",

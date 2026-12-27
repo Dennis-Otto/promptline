@@ -590,6 +590,14 @@ contextBridge.exposeInMainWorld("app", {
     // A product picture from the command of the 3D view, on a card of the chat.
     productPicture: (asked: unknown): Promise<unknown> =>
         ipcRenderer.invoke("product-picture", asked),
+    // A small one for the sheet of the window, on no card.
+    productPreview: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("product-preview", asked),
+    // The sheet that a customer approves: what its page says, and its file saved.
+    approval: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("approval", asked),
+    approvalSave: (asked: unknown, format: string): Promise<unknown> =>
+        ipcRenderer.invoke("approval-save", asked, format),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));

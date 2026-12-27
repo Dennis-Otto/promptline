@@ -85,21 +85,47 @@ export const UNCUT: ReadonlySet<string> = new Set([
 
 const BLACK = "#1d1e20";
 
-/** The colours that a name says of an acrylic, a leather, a card or a felt, the first that fits. */
-const COLOURS: readonly (readonly [RegExp, string])[] = [
-  [/black|schwarz/, BLACK],
-  [/white|wei(?:ß|ss)/, "#f3f3f1"],
-  [/gr[ae]y|grau/, "#8d9196"],
-  [/orange/, "#e8792b"],
-  [/yellow|gelb/, "#f0c62f"],
-  [/turquoise|t(?:ü|ue)rkis|petrol/, "#1f8f93"],
-  [/pink|rosa|magenta/, "#e58aa9"],
-  [/purple|violet|lila/, "#7a4f9c"],
-  [/green|gr(?:ü|ue)n/, "#2f7d4a"],
-  [/blue|blau/, "#2a5fa8"],
-  [/\bred\b|(?:^|[^a-z])rot(?:e|er|es)?(?![a-z])/, "#b3272d"],
-  [/brown|braun|cognac/, "#6b4225"],
-];
+/** The colours that a name says of an acrylic, a leather, a card or a felt, the first that fits, each with its plain word. */
+const COLOURS = [
+  [/black|schwarz/, BLACK, "black"],
+  [/white|wei(?:ß|ss)/, "#f3f3f1", "white"],
+  [/gr[ae]y|grau/, "#8d9196", "grey"],
+  [/orange/, "#e8792b", "orange"],
+  [/yellow|gelb/, "#f0c62f", "yellow"],
+  [/turquoise|t(?:ü|ue)rkis|petrol/, "#1f8f93", "turquoise"],
+  [/pink|rosa|magenta/, "#e58aa9", "pink"],
+  [/purple|violet|lila/, "#7a4f9c", "purple"],
+  [/green|gr(?:ü|ue)n/, "#2f7d4a", "green"],
+  [/blue|blau/, "#2a5fa8", "blue"],
+  [/\bred\b|(?:^|[^a-z])rot(?:e|er|es)?(?![a-z])/, "#b3272d", "red"],
+  [/brown|braun|cognac/, "#6b4225", "brown"],
+] as const;
+
+/** The plain words of the colours, such as black, which the window offers. */
+export const COLOUR_WORDS = COLOURS.map(([, , word]) => word);
+export type ColourWord = (typeof COLOURS)[number][2];
+
+/** The colour that a name says, such as that of a mug or of the coat of a tumbler, as #rrggbb; null where it says none. */
+export function colourByName(name: string): string | null {
+  const words = name.toLowerCase().normalize("NFC");
+  return COLOURS.find(([said]) => said.test(words))?.[1] ?? null;
+}
+
+/** The three channels of a colour, from 0 to 255. */
+const channels = (colour: string): readonly [number, number, number] => {
+  const value = Number.parseInt(colour.slice(1), 16);
+  return [value >> 16, (value >> 8) & 255, value & 255];
+};
+
+/** The plain word of the colour that is nearest to one, for a person to read. */
+export function colourWord(colour: string): ColourWord {
+  const [red, green, blue] = channels(colour);
+  const far = COLOURS.map(([, hex, word]) => {
+    const [r, g, b] = channels(hex);
+    return { word, far: Math.hypot(r - red, g - green, b - blue) };
+  });
+  return far.reduce((best, each) => (each.far < best.far ? each : best)).word;
+}
 
 /** The kinds that a name may give a colour; the woods keep theirs. */
 const COLOURED = new Set(["acrylic-3", "leather-2", "card-1", "felt"]);
