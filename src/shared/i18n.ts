@@ -5418,7 +5418,7 @@ const DE: Record<MessageKey, string> = {
   "chat.plan":
     "Claude Code und Codex arbeiten mit deinen eigenen Abos und den Werkzeugen von Promptline. Im Internet schlagen sie nach, wenn du willst.",
   "chat.message": "Nachricht",
-  "chat.placeholder": "Zeichne eine Box 10 × 8 cm …",
+  "chat.placeholder": "Eine Box 10 × 8 cm …",
   "chat.send": "Senden",
   "chat.stop": "Stoppen",
   "chat.steerPlaceholder":
