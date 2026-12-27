@@ -1050,6 +1050,9 @@ describe("the sheet of templates", () => {
       asked.includes('name="field:Name" value="Muster" placeholder="Muster"'),
     );
     assert.match(asked, /class="template-note">Ein anderer Name wird als Bild/);
+    // Many names at once go to a sheet of their own, where the design has one name.
+    assert.match(asked, /data-template-act="names">Namen aus einer Liste/);
+    assert.doesNotMatch(html, /data-template-act="names"/);
     assert.equal(asksForFields(named), true);
     assert.equal(
       asksForFields(view("t2", "Stern", templateOf(sign(), ["star"]))),

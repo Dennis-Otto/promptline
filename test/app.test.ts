@@ -2730,6 +2730,139 @@ describe("the chat of the app", () => {
     assert.equal(notes().length, said);
   });
 
+  it("draws a list of names into a design in the background, and lays them onto the plates", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const folder = tempFolder("promptline-names-");
+    const drawing = path.join(folder, "drawn.png");
+    const picture = letteringPicture(SIGN, MARKED);
+    writeFileSync(drawing, encodePng(drawn(picture, picture.frame, [JOINED])));
+    const history = new History(signDocument());
+    startApp(
+      fake.electron,
+      { ...paths, drawnNames: path.join(folder, "names") },
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PICTURE_STAND_IN: drawing },
+      agents,
+    );
+    await fake.becomeReady();
+    const served = fake.served[0];
+    assert.ok(served);
+    const call = async (channel: string, ...args: unknown[]) =>
+      (await fake.handlers.get(channel)?.(
+        ...([{}, ...args] as never[]),
+      )) as Record<string, unknown>;
+    const notes = () =>
+      chatOf(fake).entries.flatMap((entry) =>
+        entry.type === "note" ? [entry.text] : [],
+      );
+    const states = (look: Record<string, unknown>) =>
+      (look.tiles as { text: string; state: string }[])
+        .map((tile) => `${tile.text}:${tile.state}`)
+        .join(" ");
+    const ask = { source: { ids: ["sign"] }, rows: "Anna\nBen", drafts: 1 };
+    assert.equal(states(await call("names-look", ask)), "Anna:new Ben:new");
+    assert.equal(await call("names-drawn", ["sign"]), null);
+    assert.equal(await call("names-drawn", "sign"), null);
+    for (const channel of ["names-look", "names-draw", "names-lay"]) {
+      assert.match(
+        (await call(channel, null)).refused as string,
+        /no list of names/,
+      );
+    }
+    for (const channel of ["names-draw", "names-lay"]) {
+      assert.match(
+        (await call(channel, { ...ask, rows: "" })).refused as string,
+        /no name/i,
+      );
+    }
+    // Pictures that are off draw nothing, and the list says so.
+    await call("set-settings", { pictureModel: "off" });
+    await call("names-draw", ask);
+    await served.pictureJobs?.wait("pictures-1");
+    assert.match(notes().at(-1) ?? "", /^The list stopped: .*2 names? /);
+    await call("set-settings", { pictureModel: "chatgpt" });
+    const started = await call("names-draw", ask);
+    assert.equal(states(started), "Anna:waiting Ben:waiting");
+    // One more joins those that are drawn.
+    await call("names-draw", { ...ask, rows: "Anna\nBen\nClara" });
+    await served.pictureJobs?.wait("pictures-2");
+    assert.match(notes().at(-1) ?? "", /^3 names are drawn into the design/);
+    assert.ok(fake.sent.some(([channel]) => channel === "names-changed"));
+    // Its pictures show in the sheet, not in the slideshow of the chat.
+    assert.equal(
+      chatOf(fake).entries.some((entry) => entry.type === "pictures"),
+      false,
+    );
+    const kept = { source: { ids: [] }, drafts: 1 };
+    assert.equal(
+      states(await call("names-look", kept)),
+      "Anna:done Ben:done Clara:done",
+    );
+    await call("names-draw", kept, "Ben");
+    await served.pictureJobs?.wait("pictures-3");
+    assert.equal(
+      (await call("names-change", kept, "Clara", "out")).plan !== undefined,
+      true,
+    );
+    assert.equal(
+      states(await call("names-change", kept, "Clara", "nothing")),
+      "Anna:done Ben:done Clara:done",
+    );
+    await call("names-change", kept, "Clara", "out");
+    assert.deepEqual(
+      (
+        (await call("names-drawn", ["sign"])).outlines as { text: string }[]
+      ).map((each) => each.text),
+      ["Muster", "Anna", "Ben", "Clara"],
+    );
+    assert.deepEqual(await call("names-lay", kept), {
+      copies: 2,
+      left: 0,
+      plates: 1,
+    });
+    assert.equal(history.steps.length, 1);
+    assert.equal(history.steps[0]?.author.kind, "user");
+    assert.deepEqual(
+      Object.values(history.document.objects)
+        .map((object) => object.name)
+        .sort(),
+      ["Anna", "Ben"],
+    );
+    history.undo();
+    // A name drawn alone is there for the list too, and the chat draws lists itself.
+    const alone = await call("change-name", { id: "sign", text: "Sommer" });
+    await served.pictureJobs?.wait(alone.job as string);
+    const events: { type: string; text?: string; name?: string }[] = [];
+    const event = {
+      sender: {
+        send: (channel: string, chat: (typeof events)[number]) => {
+          if (channel === "chat-event") {
+            events.push(chat);
+          }
+        },
+      },
+    };
+    await fake.handlers.get("chat")?.(
+      ...([event, "Mach das für Anna, Sommer und Winter"] as never[]),
+    );
+    assert.equal(runs.length, 0);
+    assert.equal(
+      events.find((each) => each.type === "tool")?.name,
+      "draw_names",
+    );
+    assert.match(
+      events.findLast((each) => each.type === "text")?.text ?? "",
+      /^1 name is new: 2 pictures/,
+    );
+    await served.pictureJobs?.wait("pictures-5");
+    assert.match(notes().at(-1) ?? "", /^1 name is drawn into the design/);
+    // They are there again after a start.
+    assert.equal(readdirSync(path.join(folder, "names")).length, 1);
+  });
+
   it("answers a clear request about the one picture here, without the agent, which reads of it", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);

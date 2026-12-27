@@ -173,6 +173,9 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `remove_subpaths` | Removes parts of paths, those at some points or the small ones, such as specks |
 | `mark_name` | Marks the name within the outline of a design, such as that of a family in a round sign: what it says and its box in mm; or takes the mark away |
 | `change_name` | Draws another name in such a design with the picture model, in the look of the old one, and puts the best draft into its outline by itself; or puts in the draft that the user chose |
+| `draw_names` | Draws each name of a list, a table or a CSV into the same design or template, one after the other in the background; says first how many are new, their pictures, their time and their cost where asked; goes on where a list stopped, and draws some names again |
+| `review_names` | Shows the names as they are drawn, side by side, to read them letter by letter; takes another draft of a name, leaves it out or takes it in again |
+| `lay_out_names` | Makes a piece of each name of the list, as often as it says, and nests them onto as many plates as they take, as one step |
 | `make_exact` | Makes the round and straight edges of paths exact, as those traced from a picture: true circles, a ring of one width, straight bars; free curves, such as letters, stay as they are |
 | `round_corners` | Rounds the sharp corners of paths by a radius, between straight sides and curves: all of them, only the inner or the outer ones, or those near a point |
 | `add_contour` | Draws a contour at a distance round shapes or what a picture shows, outside or inside |

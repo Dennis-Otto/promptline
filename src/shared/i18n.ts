@@ -7157,8 +7157,8 @@ const DE: Record<MessageKey, string> = {
     "{count:Zeile|Zeilen} {rows} {count:hat|haben} keinen Namen und {count:bleibt|bleiben} weg.",
   "names.skippedLong":
     "{count:Zeile|Zeilen} {rows} {count:ist|sind} länger als {max} Zeichen und {count:bleibt|bleiben} weg.",
-  "names.draw": "{count} {count:Namen|Namen} zeichnen",
-  "names.goOn": "Mit {count} {count:Namen|Namen} weitermachen",
+  "names.draw": "{count} Namen zeichnen",
+  "names.goOn": "Mit {count} Namen weitermachen",
   "names.stop": "Anhalten",
   "names.running": "Name {at} von {of}: „{name}“ …",
   "names.starting": "Der erste Name ist unterwegs …",
@@ -7191,8 +7191,7 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Name ist|Namen sind} noch nicht gezeichnet und {count:fehlt|fehlen} dann.",
   "names.lay": "{count} Stück auf Platten legen",
   "names.layNone": "Auf Platten legen",
-  "names.laid":
-    "{count} {count:Stück|Stück} mit Namen auf {plates} {plates:Platte|Platten}.",
+  "names.laid": "{count} Stück mit Namen auf {plates} {plates:Platte|Platten}.",
   "names.left":
     "{count} passen auf keine Platte: Vergrößere die Arbeitsfläche oder verkleinere das Motiv.",
   "names.none": "Markiere zuerst, wo der Name im Motiv steht: Name im Motiv …",
