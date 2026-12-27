@@ -111,6 +111,8 @@ export function startMenus(
           ? () => window?.webContents.send("menu-command", "solidcraft")
           : undefined,
         () => window?.webContents.send("menu-command", "orders"),
+        () => window?.webContents.send("menu-command", "blanks"),
+        () => window?.webContents.send("menu-command", "stock"),
       ),
     ).popup({
       ...(window ? { window } : {}),
@@ -148,6 +150,8 @@ export function startMenus(
                     appWindow()?.webContents.send("menu-command", "solidcraft")
                 : undefined,
               () => appWindow()?.webContents.send("menu-command", "orders"),
+              () => appWindow()?.webContents.send("menu-command", "blanks"),
+              () => appWindow()?.webContents.send("menu-command", "stock"),
             ),
           )
         : null,

@@ -14,6 +14,8 @@ import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
 import type { MessageKey } from "../i18n.ts";
 import type { Assembly } from "./assembly.ts";
 import type { Bed } from "./bed.ts";
+import { type DocumentBlank, documentBlankProblem } from "./document-blank.ts";
+import { type DocumentStock, documentStockProblem } from "./document-stock.ts";
 import { namesOf } from "./formula.ts";
 import { migrated, type RawDocument } from "./migrations.ts";
 import {
@@ -193,6 +195,15 @@ export function documentSteps(data: unknown): {
   // The last series on the O1's board; one that is wrong only goes, as its prints stay.
   if (raw.series !== undefined && !seriesProblem(raw.series)) {
     operations.push({ type: "set-series", series: raw.series as BoardSeries });
+  }
+  // The blank that the drawing is for; one that is wrong only goes, as the artboard keeps
+  // its size without it.
+  if (raw.blank !== undefined && !documentBlankProblem(raw.blank)) {
+    operations.push({ type: "set-blank", blank: raw.blank as DocumentBlank });
+  }
+  // So does the sheet or the offcut that it is cut from.
+  if (raw.stock !== undefined && !documentStockProblem(raw.stock)) {
+    operations.push({ type: "set-stock", stock: raw.stock as DocumentStock });
   }
   // How a project on several devices goes from one to the next; one that is wrong only
   // goes, as it changes nothing that is made.

@@ -8,6 +8,7 @@ import { locale, text } from "../../language.ts";
 import { materialPickerHtml } from "../../material-picker.ts";
 import { startPageHtml } from "../../start-page.ts";
 import {
+  blanks,
   current,
   library,
   recipes,
@@ -29,6 +30,8 @@ export function showStartPage(shown: Document) {
     Object.keys(shown.objects).length === 0 &&
     // It would lie over the photo that the user just took of the bed.
     !shown.bed &&
+    // Taking a blank began it, and the page would hide where that takes print.
+    !shown.blank &&
     shownTab !== null &&
     !startDismissed.has(shownTab) &&
     // An empty drawing of the tests waits for the photo of a device, not for an idea.
@@ -44,6 +47,7 @@ export function showStartPage(shown: Document) {
         recipes,
         locale,
         startMaterialHtml(),
+        blanks,
       );
     });
   } else if (wanted) {

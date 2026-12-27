@@ -10,6 +10,7 @@
 
 import { wireAddMenu } from "./window/add-menu/index.ts";
 import { wireAnswers } from "./window/answers/index.ts";
+import { wireBlanks } from "./window/blanks/index.ts";
 import { wireCanvasClicks } from "./window/canvas-clicks/index.ts";
 import { wireCanvasMenu } from "./window/canvas-menu/index.ts";
 import { wireChat } from "./window/chat/index.ts";
@@ -65,6 +66,7 @@ import { wireSetup } from "./window/setup/index.ts";
 import { wireSharing } from "./window/sharing/index.ts";
 import { wireSketch } from "./window/sketch/index.ts";
 import { wireStartActions } from "./window/start-actions/index.ts";
+import { wireStock } from "./window/stock/index.ts";
 import { wireTabs } from "./window/tabs/index.ts";
 import { wireTemplates } from "./window/templates/index.ts";
 import { openGridSheet, wireTestGrids } from "./window/test-grids/index.ts";
@@ -103,6 +105,8 @@ wireChat();
 wireChatPictures();
 wireChatActions();
 wireRecipes();
+wireBlanks();
+wireStock();
 wireStartActions();
 wirePalette();
 wireInspectorActions();

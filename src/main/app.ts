@@ -19,6 +19,7 @@ import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { textOf } from "../shared/i18n.ts";
 import { startAsks } from "./app/asks.ts";
+import { startBlanks } from "./app/blanks.ts";
 import { startChat } from "./app/chat.ts";
 import { startChatFiles } from "./app/chat-files.ts";
 import { startChatLog } from "./app/chat-log.ts";
@@ -53,6 +54,7 @@ import { startServer } from "./app/server.ts";
 import { startSettings } from "./app/settings.ts";
 import { startSharing } from "./app/sharing.ts";
 import { startSteps } from "./app/steps.ts";
+import { startStock } from "./app/stock.ts";
 import { startTurn } from "./app/turn.ts";
 import { startUpdates } from "./app/updates.ts";
 import { drawingWindows } from "./app/windows.ts";
@@ -474,6 +476,8 @@ export function startApp(
       historyPart,
       projectPart,
     );
+    startBlanks(host, drawingPart, projectPart);
+    startStock(host, drawingPart);
     // The shelves are open before the sharing looks at them first: one that comes later
     // lacked all its records then, as if the user had deleted them.
     orderShelf(host);

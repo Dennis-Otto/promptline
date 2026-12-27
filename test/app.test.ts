@@ -3364,6 +3364,23 @@ describe("the chat of the app", () => {
     assert.deepEqual(names(), ["Untitled", "Later"]);
   });
 
+  it("answers a question about the blanks and the stock here, without an agent", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    for (const [question, answer] of [
+      ["List my blanks", /You have no blanks yet/],
+      ["What is left in stock?", /Your stock is empty/],
+    ] as const) {
+      await fake.handlers.get("chat")?.(
+        ...([{ sender: { send: () => {} } }, question] as never[]),
+      );
+      assert.match(JSON.stringify(chatOf(fake).entries), answer);
+    }
+    assert.equal(runs.length, 0);
+  });
+
   it("stops a request that runs here at once, keeps its tab meanwhile, and marks no step of the user as its own", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);
@@ -7969,6 +7986,14 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Materials…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "materials"]);
+    // My Blanks… and Stock… open theirs.
+    for (const [label, command] of [
+      ["My Blanks…", "blanks"],
+      ["Stock…", "stock"],
+    ]) {
+      bar.template[1]?.submenu?.find((item) => item.label === label)?.click?.();
+      assert.deepEqual(mac.sent.at(-1), ["menu-command", command]);
+    }
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -7998,6 +8023,8 @@ describe("the project of the app", () => {
         "Lay Out a List on Plates…",
         "xTool Devices…",
         "Materials…",
+        "My Blanks…",
+        "Stock…",
         "Phone…",
         undefined,
         "New Tab",
@@ -8048,6 +8075,14 @@ describe("the project of the app", () => {
           channel === "menu-command" && command === "materials",
       ),
     );
+    for (const sheet of ["blanks", "stock"]) {
+      assert.ok(
+        linux.sent.some(
+          ([channel, command]) =>
+            channel === "menu-command" && command === sheet,
+        ),
+      );
+    }
     assert.deepEqual(linux.sent.slice(-4), [
       ["open-settings"],
       ["menu-command", "shortcuts"],

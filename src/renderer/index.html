@@ -1119,6 +1119,21 @@
       </header>
       <form id="icon-form" method="dialog"></form>
     </dialog>
+    <!-- The user's blanks: the list, a click on which takes one, and the form of one. -->
+    <dialog id="blank-sheet" class="glass sheet" aria-labelledby="blank-title">
+      <header>
+        <h2 id="blank-title" data-i18n="blanks.title">My Blanks</h2>
+      </header>
+      <form id="blank-form" method="dialog" novalidate></form>
+      <input id="blank-photo" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+    </dialog>
+    <!-- The user's stock: the list, the form of a record, the offcuts that take the drawing, and what booking a job out changes. -->
+    <dialog id="stock-sheet" class="glass sheet" aria-labelledby="stock-title">
+      <header>
+        <h2 id="stock-title" data-i18n="stock.title">Stock</h2>
+      </header>
+      <form id="stock-form" method="dialog" novalidate></form>
+    </dialog>
     <!-- The sheet of the user's templates: saved, chosen, filled in and put in. -->
     <dialog id="template-sheet" class="glass sheet" aria-labelledby="template-title">
       <header>

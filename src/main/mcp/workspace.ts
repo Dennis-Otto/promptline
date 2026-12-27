@@ -5,6 +5,7 @@
  */
 
 import type { z } from "zod";
+import type { BlankRecord } from "../../shared/blanks/blank-record.ts";
 import type { O1Board } from "../../shared/camera/board.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Area, MosaicPlan } from "../../shared/camera/mosaic.ts";
@@ -48,6 +49,7 @@ import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { KeptGuide, ReadGuide } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
 import type { LetteringTold } from "../lettering-job.ts";
+import type { RecordStore } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { NameLists } from "../name-lists.ts";
 import type { Nesting } from "../nesting.ts";
@@ -71,6 +73,7 @@ import type {
 } from "../solidcraft/build.ts";
 import type { CapturedView } from "../solidcraft/views.ts";
 import type { AskStills } from "../stills.ts";
+import type { StockShelf } from "../stock-shelf.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import type { UpscaleHost } from "../upscale-pictures.ts";
 import type { Work } from "../work/jobs.ts";
@@ -473,6 +476,10 @@ export interface Workspace {
   readonly named?: LetteringTold["done"] | undefined;
   /** The lists of names that are drawn into a design, each name by itself; without them, the client draws none. */
   readonly nameLists?: NameLists | undefined;
+  /** The user's blanks, which hold for every project; without them, the client keeps none. */
+  readonly blanks?: Blanks | undefined;
+  /** The user's stock of sheets, blanks and offcuts; without it, the client keeps none. */
+  readonly stock?: StockShelf | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">
@@ -567,6 +574,12 @@ export interface Workspace {
       ) => Promise<{ readonly file: string } | { readonly refused: string }>)
     | undefined;
 }
+
+/** What the tools take of the user's shelf of blanks. */
+export type Blanks = Pick<
+  RecordStore<BlankRecord>,
+  "list" | "find" | "save" | "remove"
+>;
 
 /** What the tools take of the user's library of materials. */
 export type MaterialLibrary = Pick<

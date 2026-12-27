@@ -6945,6 +6945,10 @@ svg.start-icon {
   align-items: center;
 }
 
+#start-page .start-more {
+  color: var(--text-secondary);
+}
+
 /* The × that deletes a recipe, shown on the hover of its row. */
 #start-page .start-remove {
   flex: none;
@@ -12950,4 +12954,553 @@ body.device-testing #step-bar {
 
 .messages .message.agent::before {
   content: "\200b" / var(--agent);
+}
+
+/* The sheet of the user's blanks: the search and the buttons in a row, the blanks as tiles
+   with their pictures, which scroll, and what a click takes one for beside the button that
+   closes; and the form of one, whose picture is beside its name. */
+#blank-sheet {
+  width: min(640px, calc(100vw - 48px));
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-find {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--fill);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-button:disabled {
+  opacity: 0.45;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  align-content: start;
+  gap: 10px;
+  min-height: 120px;
+  max-height: min(340px, 46vh);
+  margin-top: 12px;
+  padding: 10px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+/* With a search, the sheet stays as high as it is while the tiles come and go. */
+:is(#blank-sheet, #stock-sheet)
+  .blank-top:has(input:not([hidden]))
+  + .blank-grid {
+  height: min(340px, 46vh);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-tile {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-take,
+:is(#blank-sheet, #stock-sheet) .blank-shown {
+  display: grid;
+  /* Of its own height, so that a tall picture shrinks into it. */
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  height: 96px;
+  padding: 8px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--material-solid);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-picture {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+:is(#blank-sheet, #stock-sheet) svg.blank-picture {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+:is(#blank-sheet, #stock-sheet)
+  :is(.blank-body, .blank-edge, .blank-base, .blank-area) {
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 1.25px;
+  vector-effect: non-scaling-stroke;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-body {
+  fill: color-mix(in srgb, var(--text-secondary) 14%, transparent);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-base {
+  fill: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-area {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-take:is(:hover, :focus-visible),
+:is(#blank-sheet, #stock-sheet) .blank-tile.chosen .blank-take {
+  border-color: var(--accent);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-name,
+:is(#blank-sheet, #stock-sheet) .blank-size {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-size {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-icon:is(:hover, :focus-visible) {
+  background: var(--fill);
+  color: var(--text);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-note {
+  grid-column: 1 / -1;
+  margin: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+:is(#blank-sheet, #stock-sheet) fieldset {
+  min-width: 0;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+:is(#blank-sheet, #stock-sheet) legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-into {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 0 auto 0 0;
+  font-size: 12px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-into legend {
+  float: left;
+  margin: 0;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-check {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-machines {
+  font-size: 12px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-machine {
+  margin-inline-end: 14px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-fields {
+  max-height: min(66vh, 600px);
+  overflow-y: auto;
+  /* Room for the ring of what has the focus, which the scrolling cuts off. */
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-head {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 6px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-shown {
+  height: 142px;
+  background: var(--fill);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-field {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+/* Up to the edge where no button follows. */
+:is(#blank-sheet, #stock-sheet) .blank-field > :nth-child(2):last-child {
+  grid-column: 2 / -1;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-heading .blank-field:first-child {
+  margin-top: 0;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-label {
+  color: var(--text-secondary);
+}
+
+:is(#blank-sheet, #stock-sheet)
+  :is(.blank-field, .blank-measure)
+  :is(input, select, textarea) {
+  min-width: 0;
+  user-select: text;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-field textarea {
+  resize: vertical;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-number {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-figure {
+  width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-unit {
+  color: var(--text-secondary);
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-measures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-measure {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+:is(#blank-sheet, #stock-sheet) :is(.blank-usual, .blank-own, .blank-row) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-row {
+  margin-top: 0;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-label:empty {
+  display: none;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-more {
+  margin-top: 14px;
+  font-size: 12px;
+}
+
+:is(#blank-sheet, #stock-sheet) .blank-buying {
+  font-weight: 600;
+}
+
+/* The sheet of the user's stock: what is to be bought again, the sheets, the blanks and the
+   offcuts as rows that scroll, each with its drawing, its number and its buttons in columns
+   that stand below each other; the offcuts that take the drawing as tiles; and what booking
+   a job out changes, a line each. */
+#stock-sheet {
+  width: min(680px, calc(100vw - 48px));
+}
+
+#stock-sheet .stock-add {
+  align-self: center;
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#stock-sheet .blank-top {
+  align-items: center;
+}
+
+#stock-sheet .stock-list {
+  min-height: 140px;
+  max-height: min(440px, 56vh);
+  margin-top: 12px;
+  padding: 2px 10px 10px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+/* With a search, the sheet stays as high as it is while the rows come and go. */
+#stock-sheet .blank-top:has(input:not([hidden])) + .stock-list {
+  height: min(440px, 56vh);
+}
+
+#stock-sheet .stock-head {
+  margin: 12px 0 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#stock-sheet .stock-buy {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#stock-sheet .stock-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 96px auto auto;
+  gap: 10px;
+  align-items: center;
+  margin-top: 4px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 8px;
+  background: var(--material-solid);
+}
+
+#stock-sheet .stock-row.chosen {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+#stock-sheet .stock-picture {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  width: 52px;
+  height: 40px;
+}
+
+#stock-sheet .stock-large {
+  width: 96px;
+  height: 72px;
+}
+
+#stock-sheet .stock-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* An offcut is one of its own, so its words take the place of the number too. */
+#stock-sheet .stock-wide {
+  grid-column: span 2;
+}
+
+#stock-sheet .stock-count {
+  display: grid;
+  grid-template-columns: 24px 1fr 24px;
+  align-items: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+#stock-sheet .stock-count.low output,
+#stock-sheet .stock-after.low {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+#stock-sheet .stock-drawing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-inline-end: auto;
+}
+
+#stock-sheet .stock-body {
+  fill-rule: evenodd;
+}
+
+#stock-sheet .stock-parts {
+  fill: color-mix(in srgb, var(--accent) 30%, transparent);
+  fill-rule: evenodd;
+  stroke: var(--accent);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+#stock-sheet .stock-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#stock-sheet .stock-shape {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  width: 92px;
+  height: 68px;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+#stock-sheet .stock-shape:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+}
+
+#stock-sheet .stock-own {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  align-self: end;
+  margin: 0;
+  font-size: 12px;
+}
+
+#stock-sheet .stock-said {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+#stock-sheet .stock-fits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+#stock-sheet .stock-fit {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+}
+
+#stock-sheet .stock-fit :is(.blank-name, .blank-size) {
+  max-width: 100%;
+}
+
+#stock-sheet .stock-fit .blank-size {
+  white-space: normal;
+}
+
+#stock-sheet .stock-fit .blank-shown {
+  width: 100%;
+}
+
+#stock-sheet .stock-fit .blank-button {
+  margin-top: 5px;
+}
+
+#stock-sheet .stock-line {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+#stock-sheet .stock-line select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#stock-sheet .stock-line .stock-picture {
+  justify-self: center;
+}
+
+#stock-sheet .stock-few {
+  width: 44px;
+  text-align: end;
+}
+
+#stock-sheet .stock-after {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+#stock-sheet .stock-bookings {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#stock-sheet .stock-booking {
+  display: grid;
+  grid-template-columns: 96px 88px minmax(0, 1fr);
+  gap: 8px;
+  color: var(--text-secondary);
 }

@@ -3,6 +3,7 @@
  * field.
  */
 
+import { leaveBlankEdit } from "../../../shared/blanks/use-blank.ts";
 import { type Alignment, alignEdit } from "../../../shared/document/align.ts";
 import { BACKGROUND_TOLERANCE } from "../../../shared/document/background.ts";
 import { DEFAULT_BLEED } from "../../../shared/document/bleed.ts";
@@ -42,6 +43,7 @@ import { MAX_ALONG, spreadEdit } from "../../../shared/document/spread.ts";
 import type { TextAlign } from "../../../shared/document/text.ts";
 import { tracedEdit } from "../../../shared/document/trace.ts";
 import { formatNumber } from "../../../shared/i18n.ts";
+import { leaveStockEdit } from "../../../shared/stock/take-stock.ts";
 import { sliderKey, valueOfSlider } from "../../adjust.ts";
 import { MAX_BEND, snapBend } from "../../bend.ts";
 import { formatPosition } from "../../canvas/grid.ts";
@@ -77,6 +79,7 @@ import { boundsOf, nudgeRun, stillThere } from "../../tools/select.ts";
 import type { Edit } from "../../tools/shapes.ts";
 import { sizesEdit, textEdit, wordsEdit } from "../../tools/text.ts";
 import { traceJob } from "../answers/index.ts";
+import { openBlankSheet } from "../blanks/index.ts";
 import { openCodeSheet } from "../codes/index.ts";
 import { run } from "../commands/index.ts";
 import { openCompare } from "../compare/index.ts";
@@ -175,6 +178,7 @@ import {
   spreadCount,
 } from "../state/index.ts";
 import { addPeelTabs, openStickerSheet } from "../stickers/index.ts";
+import { openStockSheet } from "../stock/index.ts";
 import {
   alongTo,
   bendTo,
@@ -1377,6 +1381,20 @@ export function wireInspectorActions(): void {
         if (change) {
           void keepOwnMachines(change.machines, change.edit);
         }
+      } else if (what === "blanks") {
+        void openBlankSheet();
+      } else if (what === "save-blank") {
+        void openBlankSheet("current");
+      } else if (what === "leave-blank") {
+        void commit(leaveBlankEdit(current));
+      } else if (what === "stock") {
+        void openStockSheet();
+      } else if (what === "stock-fit") {
+        void openStockSheet("fit");
+      } else if (what === "stock-book") {
+        void openStockSheet("book");
+      } else if (what === "leave-stock") {
+        void commit(leaveStockEdit(current));
       } else if (what.startsWith("plate-")) {
         // The machine of the plate shown, or its sides; a new back shows its plate.
         const before = platesOf(current);

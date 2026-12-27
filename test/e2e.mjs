@@ -8,6 +8,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { agentGapsSteps, batchSteps, sizesSteps } from "./e2e-agent.mjs";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
+import { blankSteps } from "./e2e-blanks.mjs";
 import { byHandSteps } from "./e2e-by-hand.mjs";
 import { c1ToolsSteps, matSteps, startScanSteps } from "./e2e-c1.mjs";
 import {
@@ -150,6 +151,7 @@ import {
 import { splitSteps } from "./e2e-split.mjs";
 import { startPageRoom, startSteps } from "./e2e-start.mjs";
 import { startMaterialSteps } from "./e2e-start-material.mjs";
+import { stockSteps } from "./e2e-stock.mjs";
 import { surePhotoSteps } from "./e2e-sure-photo.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
@@ -748,6 +750,28 @@ const WALK = [
     "goods",
     (page, app) =>
       goodsSteps(page, app, { expect, mcpClient, callTool, menuCommand }),
+  ],
+  [
+    "blanks",
+    (page, app) =>
+      blankSteps(page, app, {
+        expect,
+        menuCommand,
+        mcpClient,
+        callTool,
+        useFakeClaude,
+      }),
+  ],
+  [
+    "stock",
+    (page, app) =>
+      stockSteps(page, app, {
+        expect,
+        menuCommand,
+        mcpClient,
+        callTool,
+        useFakeClaude,
+      }),
   ],
   ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],

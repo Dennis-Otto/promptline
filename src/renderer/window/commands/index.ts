@@ -57,6 +57,7 @@ import {
 import { removeEdit, stillThere } from "../../tools/select.ts";
 import { generatedEdit } from "../../tools/shapes.ts";
 import { flipEdit } from "../../tools/transform.ts";
+import { openBlankSheet } from "../blanks/index.ts";
 import { openBoxSheet } from "../box/index.ts";
 import { openChatFind } from "../chat-rows/index.ts";
 import { openCodeSheet } from "../codes/index.ts";
@@ -130,6 +131,7 @@ import {
   view,
 } from "../state/index.ts";
 import { addPeelTabs, placeMarks } from "../stickers/index.ts";
+import { openStockSheet } from "../stock/index.ts";
 import { openStretchSheet } from "../stretch/index.ts";
 import { openTemplateSheet } from "../templates/index.ts";
 import { openGridSheet, openKerfSheet } from "../test-grids/index.ts";
@@ -557,6 +559,18 @@ export async function run(command: MenuCommand) {
       return;
     case "materials":
       openMaterialsSheet();
+      return;
+    case "stock":
+      void openStockSheet();
+      return;
+    case "stock-fit":
+      void openStockSheet("fit");
+      return;
+    case "stock-book":
+      void openStockSheet("book");
+      return;
+    case "blanks":
+      void openBlankSheet();
       return;
     case "solidcraft":
       void buildInSolidcraft();

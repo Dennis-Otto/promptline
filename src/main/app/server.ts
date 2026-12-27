@@ -4,6 +4,7 @@
 
 import path from "node:path";
 import type { Attachment } from "../../shared/attachments.ts";
+import { blankFrom } from "../../shared/blanks/blank-record.ts";
 import { logged, saidInChat, userMessages } from "../../shared/chat-log.ts";
 import type { Document } from "../../shared/document/model.ts";
 import { chosenInChat } from "../../shared/picture-choice.ts";
@@ -15,6 +16,7 @@ import {
   modulesOf,
   workshopOf,
 } from "../../shared/settings.ts";
+import { stockFrom } from "../../shared/stock/stock-record.ts";
 import { pageView } from "../agent-view.ts";
 import { keptDownload } from "../chat-download.ts";
 import {
@@ -27,6 +29,7 @@ import { openStep } from "../device-steps.ts";
 import { GEOMETRY_TIMEOUT, pageCompare } from "../geometry.ts";
 import { iconLibrary } from "../icons.ts";
 import { livePause } from "../mcp/live-pause.ts";
+import type { Workspace } from "../mcp/workspace.ts";
 import { paperFile } from "../paper-print.ts";
 import { designFile, type ViewAsk } from "../solidcraft/build.ts";
 import { keptView } from "../solidcraft/views.ts";
@@ -63,6 +66,7 @@ export function startServer(
     atomm,
     web,
     appWindows,
+    shelves,
     current,
   }: AppHost,
   { changeSettings }: SettingsPart,
@@ -96,6 +100,21 @@ export function startServer(
   { papercraft, stepHost, offsetTest, deviceTests }: StepsPart,
 ) {
   const { ipcMain } = electron;
+  // The modules of the X1 for each kind of work, which the chat chooses too.
+  const modules: NonNullable<Workspace["modules"]> = {
+    get: () => modulesOf(current.settings),
+    set: (changes) => {
+      changeSettings(
+        Object.fromEntries(
+          Object.entries(changes).map(([kind, module]) => [
+            MODULE_SETTINGS[kind as keyof typeof MODULE_SETTINGS],
+            module,
+          ]),
+        ),
+      );
+      return modulesOf(current.settings);
+    },
+  };
   // A server that can't start leaves the app running, and the chat says why.
   const served = mcp({
     history,
@@ -151,6 +170,8 @@ export function startServer(
     // The product pictures of render_product, a GIF made in the thread of the long work.
     product,
     icons: iconLibrary(path.join(paths.renderer, "icons.json")),
+    blanks: shelves.open("blanks", blankFrom),
+    stock: shelves.open("stock", stockFrom),
     templates,
     materials,
     // Made after the server, as they need the project: read as a tool asks.
@@ -236,21 +257,7 @@ export function startServer(
         return bedViewOf(current.settings);
       },
     },
-    // The modules of the X1 for each kind of work, which the chat chooses too.
-    modules: {
-      get: () => modulesOf(current.settings),
-      set: (changes) => {
-        changeSettings(
-          Object.fromEntries(
-            Object.entries(changes).map(([kind, module]) => [
-              MODULE_SETTINGS[kind as keyof typeof MODULE_SETTINGS],
-              module,
-            ]),
-          ),
-        );
-        return modulesOf(current.settings);
-      },
-    },
+    modules,
     // The design in 3D in SolidCraft's window, saved beside the project.
     ...(solid
       ? {
@@ -416,7 +423,7 @@ export function startServer(
     const running = await served;
     return running instanceof Error ? null : running.url;
   };
-  return { served, servedUrl };
+  return { served, servedUrl, modules };
 }
 
 /** What the other parts of the app take from this one. */

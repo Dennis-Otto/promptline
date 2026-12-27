@@ -17,6 +17,7 @@ import {
   withAttachments,
   withReferences,
 } from "../../shared/attachments.ts";
+import { blankFrom } from "../../shared/blanks/blank-record.ts";
 import {
   type ChatAgent,
   type LoggedChip,
@@ -42,6 +43,7 @@ import { writingAfter } from "../../shared/phone.ts";
 import { withChoice, withChosen } from "../../shared/picture-choice.ts";
 import { REPLIES_NOTE, withReplies } from "../../shared/replies.ts";
 import { withSketches } from "../../shared/sketch.ts";
+import { stockFrom } from "../../shared/stock/stock-record.ts";
 import { percentText, resetText } from "../../shared/usage-text.ts";
 import {
   autoModel,
@@ -68,11 +70,13 @@ import { keptDownload } from "../chat-download.ts";
 import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
+import { blankRequestOf } from "../local-blank.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
 import { nameListRequestOf } from "../local-names.ts";
 import { orderRequestOf } from "../local-orders.ts";
 import { productRequestOf } from "../local-product.ts";
 import { resultRequestOf } from "../local-results.ts";
+import { stockRequestOf } from "../local-stock.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -106,9 +110,18 @@ import type { TurnPart } from "./turn.ts";
 const OTHER_WAIT = 5000;
 
 export function startChat(
-  { electron, history, environment, agents, work, current }: AppHost,
+  {
+    electron,
+    history,
+    environment,
+    agents,
+    work,
+    materials,
+    shelves,
+    current,
+  }: AppHost,
   { text }: SettingsPart,
-  { showTitles, showTurns }: DrawingPart,
+  { nesting, showTitles, showTurns }: DrawingPart,
   { convertWebp, codexToken }: AsksPart,
   {
     webTrail,
@@ -124,7 +137,7 @@ export function startChat(
   { lists: nameLists }: NameListsPart,
   { workHere }: ModelsPart,
   { products }: ProductsPart,
-  { served }: ServerPart,
+  { served, modules }: ServerPart,
   {
     warned,
     rollouts,
@@ -138,6 +151,8 @@ export function startChat(
   { inTurn, chosenPicture, claudeTurn, endTurn }: TurnPart,
 ) {
   const { ipcMain, net } = electron;
+  const blanks = shelves.open("blanks", blankFrom);
+  const stock = shelves.open("stock", stockFrom);
   // A message of the chat: the agent that the chat chose works on it, Claude Code or
   // Codex, and the page shows each event.
   ipcMain.handle(
@@ -201,6 +216,16 @@ export function startChat(
               nameListRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
               ) ??
+              blankRequestOf(prompt, () => blanks.list()) ??
+              stockRequestOf(
+                prompt,
+                () => stock.list(),
+                () => ({
+                  blanks: blanks.list(),
+                  library: materials.list(),
+                  locale: current.locale,
+                }),
+              ) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
               ) ??
@@ -248,6 +273,12 @@ export function startChat(
               current.opened.openInXtool(plate, ids, print),
             generate,
             pictureJobs,
+            // A blank brings its material and the values of the laser along.
+            materials,
+            modules,
+            blanks,
+            stock,
+            nesting,
             templates,
             orders: current.orders,
             results: current.results,

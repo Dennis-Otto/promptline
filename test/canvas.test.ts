@@ -4,6 +4,8 @@ import fc from "fast-check";
 import {
   ANCHOR,
   BED_VEIL,
+  BLANK_COLOR,
+  besideBlank,
   DARK,
   DECODED_DRAW,
   DECODING_TINT,
@@ -86,6 +88,7 @@ import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import type { DeviceTestsState } from "../src/shared/device-tests.ts";
 import { rgbOf } from "../src/shared/document/compare.ts";
+import type { DocumentBlank } from "../src/shared/document/document-blank.ts";
 import { LOOKS, type Look } from "../src/shared/document/look.ts";
 import {
   createDocument,
@@ -1411,6 +1414,94 @@ describe("drawDocument", () => {
         `a thick line at the left edge of the variant at ${left}`,
       );
     }
+  });
+
+  it("shows the blank of the drawing on each plate of it: its rim, a veil beside it and where it takes print", () => {
+    const triangle: DocumentBlank = {
+      id: "slate",
+      name: "Schiefer",
+      kind: "flat",
+      width: 20,
+      height: 10,
+      outline: [
+        [
+          [0, 0],
+          [20, 0],
+          [10, 10],
+        ],
+      ],
+      area: [
+        [
+          [5, 2],
+          [15, 2],
+          [10, 7],
+        ],
+      ],
+    };
+    const lines = (blank: DocumentBlank, parses = true, looked = false) => {
+      const plated = fakeKit(parses);
+      drawDocument(
+        plated.kit,
+        plated.canvas,
+        applyAll(createDocument({ width: 20, height: 10 }), [
+          { type: "set-blank", blank },
+          { type: "set-plates", plates: 2 },
+        ]).document,
+        view,
+        LIGHT,
+        null,
+        false,
+        looked ? ({ material: null } as never) : null,
+        true,
+        2,
+      );
+      return {
+        lines: plated.calls.filter((call) => call.includes(BLANK_COLOR)),
+        veils: plated.calls.filter((call) =>
+          call.includes("M0 0 L20 0 L20 10 L0 10 Z M"),
+        ),
+      };
+    };
+    const both = lines(triangle);
+    assert.equal(both.lines.length, 4);
+    assert.equal(both.veils.length, 2);
+    const { area: _, ...bare } = triangle;
+    assert.equal(lines(bare).lines.length, 2);
+    const { outline: _outline, ...square } = triangle;
+    assert.deepEqual(
+      [lines(square).lines.length, lines(square).veils.length],
+      [2, 0],
+    );
+    // Neither in the look of the finished piece nor where a path is none.
+    assert.deepEqual(lines(triangle, true, true).lines, []);
+    assert.deepEqual(lines({ ...triangle }, false).lines, []);
+  });
+
+  it("leaves the holes of a blank under the veil", () => {
+    const outer: [number, number][] = [
+      [0, 0],
+      [20, 0],
+      [20, 10],
+      [0, 10],
+    ];
+    const hole: [number, number][] = [
+      [5, 2],
+      [8, 2],
+      [8, 5],
+      [5, 5],
+    ];
+    const outline = [outer, hole];
+    const path = besideBlank(outline, 20, 10);
+    // The blank turns against the artboard, and its hole with it.
+    assert.equal(
+      path,
+      "M0 0 L20 0 L20 10 L0 10 Z M0 10 L20 10 L20 0 L0 0 Z M5 2 L8 2 L8 5 L5 5 Z",
+    );
+    assert.equal(besideBlank(outline, 20, 10), path);
+    assert.equal(
+      besideBlank([[...outer].reverse(), [...hole].reverse()], 20, 10),
+      path,
+    );
   });
 
   it("draws each plate at the size of its machine, and on a back the front turned over", () => {
@@ -3335,6 +3426,20 @@ describe("mount", () => {
     onTurnsChanged: () => {},
     turnBefore: async () => ({ document }),
     onChatReplaced: () => {},
+    blanks: async () => [],
+    saveBlank: async () => ({ refused: "" }),
+    deleteBlank: async () => true,
+    takeBlank: async () => true,
+    onBlanksChanged: () => {},
+    stock: async () => [],
+    saveStock: async () => ({ refused: "no stock" }),
+    countStock: async () => null,
+    deleteStock: async () => true,
+    fitStock: async () => null,
+    takeStock: async () => null,
+    bookStock: async () => [],
+    onStockChanged: () => {},
+    onStockFitting: () => {},
   });
 
   it("draws the document of the app, lists its layers and marks the canvas", async () => {

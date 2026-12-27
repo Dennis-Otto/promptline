@@ -169,6 +169,10 @@ export interface McpOptions {
   readonly papercraft?: Workspace["papercraft"];
   /** The icons of the library, for search_icons and add_icon. */
   readonly icons?: Workspace["icons"];
+  /** The user's blanks, for list_blanks, use_blank, save_blank and delete_blank. */
+  readonly blanks?: Workspace["blanks"];
+  /** The user's stock, for list_stock, save_stock, find_offcut, use_stock and book_out. */
+  readonly stock?: Workspace["stock"];
   /** The user's templates, for list_templates, insert_template, save_template and rename_template. */
   readonly templates?: Workspace["templates"];
   /** Who does the long work, such as check_document, off the main process. */
@@ -243,6 +247,8 @@ export const INSTRUCTIONS = [
   'Where the user asks what a design costs or what to charge for it, such as "what does it cost", "what should I charge" or "was soll ich verlangen", call quote_price with the count of pieces, and with pdf where a quote to keep or send is wanted: say the price of a piece and of the order, with and without VAT; where its needs list figures, ask the user for them or set the price of the material with update_material, and never make a figure up.',
   'The user\'s orders (Aufträge) are in list_orders, with what is late or due soon first; a new one is add_order, a change update_order, a file that ran mark_run, and "make it again" (nochmal machen) of an order make_again, which opens exactly the file that ran.',
   "How a job came out is add_result, as the user says it, such as too dark or not cut through; its answer suggests the values for the next time, which keep_values takes only once the user agreed. Values that list_materials or list_results call proven came out good on that material: prefer them to its standard values and to your own guess, and say so.",
+  'Where the user names something that they buy ready to be decorated, such as "my wine glass" or "a slate", find it with list_blanks and take it with use_blank before you draw: its size, its machine, its material and where it takes print come with it. Where they send the page of a catalog or tell you the measures of one, offer to keep it with save_blank.',
+  "The user's stock holds their sheets, how many of each blank there are, and the offcuts of earlier jobs: list_stock before you ask what material is there, find_offcut where a small job may do with an offcut, use_stock to lay the drawing onto one. Once a job is made, offer book_out, which books only what the user agreed to.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
   "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text, and draw_names where it is part of the outline of the design, as mark_name marked it or a template of the user has it; only where the design is a picture, call personalize_picture.",
   "For draw_names, preview first and ask the user where many names are new, as each takes pictures of their quota or money; end the turn while it draws. Then read the names letter by letter with review_names, tell the user which look misspelled, and lay them onto the plates with lay_out_names once the user is content.",
@@ -582,6 +588,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         nesting: options.nesting,
         papercraft: options.papercraft,
         icons: options.icons,
+        blanks: options.blanks,
+        stock: options.stock,
         templates: options.templates,
         work: options.work,
         materials: options.materials,
