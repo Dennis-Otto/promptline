@@ -4088,7 +4088,7 @@ const EN = {
   "settings.other": "Other agents and updates",
   "sharing.title": "On several computers",
   "sharing.intro":
-    "Your materials, templates, recipes and prices are the same on each of your computers. Choose the same folder on every one, in Nextcloud, OneDrive or iCloud. Promptline itself sends nothing anywhere.",
+    "Your materials, templates, recipes, prices, blanks, stock and orders are the same on each of your computers. Choose the same folder on every one, in Nextcloud, OneDrive or iCloud. Promptline itself sends nothing anywhere.",
   "sharing.choose": "Choose Folder…",
   "sharing.choose.title": "Folder for the shared library",
   "sharing.choose.button": "Share Here",
@@ -4243,6 +4243,9 @@ const EN = {
     "It ran with: {values}. Open the project and send the plate to xTool Studio again; the values are in the order.",
   "orders.asked": "{order}: did {name} run?",
   "orders.askedClose": "Not now",
+  "orders.bookAsk": "Book what {name} took out of the stock?",
+  "orders.bookDetail":
+    "Promptline opens the project of the order for it, and shows what goes before anything is booked.",
   "orders.ranNoted": "Noted: {name} ran.",
   "orders.chipTitle": "{order}: {name}, {state}. Opens the order.",
   "orders.needsName": "An order needs a title.",
@@ -10184,7 +10187,7 @@ const DE: Record<MessageKey, string> = {
   "settings.other": "Andere Agenten und Updates",
   "sharing.title": "Auf mehreren Rechnern",
   "sharing.intro":
-    "Materialien, Vorlagen, Rezepte und Preise sind auf all deinen Rechnern gleich. Wähle dafür auf jedem denselben Ordner, etwa in Nextcloud, OneDrive oder iCloud. Promptline selbst sendet nichts.",
+    "Materialien, Vorlagen, Rezepte, Preise, Rohlinge, Lager und Aufträge sind auf all deinen Rechnern gleich. Wähle dafür auf jedem denselben Ordner, etwa in Nextcloud, OneDrive oder iCloud. Promptline selbst sendet nichts.",
   "sharing.choose": "Ordner wählen …",
   "sharing.choose.title": "Ordner für die gemeinsame Bibliothek",
   "sharing.choose.button": "Hier teilen",
@@ -10344,6 +10347,9 @@ const DE: Record<MessageKey, string> = {
     "Gelaufen ist sie mit: {values}. Öffne das Projekt und schick die Platte neu an xTool Studio, die Werte stehen im Auftrag.",
   "orders.asked": "{order}: Ist „{name}“ gelaufen?",
   "orders.askedClose": "Jetzt nicht",
+  "orders.bookAsk": "Material von „{name}“ aus dem Lager ausbuchen?",
+  "orders.bookDetail":
+    "Promptline öffnet dafür das Projekt des Auftrags und zeigt erst, was abgeht, bevor etwas gebucht wird.",
   "orders.ranNoted": "Notiert: „{name}“ ist gelaufen.",
   "orders.chipTitle": "{order}: {name}, {state}. Öffnet den Auftrag.",
   "orders.needsName": "Ein Auftrag braucht einen Titel.",

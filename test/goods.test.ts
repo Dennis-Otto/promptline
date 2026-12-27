@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { DocumentBlank } from "../src/shared/document/document-blank.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { colourByName, colourWord } from "../src/shared/document/own-look.ts";
 import {
   drawnBox,
+  flatPlates,
   type Goods,
   type GoodsInput,
   goodsKind,
@@ -320,6 +322,72 @@ describe("what a design is made into", () => {
     assert.equal(blank.holes.length, 1);
     // A sheet of no material has none for its name.
     assert.equal(made(print(null), "flat", { kind: "flat" }).sheet.name, "");
+  });
+
+  it("takes a blank of the shelf by its name, its kind, its size and its outline", () => {
+    const on = (
+      document: Document,
+      blank: Partial<DocumentBlank> & Pick<DocumentBlank, "name" | "kind">,
+    ): Document => ({
+      ...document,
+      blank: {
+        id: "own",
+        width: document.artboard.width,
+        height: document.artboard.height,
+        ...blank,
+      },
+    });
+    assert.equal(
+      goodsKind(on(tumbler(), { name: "Weinglas 350 ml", kind: "cup" })),
+      "wine-glass",
+    );
+    const flat = drawing({ width: 200, height: 160, machine: "o1" }, [
+      shape("mark", square(20, 20, 30)),
+    ]);
+    assert.equal(
+      goodsKind(on(flat, { name: "Metal 20 x 16", kind: "picture" })),
+      "panel",
+    );
+    assert.equal(
+      goodsKind(on(flat, { name: "Canvas 20 x 16", kind: "picture" })),
+      "canvas",
+    );
+    assert.equal(
+      goodsKind(on(flat, { name: "Lamp", kind: "light" })),
+      "night-light",
+    );
+    // The picture is as large as the blank, however little is drawn on it.
+    assert.deepEqual(
+      made(on(flat, { name: "Metal", kind: "picture" }), "panel").box,
+      { x: 0, y: 0, width: 200, height: 160 },
+    );
+    const outline = [
+      [
+        [10, 10],
+        [90, 10],
+        [90, 90],
+        [10, 90],
+      ],
+      [
+        [40, 15],
+        [50, 15],
+        [50, 25],
+        [40, 25],
+      ],
+    ] as DocumentBlank["outline"];
+    const tag = on(flat, {
+      name: "Tag",
+      kind: "flat",
+      thickness: 5,
+      outline,
+    });
+    const { sheet } = made(tag, "flat");
+    assert.equal(sheet.name, "Tag");
+    assert.equal(sheet.thickness, 5);
+    assert.deepEqual(sheet.box, { x: 10, y: 10, width: 80, height: 80 });
+    assert.equal(sheet.holes.length, 1);
+    // A blank that nothing is drawn on is none to show.
+    assert.deepEqual(flatPlates({ ...tag, objects: {}, layers: [] }), []);
   });
 
   it("gives a night light a base to stand in, always with one", () => {

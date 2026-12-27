@@ -1,5 +1,5 @@
 ---
-description: "One library on every computer: how the materials, templates, recipes and prices of Promptline stay the same on several computers through a folder of Nextcloud, OneDrive or iCloud, what is shared, and what happens when two of them change the same thing."
+description: "One library on every computer: how the materials, templates, prices, blanks, stock and orders of Promptline stay the same on several computers through a folder of Nextcloud, OneDrive or iCloud, what is shared, and what happens when two of them change the same thing."
 ---
 
 # One library on every computer
@@ -22,6 +22,7 @@ From then on it goes by itself: a change goes into the folder about a second lat
 | --- | --- |
 | Materials: your own, the changed ones and those that you deleted, with the values that work | How the window looks: language, colours, panels, grid |
 | Templates and recipes | What the chat runs on: Claude Code or Codex, its model and its rights |
+| [Your blanks](editor.md#your-blanks) and [your stock](editor.md#your-stock), [your orders](orders.md) and [how each job came out](results.md) | Your projects and the files for xTool Studio, which are files of your own |
 | Prices, the figures of a quote and the currency | Keys and sign-ins, which stay in the keychain of the system |
 | Your own machines, the laser modules of the X1, the offsets of the devices and the cell of the bed | The addresses of your devices, a paired phone and the port of the MCP server |
 
@@ -37,6 +38,8 @@ Your projects aren't part of it. They are files of your own: keep them in the sy
 - **Two templates or recipes of one name** both stay, the second one as *Door sign (2)*. The same one twice stays once.
 - **A copy that your service makes** of a file that two computers wrote at once, such as *… (conflicted copy)*, is read as one more version and then removed.
 
+The stock is counted the same way: where both computers book something out of one record at the same time, the later number holds, so look at it once both are together again.
+
 Only what you delete in Promptline is deleted on the other computers. A file that is merely missing, as your service hasn't brought it yet or something removed it from the folder, comes back from the computers that have it.
 
 ## Without the folder
@@ -49,4 +52,4 @@ After an update of one computer, do the same on the others. An older Promptline 
 
 ## The folder
 
-Each entry is a small file of JSON in a folder of its kind, such as `materials` or `templates`, and `promptline-library.json` marks the folder as a library. Whoever may read the folder can read all of it, so share it only with people who may know your prices. Promptline itself sends nothing anywhere: how the files get from one computer to the other, and whose computers they pass, is up to your service.
+Each entry is a small file of JSON in a folder of its kind, such as `materials` or `templates`, and `promptline-library.json` marks the folder as a library. Whoever may read the folder can read all of it, so share it only with people who may know your prices, your customers and how to reach them. Promptline itself sends nothing anywhere: how the files get from one computer to the other, and whose computers they pass, is up to your service.

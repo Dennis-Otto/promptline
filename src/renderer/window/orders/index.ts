@@ -4,6 +4,7 @@
  */
 
 import type { BookedOrder, Run } from "../../../shared/orders/book.ts";
+import { typedCents } from "../../../shared/orders/for-job.ts";
 import {
   dayOf,
   ORDER_FILTERS,
@@ -166,7 +167,7 @@ async function refresh() {
 }
 
 /** Chooses an order of the list. */
-async function openOrder(id: string) {
+export async function openOrder(id: string) {
   say("");
   written = "";
   if (took(await window.app.orders.open(id))) {
@@ -198,6 +199,9 @@ export async function openOrders(id?: string): Promise<void> {
       ?.scrollIntoView({ block: "nearest" });
   }
 }
+
+/** Closes the sheet for another that takes its place. */
+export const closeOrders = () => sheet.close();
 
 /** Starts a new order from the drawing that is open. */
 async function startOrder() {
@@ -353,8 +357,7 @@ const ACTS: Record<string, () => Promise<unknown> | unknown> = {
       return;
     }
     const price = form.elements.namedItem("price") as HTMLInputElement;
-    const amount = (cents / 100).toFixed(2);
-    price.value = locale === "de" ? amount.replace(".", ",") : amount;
+    price.value = typedCents(cents, locale);
     price.dispatchEvent(new Event("change", { bubbles: true }));
   },
   show: async () => {

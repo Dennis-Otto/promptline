@@ -161,6 +161,7 @@ import { waitForAnswers } from "./e2e-waits.ts";
 import { chosenSteps, stepTimes } from "./e2e-walk.ts";
 import { webSteps } from "./e2e-web.mjs";
 import { commandSteps, settingsSteps, windowSteps } from "./e2e-window.mjs";
+import { workshopSteps } from "./e2e-workshop.mjs";
 import { wrapSteps } from "./e2e-wrap.mjs";
 import { bedSteps, deviceSheetSteps, printCutSteps } from "./e2e-x1.mjs";
 
@@ -772,6 +773,10 @@ const WALK = [
         callTool,
         useFakeClaude,
       }),
+  ],
+  [
+    "workshop",
+    (page, app) => workshopSteps(page, app, { expect, menuCommand }),
   ],
   ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],

@@ -5,6 +5,7 @@
 
 import { APPROVAL_STYLE, approvalBody } from "../../../shared/approval-page.ts";
 import type { Locale } from "../../../shared/i18n.ts";
+import type { ApprovalStart } from "../../../shared/orders/for-job.ts";
 import { goodsName } from "../../../shared/product/approval.ts";
 import { locale, text } from "../../language.ts";
 import { currencySign } from "../../price-view.ts";
@@ -67,6 +68,9 @@ let making = false;
 
 /** The approval sheet comes back once the picture is as the user wants it. */
 let forApproval = false;
+
+/** The order that both sheets are for, which fills the page in; null for the drawing alone. */
+let orderOf: ApprovalStart | null = null;
 
 const fieldValue = (form: HTMLFormElement, name: string) =>
   (
@@ -188,7 +192,8 @@ function startFields() {
   showOptions();
 }
 
-export function openProductSheet() {
+export function openProductSheet(order: ApprovalStart | null = null) {
+  orderOf = order;
   startFields();
   productState.textContent = "";
   productImage.hidden = true;
@@ -268,7 +273,7 @@ find(productForm, '[value="cancel"]').addEventListener("click", () =>
 find(productForm, '[data-product="approve"]').addEventListener("click", () => {
   forApproval = false;
   productSheet.close();
-  openApprovalSheet();
+  openApprovalSheet(orderOf);
 });
 
 productSheet.addEventListener("close", () => {
@@ -276,7 +281,7 @@ productSheet.addEventListener("close", () => {
   previews += 1;
   if (forApproval) {
     forApproval = false;
-    openApprovalSheet();
+    openApprovalSheet(orderOf);
   }
 });
 
@@ -406,19 +411,27 @@ function showApprovalFields() {
     settings.workshopName !== "" || settings.workshopLogo !== "";
 }
 
-/** The drawing that the fields of the page were typed for. */
+/** The drawing, and what its order said, that the fields of the page were typed for. */
 let typedFor: string | null = null;
 
-export function openApprovalSheet() {
+export function openApprovalSheet(order: ApprovalStart | null = null) {
   startFields();
-  if (typedFor !== chosenFor) {
-    typedFor = chosenFor;
+  orderOf = order;
+  const asked = JSON.stringify([chosenFor, order]);
+  if (typedFor !== asked) {
+    typedFor = asked;
     approvalForm.reset();
-    // A drawing without a name leaves the page to say what the product is.
-    (approvalForm.elements.namedItem("title") as HTMLInputElement).value =
-      activeTabName.startsWith(text("window.untitled")) ? "" : activeTabName;
-    (approvalForm.elements.namedItem("language") as HTMLSelectElement).value =
-      locale;
+    const start: Partial<ApprovalFields> = {
+      // A drawing without a name leaves the page to say what the product is.
+      title: activeTabName.startsWith(text("window.untitled"))
+        ? ""
+        : activeTabName,
+      language: locale,
+      ...order,
+    };
+    for (const [name, value] of Object.entries(start)) {
+      (approvalForm.elements.namedItem(name) as HTMLInputElement).value = value;
+    }
   }
   approvalState.textContent = "";
   approvalWarning.hidden = true;
@@ -442,7 +455,7 @@ find(approvalForm, '[data-approval="picture"]').addEventListener(
   "click",
   () => {
     approvalSheet.close();
-    openProductSheet();
+    openProductSheet(orderOf);
     forApproval = true;
   },
 );

@@ -74,6 +74,7 @@ import { wireText } from "./window/text/index.ts";
 import { wireUpdates } from "./window/updates/index.ts";
 import { placeIndicator, wireView } from "./window/view/index.ts";
 import { wireViewButtons } from "./window/view-buttons/index.ts";
+import { wireWorkshop } from "./window/workshop/index.ts";
 import { wireWrap } from "./window/wrap/index.ts";
 import { wireZoom } from "./window/zoom/index.ts";
 
@@ -125,6 +126,7 @@ wireLayerActions();
 wirePhoneSheet();
 wireMaterials();
 wireOrders();
+wireWorkshop();
 wireResults((process, material) => {
   void openGridSheet(process, material);
 });

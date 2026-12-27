@@ -95,7 +95,9 @@ export function bookOut(
     const records = stock.filter((record) => record.blank?.id === blank.id);
     return {
       lines:
-        records.length > 0 ? [{ records, count: onBlank.length * times }] : [],
+        records.length > 0
+          ? [{ records, count: Math.round(onBlank.length * times) }]
+          : [],
       rests: [],
       ...(records.length > 0 ? {} : { unknown: { name: blank.name } }),
     };

@@ -13,6 +13,7 @@ import { boxSeen } from "../document/check.ts";
 import { closedOutlines } from "../document/clip-part.ts";
 import { crystalOf, isCrystal } from "../document/crystal.ts";
 import { cupOf, isRotary, X1_ROTARY } from "../document/cup.ts";
+import { blankOn, blankPlates } from "../document/document-blank.ts";
 import { type Look, mixColour } from "../document/look.ts";
 import { isO1 } from "../document/machines.ts";
 import {
@@ -200,9 +201,13 @@ const ROOM = 0.1;
 export const NOTHING_DRAWN =
   "Nothing is drawn yet that the laser or the printer makes, so there is no product to show: draw the design first.";
 
-/** The material of a design by its name, in small letters. */
+/** The blank of a design and its material by their names, in small letters: a wine glass of the shelf says what it is. */
 const nameOf = (document: Document) =>
-  (document.material?.name ?? "").toLowerCase().normalize("NFC");
+  [blankOn(document)?.name, document.material?.name]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .normalize("NFC");
 
 /** The box round what a plate marks and cuts, helpers and hidden layers left out; null for a plate without any. */
 export function drawnBox(document: Document, plate: number): Bounds | null {
@@ -257,10 +262,39 @@ function tracedPlates(document: Document, thickness: number): Plate[] {
   });
 }
 
+/** The blanks of the user's shelf that have an outline of their own and carry something, as plates. */
+function shelfPlates(document: Document, thickness: number): Plate[] {
+  const blank = blankOn(document);
+  const outlines = blank?.outline;
+  if (!outlines) {
+    return [];
+  }
+  return blankPlates(document)
+    .filter((plate) => drawnBox(document, plate) !== null)
+    .flatMap((plate) => {
+      const [left, top] = plateCornerOf(document, plate);
+      const loops = outlines.map((loop) =>
+        loop.map(([x, y]): Point => [x + left, y + top]),
+      );
+      return pieceLoops(loops).map(({ outline, holes }): Plate => {
+        const points = loops[outline] as readonly Point[];
+        return {
+          id: `blank ${plate + 1}`,
+          name: blank.name,
+          plate,
+          box: boundsOf([points]) as Bounds,
+          outline: points,
+          holes: holes.map((at) => loops[at] as readonly Point[]),
+          thickness,
+        };
+      });
+    });
+}
+
 /**
  * The sheet that a design without an outline goes onto: of the size that the user says,
- * its middle that of the design; else the artboard where the design fills it, as one
- * sets it to the size of a canvas; else as large as the design, with room round it where
+ * its middle that of the design; else the artboard where it is a blank of the shelf or
+ * the design fills it, as one sets it to the size of a canvas; else as large as the design, with room round it where
  * it doesn't go to the edge.
  */
 function sheetBox(
@@ -287,8 +321,8 @@ function sheetBox(
     };
   }
   if (
-    drawn.width >= board.width * FILLS &&
-    drawn.height >= board.height * FILLS
+    blankOn(document) ||
+    (drawn.width >= board.width * FILLS && drawn.height >= board.height * FILLS)
   ) {
     return { x: left, y: top, width: board.width, height: board.height };
   }
@@ -325,7 +359,7 @@ function boxPlate(
   };
 }
 
-/** The single plates that a design gives: those that the laser cuts, else the blanks that were traced. */
+/** The single plates that a design gives: those that the laser cuts, else the blanks that were traced, else those of the shelf with an outline. */
 export function flatPlates(
   document: Document,
   library: readonly { readonly id: string; readonly thickness: number }[] = [],
@@ -342,14 +376,19 @@ export function flatPlates(
       thickness,
     }),
   );
-  return cut.length > 0 ? cut : tracedPlates(document, thickness);
+  if (cut.length > 0) {
+    return cut;
+  }
+  const traced = tracedPlates(document, thickness);
+  return traced.length > 0 ? traced : shelfPlates(document, thickness);
 }
 
 /**
  * What a design is made into, by itself: a crystal and a cup by the artboard; plates put
  * together where the design is assembled or gives several; one plate alone as it is, or
  * as a night light where it is clear, marked and high enough to stand in a base; else by
- * the words of the material a canvas or a panel, which an O1 prints without a cut.
+ * the words of the material a canvas or a panel, which an O1 prints without a cut. A
+ * blank of the shelf says it by its name and its kind.
  */
 export function goodsKind(document: Document): GoodsKind {
   const { artboard } = document;
@@ -370,6 +409,10 @@ export function goodsKind(document: Document): GoodsKind {
   }
   if (CANVAS_WORDS.test(name)) {
     return "canvas";
+  }
+  const blank = blankOn(document)?.kind;
+  if (blank === "picture" || blank === "light") {
+    return blank === "picture" ? "panel" : "night-light";
   }
   const [plate] = flatPlates(document);
   if (plate) {

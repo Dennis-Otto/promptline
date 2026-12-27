@@ -174,7 +174,7 @@ The project keeps what it needs of the blank, so that it opens the same on anoth
 - **What it costs.** A drawing on a sheet or an offcut takes its price in the inspector and in [the quote](xtool-devices.md#a-quote-for-a-job). An offcut is worth its share of the sheet that it came from.
 - **In the chat.** *What is left in stock?*, *What do I have to buy again?* and *Does this fit an offcut?* are answered at once on your computer. The agent books a job out only after it told you what would change and you said yes.
 
-Promptline doesn't know whether a job was booked out before, so book each one once.
+[An order](orders.md#from-the-enquiry-to-the-parcel) that you set to *Done* offers its booking by itself, once. Of a job without an order, Promptline doesn't know whether it was booked out before, so book each one once.
 
 ## Projects, tabs and files
 
