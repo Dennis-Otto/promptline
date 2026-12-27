@@ -168,9 +168,14 @@ export function booked(
   library: readonly Material[],
   at: string,
 ): Booked {
-  const taken = take.flatMap(({ id, count }) => {
-    const record = stock.find((each) => each.id === id);
-    return record && count > 0 ? [{ record, count: Math.round(count) }] : [];
+  // A record that is named twice goes as often as both say.
+  const counts = new Map<string, number>();
+  for (const { id, count } of take) {
+    counts.set(id, (counts.get(id) ?? 0) + Math.max(0, Math.round(count)));
+  }
+  const taken = stock.flatMap((record) => {
+    const count = counts.get(record.id) ?? 0;
+    return count > 0 ? [{ record, count }] : [];
   });
   const changed = taken
     .filter(({ record }) => record.kind !== "offcut")
@@ -182,8 +187,10 @@ export function booked(
   const [offcut] = gone;
   const sheet = taken.find(({ record }) => record.kind === "sheet")?.record;
   const rests = keep.length > 0 ? restsOf(document) : [];
-  const offcuts = keep.flatMap(({ plate, place, square }) => {
-    const rest = rests.find((each) => each.plate === plate);
+  const offcuts = keep.flatMap(({ plate, place, square }, named) => {
+    // Each plate left one rest, however often it is named.
+    const again = keep.findIndex((each) => each.plate === plate) !== named;
+    const rest = again ? undefined : rests.find((each) => each.plate === plate);
     // The first plate of an offcut left a piece of it, any other one of a sheet.
     const from =
       offcut && plate === bedPlate(document) ? offcut : (sheet ?? offcut);

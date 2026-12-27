@@ -249,6 +249,24 @@ describe("the stock after a job is booked out", () => {
     assert.deepEqual(book(unknown, [], { keep: [{ plate: 0 }] }).offcuts, []);
   });
 
+  it("takes a record that is named twice as often as both say, and keeps each rest once", () => {
+    const twice = book(drawing(parts), [record()], {
+      take: [
+        { id: "sheet", count: 1 },
+        { id: "sheet", count: 2 },
+      ],
+      keep: [{ plate: 0, place: "Regal 1" }, { plate: 0 }],
+    });
+    assert.deepEqual(
+      twice.changed.map(({ count }) => count),
+      [2],
+    );
+    assert.deepEqual(
+      twice.offcuts.map(({ place }) => place),
+      ["Regal 1"],
+    );
+  });
+
   it("is written to the shelf, each new offcut with an id of its own", () => {
     const written: string[] = [];
     const shelf = {

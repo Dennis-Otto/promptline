@@ -157,6 +157,9 @@ describe("the tools for blanks", () => {
     assert.equal(taken.note, "Rand brüchig");
     assert.equal((taken.blank as { id: string }).id, "slate");
     assert.equal(history.document.artboard.width, 100);
+    // The view of the drawing names it as well.
+    const read = await call("get_document", {});
+    assert.equal((read.blank as { id: string }).id, "slate");
     const round = await call("use_blank", {
       blank: "Weinglas",
       machine: "x1-rotary",
