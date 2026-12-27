@@ -19,9 +19,12 @@ import {
   entryFrom,
   entryText,
   isEntryId,
+  isKnownTime,
+  isNewerEntry,
   nextVersion,
   SHELVES,
   type ShelfName,
+  unknownTime,
   type Version,
 } from "../../shared/library/entries.ts";
 import type {
@@ -40,6 +43,9 @@ export const MAX_ASIDE = 60;
 /** How many files of the folder are looked at side by side. */
 const AT_ONCE = 16;
 
+/** For how long a file that can't be read may be one that the service still brings, in ms. */
+export const BROKEN_FOR = 60 * 60 * 1000;
+
 /** The version that this computer has of an entry, and the word for what it holds; null for one that is gone. */
 interface Known extends Version {
   readonly mark: string | null;
@@ -52,21 +58,26 @@ interface Mine {
   readonly value: unknown;
 }
 
-/** What this computer remembers of the sharing: the folder, whether both met already, and each entry. */
+/**
+ * What this computer remembers of the sharing: the folder, whether both met already, the
+ * Promptline that noted it last, and each entry.
+ */
 interface Memory {
   readonly folder: string | null;
   readonly met: boolean;
+  readonly app?: string | undefined;
   readonly entries: Readonly<Record<string, Known>>;
 }
 
 const NOTHING: Memory = { folder: null, met: false, entries: {} };
 
 function memoryFrom(raw: unknown): Memory {
-  const { folder, met, entries } = (raw ?? {}) as Record<string, unknown>;
+  const { folder, met, app, entries } = (raw ?? {}) as Record<string, unknown>;
   return typeof folder === "string" && folder !== ""
     ? {
         folder,
         met: met === true,
+        ...(typeof app === "string" ? { app } : {}),
         entries: (entries ?? {}) as Memory["entries"],
       }
     : NOTHING;
@@ -102,6 +113,22 @@ async function each<T>(all: readonly T[], run: (one: T) => Promise<void>) {
 interface Seen {
   readonly stamp: string;
   readonly entry: Entry | null;
+  /** Of a file that is no entry: since when, or for good, as one of a newer Promptline. */
+  readonly broken?: number;
+}
+
+/** What the shared folder holds. */
+interface Shared {
+  /** The latest version of each entry, by its key. */
+  readonly entries: ReadonlyMap<string, Entry>;
+  /** The files that hold one more version, as the service copies one that two computers wrote. */
+  readonly extra: readonly { readonly file: string; readonly entry: Entry }[];
+  /**
+   * The entries whose file is there and can't be read now, as another program holds it,
+   * the service has brought only a part of it, or a newer Promptline wrote it: nobody
+   * knows what it says, so nothing is taken from it or written over it.
+   */
+  readonly unread: ReadonlySet<string>;
 }
 
 export class LibrarySync {
@@ -109,12 +136,19 @@ export class LibrarySync {
   readonly #aside: string | null;
   readonly #sources: () => readonly ShelfSource[];
   readonly #now: () => number;
+  readonly #app: string;
   readonly #heard: (state: SharedLibraryState) => void;
   #memory: Memory;
   #entries: Map<string, Known>;
   #state: SharedLibraryState["state"];
   #at: number | null = null;
   #seen = new Map<string, Seen>();
+  /**
+   * The time of each entry that its shelf didn't take, such as one of a newer Promptline
+   * or one too many: it waits in the folder, and a later start, as after an update, tries
+   * it again.
+   */
+  readonly #refused = new Map<string, number>();
   #running: Promise<void> | null = null;
   #again = false;
   /** Whether the file has what this computer remembers, which a full disk may have refused. */
@@ -127,6 +161,7 @@ export class LibrarySync {
     aside,
     sources,
     now = () => Date.now() + Math.random(),
+    app = "",
     heard = () => {},
   }: {
     /** The file of what this computer remembers, and the folder of what was kept aside; null for memory alone. */
@@ -135,23 +170,20 @@ export class LibrarySync {
     readonly sources: () => readonly ShelfSource[];
     /** The time of a change, in ms with a part of one, so that no two are the same. */
     readonly now?: () => number;
+    /** The version of Promptline, which may read what is there in another way than the one before. */
+    readonly app?: string;
     readonly heard?: (state: SharedLibraryState) => void;
   }) {
     this.#file = file;
     this.#aside = aside;
     this.#sources = sources;
     this.#now = now;
+    this.#app = app;
     this.#heard = heard;
     this.#memory = file
       ? readKept(file, (text) => memoryFrom(JSON.parse(text)), NOTHING)
       : NOTHING;
-    // An entry that the shelf couldn't take, as it is of a newer Promptline, is unknown
-    // again at each start, so that an update takes it.
-    this.#entries = new Map(
-      Object.entries(this.#memory.entries).filter(
-        ([, { mark, deleted }]) => mark !== null || deleted,
-      ),
-    );
+    this.#entries = new Map(Object.entries(this.#memory.entries));
     this.#state = this.#memory.folder ? "waiting" : "off";
   }
 
@@ -183,6 +215,7 @@ export class LibrarySync {
     this.#memory = {
       ...this.#memory,
       ...change,
+      app: this.#app,
       entries: Object.fromEntries(this.#entries),
     };
     if (this.#file) {
@@ -211,6 +244,7 @@ export class LibrarySync {
     }
     this.#entries.clear();
     this.#seen.clear();
+    this.#refused.clear();
     this.#begun = false;
     this.#keepMemory({ folder, met: false });
     await this.sync();
@@ -221,6 +255,7 @@ export class LibrarySync {
     await this.#running;
     this.#entries.clear();
     this.#seen.clear();
+    this.#refused.clear();
     this.#begun = false;
     this.#state = "off";
     this.#at = null;
@@ -237,7 +272,11 @@ export class LibrarySync {
     if (!this.#memory.folder || !this.#memory.met) {
       return;
     }
-    let changed = false;
+    // The first look after an update: what differs then is read in another way, as by a
+    // field more, and nobody changed it. As a change of now, it would win over what
+    // another computer really changed meanwhile.
+    const updated = !this.#begun && this.#memory.app !== this.#app;
+    let changed = updated;
     for (const source of this.#sources()) {
       const marks = source.marks();
       for (const [id, mark] of marks) {
@@ -246,6 +285,10 @@ export class LibrarySync {
           continue;
         }
         changed = true;
+        if (known && !known.deleted && updated) {
+          this.#entries.set(keyOf(source.shelf, id), { ...known, mark });
+          continue;
+        }
         this.#entries.set(keyOf(source.shelf, id), {
           ...nextVersion(known, this.#now()),
           mark,
@@ -254,12 +297,7 @@ export class LibrarySync {
       }
       for (const [key, known] of this.#entries) {
         const [shelf, id] = key.split("/") as [ShelfName, string];
-        if (
-          shelf !== source.shelf ||
-          marks.has(id) ||
-          known.deleted ||
-          known.mark === null
-        ) {
+        if (shelf !== source.shelf || marks.has(id) || known.deleted) {
           continue;
         }
         changed = true;
@@ -334,15 +372,18 @@ export class LibrarySync {
     return version === 1 ? "ready" : "newer";
   }
 
-  /** The entries of the folder by their keys, the latest of each, and the files that hold one more version. */
-  async #read(folder: string): Promise<{
-    entries: Map<string, Entry>;
-    extra: { file: string; entry: Entry }[];
-  }> {
+  /** Reads the files of the folder, those that changed since the last time. */
+  async #read(folder: string): Promise<Shared> {
     const files: { shelf: ShelfName; file: string }[] = [];
     for (const { shelf } of this.#sources()) {
       const inside = path.join(folder, shelf);
-      const names = await readdir(inside).catch(() => []);
+      // A folder that is there and can't be listed now doesn't hold nothing.
+      const names = await readdir(inside).catch((error: { code?: string }) => {
+        if (error.code === "ENOENT") {
+          return [];
+        }
+        throw error;
+      });
       files.push(
         ...names
           .filter((name) => name.endsWith(".json"))
@@ -350,25 +391,20 @@ export class LibrarySync {
       );
     }
     const seen = new Map<string, Seen>();
+    const now = this.#now();
+    const unread = new Set<string>();
     await each(files, async ({ shelf, file }) => {
-      const found = await stat(file).catch(() => null);
-      if (!found) {
-        return;
+      let look: Seen;
+      try {
+        look = await this.#look(shelf, file, now);
+        seen.set(file, look);
+      } catch {
+        // Held by another program, or gone in between: the next look reads it.
+        look = { stamp: "", entry: null, broken: now };
       }
-      const stamp = `${found.size} ${found.mtimeMs}`;
-      const before = this.#seen.get(file);
-      seen.set(
-        file,
-        before?.stamp === stamp
-          ? before
-          : {
-              stamp,
-              entry: entryFrom(
-                shelf,
-                await readFile(file, "utf8").catch(() => ""),
-              ),
-            },
-      );
+      if (look.broken !== undefined && now - look.broken < BROKEN_FOR) {
+        unread.add(keyOf(shelf, path.basename(file, ".json")));
+      }
     });
     this.#seen = seen;
     const entries = new Map<string, Entry>();
@@ -386,12 +422,37 @@ export class LibrarySync {
         extra.push({ file, entry });
       }
     }
-    return { entries, extra };
+    return {
+      entries,
+      extra: extra.filter(({ entry: { shelf, id } }) => {
+        return !unread.has(keyOf(shelf, id));
+      }),
+      unread,
+    };
+  }
+
+  /** What a file of the folder holds, read again only where it changed; an error where it can't be read. */
+  async #look(shelf: ShelfName, file: string, now: number): Promise<Seen> {
+    const { size, mtimeMs } = await stat(file);
+    const stamp = `${size} ${mtimeMs}`;
+    const before = this.#seen.get(file);
+    if (before?.stamp === stamp) {
+      return before;
+    }
+    const text = await readFile(file, "utf8");
+    const entry = entryFrom(shelf, text);
+    return {
+      stamp,
+      entry,
+      ...(entry
+        ? {}
+        : { broken: isNewerEntry(text) ? Number.POSITIVE_INFINITY : now }),
+    };
   }
 
   /** Brings the entries of both together, and says whether any of them moved. */
   async #together(folder: string): Promise<boolean> {
-    const { entries, extra } = await this.#read(folder);
+    const { entries, extra, unread } = await this.#read(folder);
     // From here to the end of the taking, nothing else runs, so that no change of the
     // user comes in between.
     this.note();
@@ -410,9 +471,15 @@ export class LibrarySync {
       ]);
       for (const id of [...ids].filter(isEntryId)) {
         const there = entries.get(within + id);
+        if (unread.has(within + id)) {
+          continue;
+        }
         const mine = this.#mine(source, id, marks.get(id), there);
         if (there && (!mine || there.changed > mine.known.changed)) {
-          if (this.#later(there, mine, marks.get(id))) {
+          if (
+            this.#refused.get(within + id) !== there.changed &&
+            this.#later(there, mine, marks.get(id))
+          ) {
             takes.set(id, there);
           }
         } else if (mine && (!there || mine.known.changed > there.changed)) {
@@ -442,17 +509,24 @@ export class LibrarySync {
       return null;
     }
     const value = mark === undefined ? undefined : source.value(id);
-    if (known) {
+    if (
+      known &&
+      (isKnownTime(known.changed) || !there?.deleted || !apart(there, known))
+    ) {
       return { known, value };
     }
     // Before both met, no one knows when this was changed: what the folder has comes
-    // first, and this is kept aside where it is another. A note there that it is gone
-    // was not about this one.
+    // first, also where the service brings it later, and this is kept aside where it is
+    // another. A note there that it is gone was not about this one.
     return value === undefined
       ? null
       : {
           known: {
-            changed: there && !there.deleted ? 0 : this.#now(),
+            changed: !there
+              ? unknownTime(this.#now())
+              : there.deleted
+                ? this.#now()
+                : 0,
             past: [],
             mark: mark as string,
             deleted: false,
@@ -478,7 +552,7 @@ export class LibrarySync {
     if (mine && value !== undefined && apart(there, mine.known)) {
       this.#putAside({
         ...there,
-        changed: mine.known.changed || this.#now(),
+        changed: mine.known.changed,
         past: mine.known.past,
         deleted: false,
         value,
@@ -512,6 +586,7 @@ export class LibrarySync {
 
   /** Gives a shelf what other computers changed, and remembers what it made of it. */
   #take(source: ShelfSource, takes: ReadonlyMap<string, Entry>): void {
+    const before = source.marks();
     source.take(
       new Map(
         [...takes].map(([id, entry]) => [
@@ -522,10 +597,12 @@ export class LibrarySync {
     );
     const after = source.marks();
     for (const [id, entry] of takes) {
-      this.#entries.set(
-        keyOf(source.shelf, id),
-        knownOf(entry, after.get(id) ?? null),
-      );
+      const key = keyOf(source.shelf, id);
+      if (!entry.deleted && after.get(id) === before.get(id)) {
+        this.#refused.set(key, entry.changed);
+      } else {
+        this.#entries.set(key, knownOf(entry, after.get(id) ?? null));
+      }
     }
   }
 
@@ -533,8 +610,8 @@ export class LibrarySync {
   async #write(
     folder: string,
     writes: readonly Entry[],
-    entries: ReadonlyMap<string, Entry>,
-    extra: readonly { file: string; entry: Entry }[],
+    entries: Shared["entries"],
+    extra: Shared["extra"],
   ): Promise<void> {
     const all = new Map(
       extra.map(({ entry }) => {
@@ -573,8 +650,14 @@ export class LibrarySync {
       return;
     }
     mkdirSync(this.#aside, { recursive: true });
-    const name = `${entry.shelf}.${entry.id}.${Math.round(entry.changed)}.json`;
-    writeWholeSync(path.join(this.#aside, name), entryText(entry));
+    // What was there before both met counts from now, as nobody knows since when it was.
+    const changed = isKnownTime(entry.changed) ? entry.changed : this.#now();
+    // The whole time, as two versions of one entry may be a part of a ms apart.
+    const name = `${entry.shelf}.${entry.id}.${String(changed).replace(".", "-")}.json`;
+    writeWholeSync(
+      path.join(this.#aside, name),
+      entryText({ ...entry, changed }),
+    );
     for (const old of this.#asideFiles().slice(MAX_ASIDE)) {
       rmSync(path.join(this.#aside, old), { force: true });
     }
@@ -582,14 +665,13 @@ export class LibrarySync {
 
   /** The files kept aside, the newest first. */
   #asideFiles(): string[] {
+    const time = (name: string) =>
+      Number(name.split(".")[2]?.replace("-", "."));
     try {
       return this.#aside
         ? readdirSync(this.#aside)
-            .filter((name) => /^[a-z]+\.[\w-]+\.\d+\.json$/.test(name))
-            .sort(
-              (one, two) =>
-                Number(two.split(".")[2]) - Number(one.split(".")[2]),
-            )
+            .filter((name) => /^[a-z]+\.[\w-]+\.\d+(?:-\d+)?\.json$/.test(name))
+            .sort((one, two) => time(two) - time(one))
         : [];
     } catch {
       return [];

@@ -3,6 +3,8 @@
  */
 
 import {
+  hasRecipe,
+  MAX_RECIPES,
   type Recipe,
   recipeFields,
   recipeName,
@@ -58,6 +60,12 @@ recipeForm.addEventListener("submit", () => {
     .then((saved) => {
       setRecipes(saved);
       setStartShown(false);
+      if (!hasRecipe(saved, name)) {
+        show(
+          `<li class="message note">${escapeHtml(text("recipe.full", { count: MAX_RECIPES }))}</li>`,
+        );
+        return;
+      }
       show(
         `<li class="message note">${escapeHtml(text("recipe.saved", { name }))}</li>`,
       );

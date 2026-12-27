@@ -22,14 +22,17 @@ Option 4.
 
 - **One file for each entry,** with the time of its change and the times of the changes before it. Two computers that change different things never meet, and where they change the same thing, the times say whether the later one knew of the earlier.
 - **The later change holds.** Where it didn't know of the other, that one is kept aside on the computer that had it, for the user to take back. Nobody is asked in the middle of the work, and nothing is lost without a trace. A merge field by field would make a material that nobody ever tested, such as the speed of one and the power of the other.
-- **A deletion is a note, never a missing file.** A file that isn't there says nothing: the service may not have brought it yet.
+- **A deletion is a note, never a missing file.** A file that isn't there says nothing: the service may not have brought it yet. One that is there and can't be read, as another program holds it or only a part of it came, says nothing either, and nothing is written over it; only one that stays broken for an hour is written again.
+- **What a computer had before it joined has no time.** Nobody knows when it was changed, so it counts as older than every change made since, also where the folder brings that only later.
 - **Each computer works from its own copy.** Without the folder everything goes on, with the changes noted at the time when they were made.
 - **What belongs to a computer stays there.** Only the settings of the workshop are shared, by a list in the code. A program to start, a key or an address never goes into the folder and is never taken from it.
 - **A newer Promptline stays readable or is left alone.** An entry that this version can't read stays in the folder as it is, and a folder of a newer format is not touched.
 
 ## Consequences
 
-The order of two changes comes from the clocks of the computers. Where one is wrong by minutes, the wrong one of two changes made within these minutes can hold; the other is kept aside then, as long as neither knew of the other.
+The order of two changes comes from the clocks of the computers. Where one is wrong by minutes, the wrong one of two changes made within these minutes can hold; the other is kept aside then, as long as neither knew of the other. A change is always later than the version that it was made from, whatever the clock says.
+
+What a new version of Promptline reads in another way than the one before, such as with a field more, counts as no change of the user: otherwise the computer that is updated last would win over what the others changed meanwhile.
 
 A deleted entry leaves a small file for good. A library of thousands of entries is read file by file, a file that stayed the same only by its time and size.
 

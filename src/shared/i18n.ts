@@ -5135,6 +5135,8 @@ const EN = {
   "recipe.delete": "Delete the recipe {name}",
   "recipe.deleteDetail": "Its messages go for good.",
   "recipe.saved": "Saved the recipe “{name}”.",
+  "recipe.full":
+    "There are {count} recipes already, so this one wasn’t saved: delete one that you no longer need first.",
   "recipe.stopped":
     "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
   "chat.review":
@@ -11277,6 +11279,8 @@ const DE: Record<MessageKey, string> = {
   "recipe.delete": "Rezept {name} löschen",
   "recipe.deleteDetail": "Seine Nachrichten werden endgültig gelöscht.",
   "recipe.saved": "Rezept „{name}“ gespeichert.",
+  "recipe.full":
+    "Es gibt schon {count} Rezepte, deshalb wurde dieses nicht gespeichert: Lösch erst eines, das du nicht mehr brauchst.",
   "recipe.stopped":
     "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",
   "chat.review":

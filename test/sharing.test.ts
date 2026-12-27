@@ -80,6 +80,7 @@ function app(chosen: (string | undefined)[], data?: string, alone = false) {
         app: {
           on: (event: string, listener: () => void) =>
             listeners.set(event, listener),
+          getVersion: () => "1.0.0",
         },
         dialog: { showOpenDialog },
         ipcMain: {

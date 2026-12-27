@@ -64,6 +64,16 @@ export function entryText(entry: Entry): string {
   })}\n`;
 }
 
+/** Whether a file of the shared folder is an entry of a newer Promptline, which this one leaves as it is. */
+export function isNewerEntry(text: string): boolean {
+  try {
+    const { format, version } = JSON.parse(text) as Record<string, unknown>;
+    return format === "promptline-entry" && Number(version) > 1;
+  } catch {
+    return false;
+  }
+}
+
 /** The entry of a file of a shelf; null for one of another kind, or that the service has brought only in part. */
 export function entryFrom(shelf: ShelfName, text: string): Entry | null {
   let raw: Record<string, unknown>;
@@ -80,7 +90,7 @@ export function entryFrom(shelf: ShelfName, text: string): Entry | null {
     raw.shelf !== shelf ||
     !isEntryId(id) ||
     !isTime(changed) ||
-    (!deleted && value === undefined)
+    (!deleted && (value === undefined || value === null))
   ) {
     return null;
   }
@@ -94,14 +104,32 @@ export function entryFrom(shelf: ShelfName, text: string): Entry | null {
   };
 }
 
-/** The version after another one, or the first: later than it also where the clock of this computer is behind. */
+/**
+ * The version after another one, or the first: later than it also where the clock of this
+ * computer is behind, with the part of a ms of its own time, so that two computers which
+ * go on from the same version never come to the same time.
+ */
 export function nextVersion(before: Version | undefined, now: number): Version {
   return before
     ? {
-        changed: Math.max(now, before.changed + 1),
+        changed: Math.max(now, before.changed + 1 + (now % 1)),
         past: [...before.past, before.changed].slice(-MAX_PAST),
       }
     : { changed: now, past: [] };
+}
+
+/**
+ * The time of what a computer had before it shared, which nobody knows: before every real
+ * change, and the later a computer comes, the earlier, so that what the shared folder has
+ * comes first also where the service brings it only after this computer joined.
+ */
+export function unknownTime(now: number): number {
+  return 1 / now;
+}
+
+/** Whether a time is a real one, not that of what a computer had before it shared. */
+export function isKnownTime(changed: number): boolean {
+  return changed >= 1;
 }
 
 /** Whether two versions were changed apart: the later one never saw the other. */

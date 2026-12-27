@@ -14,6 +14,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { RecordStore, Shelves } from "../src/main/library/record-store.ts";
 import {
+  BROKEN_FOR,
   entryName,
   LibrarySync,
   MARKER,
@@ -26,8 +27,11 @@ import {
   entryFrom,
   entryText,
   isEntryId,
+  isKnownTime,
+  isNewerEntry,
   MAX_PAST,
   nextVersion,
+  unknownTime,
 } from "../src/shared/library/entries.ts";
 import type { SharedLibraryState } from "../src/shared/library/shared-library.ts";
 import { tempFolder } from "./temp.ts";
@@ -58,14 +62,19 @@ function clock() {
 }
 
 /** A computer of the user: its shelf of cups and its sharing, with its own data. */
-function computer(now: () => number, data = tempFolder("promptline-pc-")) {
-  const cups = new RecordStore<Cup>("blanks", path.join(data, "cups"), cupFrom);
+function computer(
+  now: () => number,
+  data = tempFolder("promptline-pc-"),
+  { from = cupFrom, app = "1.0.0" } = {},
+) {
+  const cups = new RecordStore<Cup>("blanks", path.join(data, "cups"), from);
   const heard: SharedLibraryState[] = [];
   const sync = new LibrarySync({
     file: path.join(data, "sharing.json"),
     aside: path.join(data, "aside"),
     sources: () => [cups],
     now,
+    app,
     heard: (state) => heard.push(state),
   });
   cups.onChange(() => sync.note());
@@ -318,8 +327,9 @@ test("a copy that the service made of a file written twice is one more version",
   const folder = tempFolder("promptline-cloud-");
   const one = computer(now);
   one.cups.save(mug);
-  one.cups.save(glass);
   await one.sync.join(folder);
+  one.cups.save(glass);
+  await one.sync.sync();
   const cups = path.join(folder, "blanks");
   const entry = (id: string, size: number, changed: number): Entry => ({
     shelf: "blanks",
@@ -692,6 +702,7 @@ test("an entry goes through its file whole, and a wrong one is none", () => {
     { ...raw, changed: 0 },
     { ...raw, changed: "1" },
     { ...raw, value: undefined },
+    { ...raw, value: null },
   ]) {
     assert.equal(entryFrom("orders", JSON.stringify(wrong)), null);
   }
@@ -709,6 +720,10 @@ test("a version is later than the one before it, whatever the clock says", () =>
     changed: 10,
     past: [2, 9],
   });
+  // Two computers whose clocks are both behind go on from the same version: each with
+  // the part of a ms of its own clock, so that they never come to the same time.
+  assert.equal(nextVersion({ changed: 9, past: [] }, 5.25).changed, 10.25);
+  assert.equal(nextVersion({ changed: 9, past: [] }, 6.5).changed, 10.5);
   let version = nextVersion(undefined, 1);
   for (let at = 0; at < MAX_PAST + 5; at += 1) {
     version = nextVersion(version, 0);
@@ -775,6 +790,266 @@ test("a file whose time alone changed is read again, and says the same", async (
   utimesSync(file, new Date(5000), new Date(5000));
   await one.sync.sync();
   assert.deepEqual(one.names(), ["Mug 80"]);
+});
+
+/** The file of a cup in the shared folder, and what it says. */
+const cupFile = (folder: string, id = "mug") =>
+  path.join(folder, "blanks", `${id}.json`);
+const sizeIn = (folder: string, id = "mug") =>
+  entryFrom("blanks", readFileSync(cupFile(folder, id), "utf8"))?.value as
+    | Cup
+    | undefined;
+
+/** Two computers that share a mug, of which the first changed it last. */
+async function twoWithMug(now = clock()) {
+  const folder = tempFolder("promptline-cloud-");
+  const one = computer(now);
+  const two = computer(now);
+  one.cups.save(mug);
+  await one.sync.join(folder);
+  await two.sync.join(folder);
+  one.cups.save({ ...mug, size: 90 });
+  await one.sync.sync();
+  return { now, folder, one, two };
+}
+
+test("a file that another program holds is waited for, and nothing is written over it", async () => {
+  const { folder, two } = await twoWithMug();
+  two.cups.save(glass);
+  // A folder in its place stands for a file that can't be read right now.
+  const file = cupFile(folder);
+  const text = readFileSync(file, "utf8");
+  rmSync(file);
+  mkdirSync(file);
+  await two.sync.sync();
+  await two.sync.sync();
+  assert.equal(two.sync.view().state, "ready");
+  assert.deepEqual(two.names(), ["Glass 65", "Mug 80"]);
+  assert.equal(sizeIn(folder, "glass")?.size, 65);
+  assert.deepEqual(readdirSync(file), []);
+  rmSync(file, { recursive: true });
+  writeFileSync(file, text);
+  await two.sync.sync();
+  assert.deepEqual(two.names(), ["Glass 65", "Mug 90"]);
+  assert.deepEqual(two.sync.view().aside, []);
+});
+
+test("a file that came only in part is waited for, and one that stays broken is written again", async () => {
+  let time = 1_000_000;
+  const now = () => {
+    time += 10;
+    return time;
+  };
+  const { folder, one, two } = await twoWithMug(now);
+  const file = cupFile(folder);
+  const text = readFileSync(file, "utf8");
+  writeFileSync(file, text.slice(0, 40));
+  // A copy of it that the service made waits with it.
+  const copy = path.join(folder, "blanks", "mug (conflicted copy).json");
+  writeFileSync(copy, text);
+  await two.sync.sync();
+  assert.equal(readFileSync(file, "utf8"), text.slice(0, 40));
+  assert.deepEqual(two.names(), ["Mug 80"]);
+  assert.ok(existsSync(copy));
+  rmSync(copy);
+  time += BROKEN_FOR;
+  await two.sync.sync();
+  assert.equal(sizeIn(folder)?.size, 80);
+  // The one that has the later version puts it back.
+  await one.sync.sync();
+  await two.sync.sync();
+  assert.equal(sizeIn(folder)?.size, 90);
+  assert.deepEqual([...one.names(), ...two.names()], ["Mug 90", "Mug 90"]);
+});
+
+test("an entry that a newer Promptline wrote is left as it is, for good", async () => {
+  let time = 1_000_000;
+  const now = () => {
+    time += 10;
+    return time;
+  };
+  const { folder, two } = await twoWithMug(now);
+  const newer = readFileSync(cupFile(folder), "utf8").replace(
+    '"version":1',
+    '"version":2',
+  );
+  writeFileSync(cupFile(folder), newer);
+  two.cups.save({ ...mug, size: 70 });
+  await two.sync.sync();
+  time += 2 * BROKEN_FOR;
+  await two.sync.sync();
+  assert.equal(readFileSync(cupFile(folder), "utf8"), newer);
+  assert.deepEqual(two.names(), ["Mug 70"]);
+  assert.equal(isNewerEntry(newer), true);
+  for (const none of [
+    "{",
+    "null",
+    '{"version":2}',
+    '{"format":"promptline-entry","version":1}',
+  ]) {
+    assert.equal(isNewerEntry(none), false);
+  }
+});
+
+test("a folder of a shelf that can't be listed stops the round, as it doesn't hold nothing", async () => {
+  const { folder, two } = await twoWithMug();
+  const inside = path.join(folder, "blanks");
+  renameSync(inside, path.join(folder, "away"));
+  writeFileSync(inside, "");
+  await two.sync.sync();
+  assert.equal(two.sync.view().state, "refused");
+  rmSync(inside);
+  renameSync(path.join(folder, "away"), inside);
+  await two.sync.sync();
+  assert.equal(two.sync.view().state, "ready");
+  assert.deepEqual(two.names(), ["Mug 90"]);
+});
+
+test("a version that the shelf can't take is never counted as taken", async () => {
+  const { now, folder, one, two } = await twoWithMug();
+  await two.sync.sync();
+  // The first computer has a Promptline whose cups may have no size.
+  const later = entryFrom("blanks", readFileSync(cupFile(folder), "utf8"));
+  assert.ok(later);
+  const entry: Entry = {
+    ...later,
+    ...nextVersion(later, now()),
+    value: { id: "mug", name: "Mug", size: "large" },
+  };
+  writeFileSync(cupFile(folder), entryText(entry));
+  await two.sync.sync();
+  const heard = two.heard.length;
+  await two.sync.sync();
+  assert.equal(two.heard.length, heard);
+  assert.deepEqual(two.names(), ["Mug 90"]);
+  assert.deepEqual(
+    entryFrom("blanks", readFileSync(cupFile(folder), "utf8")),
+    entry,
+  );
+  // An update reads it.
+  const updated = computer(now, two.data, {
+    app: "1.1.0",
+    from: (raw) => {
+      const cup = raw as Cup;
+      return { ...cup, size: Number(cup.size) || 500 };
+    },
+  });
+  await updated.sync.sync();
+  assert.deepEqual(updated.names(), ["Mug 500"]);
+  // A change made here after it is later, and keeps the other version aside.
+  two.cups.save({ ...mug, size: 91 });
+  await two.sync.sync();
+  assert.equal(sizeIn(folder)?.size, 91);
+  assert.equal(two.sync.view().aside.length, 1);
+  assert.deepEqual(one.names(), ["Mug 90"]);
+});
+
+test("two that changed the same on clocks that are behind still end the same", async () => {
+  let ahead = 1_000_000;
+  let part = 0;
+  const now = () => {
+    part = (part + 0.125) % 1;
+    return 5000 + ahead + part;
+  };
+  const folder = tempFolder("promptline-cloud-");
+  const one = computer(now);
+  const two = computer(now);
+  await one.sync.join(folder);
+  await two.sync.join(folder);
+  one.cups.save(mug);
+  await one.sync.sync();
+  await two.sync.sync();
+  // The clock is put right, so that both are behind what they have.
+  ahead = 0;
+  one.cups.save({ ...mug, size: 70 });
+  two.cups.save({ ...mug, size: 40 });
+  for (let round = 0; round < 2; round += 1) {
+    await one.sync.sync();
+    await two.sync.sync();
+  }
+  assert.deepEqual(one.names(), two.names());
+  // The version that didn't hold is kept aside.
+  assert.ok(one.sync.view().aside.length > 0);
+});
+
+test("one that joins before the service brought the files takes what they say", async () => {
+  const now = clock();
+  const folder = tempFolder("promptline-cloud-");
+  const late = path.join(tempFolder("promptline-late-"), "blanks");
+  const one = computer(now);
+  one.cups.save(mug);
+  one.cups.save(glass);
+  await one.sync.join(folder);
+  one.cups.remove("glass");
+  await one.sync.sync();
+  renameSync(path.join(folder, "blanks"), late);
+  const two = computer(now);
+  two.cups.save({ ...mug, size: 20 });
+  two.cups.save({ ...glass, size: 30 });
+  await two.sync.join(folder);
+  // The service brings the files, and keeps what this computer wrote as copies.
+  for (const id of ["mug", "glass"]) {
+    renameSync(
+      cupFile(folder, id),
+      path.join(folder, "blanks", `${id} (conflicted copy).json`),
+    );
+    renameSync(path.join(late, `${id}.json`), cupFile(folder, id));
+  }
+  await two.sync.sync();
+  await one.sync.sync();
+  assert.deepEqual(one.names(), ["Glass 30", "Mug 80"]);
+  assert.deepEqual(two.names(), ["Glass 30", "Mug 80"]);
+  const [aside] = two.sync.view().aside;
+  assert.ok(aside && isKnownTime(aside.changed));
+  // What came first of two that nobody knows the time of holds, and any real change.
+  assert.ok(unknownTime(1000) > unknownTime(2000));
+  assert.equal(isKnownTime(unknownTime(Date.now())), false);
+});
+
+test("what an update reads in another way is no change of the user", async () => {
+  const { now, folder, one, two } = await twoWithMug();
+  await two.sync.sync();
+  one.cups.save({ ...mug, size: 95 });
+  await one.sync.sync();
+  const wider = (raw: unknown) => {
+    const cup = cupFrom(raw);
+    return cup && { ...cup, name: cup.name.toUpperCase() };
+  };
+  const updated = computer(now, two.data, { app: "1.1.0", from: wider });
+  await updated.sync.sync();
+  assert.deepEqual(updated.names(), ["MUG 95"]);
+  assert.equal(sizeIn(folder)?.size, 95);
+  assert.deepEqual(updated.sync.view().aside, []);
+  // From then on, a change counts again, also one made while it didn't run.
+  writeFileSync(
+    path.join(two.data, "cups", "mug.json"),
+    JSON.stringify({ ...mug, size: 33 }),
+  );
+  await computer(now, two.data, { app: "1.1.0", from: wider }).sync.sync();
+  assert.equal(sizeIn(folder)?.size, 33);
+});
+
+test("a record is kept as the next start reads it, so that a start changes nothing", async () => {
+  const now = clock();
+  const folder = tempFolder("promptline-cloud-");
+  // Rounds a size, and then reckons the name from it: a second reading says another.
+  const rounded = (raw: unknown) => {
+    const cup = cupFrom(raw);
+    return (
+      cup && {
+        ...cup,
+        name: `Mug of ${cup.size}`,
+        size: Math.round(cup.size),
+      }
+    );
+  };
+  const one = computer(now, tempFolder("promptline-pc-"), { from: rounded });
+  one.cups.save({ ...mug, size: 80.4 });
+  assert.deepEqual(one.names(), ["Mug of 80 80"]);
+  await one.sync.join(folder);
+  const before = readFileSync(cupFile(folder), "utf8");
+  await computer(now, one.data, { from: rounded }).sync.sync();
+  assert.equal(readFileSync(cupFile(folder), "utf8"), before);
 });
 
 /** The sizes of the cups kept aside in a folder; none where nothing ever was. */

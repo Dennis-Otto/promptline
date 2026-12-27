@@ -56,6 +56,16 @@ export class RecordStore<T extends { readonly id: string }>
     this.#from = from;
   }
 
+  /**
+   * A record as the next start reads it from its file: one that a second reading would
+   * change, as it rounds a number that was reckoned from one not yet rounded, would
+   * otherwise count as changed by the user after each start.
+   */
+  #settled(raw: unknown): T | null {
+    const record = this.#from(raw);
+    return record && this.#from(JSON.parse(JSON.stringify(record)));
+  }
+
   #all(): Map<string, T> {
     this.#records ??= new Map(
       this.#names().flatMap((name) => {
@@ -126,7 +136,7 @@ export class RecordStore<T extends { readonly id: string }>
 
   /** Keeps a record in place of the one of its id, or as a new one; a DocumentError where it is none. */
   save(raw: unknown): T {
-    const record = this.#from(raw);
+    const record = this.#settled(raw);
     if (!record || !isEntryId(record.id)) {
       throw new DocumentError(
         `The entry has a wrong or missing value, so ${this.shelf} doesn't keep it.`,
@@ -164,7 +174,7 @@ export class RecordStore<T extends { readonly id: string }>
 
   take(changes: ReadonlyMap<string, unknown>): void {
     for (const [id, value] of changes) {
-      const record = value === undefined ? null : this.#from(value);
+      const record = value === undefined ? null : this.#settled(value);
       if (value === undefined) {
         this.#delete(id);
       } else if (record?.id === id) {

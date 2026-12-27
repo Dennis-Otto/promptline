@@ -81,6 +81,7 @@ export function startSharing(
   const sync = new LibrarySync({
     file: paths.sharing ?? null,
     aside: paths.sharingAside ?? null,
+    app: app.getVersion(),
     sources: () => [...sources, ...shelves.sources()],
     heard: (state) => {
       for (const window of appWindows()) {
