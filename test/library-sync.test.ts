@@ -776,3 +776,83 @@ test("a file whose time alone changed is read again, and says the same", async (
   await one.sync.sync();
   assert.deepEqual(one.names(), ["Mug 80"]);
 });
+
+/** The sizes of the cups kept aside in a folder; none where nothing ever was. */
+const asideSizes = (folder: string): number[] =>
+  existsSync(folder)
+    ? readdirSync(folder).map((name) => {
+        const text = readFileSync(path.join(folder, name), "utf8");
+        return (JSON.parse(text) as { value: Cup }).value.size;
+      })
+    : [];
+
+test("whatever three computers do, in any order, they end the same and lose nothing without a word", async () => {
+  for (let seed = 1; seed <= 4; seed += 1) {
+    let state = seed * 7919;
+    const random = (below: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % below;
+    };
+    const now = clock();
+    const cloud = tempFolder("promptline-cloud-");
+    const folder = path.join(cloud, "library");
+    const away = path.join(cloud, "away");
+    const all = [computer(now), computer(now), computer(now)];
+    for (const each of all) {
+      await each.sync.join(folder);
+    }
+    // Which sizes the user saw on a computer before replacing them there.
+    const replaced = new Set<number>();
+    const made = new Set<number>();
+    let size = 0;
+    for (let step = 0; step < 60; step += 1) {
+      const one = all[random(3)] as (typeof all)[number];
+      const id = `cup-${random(4)}`;
+      const act = random(10);
+      const was = one.cups.find(id)?.size;
+      if (act < 5) {
+        size += 1;
+        made.add(size);
+        one.cups.save({ id, name: id, size });
+      } else if (act < 6) {
+        one.cups.remove(id);
+      } else if (act < 9) {
+        await one.sync.sync();
+        continue;
+      } else if (existsSync(folder)) {
+        renameSync(folder, away);
+        continue;
+      } else {
+        renameSync(away, folder);
+        continue;
+      }
+      if (was !== undefined) {
+        replaced.add(was);
+      }
+    }
+    if (existsSync(away)) {
+      renameSync(away, folder);
+    }
+    for (let round = 0; round < 3; round += 1) {
+      for (const each of all) {
+        await each.sync.sync();
+      }
+    }
+    const [first, ...others] = all.map((each) => each.names());
+    for (const other of others) {
+      assert.deepEqual(other, first, `seed ${seed}`);
+    }
+    const kept = new Set(
+      all.flatMap((each) => [
+        ...each.cups.list().map((cup) => cup.size),
+        ...asideSizes(path.join(each.data, "aside")),
+      ]),
+    );
+    for (const each of made) {
+      assert.ok(
+        kept.has(each) || replaced.has(each),
+        `seed ${seed}: size ${each} is gone`,
+      );
+    }
+  }
+});
