@@ -88,3 +88,8 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0717](0717-a-part-says-how-thick-it-is-where-its-sheet-is-another.md) | A part says how thick it is where its sheet is another | accepted |
 | [0751](0751-the-setup-installs-claude-code-in-a-terminal-that-the-user-sees.md) | The setup installs Claude Code in a terminal that the user sees | accepted |
 | [0769](0769-an-import-is-cut-scored-and-engraved-as-its-file-says-it.md) | An import is cut, scored and engraved as its file says it | accepted |
+| [0794](0794-a-finished-design-is-traced-and-kept.md) | A finished design is traced as it is, and only its circles and lines are made exact | accepted |
+| [0795](0795-an-agent-sums-its-chat-up-at-200000-tokens.md) | An agent sums its chat up at 200,000 tokens | accepted |
+| [0798](0798-what-the-user-says-to-the-chat-is-written-here-by-whisper.md) | What the user says to the chat is written here, by Whisper | accepted |
+| [0799](0799-another-name-in-a-design-is-drawn-not-set-in-a-font.md) | Another name in a design is drawn by the picture model, not set in a font | accepted |
+| [0800](0800-a-picture-round-a-cup-is-joined-here-first-and-measured.md) | A picture round a cup is joined here first, and its join is measured | accepted |
