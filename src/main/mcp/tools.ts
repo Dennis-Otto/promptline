@@ -24,6 +24,7 @@ import { KERF_TOOLS } from "./kerf-tools.ts";
 import { MATERIAL_TOOLS } from "./material-tools.ts";
 import { NAME_TOOLS } from "./name-tools.ts";
 import { OBJECT_TOOLS } from "./object-tools.ts";
+import { ORDER_TOOLS } from "./order-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
 import { PASS_TOOLS } from "./pass-tools.ts";
 import { PATH_TOOLS, STROKE_TOOLS } from "./path-tools.ts";
@@ -65,6 +66,7 @@ export const TOOLS: readonly Tool[] = [
   ...EXPORT_TOOLS,
   ...OBJECT_TOOLS,
   ...MATERIAL_TOOLS,
+  ...ORDER_TOOLS,
   ...SERIES_TOOLS,
   ...NAME_TOOLS,
   ...STICKER_TOOLS,

@@ -259,6 +259,9 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
+| `list_orders`, `get_order` | List the orders with what is late or due soon first, by `filter` and `search`, and read one with what went to xTool Studio for it and with which values, as [Orders](orders.md) describes; the contact data of the customer comes only with `contact` |
+| `add_order`, `update_order`, `delete_order` | Add an order for the project that shows, change its customer, its day, its price, its state or its project, and delete one |
+| `mark_run`, `make_again` | Note that a file really ran, the newest opened unless `run` names another, and open exactly the file that ran once more, where it is still the same |
 | `list_materials`, `set_material` | List the library of materials with their presets and prices, and set the material of the drawing |
 | `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came, all or with `ids` one that was deleted |
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |

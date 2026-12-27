@@ -537,6 +537,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.assemble",
   }),
+  menu("orders", "orders.menu", "laser", {
+    always: true,
+    words: "words.orders",
+  }),
   menu("prepare-order", "order.menu", "laser", {
     always: true,
     words: "words.prepare-order",

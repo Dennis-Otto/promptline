@@ -104,6 +104,7 @@ import {
 } from "./print-passes.ts";
 import { restText } from "./rest-text.ts";
 import { SeenFile } from "./seen-file.ts";
+import type { SentFile, SentPart } from "./sent-file.ts";
 import { NO_VERSIONS, type Version, type Versions } from "./versions.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { type ToPlace, withoutRim } from "./without-rim.ts";
@@ -393,6 +394,8 @@ export class Project {
   opened: (document: Document, json: OpenedJson) => void = () => {};
   /** Hears what the thread worked out ahead of a project that it read, by the number of its opening; null where it couldn't. */
   ahead: (worked: AheadMessage) => void = () => {};
+  /** Hears of the files that went to xTool Studio together, or were saved for it. */
+  sent: (files: readonly SentFile[]) => void = () => {};
   /** Hears of a file that came in onto layers of its own, which the window shows with what each does. */
   imported?: (file: {
     readonly file: string;
@@ -1091,7 +1094,14 @@ export class Project {
     if (!(document && (anyway || (await this.#valuesThere([document]))))) {
       return null;
     }
-    const went = await this.#passesToXtool(folder, name, title, document, pass);
+    const went = await this.#passesToXtool(
+      folder,
+      name,
+      title,
+      document,
+      { plate: shown, ...(only ? { some: true } : {}) },
+      pass,
+    );
     return went && marks ? { ...went, marks } : went;
   }
 
@@ -1105,12 +1115,13 @@ export class Project {
     name: string,
     title: string,
     document: Document,
+    part: SentPart,
     pass?: number,
   ): Promise<XtoolOpened | null> {
     if (!printsInPasses(document)) {
       return pass
         ? this.#notOpened(this.#text("pass.noPrint", { at: pass + 1 }))
-        : this.#sentToXtool(folder, name, title, document);
+        : this.#sentToXtool(folder, name, title, document, part);
     }
     // Each print of the passes of the O1 its own project, one after the other.
     const prints = await this.#prints(document, pass);
@@ -1126,6 +1137,7 @@ export class Project {
         `${name} – ${printName}`,
         `${title} – ${printName}`,
         print.document,
+        { ...part, print: print.at },
         print.inks,
       );
       if (!opened) {
@@ -1237,9 +1249,78 @@ export class Project {
         : [{ document, inks: undefined }];
     const print = prints?.[0];
     const went = print
-      ? await this.#sentToXtool(folder, name, name, print.document, print.inks)
+      ? await this.#sentToXtool(
+          folder,
+          name,
+          name,
+          print.document,
+          { plate: step.plate, step: step.key },
+          print.inks,
+        )
       : null;
     return went && marks ? { ...went, marks } : went;
+  }
+
+  /**
+   * The digests that a part of the drawing would go to xTool Studio with as it is now,
+   * as the file of a run has one: a drawing of one plate has one where it is opened and
+   * one where it is saved. Null where it can't be told, as for some objects alone or a
+   * step that the drawing no longer has; nothing is asked, placed or written.
+   */
+  async designsNow(
+    part: SentPart,
+    offsets: Offsets,
+  ): Promise<readonly string[] | null> {
+    const whole = this.#history.document;
+    const step = part.step
+      ? projectSteps(whole).find((each) => each.key === part.step)
+      : undefined;
+    if (part.some || (part.step && !step) || part.plate >= platesOf(whole)) {
+      return null;
+    }
+    const jobs = step
+      ? [stepDocument(whole, step, offsets)]
+      : [
+          ...(platesOf(whole) > 1 ? [] : [whole]),
+          plateDocument(whole, part.plate),
+        ];
+    const digests: string[] = [];
+    for (const job of jobs) {
+      const document = withoutHelpers(job);
+      const made = document.layers.some((layer) => (layer.kerf ?? 0) > 0)
+        ? await this.#kerf(document)
+        : document;
+      if (!("layers" in made)) {
+        return null;
+      }
+      const prints = printsInPasses(made)
+        ? await passPrints(
+            made,
+            this.#work,
+            this.decodePicture,
+            step ? printOfStep(whole, step) : part.print,
+          )
+        : [{ document: made, inks: undefined }];
+      if ("unreadable" in prints) {
+        return null;
+      }
+      for (const { document, inks } of prints) {
+        digests.push(
+          await this.#work.run("design", {
+            document,
+            modules: this.modules(),
+            inks,
+            own: this.#ownWork(document),
+          }),
+        );
+      }
+    }
+    return digests;
+  }
+
+  /** Opens a file of xTool Studio in it as it is; null, or why it didn't open. */
+  openXtoolFile(file: string): Promise<string | null> {
+    return Promise.resolve(this.#xtool(file));
   }
 
   /** What the user agreed to hand over without values, by the project and its layers, asked once each. */
@@ -1305,8 +1386,11 @@ export class Project {
     name: string,
     title: string,
     document: Document,
+    part: SentPart,
     inks?: PassInks,
   ): Promise<XtoolOpened | null> {
+    // The project now: another tab may show before xTool Studio has the file.
+    const project = this.#own.file;
     // The files of the name that xTool Studio got before, the newest last.
     const before = this.written
       .entries()
@@ -1314,15 +1398,16 @@ export class Project {
     // The design and the files of the job, made in the thread of the work and zipped
     // with the pictures deflated side by side, so that the window never waits for them.
     const now = Date.now();
+    const [modules, own] = [this.modules(), this.#ownWork(document)];
     let job: XsMade;
     try {
       job = await this.#work.run("xs", {
         document,
         name: title,
         now,
-        modules: this.modules(),
+        modules,
         inks,
-        own: this.#ownWork(document),
+        own,
       });
     } catch (error) {
       return this.#notOpened(this.#why(error));
@@ -1349,6 +1434,20 @@ export class Project {
     if (refused) {
       return this.#notOpened(refused);
     }
+    this.sent([
+      {
+        ...part,
+        file,
+        name,
+        design: job.design,
+        made,
+        project,
+        document,
+        modules,
+        own,
+        ...(inks ? { inks } : {}),
+      },
+    ]);
     if (made && job.skipped.length > 0) {
       await this.#dialogs.warned(
         this.#text("xtool.left", { count: job.skipped.length }),
@@ -1412,6 +1511,7 @@ export class Project {
       plates.map((document, at) => ({
         document,
         name: this.#plateName(at, plates.length, names[at]),
+        plate: at,
       })),
     );
   }
@@ -1421,6 +1521,8 @@ export class Project {
     plates: readonly {
       readonly document: Document;
       readonly name: string;
+      readonly plate: number;
+      readonly print?: number;
       readonly inks?: PassInks;
     }[],
     anyway = false,
@@ -1440,7 +1542,10 @@ export class Project {
     if (!folder) {
       return null;
     }
+    const project = this.#own.file;
+    const modules = this.modules();
     const files: string[] = [];
+    const sent: SentFile[] = [];
     const left: string[] = [];
     const undone = async () => {
       await Promise.all(files.map((file) => rm(file, { force: true })));
@@ -1449,42 +1554,55 @@ export class Project {
     // The kerf of every plate first, which may ask the window, then each plate made in
     // the thread of the work and zipped by the threads side by side, a few plates at
     // once, and written in their order.
-    const ready: { document: Document; name: string; inks?: PassInks }[] = [];
-    for (const { document: plate, name, inks } of plates) {
+    const ready: (typeof plates)[number][] = [];
+    for (const plate of plates) {
       const document = await this.#madeUpForKerf(
-        withoutHelpers(plate),
+        withoutHelpers(plate.document),
         "order.notSaved",
       );
       if (!document) {
         return undone();
       }
-      ready.push({ document, name, ...(inks ? { inks } : {}) });
+      ready.push({ ...plate, document });
     }
     const made = (at: number) => {
-      const { document, name, inks } = ready[at] as (typeof ready)[number];
+      const plate = ready[at] as (typeof ready)[number];
+      const { document, name, inks } = plate;
       const now = Date.now();
+      const own = this.#ownWork(document);
       const job = this.#work.run("xs", {
         document,
         name,
         now,
-        modules: this.modules(),
+        modules,
         inks,
-        own: this.#ownWork(document),
+        own,
       });
       const zipped = job.then(({ files }) => zipFiles(files, now, this.#work));
       // A plate that wasn't made says so where it is awaited, not here as well.
       zipped.catch(() => {});
-      return { name, job, zipped };
+      return { plate, own, job, zipped };
     };
     const going: ReturnType<typeof made>[] = [];
     for (let at = 0; at < ready.length; at += 1) {
       while (going.length < Math.min(ready.length, at + PLATES_AT_ONCE)) {
         going.push(made(going.length));
       }
-      const { name, job, zipped } = going[at] as ReturnType<typeof made>;
+      const { plate, own, job, zipped } = going[at] as ReturnType<typeof made>;
       try {
-        left.push(...(await job).skipped);
-        files.push(await this.#written(folder, name, await zipped));
+        const { skipped, design } = await job;
+        left.push(...skipped);
+        const file = await this.#written(folder, plate.name, await zipped);
+        files.push(file);
+        sent.push({
+          ...plate,
+          file,
+          design,
+          made: true,
+          project,
+          modules,
+          own,
+        });
       } catch (error) {
         // The plates after it, made meanwhile, are not written.
         await Promise.allSettled(going.map((each) => each.zipped));
@@ -1495,6 +1613,7 @@ export class Project {
         return undone();
       }
     }
+    this.sent(sent);
     if (left.length > 0) {
       await this.#dialogs.warned(
         this.#text("xtool.left", { count: left.length }),
@@ -1542,7 +1661,13 @@ export class Project {
     const plateNames = plates.map((_plate, at) =>
       this.#plateName(at, plates.length, names?.[full[at] as number] ?? ""),
     );
-    const files: { document: Document; name: string; inks?: PassInks }[] = [];
+    const files: {
+      document: Document;
+      name: string;
+      plate: number;
+      print?: number;
+      inks?: PassInks;
+    }[] = [];
     // The prints of every plate of the O1 with print passes made side by side.
     const made = plates.map((plate) => {
       if (!printsInPasses(plate)) {
@@ -1556,8 +1681,9 @@ export class Project {
     for (const [at, plate] of plates.entries()) {
       const name = plateNames[at] as string;
       const printing = made[at];
+      const on = full[at] ?? 0;
       if (!printing) {
-        files.push({ document: plate, name });
+        files.push({ document: plate, name, plate: on });
         continue;
       }
       // A plate of the O1 with print passes a file for each print.
@@ -1569,6 +1695,8 @@ export class Project {
         files.push({
           document: print.document,
           name: `${name} – ${this.#printName(print)}`,
+          plate: on,
+          print: print.at,
           inks: print.inks,
         });
       }

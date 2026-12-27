@@ -10056,6 +10056,479 @@ svg.sheet-font-icon {
   font-size: 11px;
 }
 
+/* The sheet of the orders: the list on the left with its search and its filter above it,
+   the order chosen on the right, which scrolls. Its fields and its buttons are those of
+   the sheet of the materials. */
+#orders-sheet {
+  width: min(960px, calc(100vw - 48px));
+}
+
+.orders-body {
+  display: grid;
+  grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  height: min(640px, calc(100vh - 170px));
+}
+
+.orders-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.orders-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.orders-filter {
+  max-width: 150px;
+}
+
+.orders-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  list-style: none;
+}
+
+.orders-none,
+.orders-choose {
+  margin: 0;
+  padding: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px;
+  align-items: center;
+  /* A list of hundreds draws only the rows that show. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 46px;
+}
+
+.order-item {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 8px;
+  place-items: center stretch;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px 4px 5px;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 12px;
+}
+
+.order-thumb {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  background: #fff;
+  object-fit: contain;
+}
+
+.order-thumb.none {
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+
+.order-words {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.order-name,
+.order-below {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-name {
+  font-weight: 500;
+}
+
+.order-below,
+.order-due {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.order-due {
+  white-space: nowrap;
+}
+
+/* What is late in red, today and the next days in the colour of a warning. */
+.order-due.late {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.order-due:is(.today, .soon) {
+  color: var(--warning);
+}
+
+.order-item[aria-current="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.order-item[aria-current="true"] :is(.order-below, .order-due) {
+  color: var(--on-accent);
+}
+
+/* A round button of an icon alone: the project of a row, and what closes the question. */
+.order-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--text-secondary);
+}
+
+.orders-list-buttons,
+.order-buttons,
+.order-project-buttons,
+.order-run-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orders-list-buttons {
+  margin-top: 8px;
+}
+
+.orders-detail {
+  min-height: 0;
+  padding-right: 8px;
+  overflow-y: auto;
+}
+
+.order-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  margin: 2px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.order-created {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.order-top {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.order-picture {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  justify-items: center;
+}
+
+.order-picture > :is(img, .order-thumb) {
+  width: 116px;
+  height: 116px;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-control);
+  background: #fff;
+  object-fit: contain;
+}
+
+.order-picture > .order-thumb.none {
+  background: var(--fill);
+}
+
+.order-link {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-self: start;
+  padding: 2px 0;
+  color: var(--accent-text);
+  font-size: 11px;
+  text-align: left;
+}
+
+.order-picture .order-link {
+  justify-self: center;
+}
+
+.order-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: start;
+}
+
+.order-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.order-field.wide {
+  grid-column: 1 / -1;
+}
+
+.order-field > :is(input, select) {
+  width: 100%;
+}
+
+.order-textarea {
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 5px 8px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.order-price {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.order-amount {
+  flex: 1;
+  text-align: right;
+}
+
+.order-paid {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 20px;
+  font-size: 12px;
+}
+
+.order-project,
+.order-ran {
+  margin-top: 16px;
+}
+
+/* The project beside its buttons, so that what ran shows without a scroll. */
+.order-project {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: end;
+  justify-content: space-between;
+}
+
+.order-project-words {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.order-heading {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.order-project-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.order-project-name.missing {
+  color: var(--warning);
+}
+
+.order-hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.order-runs {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-run {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 12px;
+}
+
+/* The file that ran, told apart by its edge as well as by its words. */
+.order-run.ran {
+  box-shadow: inset 3px 0 0 var(--ok);
+}
+
+.order-run-head {
+  display: flex;
+  margin: 0;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.order-run-name {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-run-when,
+.order-run-of,
+.order-run-values,
+.order-run-edited {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.order-run-when {
+  flex: none;
+}
+
+.order-run.ran .order-run-when {
+  color: var(--ok);
+}
+
+.order-run-values {
+  margin-top: 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.order-run-buttons {
+  margin-top: 6px;
+}
+
+.order-older {
+  margin-top: 10px;
+}
+
+.order-older-title {
+  width: fit-content;
+  margin-bottom: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.order-buttons {
+  justify-content: flex-end;
+  margin: 16px 0 2px;
+}
+
+.orders-said {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* In a narrow window the list stands above the order. */
+@media (width < 720px) {
+  .orders-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 2fr) minmax(0, 3fr);
+  }
+
+  .order-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The order of the project, a small button of the status bar. */
+#statusbar .order-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  width: auto;
+  padding: 0 7px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+#statusbar .order-chip.late {
+  color: var(--danger);
+}
+
+#statusbar .order-chip:is(.today, .soon) {
+  color: var(--warning);
+}
+
+/* Whether the file opened last ran, asked over the status bar, and over the live video. */
+#order-bar {
+  position: fixed;
+  left: calc(var(--ruler) + var(--gap));
+  bottom: calc(var(--gap) + 40px);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: min(
+    560px,
+    calc(100vw - var(--ruler) - var(--gap) - var(--sidebar-room))
+  );
+  min-height: 34px;
+  padding: 4px 6px 4px 12px;
+  font-size: 12px;
+  z-index: 19;
+}
+
+#order-bar[hidden] {
+  display: none;
+}
+
+#live-bar:not([hidden]) ~ #order-bar {
+  bottom: calc(var(--gap) + 80px);
+}
+
+.order-asked {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-asked-ran {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: var(--on-accent);
+  white-space: nowrap;
+}
+
 /* The live video of the X1 under the drawing: its layer lies at the top left of the
    window, and its transform puts it where the view shows the bed, so that a zoom or a
    pan moves it without drawing it again. What the camera doesn't see stays dark. */

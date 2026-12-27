@@ -342,6 +342,44 @@ contextBridge.exposeInMainWorld("app", {
     onLibrarySharing: (listener: (state: unknown) => void): void => {
         ipcRenderer.on("library-sharing", (_event, state) => listener(state));
     },
+    // The orders of the user: listed, opened, made, changed and deleted, with the project
+    // and the files for xTool Studio of each, of which the user says which one ran.
+    orders: {
+        list: (): Promise<unknown> => ipcRenderer.invoke("orders"),
+        here: (): Promise<unknown> => ipcRenderer.invoke("order-here"),
+        open: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-open", id),
+        draft: (): Promise<unknown> => ipcRenderer.invoke("order-draft"),
+        add: (fields: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("order-add", fields),
+        save: (id: string, fields: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("order-save", id, fields),
+        remove: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-delete", id),
+        picture: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-picture", id),
+        project: (id: string, from: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-project", id, from),
+        show: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-show", id),
+        price: (count: number): Promise<unknown> =>
+            ipcRenderer.invoke("order-price", count),
+        ran: (id: string, run: string, ran: boolean): Promise<unknown> =>
+            ipcRenderer.invoke("order-ran", id, run, ran),
+        again: (
+            id: string,
+            run: string | undefined,
+            anyway: boolean,
+        ): Promise<unknown> =>
+            ipcRenderer.invoke("order-again", id, run, anyway),
+        csv: (): Promise<unknown> => ipcRenderer.invoke("orders-csv"),
+        onChanged: (listener: () => void): void => {
+            ipcRenderer.on("orders-changed", () => listener());
+        },
+        onHere: (listener: (order: unknown) => void): void => {
+            ipcRenderer.on("order-here", (_event, order) => listener(order));
+        },
+    },
     // The updates of an installed app: what is known, looked for, downloaded, installed.
     updateState: (): Promise<unknown> => ipcRenderer.invoke("update-state"),
     checkUpdates: (): Promise<unknown> => ipcRenderer.invoke("update-check"),

@@ -106,6 +106,7 @@ import { o1PassesSteps, o1PrintSteps, o1SeriesSteps } from "./e2e-o1.mjs";
 import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { multiDeviceSteps, orderSteps, xtoolAgainSteps } from "./e2e-order.mjs";
+import { ordersSteps } from "./e2e-orders.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { partsSteps } from "./e2e-parts.mjs";
 import { phoneSteps } from "./e2e-phone.mjs";
@@ -569,6 +570,7 @@ const WALK = [
   ["order", orderSteps],
   ["plates", platesSteps],
   ["xtool-again", xtoolAgainSteps],
+  ["orders", ordersSteps],
   ["rotary", (page, app) => rotarySteps(page, app, { expect })],
   [
     "wrap",

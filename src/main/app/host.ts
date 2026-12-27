@@ -12,6 +12,7 @@ import type { DepthLook } from "../../shared/depth-look.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Locale, Text } from "../../shared/i18n.ts";
+import type { OrderHere } from "../../shared/orders/page.ts";
 import type { PhoneLiveAsk, PhoneWaiting } from "../../shared/phone.ts";
 import type { Recipe } from "../../shared/recipes.ts";
 import type { Settings } from "../../shared/settings.ts";
@@ -36,7 +37,7 @@ import type {
 import type { Shelves } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { McpOptions, RunningMcp } from "../mcp/server.ts";
-import type { BedLaser } from "../mcp/workspace.ts";
+import type { BedLaser, OrdersHost } from "../mcp/workspace.ts";
 import type { Printer } from "../o1/printer.ts";
 import type { PhonePictureCodec } from "../phone/canvas-pictures.ts";
 import type { PhoneControl } from "../phone/control.ts";
@@ -344,6 +345,12 @@ export interface Current {
   quoteInChat: (html: string, name: string) => Promise<string>;
   /** The guides of the chat that keep what they are made of (guides.ts). */
   chatGuides: () => { file: string; name: string }[];
+  /** The orders of the user (orders.ts). */
+  orders: OrdersHost;
+  /** The order of the project that shows, as its window has it (orders.ts). */
+  orderHere: () => OrderHere | null;
+  /** Shows the order of the project that shows, where it is another than before (orders.ts). */
+  showOrder: (() => void) | undefined;
   /** Asks the user whether a device may move its head (turn.ts). */
   mayMove: (move: HeadMove) => Promise<boolean>;
   /** The server of Promptline Lite (phone.ts). */

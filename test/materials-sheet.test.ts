@@ -7,7 +7,6 @@ import {
 } from "../src/renderer/layers.ts";
 import {
   deletedMaterialsHtml,
-  laserText,
   materialDetailHtml,
   materialListHtml,
   materialStep,
@@ -17,6 +16,7 @@ import {
   presetSheetHtml,
   sheetMaterial,
 } from "../src/renderer/materials-sheet.ts";
+import { laserText } from "../src/shared/document/laser-text.ts";
 import {
   type ListedMaterial,
   libraryView,

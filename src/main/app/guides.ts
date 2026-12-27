@@ -94,6 +94,14 @@ export function startGuides(
       })),
     work,
   };
+  /** The quote of so many pieces of the open document, as its sheet reckons it without minutes typed. */
+  const quoteOf = async (count: number) =>
+    (
+      await windowQuote(
+        quoteHost,
+        quoteAsked({ count, assemblyMinutes: null, design: "" }),
+      )
+    ).quote;
   ipcMain.handle("quote", (_event, asked: unknown) =>
     windowQuote(quoteHost, quoteAsked(asked)),
   );
@@ -233,4 +241,8 @@ export function startGuides(
       added,
     };
   });
+  return { quoteOf };
 }
+
+/** What the other parts of the app take from this one. */
+export type GuidesPart = ReturnType<typeof startGuides>;

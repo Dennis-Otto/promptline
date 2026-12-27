@@ -229,6 +229,8 @@
         <i data-lucide="shield-check"></i><span class="count"></span
         ><span class="word"></span>
       </button>
+      <!-- The order that the project belongs to, which opens the orders. -->
+      <span id="order-here" hidden></span>
       <span class="divider"></span>
       <!-- The plates of the drawing, each with its parts and its time, and the one that adds a plate. -->
       <div
@@ -266,6 +268,14 @@
       data-i18n-label="live.toggle"
       hidden
     ></div>
+    <!-- Whether the file that an order opened in xTool Studio last ran, asked once. -->
+    <section
+      id="order-bar"
+      class="glass"
+      aria-label="Orders"
+      data-i18n-label="orders.title"
+      hidden
+    ></section>
     <!-- What the check found, above the status bar, each finding selecting its objects. -->
     <div
       id="check-list"
@@ -1448,9 +1458,16 @@
       </header>
       <form id="offset-form" method="dialog"></form>
     </dialog>
+    <!-- The orders: the list, and the one chosen with its project and what ran for it. -->
+    <dialog id="orders-sheet" class="glass sheet" aria-labelledby="orders-title">
+      <header>
+        <h2 id="orders-title" data-i18n="orders.title">Orders</h2>
+      </header>
+      <form id="orders-form" method="dialog"></form>
+    </dialog>
     <dialog id="order-sheet" class="glass sheet" aria-labelledby="order-title">
       <header>
-        <h2 id="order-title" data-i18n="order.title">Prepare an Order</h2>
+        <h2 id="order-title" data-i18n="order.title">Lay Out a List on Plates</h2>
       </header>
       <form id="order-form" method="dialog">
         <p class="hint" data-i18n="order.hint">

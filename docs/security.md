@@ -57,6 +57,11 @@ Promptline has no call that starts a job, a cut, a print or a shot of the laser.
 - **A picture goes online without the user's will.** A model of a picture is made on this computer unless the user asked for one online and gave a key of fal.ai. The app follows no address of fal.ai's answer outside its queue and its store, fetches the model without the key and takes only a GLB of at most 100 MB.
 - **Pictures of a key cost more than the user wants.** The chat shows what a job will cost and what it cost; a budget of the month in the settings stops new jobs once it is reached ([decision 0659](decisions/0659-pictures-of-a-key-show-what-they-cost-and-a-budget-limits-them.md)).
 
+### The customers of your orders
+
+- **What you write of a customer leaves the computer.** The name, the contact data, the price and the note of an [order](orders.md) lie in the data of Promptline on this computer, which only your user reads, and, once you share your library, in the folder that you chose for it, which your cloud service takes to your other computers. Promptline sends them nowhere. *Save as CSV…* writes them into the file that you name.
+- **The agent of the chat reads what it doesn't need.** What a tool returns goes to the agent, and so to the company behind it. Its lists of orders name the customer and say only that there is contact data; the contact data itself comes with a call of its own, `get_order` with `contact`, which its description allows only where your request needs it (`src/main/mcp/order-tools.ts`). A list of orders that you ask for in a short request is answered on your computer, without an agent.
+
 ### What the app downloads and installs
 
 - **A tampered update reaches the installed app.** It updates only to an installer that `latest*.yml` of the latest release names by its sha512.

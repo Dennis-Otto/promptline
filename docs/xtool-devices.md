@@ -63,7 +63,7 @@ Where the parts don't fit onto one sheet of material, the drawing takes several 
 
   The same design opened again opens its file again, as xTool Studio or you left it, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads the file again, so a changed design goes into a new file, *Name (2).xs*, then *Name (3).xs*, which opens in a new tab beside the one of the state before: the chat says so, and you may close the old tab.
 
-  The files before stay as they are, as their tabs may still show them, and so does a file of the name that was there already. *Prepare an Order* can put its plates into the drawing too: *Put on the Plates*, in place of the design, which undo takes back.
+  The files before stay as they are, as their tabs may still show them, and so does a file of the name that was there already. *Lay Out a List on Plates* can put its plates into the drawing too: *Put on the Plates*, in place of the design, which undo takes back.
 - **The check.** Each object is checked on its own plate, so a part on the third plate isn't *beyond the artboard*; one that lies across the space between two plates is.
 - **Variants.** The drafts B and C of variants lie where the second and third plates would, so a drawing has either variants or several plates: start the variants on one plate, and keep one before nesting onto more.
 - **A plate on another machine.** Each plate is made on a machine, the X1, the C1, the O1 on its large board or the O1 on its small one, so that one project holds what the X1 cuts and what the O1 prints, such as a box of wood with a printed lid ([decision 0476](decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md)). The first plate is the artboard, whose machine every plate without one of its own follows. Show a plate after the first: with nothing selected, the inspector shows that plate with the machines it can be made on, its own pressed, and **Like Plate 1** where it has one of its own. Choosing a device in the sheet *xTool devices* sets up the plate shown the same way, the first plate the whole drawing.
@@ -147,7 +147,7 @@ Some projects go through more than one device: the O1 prints a picture on card, 
   - so is material higher than the O1's 216 mm.
 
   Each finding names its step, and you may let it stand.
-- **Time and cost.** With nothing selected, the price in the inspector gives the time of each device and the ink of the O1 per piece. *Prepare an Order* gives the time of each device for all plates.
+- **Time and cost.** With nothing selected, the price in the inspector gives the time of each device and the ink of the O1 per piece. *Lay Out a List on Plates* gives the time of each device for all plates.
   - A laser's time is its job time.
   - The O1's time is its sweeps over the print, at the speed and run-up of xTool Studio.
   - Its ink is the area that colour and white cover, priced by the bottle as xTool Studio prices it. The settings keep the price of each bottle under *Prices*: colour, white, flexible white and varnish.

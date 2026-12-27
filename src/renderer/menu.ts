@@ -81,6 +81,7 @@ export const MENU_COMMANDS = [
   "model3d",
   "crystal3d",
   "report-problem",
+  "orders",
   "prepare-order",
   "quote",
   "device-offset",

@@ -68,6 +68,7 @@ import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
+import { orderRequestOf } from "../local-orders.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -189,7 +190,8 @@ export function startChat(
               ) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
-              )))
+              ) ??
+              orderRequestOf(prompt, current.orderHere())))
         );
       };
       const local =
@@ -214,6 +216,7 @@ export function startChat(
             generate,
             pictureJobs,
             templates,
+            orders: current.orders,
             nameOf,
             named,
           },

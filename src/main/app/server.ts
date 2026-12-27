@@ -149,6 +149,10 @@ export function startServer(
     icons: iconLibrary(path.join(paths.renderer, "icons.json")),
     templates,
     materials,
+    // Made after the server, as they need the project: read as a tool asks.
+    get orders() {
+      return current.orders;
+    },
     // Each window and the phone show what a nesting tries, until its step comes.
     progress: showLook,
     nesting,

@@ -4,6 +4,7 @@
 
 import { isWebp } from "../../../shared/document/image.ts";
 import { kerfTestModule } from "../../../shared/document/kerf-test.ts";
+import { laserText } from "../../../shared/document/laser-text.ts";
 import {
   chosenMaterial,
   type LibraryView,
@@ -40,7 +41,6 @@ import {
 import { testMaterial } from "../../material-test-view.ts";
 import {
   deletedMaterialsHtml,
-  laserText,
   materialDetailHtml,
   materialListHtml,
   materialStep,
