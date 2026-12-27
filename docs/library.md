@@ -33,11 +33,11 @@ Your projects aren't part of it. They are files of your own: keep them in the sy
 
 - **One after the other,** the later change holds everywhere, and so does a deletion.
 - **At the same time,** such as on the way without a network, the later change holds as well. The other version isn't lost: the computer that had it keeps it under *Earlier versions kept*, where a click takes it back or deletes it. The newest 60 stay.
-- **As a computer joins,** what the folder has comes first. What that computer had under the same name of its own stays there under *Earlier versions kept*.
+- **As a computer joins,** what the folder has comes first, also where your service brings it only after that. What that computer had under the same name of its own stays there under *Earlier versions kept*.
 - **Two templates or recipes of one name** both stay, the second one as *Door sign (2)*. The same one twice stays once.
 - **A copy that your service makes** of a file that two computers wrote at once, such as *… (conflicted copy)*, is read as one more version and then removed.
 
-Only what you delete in Promptline is deleted on the other computers. A file that is merely missing, as your service hasn't brought it yet or something removed it from the folder, comes back from the computers that have it.
+Only what you delete in Promptline is deleted on the other computers. A file that is merely missing, as your service hasn't brought it yet or something removed it from the folder, comes back from the computers that have it. One that can't be read yet, as another program holds it or your service has brought only a part of it, is waited for: Promptline writes nothing over it.
 
 ## Without the folder
 
@@ -45,7 +45,7 @@ Each computer keeps the whole library in its own data and works without the netw
 
 *Stop Sharing* ends it for this computer alone: everything stays here, and in the folder too.
 
-After an update of one computer, do the same on the others. An older Promptline leaves alone what it can't read yet, and says so where the whole folder is of a newer one.
+After an update of one computer, do the same on the others. An older Promptline leaves alone what it can't read yet and takes it after its update; it says so where the whole folder is of a newer one.
 
 ## The folder
 
