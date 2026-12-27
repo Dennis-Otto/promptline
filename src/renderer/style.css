@@ -3564,7 +3564,7 @@ dialog.previews::backdrop {
 
 #names-sheet .names-acts button {
   height: 22px;
-  padding: 0 8px;
+  padding: 0 7px;
   background: var(--material-solid);
   font-size: 11px;
   white-space: nowrap;

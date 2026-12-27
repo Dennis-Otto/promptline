@@ -20,7 +20,6 @@ import { KeptLast } from "../../kept-last.ts";
 import { locale, text } from "../../language.ts";
 import {
   MAX_ORDER_FILE,
-  orderFields,
   orderFileText,
   orderOf,
   orderPreview,
@@ -158,13 +157,19 @@ const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
 
 /** Says which columns fill the design, and its names that are drawn. */
 function showOrderFields(shown: Document) {
-  const fields = orderFields(shown, orderDesign, orderDrawn);
+  const fields = placeholders(shown, orderDesign);
+  const said = [
+    ...(orderDrawn ? [text("order.drawnFields")] : []),
+    ...(fields.length > 0
+      ? [
+          text("order.fields", {
+            fields: fields.map((each) => `{${each}}`).join(", "),
+          }),
+        ]
+      : []),
+  ];
   (orderForm.querySelector("#order-fields") as HTMLElement).textContent =
-    fields.length > 0
-      ? text("order.fields", {
-          fields: fields.map((each) => `{${each}}`).join(", "),
-        }) + (orderDrawn ? ` ${text("order.drawnFields")}` : "")
-      : text("order.noFields");
+    said.join(" ") || text("order.noFields");
 }
 
 /** Opens the sheet for a design, the selection or the drawing unless given, with its rows where a list has them. */

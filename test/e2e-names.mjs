@@ -243,6 +243,21 @@ export async function namesSteps(page, app, { expect, menuCommand }) {
     await page.waitForSelector(`${open} .names-tile.large`);
     await shoot("large");
     await tile("Emil").locator('[data-name-act="large"]').click();
+    if (out) {
+      // The same in German, whose words are longer.
+      const speak = async (language) => {
+        await press("close");
+        await page.evaluate(
+          (language) => window.app.setSettings({ language }),
+          language,
+        );
+        await menuCommand(app, "names-list");
+        await page.waitForSelector(`${open} .names-tile`);
+      };
+      await speak("de");
+      await shoot("german");
+      await speak("en");
+    }
 
     // 4. The order: the names of the list, with how many of each.
     await press("order");

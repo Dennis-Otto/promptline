@@ -118,7 +118,7 @@ function plainCells(line: string, fields: readonly string[]): string[] {
  */
 function asTable(input: string, fields: readonly string[]): string {
   const lines = input.split("\n").filter((line) => line.trim() !== "");
-  const first = (lines[0] ?? "").trim();
+  const first = (lines[0] as string).trim();
   const separator =
     ["\t", ";", ","].find((each) => first.includes(each)) ?? null;
   const table = records(input, separator);

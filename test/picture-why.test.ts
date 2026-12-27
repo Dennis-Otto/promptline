@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { chatEventHtml } from "../src/renderer/page.ts";
 import { textOf } from "../src/shared/i18n.ts";
-import { pictureWhy } from "../src/shared/picture-why.ts";
+import { pictureWhy, stopsPictures } from "../src/shared/picture-why.ts";
 
 const en = textOf("en");
 const de = textOf("de");
@@ -51,6 +51,27 @@ describe("why no picture came, as the user reads it", () => {
     }
     // One that it doesn't know stays as it was said.
     assert.equal(pictureWhy("Something new.", de), "Something new.");
+  });
+
+  it("knows what the next picture would fail for too", () => {
+    const limit =
+      "You've hit your usage limit. Upgrade to Pro or try again in 3 hours.";
+    assert.match(pictureWhy(limit, de), /^Dein ChatGPT-Kontingent ist aufgebraucht/);
+    for (const said of [
+      limit,
+      "OpenRouter made no picture: the credit is used up (402).",
+      "The Gemini API couldn't be reached: fetch failed",
+      "Codex isn't installed here: the app makes the pictures.",
+    ]) {
+      assert.equal(stopsPictures(said), true, said);
+    }
+    for (const said of [
+      "The Gemini API sent no picture.",
+      "The OpenAI API refused the picture by its rules (moderation).",
+      "Something new.",
+    ]) {
+      assert.equal(stopsPictures(said), false, said);
+    }
   });
 
   it("knows the words that the jobs of pictures really say", () => {

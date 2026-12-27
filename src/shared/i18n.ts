@@ -344,6 +344,9 @@ const EN = {
   "chat.tool.save_template": "Save a template",
   "chat.tool.mark_name": "Mark the name in a design",
   "chat.tool.change_name": "Draw another name in a design",
+  "chat.tool.draw_names": "Draw a list of names into a design",
+  "chat.tool.review_names": "Look at the names in the design",
+  "chat.tool.lay_out_names": "Lay the names onto the plates",
   "chat.tool.rename_template": "Rename a template",
   "chat.tool.start_variants": "Start variants",
   "chat.tool.put_in_variant": "Put into a variant",
@@ -1405,7 +1408,7 @@ const EN = {
   "order.notDrawn":
     "Not drawn into the design yet: {names}. Names from a List… draws them.",
   "order.drawnFields":
-    "The names of the rows are drawn into the design already.",
+    "The column Name takes the names that are drawn into the design.",
   // A part larger than the machine, split into pieces that join.
   "split.title": "Split into Pieces",
   "split.hint":
@@ -1809,7 +1812,6 @@ const EN = {
     "{count} {count:name isn't|names aren't} drawn yet and {count:stays|stay} out.",
   "names.lay": "Lay {count} on Plates",
   "names.layNone": "Lay on Plates",
-  "names.laying": "Lays the pieces onto the plates …",
   "names.laid":
     "{count} {count:piece|pieces} with names on {plates} {plates:plate|plates}.",
   "names.left":
@@ -5707,6 +5709,9 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.save_template": "Vorlage sichern",
   "chat.tool.mark_name": "Namen im Motiv markieren",
   "chat.tool.change_name": "Anderen Namen ins Motiv zeichnen",
+  "chat.tool.draw_names": "Namen einer Liste ins Motiv zeichnen",
+  "chat.tool.review_names": "Namen im Motiv ansehen",
+  "chat.tool.lay_out_names": "Namen auf die Platten legen",
   "chat.tool.rename_template": "Vorlage umbenennen",
   "chat.tool.start_variants": "Varianten beginnen",
   "chat.tool.put_in_variant": "In eine Variante legen",
@@ -6771,7 +6776,8 @@ const DE: Record<MessageKey, string> = {
   "order.tooLarge": "Das Design ist größer als eine Platte von {size}.",
   "order.notDrawn":
     "Noch nicht ins Motiv gezeichnet: {names}. „Namen aus einer Liste …“ zeichnet sie.",
-  "order.drawnFields": "Die Namen der Zeilen sind schon ins Motiv gezeichnet.",
+  "order.drawnFields":
+    "Die Spalte Name nimmt die Namen, die ins Motiv gezeichnet sind.",
   // Ein Teil, das größer als die Maschine ist, in Stücke geteilt, die zusammenpassen.
   "split.title": "In Stücke teilen",
   "split.hint":
@@ -7177,7 +7183,7 @@ const DE: Record<MessageKey, string> = {
   "names.next": "Anderer Entwurf",
   "names.larger": "Größer zeigen",
   "names.quantity": "Anzahl",
-  "names.draft": "Entwurf {at} von {of}",
+  "names.draft": "Entwurf {at}/{of}",
   "names.out": "Auslassen",
   "names.in": "Aufnehmen",
   "names.act": "{act}: {name}",
@@ -7185,7 +7191,6 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Name ist|Namen sind} noch nicht gezeichnet und {count:fehlt|fehlen} dann.",
   "names.lay": "{count} Stück auf Platten legen",
   "names.layNone": "Auf Platten legen",
-  "names.laying": "Legt die Stücke auf die Platten …",
   "names.laid":
     "{count} {count:Stück|Stück} mit Namen auf {plates} {plates:Platte|Platten}.",
   "names.left":

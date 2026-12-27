@@ -126,10 +126,8 @@ function sameArea(one: RegionShare, other: RegionShare): boolean {
 }
 
 /** The room of the name in a draft, as shares of the box of its outline. */
-function draftArea(base: NameBase, d: string): RegionShare | null {
-  const box = outlineBox(d);
-  return box && sharesOf(base.room, box as Bounds);
-}
+const draftArea = (base: NameBase, d: string): RegionShare =>
+  sharesOf(base.room, outlineBox(d) as Bounds);
 
 /** Whether a design is the one of a family, or one of the pieces that were made of it. */
 export function inFamily(
@@ -147,10 +145,10 @@ export function inFamily(
   return names.some(
     (name) =>
       name.text === text &&
-      name.drafts.some((draft) => {
-        const room = sameOutline(d, draft.d) && draftArea(base, draft.d);
-        return room && sameArea(area, room);
-      }),
+      name.drafts.some(
+        (draft) =>
+          sameOutline(d, draft.d) && sameArea(area, draftArea(base, draft.d)),
+      ),
   );
 }
 

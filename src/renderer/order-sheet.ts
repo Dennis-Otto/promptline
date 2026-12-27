@@ -50,7 +50,7 @@ function plateSize(document: Document, locale: Locale): string {
 }
 
 /** The columns that fill a design: the name drawn into its outline, where it has some, and the placeholders of its texts. */
-export function orderFields(
+function orderFields(
   document: Document,
   ids: readonly Id[],
   drawn: DrawnNames | null,
