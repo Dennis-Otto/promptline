@@ -35,7 +35,7 @@ The rules are plain ones, in this order:
     - Too little: more power, as that takes no longer; at full power slower; and one more pass, each of them faster, before a cut gets so slow that it chars.
     - Too much: faster before less power, as that is done sooner. A picture that goes by its dots rests shorter on each instead.
     - A blade of the C1 gets a little more or less pressure. A material keeps only values of the laser, so this goes to the drawing alone.
-4. **Never far.** No step leaves what the module takes, nor goes beyond three times or below a third of what Promptline's own material starts with. The third time in the same direction, the sheet offers a [material test](xtool-devices.md#material-tests), which finds the place sooner.
+4. **Never far.** No step leaves what the module takes. On Promptline's own materials, none goes beyond three times or below a third of the strength that they start with; for a material that you made yourself, Promptline knows no such start, so only the range of the module holds. The third time in the same direction, the sheet offers a [material test](xtool-devices.md#material-tests), which finds the place sooner.
 
 These are rules of thumb. They know neither a dirty lens nor a wrong focus nor a damp board; a material test confirms what they say. For a print there is no value to change, so the sheet says in words what helps. A material that no laser may burn, such as PVC, gets no suggestion.
 
@@ -43,7 +43,7 @@ These are rules of thumb. They know neither a dirty lens nor a wrong focus nor a
 
 The sheet of the materials shows the results of each material below its example photos: on top the values that are proven, such as *proven 2×, last on 7 Dec 2026*, then each result with its values, your word, its photo and its note, and what the material took after it, so that you see the way to the right value. The last word on the same values counts: values that came out good once and too dark later are no longer proven. A result entered by mistake goes with the bin beside it; the values of the material stay.
 
-Promptline keeps the last 40 results of each process of a material. They come along to your other computers with [the shared library](orders.md#on-your-other-computer).
+Promptline keeps the last 40 results of each process of a material, for each laser module and tool on its own. They come along to your other computers with [the shared library](orders.md#on-your-other-computer).
 
 ## In the chat
 

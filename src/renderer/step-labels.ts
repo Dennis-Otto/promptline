@@ -384,6 +384,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a, b) => `${a} mit Modul ${b} bearbeiten`,
   ],
   [
+    /^Set the values that suit (.+) better$/,
+    (a) => `Passendere Werte für ${a} setzen`,
+  ],
+  [
     /^Run (.+) as the settings say$/,
     (a) => `${a} wie in den Einstellungen bearbeiten`,
   ],

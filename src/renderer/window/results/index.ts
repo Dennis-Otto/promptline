@@ -11,6 +11,7 @@ import {
   MATERIAL_PROCESSES,
 } from "../../../shared/document/material-library.ts";
 import { materialLaser, moduleOf } from "../../../shared/document/materials.ts";
+import type { Process } from "../../../shared/document/model.ts";
 import type { BookedOrder, Run } from "../../../shared/orders/book.ts";
 import {
   jobDevice,
@@ -37,7 +38,6 @@ import {
 import { webpAs } from "../../webp.ts";
 import { keepProblem, picturePage } from "../kit/index.ts";
 import { current, library, modulesHere } from "../state/index.ts";
-import { openGridSheet } from "../test-grids/index.ts";
 import { commit } from "../view/index.ts";
 
 const sheet = document.querySelector("#result-sheet") as HTMLDialogElement;
@@ -104,19 +104,22 @@ function show() {
   }
 }
 
-/** Takes a job, with the results of its material so far. */
-async function take(asked: ResultAsk) {
-  results = asked.material
-    ? await window.app.results.list(asked.material.id)
-    : [];
-  ask = asked;
-  show();
+/** Reads the results of the material asked about, and shows the sheet with them. */
+async function readAsked() {
+  const id = ask?.material?.id;
+  const read = id ? await window.app.results.list(id) : [];
+  // Another material chosen meanwhile reads its own.
+  if (ask?.material?.id === id) {
+    results = read;
+    show();
+  }
 }
 
 /** Opens the sheet for a job; ends once it is closed. */
 async function open(asked: ResultAsk) {
   form.innerHTML = "";
-  await take(asked);
+  ask = asked;
+  await readAsked();
   sheet.showModal();
   form.querySelector<HTMLElement>('input[type="radio"]')?.focus();
   await new Promise((closed) => {
@@ -194,10 +197,13 @@ function took(field: HTMLInputElement | HTMLSelectElement) {
   const [name, at] = field.name.split(":");
   if (name === "result-material") {
     const chosen = library.materials.find(({ id }) => id === field.value);
-    void take({
+    // What was agreed to was for the material before.
+    ask = {
       ...ask,
       material: chosen ? { id: chosen.id, name: chosen.name[locale] } : null,
-    }).catch(keepProblem);
+      works: ask.works.map((told) => ({ ...told, next: false, here: false })),
+    };
+    void readAsked().catch(keepProblem);
     return;
   }
   if (at === undefined) {
@@ -257,10 +263,16 @@ function wanted(asked: ResultAsk, outcomes: readonly Outcome[]) {
   });
 }
 
+/** Opens the sheet of a material test for a process and a material, as the page gives it. */
+let openTest: (process: Process, material: string | null) => void = () => {};
+
+/** Whether what the user said is on its way, so that a second click doesn't say it twice. */
+let saving = false;
+
 /** Keeps what the user said and closes the sheet; whether it did. */
 async function save(): Promise<boolean> {
   const asked = ask;
-  if (!asked) {
+  if (!asked || saving) {
     return false;
   }
   const answers = askedAnswers(asked, noteOf());
@@ -268,7 +280,10 @@ async function save(): Promise<boolean> {
     refuse(text(answers.refused));
     return false;
   }
-  const outcomes = await window.app.results.add(answers);
+  saving = true;
+  const outcomes = await window.app.results.add(answers).finally(() => {
+    saving = false;
+  });
   if ("refused" in outcomes) {
     refuse(outcomes.refused);
     return false;
@@ -343,7 +358,13 @@ form.addEventListener("click", (event) => {
     void save()
       .then((saved) => {
         if (saved) {
-          void openGridSheet(of?.work.process, asked?.material?.id);
+          // The canvas shows the test while its sheet is open, so nothing covers it.
+          for (const open of document.querySelectorAll<HTMLDialogElement>(
+            "dialog[open]",
+          )) {
+            open.close();
+          }
+          openTest(of?.work.process as Process, asked?.material?.id ?? null);
         }
       })
       .catch(keepProblem);
@@ -407,7 +428,9 @@ async function readResults(id: string) {
   }
 }
 
-export function wireResults(): void {
+/** `test` opens the sheet of a material test, which imports the materials, as they import this part. */
+export function wireResults(test: typeof openTest): void {
+  openTest = test;
   const materials = document.querySelector("#materials-form") as HTMLElement;
   materials.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;

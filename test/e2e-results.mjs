@@ -244,7 +244,52 @@ export async function resultsSteps(page, app) {
         document.querySelectorAll(".material-results .result-item").length ===
         2,
     );
-    await page.click('#materials-sheet [data-materials-act="done"]');
+    // Where the words contradict each other, only a material test tells: its sheet opens
+    // for that process, over nothing else.
+    const before = await page.evaluate(async () =>
+      (await window.app.results.list("plywood-3")).map(({ id }) => id),
+    );
+    await page.evaluate(async () => {
+      const [good] = (await window.app.results.list("plywood-3")).filter(
+        ({ verdict }) => verdict === "good",
+      );
+      const { work, material, device } = good;
+      await window.app.results.add({
+        material,
+        device,
+        note: "",
+        answers: [
+          {
+            work: { ...work, laser: { ...work.laser, power: 30 } },
+            verdict: "weak",
+            next: false,
+          },
+        ],
+      });
+    });
+    await page.click('.material-results [data-result-act="tell"]');
+    await page.waitForSelector("#result-sheet[open]");
+    await say("Engrave", "verdict", "strong");
+    await page.click('#result-form [data-result-act="test"]');
+    await page.waitForSelector("#materials-sheet", { state: "hidden" });
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll("dialog[open]").length === 1 &&
+        /engrave-vector/.test(
+          document.querySelector('dialog[open] [name="process"]')?.value ?? "",
+        ),
+    );
+    await page.keyboard.press("Escape");
+    // Both words of the contradiction go again: what follows reads what was there before.
+    const after = await page.evaluate(async (kept) => {
+      for (const { id } of await window.app.results.list("plywood-3")) {
+        if (!kept.includes(id)) {
+          await window.app.results.remove(id);
+        }
+      }
+      return (await window.app.results.list("plywood-3")).length;
+    }, before);
+    expect(after === before.length, `${after} results are left.`);
 
     // 4. The agent knows what is proven, keeps a word of the user and asks before the
     // material takes what comes of it.
