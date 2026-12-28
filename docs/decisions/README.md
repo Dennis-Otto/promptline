@@ -93,3 +93,5 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0798](0798-what-the-user-says-to-the-chat-is-written-here-by-whisper.md) | What the user says to the chat is written here, by Whisper | accepted |
 | [0799](0799-another-name-in-a-design-is-drawn-not-set-in-a-font.md) | Another name in a design is drawn by the picture model, not set in a font | accepted |
 | [0800](0800-a-picture-round-a-cup-is-joined-here-first-and-measured.md) | A picture round a cup is joined here first, and its join is measured | accepted |
+| [0820](0820-computers-share-a-library-through-a-folder-of-files.md) | The computers of a user share a library through a folder of files | accepted |
+| [0823](0823-names-of-a-list-are-kept-with-their-design-and-read-before-they-are-laid.md) | Names of a list are kept with their design, and read before they are laid out | accepted |
