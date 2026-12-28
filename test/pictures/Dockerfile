@@ -2,7 +2,7 @@
 # the libraries that Electron needs on Linux, a virtual screen, the font Inter for the
 # font of the system, ffmpeg, which makes the GIFs, and poppler, which draws the pages of
 # a guide. Renovate keeps the image current.
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends \
