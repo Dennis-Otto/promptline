@@ -47,6 +47,7 @@ import { startPictures } from "./app/pictures.ts";
 import { startProject } from "./app/project.ts";
 import { startServer } from "./app/server.ts";
 import { startSettings } from "./app/settings.ts";
+import { startSharing } from "./app/sharing.ts";
 import { startSteps } from "./app/steps.ts";
 import { startTurn } from "./app/turn.ts";
 import { startUpdates } from "./app/updates.ts";
@@ -56,6 +57,7 @@ import { atommAccount } from "./atomm-account.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { mainLayout } from "./font.ts";
 import { GivenFiles, projectArgs } from "./given-files.ts";
+import { Shelves } from "./library/record-store.ts";
 import { MaterialStore } from "./material-store.ts";
 import { lateMcp } from "./mcp/later.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
@@ -256,6 +258,7 @@ export function startApp(
     problems,
     work,
     materials,
+    shelves: new Shelves(paths.shelves ?? null),
     live,
     every,
     mcp,
@@ -436,7 +439,7 @@ export function startApp(
       editsPart,
       projectPart,
     );
-    startLibraries(
+    const librariesPart = startLibraries(
       host,
       settingsPart,
       drawingPart,
@@ -444,6 +447,7 @@ export function startApp(
       historyPart,
       projectPart,
     );
+    startSharing(host, settingsPart, pictureWorkPart, librariesPart);
     startMenus(
       host,
       settingsPart,

@@ -314,6 +314,34 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("template-rename", id, name),
     deleteTemplate: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("template-delete", id),
+    onTemplatesChanged: (listener: () => void): void => {
+        ipcRenderer.on("templates-changed", () => listener());
+    },
+    onRecipes: (listener: (recipes: unknown) => void): void => {
+        ipcRenderer.on("recipes-changed", (_event, recipes) =>
+            listener(recipes),
+        );
+    },
+    // The library that the computers of the user share through a folder: how it stands,
+    // the folder chosen, looked at or left, and a version kept aside taken back or
+    // thrown away.
+    librarySharing: (): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing"),
+    chooseSharedLibrary: (): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing-choose"),
+    shareLibraryNow: (): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing-now"),
+    leaveSharedLibrary: (): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing-leave"),
+    showSharedLibrary: (): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing-show"),
+    takeSharedBack: (file: string): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing-back", file),
+    forgetShared: (file: string): Promise<unknown> =>
+        ipcRenderer.invoke("library-sharing-forget", file),
+    onLibrarySharing: (listener: (state: unknown) => void): void => {
+        ipcRenderer.on("library-sharing", (_event, state) => listener(state));
+    },
     // The updates of an installed app: what is known, looked for, downloaded, installed.
     updateState: (): Promise<unknown> => ipcRenderer.invoke("update-state"),
     checkUpdates: (): Promise<unknown> => ipcRenderer.invoke("update-check"),

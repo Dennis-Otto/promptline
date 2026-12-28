@@ -200,6 +200,7 @@ More: [Promptline on your phone](phone.md).
 - **Templates.** Your own designs, such as a door sign, stay there and come back into any drawing with their fields filled in: the name for `{Name}`, the width for a parameter, or [another name in the lettering of a sign](pictures.md#another-name-in-a-design), drawn in its own look instead of a font.
 - **Stamps and inlays.** A right click on a shape makes a rubber stamp of it, or an inlay whose insert fits its pocket.
 - **Drawings of others.** An SVG or a DXF comes in ready for the laser: red lines are cut, blue and dashed ones scored, filled areas engraved, or as the names of its layers say, and a card shows what Promptline chose, to change it.
+- **The same on every computer.** Materials, templates, recipes and prices stay the same on all of your computers through [a folder of your Nextcloud, OneDrive or iCloud](library.md), without an account at Promptline.
 - **Every command by its name.** Ctrl+K, or ⌘K on a Mac, finds each of them in English or German.
 
 More: [Working by hand](editor.md).

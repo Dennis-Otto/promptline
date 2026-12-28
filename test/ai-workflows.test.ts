@@ -34,6 +34,7 @@ import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { MESSAGES, textOf } from "../src/shared/i18n.ts";
 import {
+  hasRecipe,
   MAX_RECIPES,
   type Recipe,
   recipeFields,
@@ -387,7 +388,25 @@ describe("the recipes", () => {
       ...plate,
       id: `r${at}`,
     }));
-    assert.equal(recipesFrom(many).length, MAX_RECIPES);
+    // All of them, as two computers may have more together than one of them keeps.
+    assert.equal(recipesFrom(many).length, MAX_RECIPES + 5);
+  });
+
+  it("never let one go for a new one where there are as many as may be", () => {
+    const full = Array.from({ length: MAX_RECIPES + 5 }, (_, at) => ({
+      ...plate,
+      id: `r${at}`,
+      name: `Plate ${at}`,
+    }));
+    const more: Recipe = { id: "new", name: "Box", prompts: ["Make a box"] };
+    assert.deepEqual(withRecipe(full, more), full);
+    assert.equal(hasRecipe(withRecipe(full, more), "Box"), false);
+    // One of a name that is there takes its place.
+    const again = withRecipe(full, { ...more, name: "PLATE 3" });
+    assert.equal(again.length, full.length);
+    assert.equal(again[0]?.id, "new");
+    assert.equal(hasRecipe(again, "plate 3"), true);
+    assert.equal(withRecipe(full.slice(0, 99), more).length, 100);
   });
 
   it("put the newest first, one of a name replaced, and ask for their words in braces", () => {

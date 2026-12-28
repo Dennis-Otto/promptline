@@ -262,6 +262,41 @@ export const INSPECTOR_SETTINGS: readonly (keyof Settings)[] = [
   "deviceOffsets",
 ];
 
+/**
+ * The settings of the workshop, which the computers of one user share with the library:
+ * the prices and the figures of a quote, the machines, the modules and the bed. How the
+ * window looks and which programs, models and ports it uses stays with each computer.
+ */
+export const SHARED_SETTINGS = [
+  "hourlyRate",
+  "setupCost",
+  "materialPrice",
+  "margin",
+  "colorInkPrice",
+  "whiteInkPrice",
+  "flexibleWhiteInkPrice",
+  "varnishInkPrice",
+  "machineRate",
+  "labourRate",
+  "jobMinutes",
+  "quoteMargin",
+  "vatRate",
+  "currency",
+  "deviceOffsets",
+  "machines",
+  "cutModule",
+  "scoreModule",
+  "engraveModule",
+  "bedCell",
+] as const satisfies readonly (keyof Settings)[];
+
+/** Whether a setting is one that the computers of one user share. */
+export function isSharedSetting(
+  key: string,
+): key is (typeof SHARED_SETTINGS)[number] {
+  return (SHARED_SETTINGS as readonly string[]).includes(key);
+}
+
 /** The machine that a new document starts with: the one of the settings, or the X1 where it is gone. */
 export function startMachineOf(settings: Settings): Machine {
   return (
