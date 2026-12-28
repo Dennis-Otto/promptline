@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Facing, Placement } from "../src/shared/document/assembly.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import type { ChosenPart } from "../src/shared/solid/build.ts";

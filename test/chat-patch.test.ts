@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import {
   ChatFeed,
