@@ -1488,7 +1488,10 @@ export async function bedSteps(page, app) {
     checked.findings.some((finding) => finding.kind === "reserved"),
     `The check found ${JSON.stringify(checked.findings.map(({ kind }) => kind))}.`,
   );
-  await callTool(client, "nest_objects", { ids: parts, plates: false });
+  const nested = await callTool(client, "nest_objects", {
+    ids: parts,
+    plates: false,
+  });
   const laid = await page.evaluate(async () => {
     const shown = await window.app.document();
     const boxOf = (object) => {
@@ -1523,7 +1526,10 @@ export async function bedSteps(page, app) {
         ),
       ).length;
   });
-  expect(laid === 0, `${laid} nested parts lie on a clamp.`);
+  expect(
+    laid === 0,
+    `${laid} nested parts lie on a clamp: ${JSON.stringify(nested).slice(0, 400)}.`,
+  );
   // Clean up: the drawing as the next walk expects it, without the bed.
   await page.evaluate(async () => {
     const shown = await window.app.document();

@@ -423,6 +423,28 @@ export async function goodsSteps(
         window.app.setSettings({ workshopName, workshopLogo }),
       before,
     );
+    // The tabs go again, their drawings with them, so that the next step draws on the
+    // artboard that was there before.
+    for (const tab of tabs) {
+      await page.evaluate((id) => {
+        void window.app.closeTab(id);
+      }, tab);
+      await page.waitForFunction(
+        (id) =>
+          !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+          document.querySelector("#alert")?.open,
+        tab,
+        { timeout: 15_000 },
+      );
+      if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+        await page.click('#alert button[data-answer="1"]');
+        await page.waitForFunction(
+          (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+          tab,
+          { timeout: 15_000 },
+        );
+      }
+    }
     await removeFolder(folder);
   }
 }
