@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import {
   ChatFeed,
@@ -95,9 +95,9 @@ describe("ChatFeed and ChatStream", () => {
     assert.ok("whole" in feed.message({}, 1, longer));
   });
 
-  it("make the chat of the main process from any run of chats of tabs", () => {
+  it("make the chat of the main process from any run of chats of tabs", async () => {
     const entry = fc.constantFrom(...["a", "b", "c", "d"].map(said));
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

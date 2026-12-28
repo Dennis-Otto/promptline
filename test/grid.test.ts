@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   formatPosition,
   GRID_SPACINGS,
@@ -18,12 +18,12 @@ import {
 } from "../src/renderer/canvas/grid.ts";
 
 describe("the grid", () => {
-  it("follows the zoom in decades, its thin lines at least a few pixels apart", () => {
+  it("follows the zoom in decades, its thin lines at least a few pixels apart", async () => {
     assert.deepEqual(gridSpacing("auto", 100), { minor: 0.1, major: 1 });
     assert.deepEqual(gridSpacing("auto", 10), { minor: 1, major: 10 });
     assert.deepEqual(gridSpacing("auto", 3), { minor: 10, major: 100 });
     assert.deepEqual(gridSpacing("auto", 0.05), { minor: 1000, major: 10000 });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double({ min: 0.06, max: 400, noNaN: true }), (scale) => {
         const { minor, major } = gridSpacing("auto", scale);
         assert.ok(minor * scale >= MIN_MINOR_PIXELS);
@@ -76,13 +76,13 @@ describe("the grid", () => {
 });
 
 describe("the rulers", () => {
-  it("put a label every 1, 2 or 5 times a power of ten, far enough apart", () => {
+  it("put a label every 1, 2 or 5 times a power of ten, far enough apart", async () => {
     assert.equal(labelStep(100), 1);
     assert.equal(labelStep(30), 2);
     assert.equal(labelStep(3), 20);
     assert.equal(labelStep(1000), 0.1);
     assert.equal(labelStep(0.00001), 1_000_000);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.double({ min: 0.01, max: 400, noNaN: true }), (scale) => {
         assert.ok(labelStep(scale) * scale >= LABEL_PIXELS);
       }),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   History,
   historyList,
@@ -802,8 +802,8 @@ describe("applyAll", () => {
     );
   });
 
-  it("undoes any sequence of operations, also those that it refuses", () => {
-    fc.assert(
+  it("undoes any sequence of operations, also those that it refuses", async () => {
+    await fc.assert(
       fc.property(fc.array(COMMAND, { maxLength: 30 }), (commands) => {
         const start = sample();
         let document = start;
@@ -823,8 +823,8 @@ describe("applyAll", () => {
     );
   });
 
-  it("applies a run of operations at once as one by one, and changes none of the documents it was given", () => {
-    fc.assert(
+  it("applies a run of operations at once as one by one, and changes none of the documents it was given", async () => {
+    await fc.assert(
       fc.property(fc.array(COMMAND, { maxLength: 30 }), (commands) => {
         const start = deepFrozen(sample());
         let document = start;

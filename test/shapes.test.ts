@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   type Drag,
   dragBox,
@@ -80,12 +80,12 @@ describe("a drag", () => {
     assert.equal(dragBox(drag([10, 10], [10, 10], { square: true })), null);
   });
 
-  it("always spans a box at least MIN_SIZE wide and high, without -0", () => {
+  it("always spans a box at least MIN_SIZE wide and high, without -0", async () => {
     const point = fc.tuple(
       fc.double({ min: -500, max: 500, noNaN: true }),
       fc.double({ min: -500, max: 500, noNaN: true }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(point, point, fc.boolean(), fc.boolean(), (a, b, s, c) => {
         const box = dragBox(drag(a, b, { square: s, centred: c }));
         if (box) {
