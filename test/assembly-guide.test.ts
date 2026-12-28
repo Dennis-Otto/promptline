@@ -1021,6 +1021,7 @@ describe("the PDF of an assembly guide", () => {
           javascript: false,
           sandbox: true,
           contextIsolation: true,
+          offscreen: false,
         },
       },
     ]);
