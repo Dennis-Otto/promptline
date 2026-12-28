@@ -52,10 +52,15 @@ function showChosenTab(): HTMLElement | null {
   return chosen;
 }
 
-// In a window made narrower, it lay beyond the end of the bar before.
+// In a window made narrower, it lay beyond the end of the bar before. The observer never
+// hears of a width that came and went within a frame, such as of a window made wide and
+// narrow at once, though the row scrolled with it: so the window says it as well.
 new ResizeObserver(() => {
   showChosenTab();
 }).observe(docTabs);
+window.addEventListener("resize", () => {
+  showChosenTab();
+});
 
 export function showTabs(list: TabList) {
   tabList = list;
