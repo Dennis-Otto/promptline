@@ -228,7 +228,7 @@ npm start
 Auf der [Website](https://dennis-otto.github.io/promptline/) stehen alle Anleitungen:
 
 - **Loslegen:** [was Promptline kann](docs/features.md), [dein erstes Projekt](docs/first-project.md) und [wenn etwas nicht klappt](docs/troubleshooting.md)
-- **Zeichnen:** [von Hand arbeiten](docs/editor.md) mit jedem Tastenkürzel, [parametrisch entwerfen](docs/parametric.md), [Bilder](docs/pictures.md) und [in 3D, bevor du schneidest](docs/3d.md)
+- **Zeichnen:** [von Hand arbeiten](docs/editor.md) mit jedem Tastenkürzel, [parametrisch entwerfen](docs/parametric.md), [Bilder](docs/pictures.md), [in 3D, bevor du schneidest](docs/3d.md) und [eine Bibliothek auf jedem Rechner](docs/library.md)
 - **Chatten:** [die Prüfung und der Chat](docs/check-and-chat.md), [auf dem Handy](docs/phone.md) und [Agenten über MCP](docs/mcp.md)
 - **Herstellen:** [xTool-Geräte](docs/xtool-devices.md), mit [Platten](docs/xtool-devices.md#several-plates), [Materialtests](docs/xtool-devices.md#material-tests), [Kristall](docs/xtool-devices.md#inside-a-crystal), [Bechern](docs/xtool-devices.md#round-a-cup-on-the-x1) und [dem C1](docs/xtool-devices.md#cutting-on-the-c1)
 - **Hintergründe:** [Konzept](docs/concept.md), [Geschwindigkeit](docs/performance.md), [Sicherheitskonzept](docs/security.md), [Releases und Installation](docs/releases.md), [Roadmap](docs/roadmap.md) und [Entscheidungen](docs/decisions/README.md)

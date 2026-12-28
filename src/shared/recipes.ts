@@ -44,34 +44,46 @@ export function recipeFrom(raw: unknown): Recipe | null {
   return { id: recipe.id, name: name.slice(0, MAX_RECIPE_NAME), prompts };
 }
 
-/** The recipes of a file, its wrong ones left out, each id once. */
+/**
+ * The recipes of a file, its wrong ones left out, each id once; all of them, also where
+ * two computers that share them have more than the most together.
+ */
 export function recipesFrom(raw: unknown): Recipe[] {
   const ids = new Set<string>();
-  return (Array.isArray(raw) ? raw : [])
-    .flatMap((each) => {
-      const recipe = recipeFrom(each);
-      if (!recipe || ids.has(recipe.id)) {
-        return [];
-      }
-      ids.add(recipe.id);
-      return [recipe];
-    })
-    .slice(0, MAX_RECIPES);
+  return (Array.isArray(raw) ? raw : []).flatMap((each) => {
+    const recipe = recipeFrom(each);
+    if (!recipe || ids.has(recipe.id)) {
+      return [];
+    }
+    ids.add(recipe.id);
+    return [recipe];
+  });
 }
 
-/** The recipes with one more, or one of the same name put in its place, the newest first. */
+/** Whether one of the recipes has a name, however it is written. */
+export function hasRecipe(recipes: readonly Recipe[], name: string): boolean {
+  return recipes.some(
+    (each) =>
+      each.name.toLowerCase() === name.slice(0, MAX_RECIPE_NAME).toLowerCase(),
+  );
+}
+
+/**
+ * The recipes with one more, or one of the same name put in its place, the newest first;
+ * as they are where there are MAX_RECIPES already, as none goes for another.
+ */
 export function withRecipe(
   recipes: readonly Recipe[],
   recipe: Recipe,
 ): Recipe[] {
-  return [
-    recipe,
-    ...recipes.filter(
-      (each) =>
-        each.id !== recipe.id &&
-        each.name.toLowerCase() !== recipe.name.toLowerCase(),
-    ),
-  ].slice(0, MAX_RECIPES);
+  const others = recipes.filter(
+    (each) =>
+      each.id !== recipe.id &&
+      each.name.toLowerCase() !== recipe.name.toLowerCase(),
+  );
+  return others.length === recipes.length && others.length >= MAX_RECIPES
+    ? [...recipes]
+    : [recipe, ...others];
 }
 
 /** The words in braces of a recipe, which are asked for as it runs, each once. */

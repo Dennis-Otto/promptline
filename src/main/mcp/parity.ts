@@ -927,6 +927,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
     "app",
   ),
   "click:data-notify": "hand",
+  // The folder that the user's computers share, which only the user chooses or leaves.
+  "click:data-sharing": "app",
   "click:data-material": ["set_material", "list_materials"],
   "click:data-preset-add": ["save_preset"],
   "click:data-preset-delete": ["rename_preset"],

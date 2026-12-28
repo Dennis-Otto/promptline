@@ -29,6 +29,7 @@ export class TemplateLibrary {
   readonly #id: () => string;
   /** The templates of a library in memory, by their ids, and how often they changed. */
   readonly #memory = new Map<string, Template>();
+  readonly #listeners = new Set<() => void>();
   #changes = 0;
 
   constructor(folder: string | null, id: () => string = randomUUID) {
@@ -66,6 +67,52 @@ export class TemplateLibrary {
     }
   }
 
+  /** Hears of each change that the app makes, also one of another computer that shares the library. */
+  onChange(listener: () => void): void {
+    this.#listeners.add(listener);
+  }
+
+  #changed(): void {
+    this.#changes += 1;
+    for (const listener of this.#listeners) {
+      listener();
+    }
+  }
+
+  /** A word for each template by its id, another after each change of it, without reading any. */
+  marks(): ReadonlyMap<string, string> {
+    const folder = this.#folder;
+    if (!folder) {
+      return new Map(
+        [...this.#memory.values()].map((each) => [
+          each.id,
+          JSON.stringify(each),
+        ]),
+      );
+    }
+    let names: string[];
+    try {
+      names = readdirSync(folder).filter((name) => name.endsWith(".json"));
+    } catch {
+      return new Map();
+    }
+    return new Map(
+      names.flatMap((name) => {
+        const found = statSync(path.join(folder, name), {
+          throwIfNoEntry: false,
+        });
+        return found
+          ? [
+              [
+                name.slice(0, -".json".length),
+                `${found.size} ${found.mtimeMs}`,
+              ] as const,
+            ]
+          : [];
+      }),
+    );
+  }
+
   /** The templates of the folder; a file that is broken or of another kind, none. */
   #read(folder: string): Template[] {
     let names: string[];
@@ -75,24 +122,34 @@ export class TemplateLibrary {
       return [];
     }
     return names.flatMap((name) => {
-      try {
-        const data = JSON.parse(
-          readFileSync(path.join(folder, name), "utf8"),
-        ) as TemplateFile;
-        if (data.format !== "promptline-template") {
-          return [];
-        }
-        return [
-          {
+      const template = this.#open(folder, name);
+      return template ? [template] : [];
+    });
+  }
+
+  /** The template of a file of the folder; null for one that is broken, gone or of another kind. */
+  #open(folder: string, name: string): Template | null {
+    try {
+      const data = JSON.parse(
+        readFileSync(path.join(folder, name), "utf8"),
+      ) as TemplateFile;
+      return data.format === "promptline-template"
+        ? {
             id: name.slice(0, -".json".length),
             name: templateName(String(data.name)),
             document: documentFrom(data.document),
-          },
-        ];
-      } catch {
-        return [];
-      }
-    });
+          }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The template of an id, without reading the others; undefined for none. */
+  get(id: string): Template | undefined {
+    return this.#folder
+      ? (this.#open(this.#folder, `${id}.json`) ?? undefined)
+      : this.#memory.get(id);
   }
 
   /** The template of a name, in any case; undefined for none. */
@@ -103,8 +160,8 @@ export class TemplateLibrary {
 
   #write(template: Template): void {
     if (!this.#folder) {
-      this.#changes += 1;
       this.#memory.set(template.id, template);
+      this.#changed();
       return;
     }
     mkdirSync(this.#folder, { recursive: true });
@@ -118,6 +175,14 @@ export class TemplateLibrary {
       path.join(this.#folder, `${template.id}.json`),
       `${JSON.stringify(data)}\n`,
     );
+    this.#changed();
+  }
+
+  /** Keeps a template under its own id, as another computer that shares the library has it. */
+  put(template: Template): void {
+    if (/^[\w-]+$/.test(template.id)) {
+      this.#write(template);
+    }
   }
 
   /** Keeps a document as a template of the name, in place of one of the same name. */
@@ -151,13 +216,11 @@ export class TemplateLibrary {
   /** Takes a template out of the library, for good. */
   remove(id: string): void {
     if (!this.#folder) {
-      this.#changes += 1;
       this.#memory.delete(id);
-      return;
-    }
-    // Only a file of the folder, by an id that names nothing else.
-    if (/^[\w-]+$/.test(id)) {
+    } else if (/^[\w-]+$/.test(id)) {
+      // Only a file of the folder, by an id that names nothing else.
       rmSync(path.join(this.#folder, `${id}.json`), { force: true });
     }
+    this.#changed();
   }
 }

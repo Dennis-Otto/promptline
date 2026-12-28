@@ -80,6 +80,7 @@ import { presetPasses } from "../src/shared/document/print-passes.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import type { SharedLibraryState } from "../src/shared/library/shared-library.ts";
 import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
@@ -7887,6 +7888,36 @@ describe("the project of the app", () => {
     );
   });
 
+  it("shares its recipes and templates through the folder that the user chooses", async () => {
+    const data = tempFolder("promptline-sharing-");
+    const cloud = tempFolder("promptline-cloud-");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, sharing: path.join(data, "sharing.json") },
+      "linux",
+      new History(welcomeDocument()),
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    fake.electron.dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [cloud],
+    });
+    const call = async (name: string, ...args: unknown[]) =>
+      await fake.handlers.get(name)?.(...([{}, ...args] as never[]));
+    await call("recipe-save", { name: "Schild", prompts: ["Ein Schild"] });
+    await call("template-save", "Stern", ["star"]);
+    const { state, folder } = (await call(
+      "library-sharing-choose",
+    )) as SharedLibraryState;
+    assert.deepEqual([state, folder], ["ready", cloud]);
+    assert.equal(readdirSync(path.join(cloud, "recipes")).length, 1);
+    assert.equal(readdirSync(path.join(cloud, "templates")).length, 1);
+    await call("library-sharing-leave");
+  });
+
   it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
     const folder = tempFolder("promptline-again-");
     // Where the app keeps the guides of the chat.
@@ -8693,7 +8724,9 @@ describe("the project of the app", () => {
       false,
     );
     // Every two minutes the changes are kept, packed and written beside the window's work.
-    ticks[0]?.();
+    for (const tick of ticks) {
+      tick();
+    }
     // It is packed asynchronously, which takes its time on a busy computer; the
     // copy shows whole, as it is renamed into place once written.
     for (let at = 0; at < 1000 && !existsSync(file); at += 1) {
@@ -8882,7 +8915,9 @@ describe("the project of the app", () => {
     (window.contentsListeners.get("did-finish-load") as () => void)();
     await settled();
     // Nobody answers for two minutes.
-    ticks[0]?.();
+    for (const tick of ticks) {
+      tick();
+    }
     await settled();
     assert.ok(copy.every((byte, at) => readFileSync(file)[at] === byte));
     // The window closes, and its question with it.

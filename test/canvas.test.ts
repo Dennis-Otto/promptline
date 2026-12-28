@@ -2840,6 +2840,13 @@ describe("mount", () => {
     drawing: false,
     shows: null,
   };
+  const sharedLibrary = {
+    state: "off" as const,
+    folder: null,
+    at: null,
+    counts: {},
+    aside: [],
+  };
   const api = (document: Document) => ({
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
@@ -2992,6 +2999,16 @@ describe("mount", () => {
       restorable: false,
     }),
     onMaterials: () => {},
+    onTemplatesChanged: () => {},
+    onRecipes: () => {},
+    librarySharing: async () => sharedLibrary,
+    chooseSharedLibrary: async () => sharedLibrary,
+    shareLibraryNow: async () => sharedLibrary,
+    leaveSharedLibrary: async () => sharedLibrary,
+    showSharedLibrary: async () => {},
+    takeSharedBack: async () => sharedLibrary,
+    forgetShared: async () => sharedLibrary,
+    onLibrarySharing: () => {},
     recipes: async () => [],
     saveRecipe: async () => [],
     deleteRecipe: async () => [],

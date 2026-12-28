@@ -93,6 +93,7 @@ import type {
   PictureSpendLook,
   SignedIn,
 } from "../shared/keys.ts";
+import type { SharedLibraryState } from "../shared/library/shared-library.ts";
 import type { LimitStop, Progress } from "../shared/limit-stop.ts";
 import type { LiveStatus } from "../shared/live.ts";
 import type { NestLook, SentLook } from "../shared/nest-look.ts";
@@ -534,6 +535,22 @@ export interface AppApi {
   saveRecipe(recipe: { name: string; prompts: string[] }): Promise<Recipe[]>;
   /** Deletes a recipe; the recipes after. */
   deleteRecipe(id: string): Promise<Recipe[]>;
+  /** Hears of the recipes that another computer changed, where they share the library. */
+  onRecipes(listener: (recipes: Recipe[]) => void): void;
+  /** The library that the computers of the user share: how it stands. */
+  librarySharing(): Promise<SharedLibraryState>;
+  /** Lets the user choose its folder, and joins it. */
+  chooseSharedLibrary(): Promise<SharedLibraryState>;
+  /** Brings this computer and the folder together now. */
+  shareLibraryNow(): Promise<SharedLibraryState>;
+  /** Shares no more; this computer and the folder keep what they have. */
+  leaveSharedLibrary(): Promise<SharedLibraryState>;
+  /** Opens its folder in the file manager. */
+  showSharedLibrary(): Promise<void>;
+  /** Takes a version kept aside back, on every computer, or throws it away. */
+  takeSharedBack(file: string): Promise<SharedLibraryState>;
+  forgetShared(file: string): Promise<SharedLibraryState>;
+  onLibrarySharing(listener: (state: SharedLibraryState) => void): void;
   /** The user's library of materials, for every project. */
   materials(): Promise<LibraryView>;
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
@@ -575,6 +592,8 @@ export interface AppApi {
   onMaterials(listener: (view: LibraryView) => void): void;
   /** The user's templates, by their names, with their fields and pictures. */
   templates(): Promise<TemplateView[]>;
+  /** Hears that the templates changed, as an agent or another computer changed them. */
+  onTemplatesChanged(listener: () => void): void;
   /** Keeps the objects, or the drawing where none, as a template; the templates after, or why not. */
   saveTemplate(
     name: string,

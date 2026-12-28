@@ -335,6 +335,13 @@ templateForm.addEventListener("focusout", (event) => {
 });
 
 export function wireTemplates(): void {
+  // Another computer that shares the library, or an agent, changed them. A name that is
+  // being typed stays.
+  window.app.onTemplatesChanged(async () => {
+    if (templateSheet.open && templateRenaming === null) {
+      showTemplates(await window.app.templates());
+    }
+  });
   // A recipe or a template that a phone runs with a tap, as a click here runs it: the
   // phone hears at once whether it ran, and a recipe sends its messages after.
   window.app.phone.onRun(async ({ id, kind, shortcut, values }) => {
