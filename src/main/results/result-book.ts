@@ -36,6 +36,8 @@ interface ResultBookHost {
 
 export class ResultBook {
   readonly #host: ResultBookHost;
+  /** When the last new result came, in ms. */
+  #last = 0;
 
   constructor(host: ResultBookHost) {
     this.#host = host;
@@ -87,7 +89,7 @@ export class ResultBook {
 
   /** Keeps what the user said of a job, and gives its material the values that they agreed to. */
   add({ material, device, note, photo, run, answers }: Answers): Outcome[] {
-    const { store, now, newId, locale } = this.#host;
+    const { store, newId, locale } = this.#host;
     const known = this.#material(material.id)?.name[locale()] ?? material.name;
     return answers.map(({ work, verdict, next }) => {
       const result = resultFrom({
@@ -96,7 +98,7 @@ export class ResultBook {
         device,
         work,
         verdict,
-        at: now().toISOString(),
+        at: this.#moment(),
         note,
         photo,
         run,
@@ -172,6 +174,15 @@ export class ResultBook {
     const result = this.find(id);
     this.#host.store.remove(id);
     return result;
+  }
+
+  /**
+   * The moment of a new result, later than that of the one before: a quick computer keeps
+   * those of a job within the same millisecond, and which is the newest would be chance.
+   */
+  #moment(): string {
+    this.#last = Math.max(this.#host.now().getTime(), this.#last + 1);
+    return new Date(this.#last).toISOString();
   }
 
   /** The values that a material takes from a result: those suggested, or the good ones that ran; undefined where it takes none. */
