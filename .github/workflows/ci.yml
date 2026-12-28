@@ -83,7 +83,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
       # A second try after one that failed or hung for 90 seconds (decision 1440).
       - name: Install the locked packages
         timeout-minutes: 5
