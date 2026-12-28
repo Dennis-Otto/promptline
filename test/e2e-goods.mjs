@@ -110,6 +110,47 @@ const DRAWINGS = {
 };
 
 /**
+ * How far the top left of a page differs from what stands about half its width to the
+ * right of it, as a share of its own ink: next to nothing where a picture shows the same
+ * part twice.
+ */
+const repeats = (page, jpeg) =>
+  page.evaluate(
+    async (source) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const width = 200;
+      const height = 80;
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas, { width, height });
+      const context = canvas.getContext("2d");
+      context.drawImage(
+        image,
+        0,
+        0,
+        width,
+        (width / image.naturalWidth) * image.naturalHeight,
+      );
+      const { data } = context.getImageData(0, 0, width, height);
+      const ink = (x, y) => 255 - data[(y * width + x) * 4 + 1];
+      const over = 90;
+      let all = 0;
+      const apart = Array.from({ length: width - 2 * over + 1 }, () => 0);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < over; x += 1) {
+          all += ink(x, y);
+          for (const at of apart.keys()) {
+            apart[at] += Math.abs(ink(x, y) - ink(x + over + at, y));
+          }
+        }
+      }
+      return Math.min(...apart) / all;
+    },
+    `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+  );
+
+/**
  * A mug, a night light and a sign, each drawn on an artboard of its own: the sheet of the
  * product picture says what the design is made into, shows the fields of it alone and a
  * small picture that follows them, and Make puts the large one onto a card of the chat.
@@ -378,17 +419,27 @@ export async function goodsSteps(
       if (stills) {
         copyFileSync(path.join(target, name), path.join(stills, name));
       }
+      return bytes;
     };
     await saved(
       '#approval-form [type="submit"]',
       "Vorschau zur Freigabe Tasse mit Namen.pdf",
       "%PDF-",
     );
-    await saved(
-      '#approval-form [data-approval="save"]',
-      "Vorschau zur Freigabe Tasse mit Namen.jpg",
-      "\xff\xd8\xff",
-    );
+    // Twice, as the second picture of a hidden window never came, and the first repeated
+    // the part of the page that the window would have shown.
+    for (const _ of [1, 2]) {
+      const jpeg = await saved(
+        '#approval-form [data-approval="save"]',
+        "Vorschau zur Freigabe Tasse mit Namen.jpg",
+        "\xff\xd8\xff",
+      );
+      const alike = await repeats(page, jpeg);
+      expect(
+        alike > 0.5,
+        `The page of the picture repeats itself: ${alike.toFixed(2)} of its ink differ.`,
+      );
+    }
     await page.click('#approval-form [value="cancel"]');
     await page.waitForSelector("#approval-sheet", { state: "hidden" });
 
@@ -468,11 +519,13 @@ export async function goodsSteps(
     }
   } finally {
     await client?.close();
-    await page.evaluate(
-      ({ workshopName, workshopLogo }) =>
-        window.app.setSettings({ workshopName, workshopLogo }),
-      before,
-    );
+    await page.evaluate(({ workshopName, workshopLogo }) => {
+      // A step that failed leaves its sheet open, under which no tab closes.
+      for (const sheet of document.querySelectorAll("dialog[open]")) {
+        sheet.close();
+      }
+      return window.app.setSettings({ workshopName, workshopLogo });
+    }, before);
     // The tabs go again, their drawings with them, so that the next step draws on the
     // artboard that was there before.
     for (const tab of tabs) {

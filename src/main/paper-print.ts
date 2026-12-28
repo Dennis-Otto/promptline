@@ -33,12 +33,17 @@ const A4 = { width: 794, height: 1123 } as const;
 /** How many pixels of a picture show one of the page, so that small print reads on a phone. */
 const SHARP = 2;
 
-/** Loads a page of HTML into a hidden window, for `use` of it, and closes it after. */
+/**
+ * Loads a page of HTML into a hidden window, for `use` of it, and closes it after. A page
+ * whose picture is taken is drawn `offscreen`, into memory: that of a hidden window often
+ * never comes, or repeats the part that the window would show all over the page.
+ */
 export async function onPaper<T>(
   electron: PaperElectron,
   html: string,
   use: (page: Electron.WebContents) => Promise<T>,
   folder = tmpdir(),
+  offscreen = false,
 ): Promise<T> {
   const file = path.join(folder, `promptline-page-${randomUUID()}.html`);
   writeFileSync(file, html, { mode: 0o600 });
@@ -48,6 +53,7 @@ export async function onPaper<T>(
       javascript: false,
       sandbox: true,
       contextIsolation: true,
+      offscreen,
     },
   });
   try {
@@ -112,6 +118,7 @@ export function paperFile(
         ? new Uint8Array(await page.printToPDF(PAPER))
         : pagePicture(page, format),
     folder,
+    format !== "pdf",
   );
 }
 

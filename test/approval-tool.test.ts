@@ -695,12 +695,16 @@ describe("a page of HTML as a file", () => {
     let attached = 0;
     let height = 900;
     let breaks = false;
+    const offscreen: boolean[] = [];
     class BrowserWindow {
-      readonly options: { webPreferences: { javascript: boolean } };
       loaded = "";
-      constructor(options: { webPreferences: { javascript: boolean } }) {
-        this.options = options;
-        assert.equal(options.webPreferences.javascript, false);
+      constructor({
+        webPreferences,
+      }: {
+        webPreferences: { javascript: boolean; offscreen: boolean };
+      }) {
+        assert.equal(webPreferences.javascript, false);
+        offscreen.push(webPreferences.offscreen);
       }
       async loadFile(file: string) {
         this.loaded = readFileSync(file, "utf8");
@@ -735,6 +739,8 @@ describe("a page of HTML as a file", () => {
       ).toString();
     assert.equal(await made("pdf"), "%PDF");
     assert.equal(await made("jpeg"), "picture");
+    // A picture of a hidden window often never comes: its page is drawn into memory.
+    assert.deepEqual(offscreen, [false, true]);
     const [size, , shot] = sent.splice(0);
     assert.deepEqual(size, [
       "Emulation.setDeviceMetricsOverride",
