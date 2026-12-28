@@ -62,6 +62,16 @@ const MATERIALS = [
   "rename_preset",
   "add_material_sample",
 ];
+const RESULTS = ["list_results", "add_result", "keep_values", "delete_result"];
+const ORDERS = [
+  "list_orders",
+  "get_order",
+  "add_order",
+  "update_order",
+  "mark_run",
+  "make_again",
+  "delete_order",
+];
 const SOLIDCRAFT = [
   "list_parts",
   "place_parts",
@@ -72,7 +82,19 @@ const SOLIDCRAFT = [
   "make_assembly_guide",
 ];
 const ORDER = ["personalize_design", "make_series", "save_xtool_files"];
+const NAME_LISTS = ["draw_names", "review_names", "lay_out_names"];
 const IMPORT = ["import_svg", "add_picture", "import_xs"];
+const BLANKS = ["list_blanks", "use_blank", "save_blank", "delete_blank"];
+
+/** The tools of the user's stock, which the buttons of its sheet share. */
+const STOCK = [
+  "list_stock",
+  "save_stock",
+  "delete_stock",
+  "find_offcut",
+  "use_stock",
+  "book_out",
+];
 const TEMPLATES = [
   "list_templates",
   "insert_template",
@@ -213,6 +235,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:smooth-paths": ["smooth_path"],
   "command:exact-paths": ["make_exact"],
   "command:name-in-design": ["mark_name", "change_name"],
+  "command:names-list": NAME_LISTS,
   ...same(
     [
       "command:act:textAlign:left",
@@ -273,13 +296,21 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:act:cut-order": ["order_cuts"],
   "command:devices": DEVICES,
   "command:materials": MATERIALS,
+  "command:blanks": BLANKS,
+  "command:stock": STOCK,
+  "command:stock-fit": ["find_offcut"],
+  "command:stock-book": ["book_out"],
   "command:solidcraft": SOLIDCRAFT,
   // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
   "command:model3d": ["offer_3d_view"],
   "command:crystal3d": ["show_crystal", "render_crystal"],
+  "command:orders": ORDERS,
   "command:prepare-order": ORDER,
   // The quote of the design, and its PDF.
   "command:quote": ["quote_price"],
+  // The product as a photo before it is made, and the page that a customer approves.
+  "command:product-picture": ["render_product"],
+  "command:approval": ["make_approval_sheet"],
   "command:undo": ["undo"],
   "command:redo": ["redo"],
   "command:cut": ["duplicate_objects", "remove_objects"],
@@ -561,8 +592,15 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:icon-sheet": ["search_icons", "add_icon"],
   "sheet:lettering-sheet": ["mark_name", "change_name", "save_template"],
   "click:data-lettering": ["mark_name", "change_name", "save_template"],
+  "sheet:names-sheet": NAME_LISTS,
+  "click:data-names": NAME_LISTS,
+  "sheet:blank-sheet": BLANKS,
+  "sheet:stock-sheet": STOCK,
   "sheet:template-sheet": TEMPLATES,
   "sheet:materials-sheet": MATERIALS,
+  "sheet:orders-sheet": ORDERS,
+  // How a job came out: a word on each process, and the values that the material takes.
+  "sheet:result-sheet": RESULTS,
   "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],
   "sheet:grid-sheet": ["make_material_test"],
   "sheet:kerf-sheet": ["make_kerf_test"],
@@ -574,10 +612,14 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:split-sheet": ["split_part"],
   "sheet:order-sheet": ORDER,
   "sheet:quote-sheet": ["quote_price"],
+  "sheet:product-sheet": ["render_product"],
+  "sheet:approval-sheet": ["make_approval_sheet"],
   "sheet:series-sheet": ["make_series"],
   "sheet:box-sheet": ["add_finger_box", "update_box"],
   // The editor of a guide, and the swap of a picture of one of its steps.
   "sheet:guide-editor": ["edit_assembly_guide"],
+  // The logo of the workshop, among the settings.
+  "click:data-picture": "app",
   "click:data-swap": ["edit_assembly_guide"],
   "sheet:topper-sheet": ["add_cake_topper", "update_cake_topper"],
   "sheet:mechanism-sheet": ["add_mechanism", "update_mechanism"],
@@ -808,6 +850,9 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["set_plate_back"],
   ),
   ...same(["act:save-machine", "act:remove-machine"], ["save_machine"]),
+  "act:save-blank": ["save_blank"],
+  "act:leave-blank": ["use_blank"],
+  "act:leave-stock": ["use_stock"],
   "act:fit": ["move_objects", "set_artboard"],
   ...same(["act:box:lid", "act:box:outer", "act:box:hinged"], ["update_box"]),
   "act:folding:*": ["update_folding"],
@@ -934,6 +979,18 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-preset-delete": ["rename_preset"],
   "click:data-sample-delete": ["add_material_sample"],
   "click:data-materials-act": MATERIALS,
+  // The orders. Their table with the contact data goes to a file by the user's own hand,
+  // and so does a project chosen in a dialog; both are buttons of data-orders-act.
+  "click:data-orders-act": ORDERS,
+  "click:data-order-open": ["get_order"],
+  "click:data-order-show": ["get_order"],
+  "click:data-order-run": ["mark_run", "make_again", "add_result"],
+  "click:data-order-asked": ["mark_run", "add_result"],
+  // A photo of the result is of the user's own hand, a button of data-result-act.
+  "click:data-result-act": RESULTS,
+  "click:data-result-delete": ["delete_result"],
+  // What another part offers for an order, whose own tools do it.
+  "click:data-order-action": "window",
   "click:data-material-back": ["restore_materials"],
   ...same(
     ["click:data-restore", "click:data-accept"],
@@ -948,6 +1005,29 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "click:data-live": ["live_view"],
   "click:data-icon": ["search_icons", "add_icon"],
+  ...same(["click:data-start-blank", "click:data-blank"], ["use_blank"]),
+  "click:data-blank-act": BLANKS,
+  ...same(
+    [
+      "click:data-blank-edit",
+      "click:data-blank-copy",
+      "click:data-blank-usual",
+    ],
+    ["save_blank"],
+  ),
+  "click:data-blank-delete": ["delete_blank"],
+  "click:data-stock-act": STOCK,
+  "click:data-stock": ["use_stock", "use_blank"],
+  ...same(
+    [
+      "click:data-stock-edit",
+      "click:data-stock-less",
+      "click:data-stock-more",
+      "click:data-stock-shape",
+    ],
+    ["save_stock"],
+  ),
+  "click:data-stock-delete": ["delete_stock"],
   ...same(["click:data-template-act", "click:data-template"], TEMPLATES),
   ...same(
     ["click:data-template-rename", "click:data-template-delete"],

@@ -360,6 +360,11 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Put (.+) into the crystal$/, (a) => `${a} in den Kristall setzen`],
   [/^Turn (.+)$/, (a) => `${a} drehen`],
   [/^Lay (.+) round the cup$/, (a) => `${a} rund um den Becher legen`],
+  [/^Take the blank (.+)$/, (a) => `Rohling „${a}“ nehmen`],
+  [/^Leave the blank (.+)$/, (a) => `Rohling „${a}“ lösen`],
+  [/^Lay onto the sheet (.+)$/, (a) => `Auf Platte „${a}“ legen`],
+  [/^Lay onto the offcut (.+)$/, (a) => `Auf Rest „${a}“ legen`],
+  [/^Cut from the stock no more: (.+)$/, (a) => `„${a}“ lösen`],
   [
     /^Lay the artboard round a cup of (.+) mm$/,
     (a) => `Arbeitsfläche um einen Becher von ${a} mm legen`,
@@ -382,6 +387,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [
     /^Run (.+) on the module (\S+)$/,
     (a, b) => `${a} mit Modul ${b} bearbeiten`,
+  ],
+  [
+    /^Set the values that suit (.+) better$/,
+    (a) => `Passendere Werte für ${a} setzen`,
   ],
   [
     /^Run (.+) as the settings say$/,

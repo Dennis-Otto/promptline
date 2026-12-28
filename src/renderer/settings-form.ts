@@ -28,6 +28,8 @@ type Control =
   | { readonly kind: "switch" }
   | { readonly kind: "mm" }
   | { readonly kind: "text" }
+  /** A picture that the user chooses, as a data URL, with a button that takes it away. */
+  | { readonly kind: "picture" }
   | { readonly kind: "port" }
   | { readonly kind: "pixels" }
   | { readonly kind: "amount"; readonly unit: string }
@@ -256,6 +258,17 @@ export const SETTINGS_GROUPS: readonly Group[] = [
     ],
   },
   {
+    title: "settings.workshop",
+    rows: [
+      {
+        key: "workshopName",
+        hint: "settings.workshopName.hint",
+        control: { kind: "text" },
+      },
+      { key: "workshopLogo", control: { kind: "picture" } },
+    ],
+  },
+  {
     title: "settings.other",
     rows: [
       {
@@ -308,6 +321,16 @@ function controlHtml(
       return `<input ${name} inputmode="numeric" value="${escapeHtml(String(value))}">`;
     case "pixels":
       return `<span class="with-unit"><input ${name} inputmode="numeric" value="${escapeHtml(String(value))}"><span class="unit">px</span></span>`;
+    case "picture":
+      return (
+        '<span class="setting-picture">' +
+        (value ? `<img src="${escapeHtml(String(value))}" alt="">` : "") +
+        `<button type="button" id="setting-${row.key}" aria-describedby="setting-${row.key}-refusal" data-picture="choose">${escapeHtml(text("settings.logoChoose"))}</button>` +
+        (value
+          ? `<button type="button" data-picture="remove">${escapeHtml(text("settings.logoRemove"))}</button>`
+          : "") +
+        '<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></span>'
+      );
     case "text":
       return `<input ${name} spellcheck="false" autocomplete="off" value="${escapeHtml(String(value))}">`;
   }

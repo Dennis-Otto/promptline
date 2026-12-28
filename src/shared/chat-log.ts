@@ -103,6 +103,11 @@ export type ChatEntry =
   | {
       readonly type: "text";
       readonly text: string;
+      /**
+       * What the project's file, the agents and a phone's notification get in its place,
+       * where it names what is none of theirs, such as the customers of the user's orders.
+       */
+      readonly kept?: string;
       /** The answers that the agent offers the user to send next, as buttons. */
       readonly replies?: readonly string[];
     }
@@ -320,7 +325,7 @@ export function missedTurns(log: ChatLog, agent: ChatAgent): string {
       reply = null;
       lines.push(`User: ${entry.prompt}`);
     } else if (entry.type === "text") {
-      reply = entry.text;
+      reply = entry.kept ?? entry.text;
     }
   }
   if (reply !== null) {
@@ -385,7 +390,12 @@ export function entryFrom(raw: unknown): ChatEntry | null {
         : [];
       return said === null
         ? null
-        : { type: "text", text: said, ...(replies.length ? { replies } : {}) };
+        : {
+            type: "text",
+            text: said,
+            ...(typeof entry.kept === "string" ? { kept: entry.kept } : {}),
+            ...(replies.length ? { replies } : {}),
+          };
     }
     case "tool": {
       const [id, name] = [text(entry.id), text(entry.name)];
@@ -575,6 +585,24 @@ export function withJobPictures(
           }
         : entry,
     ),
+  };
+}
+
+/** The chat as the project's file keeps it, which others may open: without what is only the user's. */
+export function chatForFile({
+  // How many entries went off its start belongs to the chat while it is open.
+  dropped: _,
+  ...log
+}: ChatLog): ChatLog {
+  return {
+    ...log,
+    entries: log.entries.map((entry) => {
+      if (entry.type !== "text" || entry.kept === undefined) {
+        return entry;
+      }
+      const { kept, ...rest } = entry;
+      return { ...rest, text: kept };
+    }),
   };
 }
 

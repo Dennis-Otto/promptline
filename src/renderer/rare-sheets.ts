@@ -1,7 +1,7 @@
 /**
  * The sheets that the user opens rarely, and the tools that only they use, in one module
  * that the page loads the first time one of them opens (later.ts): the codes, the box,
- * the comparison of the looks of a picture, the series, the stamp, the inlay, the
+ * the comparison of the looks of a picture, the series, the names of a list, the stamp, the inlay, the
  * material test and the kerf test, the folded boxes, the layered picture, the weeding,
  * the cake topper, the stickers, the puzzle and the split of a large part. One module, so that the page starts
  * with few files.
@@ -78,6 +78,14 @@ export {
   readKerfTestSheet,
 } from "./kerf-test-sheet.ts";
 export { layeredSheetHtml, readLayeredSheet } from "./layered-sheet.ts";
+export {
+  LIST_DELAY,
+  namesButtonsHtml,
+  namesPlanHtml,
+  namesRunHtml,
+  namesSheetHtml,
+  nameTileHtml,
+} from "./names-sheet.ts";
 export {
   chosenTexts,
   columnsHtml,

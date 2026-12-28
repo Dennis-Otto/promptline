@@ -229,6 +229,8 @@
         <i data-lucide="shield-check"></i><span class="count"></span
         ><span class="word"></span>
       </button>
+      <!-- The order that the project belongs to, which opens the orders. -->
+      <span id="order-here" hidden></span>
       <span class="divider"></span>
       <!-- The plates of the drawing, each with its parts and its time, and the one that adds a plate. -->
       <div
@@ -266,6 +268,14 @@
       data-i18n-label="live.toggle"
       hidden
     ></div>
+    <!-- Whether the file that an order opened in xTool Studio last ran, asked once. -->
+    <section
+      id="order-bar"
+      class="glass"
+      aria-label="Orders"
+      data-i18n-label="orders.title"
+      hidden
+    ></section>
     <!-- What the check found, above the status bar, each finding selecting its objects. -->
     <div
       id="check-list"
@@ -974,6 +984,13 @@
       </header>
       <form id="lettering-form" method="dialog"></form>
     </dialog>
+    <!-- A list of names, each drawn into the design with a marked name, then laid onto the plates. -->
+    <dialog id="names-sheet" class="glass sheet" aria-labelledby="names-title">
+      <header>
+        <h2 id="names-title" data-i18n="names.title">Names from a List</h2>
+      </header>
+      <form id="names-form" method="dialog"></form>
+    </dialog>
     <dialog id="code-sheet" class="glass sheet" aria-labelledby="code-title">
       <header>
         <h2 id="code-title" data-i18n="code.title">QR code or barcode</h2>
@@ -1101,6 +1118,21 @@
         <h2 id="icon-title" data-i18n="icons.title">Icons</h2>
       </header>
       <form id="icon-form" method="dialog"></form>
+    </dialog>
+    <!-- The user's blanks: the list, a click on which takes one, and the form of one. -->
+    <dialog id="blank-sheet" class="glass sheet" aria-labelledby="blank-title">
+      <header>
+        <h2 id="blank-title" data-i18n="blanks.title">My Blanks</h2>
+      </header>
+      <form id="blank-form" method="dialog" novalidate></form>
+      <input id="blank-photo" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+    </dialog>
+    <!-- The user's stock: the list, the form of a record, the offcuts that take the drawing, and what booking a job out changes. -->
+    <dialog id="stock-sheet" class="glass sheet" aria-labelledby="stock-title">
+      <header>
+        <h2 id="stock-title" data-i18n="stock.title">Stock</h2>
+      </header>
+      <form id="stock-form" method="dialog" novalidate></form>
     </dialog>
     <!-- The sheet of the user's templates: saved, chosen, filled in and put in. -->
     <dialog id="template-sheet" class="glass sheet" aria-labelledby="template-title">
@@ -1448,9 +1480,24 @@
       </header>
       <form id="offset-form" method="dialog"></form>
     </dialog>
+    <!-- The orders: the list, and the one chosen with its project and what ran for it. -->
+    <dialog id="orders-sheet" class="glass sheet" aria-labelledby="orders-title">
+      <header>
+        <h2 id="orders-title" data-i18n="orders.title">Orders</h2>
+      </header>
+      <form id="orders-form" method="dialog"></form>
+    </dialog>
+    <!-- How a job came out: a word on each process that ran, and what to try next. -->
+    <dialog id="result-sheet" class="glass sheet" aria-labelledby="result-title">
+      <header>
+        <h2 id="result-title" data-i18n="results.title">How did it come out?</h2>
+      </header>
+      <form id="result-form" method="dialog"></form>
+      <input type="file" id="result-photo" accept="image/png,image/jpeg,image/webp" hidden />
+    </dialog>
     <dialog id="order-sheet" class="glass sheet" aria-labelledby="order-title">
       <header>
-        <h2 id="order-title" data-i18n="order.title">Prepare an Order</h2>
+        <h2 id="order-title" data-i18n="order.title">Lay Out a List on Plates</h2>
       </header>
       <form id="order-form" method="dialog">
         <p class="hint" data-i18n="order.hint">
@@ -1574,6 +1621,244 @@
             value="pdf"
             class="primary"
             data-i18n="quote.pdf"
+          >
+            Save as PDF…
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <!-- The product as a photo before it is made, on what the design is made into, as
+         render_product makes it: docs/3d.md -->
+    <dialog
+      id="product-sheet"
+      class="glass sheet"
+      aria-labelledby="product-title"
+    >
+      <header>
+        <h2 id="product-title" data-i18n="product.title">Product picture</h2>
+      </header>
+      <form id="product-form" method="dialog">
+        <p class="hint" data-i18n="product.hint">
+          The finished product as a photo, before you make it: for your shop,
+          Instagram or a customer.
+        </p>
+        <div class="product-columns">
+          <figure class="product-stage" aria-live="polite">
+            <img
+              alt="Preview of the product"
+              data-i18n-alt="product.preview"
+              hidden
+            >
+            <figcaption class="product-wait"></figcaption>
+          </figure>
+          <div class="product-fields">
+            <label class="product-field" data-field="kind"
+              ><span data-i18n="product.what">Product</span>
+              <select name="kind"></select
+            ></label>
+            <label class="product-field" data-field="piece" hidden
+              ><span data-i18n="product.which">Which one</span>
+              <select name="piece"></select
+            ></label>
+            <label class="product-field" data-field="body" hidden
+              ><span data-i18n="product.body">Made of</span>
+              <select name="body"></select
+            ></label>
+            <label class="product-field" data-field="colour" hidden
+              ><span data-i18n="product.colour">Colour</span>
+              <select name="colour"></select
+            ></label>
+            <label class="product-field" data-field="stand" hidden
+              ><span data-i18n="product.stand">Light base</span>
+              <select name="stand"></select
+            ></label>
+            <label class="product-field" data-field="light" hidden
+              ><span data-i18n="product.light">Light</span>
+              <select name="light"></select
+            ></label>
+            <label class="product-field" data-field="side" hidden
+              ><span data-i18n="product.side">Drawn as</span>
+              <select name="side"></select
+            ></label>
+            <label class="product-field" data-field="background"
+              ><span data-i18n="model3d.productBackground">Background</span>
+              <select name="background"></select
+            ></label>
+            <div class="product-field">
+              <label for="product-turn" data-i18n="product.turn">Turn</label>
+              <span class="product-turn"
+                ><input
+                  id="product-turn"
+                  name="turn"
+                  type="range"
+                  min="-180"
+                  max="180"
+                  step="5"
+                  value="0"
+                ><button type="button" data-product="best-side" disabled>
+                  Best side
+                </button></span
+              >
+            </div>
+            <label class="product-field"
+              ><span data-i18n="model3d.productShape">Shape</span>
+              <select name="shape">
+                <option value="square" data-i18n="model3d.productSquare">Square 1:1</option>
+                <option value="portrait" data-i18n="model3d.productPortrait">Portrait 4:5</option>
+                <option value="landscape" data-i18n="model3d.productLandscape">Landscape 3:2</option>
+                <option value="story" data-i18n="model3d.productStory">Story 9:16</option>
+              </select></label
+            >
+            <label class="product-field" data-field="motion"
+              ><span data-i18n="model3d.productMotion">Shows</span>
+              <select name="motion"></select
+            ></label>
+          </div>
+        </div>
+        <p class="product-status" role="status"></p>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="product.close">
+            Close
+          </button>
+          <button
+            type="button"
+            data-product="approve"
+            data-i18n="product.approve"
+          >
+            Preview to Approve…
+          </button>
+          <button
+            type="submit"
+            value="make"
+            class="primary"
+            data-i18n="product.make"
+          >
+            Make
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <!-- The page that a customer approves before the product is made, shown as it is
+         printed, as make_approval_sheet makes it: docs/3d.md -->
+    <dialog
+      id="approval-sheet"
+      class="glass sheet"
+      aria-labelledby="approval-title"
+    >
+      <header>
+        <h2 id="approval-title" data-i18n="approval.title">
+          Preview to approve
+        </h2>
+      </header>
+      <form id="approval-form" method="dialog">
+        <p class="hint" data-i18n="approval.hint">
+          One page to send before you make it: the customer checks the names and
+          approves.
+        </p>
+        <div class="product-columns">
+          <section
+            class="approval-stage"
+            aria-label="Preview of the page"
+            data-i18n-label="approval.preview"
+          >
+            <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls a page of two sheets here. -->
+            <div class="approval-page" tabindex="0"></div>
+            <p class="product-wait" aria-live="polite"></p>
+          </section>
+          <div class="product-fields">
+            <label class="product-field"
+              ><span data-i18n="approval.what">What it is</span>
+              <input name="title" maxlength="80" autocomplete="off"></label
+            >
+            <label class="product-field"
+              ><span data-i18n="approval.customer">For</span>
+              <input name="customer" maxlength="100" autocomplete="off"></label
+            >
+            <label class="product-field"
+              ><span data-i18n="approval.quantity">Quantity</span>
+              <input
+                name="quantity"
+                type="number"
+                min="1"
+                max="100000"
+                step="1"
+                value="1"
+              ></label
+            >
+            <label class="product-field wide"
+              ><span data-i18n="approval.moreTexts">More texts to check</span>
+              <textarea
+                name="texts"
+                rows="2"
+                spellcheck="false"
+                title="Words that are part of a picture, one per line. The texts of the drawing are on the page already."
+                data-i18n-title="approval.moreTextsHint"
+              ></textarea></label
+            >
+            <label class="product-field"
+              ><span data-i18n="approval.price">Price</span>
+              <select name="price">
+                <option value="" data-i18n="approval.priceNone">Not on the page</option>
+                <option value="quote" data-i18n="approval.priceQuote">From the quote</option>
+                <option value="own" data-i18n="approval.priceOwn">My own</option>
+              </select></label
+            >
+            <label class="product-field" data-field="own" hidden
+              ><span data-i18n="approval.priceOwnField">Price of the order</span>
+              <span class="with-unit"
+                ><input
+                  name="own"
+                  inputmode="decimal"
+                  autocomplete="off"
+                ><span class="unit"></span></span
+            ></label>
+            <label class="product-field"
+              ><span data-i18n="approval.due">Ready by</span>
+              <input name="due" type="date"></label
+            >
+            <label class="product-field wide"
+              ><span data-i18n="approval.note">Note</span>
+              <textarea name="note" rows="2" maxlength="600"></textarea></label
+            >
+            <label class="product-field"
+              ><span data-i18n="approval.language">Language of the page</span>
+              <select name="language">
+                <option value="en">English</option>
+                <option value="de">Deutsch</option>
+              </select></label
+            >
+            <button
+              type="button"
+              class="product-change"
+              data-approval="picture"
+              data-i18n="approval.changePicture"
+            >
+              Change the Picture…
+            </button>
+            <p
+              class="hint approval-workshop"
+              data-i18n="approval.workshopHint"
+              hidden
+            >
+              Add the name and the logo of your workshop in the settings, under
+              Workshop.
+            </p>
+          </div>
+        </div>
+        <p class="approval-warning" role="status" hidden></p>
+        <p class="product-status" role="status"></p>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="product.close">
+            Close
+          </button>
+          <button type="button" data-approval="save" data-i18n="approval.picture">
+            Save as Picture…
+          </button>
+          <button
+            type="submit"
+            value="pdf"
+            class="primary"
+            data-i18n="approval.pdf"
           >
             Save as PDF…
           </button>

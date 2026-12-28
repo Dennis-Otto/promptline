@@ -8,11 +8,18 @@ import {
   unreadFont,
 } from "../src/renderer/order-sheet.ts";
 import { boxOf } from "../src/shared/document/check.ts";
+import {
+  drawnNames,
+  newFamily,
+  withDrafts,
+} from "../src/shared/document/drawn-names.ts";
 import { documentFrom } from "../src/shared/document/file.ts";
+import { outlineBox } from "../src/shared/document/lettering-edit.ts";
 import {
   type Document,
   type DrawObject,
   MAX_PLATES,
+  type Path,
   PLATE_SPACE,
   type Text as TextObject,
 } from "../src/shared/document/model.ts";
@@ -24,6 +31,13 @@ import {
 } from "../src/shared/document/order.ts";
 import { MAX_SERIES } from "../src/shared/document/series.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import {
+  MARKED,
+  SIGN,
+  STAKE_NAME,
+  signDocument,
+  stake,
+} from "./lettering-fixtures.ts";
 
 const RATES = { hourlyRate: 60, setupCost: 5, materialPrice: 25, margin: 20 };
 
@@ -78,6 +92,7 @@ describe("the rows of an order", () => {
       [{ Name: "Müller; Anna" }, { Name: "Müller; Anna" }, { Name: "Ben" }],
     );
     // Each row twice; a quoted cell may hold a line, and Windows ends its lines so.
+    assert.equal(orderRows("Name;Menge\nAnna;x3\nBen;× 2", ["Name"]).length, 5);
     assert.deepEqual(orderRows('Name,Qty\r\n"A\nB",1\r\n', ["Name"], 2), [
       { Name: "A\nB" },
       { Name: "A\nB" },
@@ -309,12 +324,80 @@ describe("the sheet that prepares an order", () => {
     );
     assert.equal(
       orderOf(document, ["tag"], { ...form, each: 501 }, outline, RATES),
-      "An order makes at most 500 copies at once.",
+      "A list makes at most 500 copies at once.",
     );
     assert.equal(
       orderOf(tagOn(30.5, 30), ["tag"], form, outline, RATES, "de"),
       "Das Design ist größer als eine Platte von 30,5 × 30 mm.",
     );
+  });
+
+  it("takes the names that are drawn into the design, and says which aren't drawn yet", () => {
+    const document = signDocument();
+    const family = withDrafts(
+      newFamily("one", { d: SIGN, lettering: MARKED }),
+      "Anna",
+      [{ d: SIGN.replaceAll("55", "54"), pieces: 1 }],
+    );
+    const drawn = drawnNames(family, {
+      id: "sign",
+      d: SIGN,
+      lettering: MARKED,
+    });
+    const order = (rows: string, locale: "de" | "en" = "en") =>
+      orderOf(
+        document,
+        ["sign"],
+        { ...form, rows },
+        outline,
+        RATES,
+        locale,
+        drawn,
+      );
+    const made = order("Name;Anzahl\nAnna;2\nMuster;1");
+    assert.ok(typeof made !== "string");
+    assert.deepEqual(
+      made.plates.flatMap((plate) =>
+        Object.values(plate.document.objects).map((object) => object.name),
+      ),
+      ["Anna", "Anna", "Muster"],
+    );
+    assert.match(order("Anna\nBen") as string, /Ben/);
+    assert.doesNotMatch(order("Anna\nBen") as string, /Anna/);
+    const many = "Ben\nClara\nEmil\nFrida\nGreta\nHanna\nIda";
+    assert.match(order(many, "de") as string, /Greta, .*2/);
+    assert.doesNotMatch(order(many, "de") as string, /Hanna/);
+  });
+
+  it("makes the names of a piece as large as those of its design", () => {
+    const family = [
+      { text: "Ben", width: 40 },
+      { text: "Annabelle", width: 90 },
+    ].reduce(
+      (all, { text, width }) =>
+        withDrafts(all, text, [{ d: stake(width), pieces: 1 }]),
+      newFamily("one", { d: stake(100), lettering: STAKE_NAME }),
+    );
+    // What is drawn is the piece of the short name, with the whole width as its room.
+    const ben = {
+      d: stake(40),
+      lettering: { ...STAKE_NAME, text: "Ben" },
+    };
+    const document = applyAll(signDocument(), [
+      { type: "update-object", id: "sign", patch: ben },
+    ]).document;
+    const made = orderOf(
+      document,
+      ["sign"],
+      { ...form, rows: "Annabelle" },
+      outline,
+      RATES,
+      "en",
+      drawnNames(family, { id: "sign", ...ben }),
+    );
+    assert.ok(typeof made !== "string");
+    const [piece] = Object.values(made.plates[0]?.document.objects ?? {});
+    assert.equal(outlineBox((piece as Path).d)?.width, 90);
   });
 
   it("refuses a font it can't read, leaves faults to the report, and reads files of Excel", () => {

@@ -43,6 +43,7 @@ describe("the sheet of the settings", () => {
         "settings.laser",
         "settings.pricing",
         "settings.quote",
+        "settings.workshop",
         "settings.other",
       ],
     );
@@ -99,8 +100,21 @@ describe("the sheet of the settings", () => {
       html.match(
         /class="refusal" id="setting-\w+-refusal" role="alert" hidden/g,
       )?.length,
-      38,
+      40,
     );
+  });
+
+  it("shows the logo of the workshop with its buttons, and takes only a file for it", () => {
+    const none = settingsHtml(DEFAULT_SETTINGS);
+    assert.match(none, /<h3>Workshop<\/h3>/);
+    assert.match(none, /name="workshopName"/);
+    assert.match(none, /data-picture="choose">Choose a picture…<\/button>/);
+    assert.doesNotMatch(none, /data-picture="remove"/);
+    const logo = "data:image/png;base64,iVBORw0KGgo=";
+    const some = settingsHtml({ ...DEFAULT_SETTINGS, workshopLogo: logo });
+    assert.ok(some.includes(`<img src="${logo}"`));
+    assert.match(some, /data-picture="remove"/);
+    assert.match(some, /<input type="file"[^>]*accept="image\/[^>]*hidden>/);
   });
 
   it("shows the figures of a quote empty until given, money in the sign of the currency", () => {

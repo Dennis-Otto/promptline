@@ -112,7 +112,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `label_parts` | Scores the letter of the guide onto each part, where the piece hides it ([part letters](#part-letters)) |
 | `offer_3d_view` | Offers the model in the chat, to turn in Promptline and on the phone ([the model in Promptline](3d.md#turn-the-model-in-promptline)) |
 | `render_3d` | Draws technical pictures of the model with shadows, such as a step or the parts apart ([pictures for guides](#pictures-for-guides)) |
-| `render_product` | Draws [product pictures](3d.md#product-pictures), a turn or the parts coming together, as a picture, a GIF or a video |
+| `render_product` | Draws [product pictures](3d.md#product-pictures) of a box as of a mug, a crystal or a night light, as a picture, a GIF or a video |
+| `make_approval_sheet` | Makes [the page that a customer approves](3d.md#a-page-for-the-customer-to-approve), with pictures, names, size and a line to sign, as a PDF or a picture |
 | `build_in_solidcraft` | Builds the design in SolidCraft and checks it against the plates ([SolidCraft](3d.md#build-the-design-in-solidcraft)) |
 | `show_3d` | Shows a picture or a GIF of the model in SolidCraft, with joints moving or the parts apart |
 | `read_from_solidcraft` | Reads what the user changed in SolidCraft, and takes it into the plates where asked |
@@ -173,6 +174,9 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `remove_subpaths` | Removes parts of paths, those at some points or the small ones, such as specks |
 | `mark_name` | Marks the name within the outline of a design, such as that of a family in a round sign: what it says and its box in mm; or takes the mark away |
 | `change_name` | Draws another name in such a design with the picture model, in the look of the old one, and puts the best draft into its outline by itself; or puts in the draft that the user chose |
+| `draw_names` | Draws each name of a list, a table or a CSV into the same design or template, one after the other in the background; says first how many are new, their pictures, their time and their cost where asked; goes on where a list stopped, and draws some names again |
+| `review_names` | Shows the names as they are drawn, side by side, to read them letter by letter; takes another draft of a name, leaves it out or takes it in again |
+| `lay_out_names` | Makes a piece of each name of the list, as often as it says, and nests them onto as many plates as they take, as one step |
 | `make_exact` | Makes the round and straight edges of paths exact, as those traced from a picture: true circles, a ring of one width, straight bars; free curves, such as letters, stay as they are |
 | `round_corners` | Rounds the sharp corners of paths by a radius, between straight sides and curves: all of them, only the inner or the outer ones, or those near a point |
 | `add_contour` | Draws a contour at a distance round shapes or what a picture shows, outside or inside |
@@ -259,13 +263,38 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `list_materials`, `set_material` | List the library of materials with their presets and prices, and set the material of the drawing |
+| `list_orders`, `get_order` | List the orders with what is late or due soon first, by `filter` and `search`, and read one with what went to xTool Studio for it and with which values, as [Orders](orders.md) describes; the contact data of the customer comes only with `contact` |
+| `add_order`, `update_order`, `delete_order` | Add an order for the project that shows, change its customer, its day, its price, its state or its project, and delete one, once the user agreed in a window |
+| `mark_run`, `make_again` | Note that a file really ran, the newest opened unless `run` names another, and open exactly the file that ran once more, where it is still the same |
+| `list_results`, `delete_result` | List how jobs on a material came out, with the values that are proven for each process, and delete one, once the user agreed in a window, as [Results](results.md) describes |
+| `add_result`, `keep_values` | Keep how a job came out, by the `verdict` of the user, `weak`, `good` or `strong`, and answer what to try next; and take those values for the material, and with `drawing` for the drawing, once the user agreed |
+| `list_materials`, `set_material` | List the library of materials with their presets, their proven values and their prices, and set the material of the drawing |
 | `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came, all or with `ids` one that was deleted |
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
 | `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |
 | `make_material_test` | Lays out a grid of powers and speeds, each cell with values of its own |
 | `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material on a laser module |
 | `apply_kerf` | Brings every box, kit and layer of the design to the kerf that was measured |
+
+### The user's blanks
+
+| Tool | What it does |
+| --- | --- |
+| `list_blanks` | Lists the user's [blanks](editor.md#your-blanks) with their sizes, where they take print, their machines and their prices, and the one that the drawing is for |
+| `use_blank` | Lays the drawing onto a blank, by its name, or leaves the one that it lies on |
+| `save_blank` | Keeps a new blank, such as a row of a catalog, or changes one, and says what it doesn't know yet |
+| `delete_blank` | Deletes a blank for good, once the user agreed in a window |
+
+### The user's stock
+
+| Tool | What it does |
+| --- | --- |
+| `list_stock` | Lists the user's [stock](editor.md#your-stock): the sheets, the blanks by their number and the offcuts, what is to be bought again, and what the drawing is cut from |
+| `save_stock` | Keeps a sheet, a count of a blank or an offcut, or changes one; an offcut takes its outline from the photo of the bed, from what the drawing leaves or from objects |
+| `delete_stock` | Deletes a record for good, once the user agreed in a window |
+| `find_offcut` | Tries which offcuts take all parts of the drawing, the smallest first, and names the sheets where none does |
+| `use_stock` | Lays the drawing onto a sheet or an offcut and nests its parts there, or leaves it |
+| `book_out` | Says what a job took and left, and books it in a second call, once the user agreed |
 
 ### Layers, the artboard and machines
 
@@ -336,8 +365,8 @@ Each round of the model makes the user wait, many seconds each, far longer than 
 - **Live.** The window draws each change as it happens, with a short pause after it, so that the user sees the changes come one by one. Where the drawing is so large that the window takes longer to draw a change than the next takes to come, it draws the newest with the next frame, once for all that came meanwhile, so that it keeps up with the agent instead of falling ever further behind: ten changes at M showed 8.4 s after they were asked, as the window drew each one in turn.
 - **All or nothing.** Where a call fails, the calls after it don't run, and the changes before it are taken back, so that the drawing is as it was. The error names the call and why it failed, with the answers of the calls before it. A call that names no tool, has wrong arguments or can't run inside `run_tools` stops it before any call runs. **Stop** in the chat ends it the same way at the next call.
 - **Answers.** It returns the answer of each call in order. An answer over 3,000 characters is cut short: its lists to their first 10 items, its long texts, and else its JSON; where all of them together come to more than 40,000, each is cut shorter still, to 200 characters at least. The tool called alone answers in full. The pictures of `render_preview` and the like follow the answer.
-- **What it takes.** The tools that read, `render_preview`, the geometry of the window (`combine_shapes`, `add_contour` and the like) and the nestings (`nest_objects`, `import_svg` with fill, `count_fits` with place) run inside it, each in turn; a nesting shows its tries as it searches, and Escape ends it and with it the whole call.
-- **What it doesn't take.** `run_tools` itself; `undo`, `redo`, `checkpoint` and `restore_checkpoint`, as `run_tools` is one step itself; what waits for the picture model, the user or a machine, or for a model of this computer that may download first: `generate_pictures`, `make_wrap_picture`, `wait_for_pictures`, `cancel_pictures`, `change_picture_region`, `change_name`, `upscale_picture`, `personalize_picture`, `sticker_from_picture`, `draw_as_lines`, `cut_out_object`, `read_text`, `vectorize_picture` with `prepare` or `saveSvg`, `remove_background` unless `method` is `plain`, `make_depth_map` with `method` `picture-model`, `add_3d_model` and `unfold_model` with a picture, `import_atomm`, `open_in_xtool`, `open_step_in_xtool`, `save_xtool_files`, `capture_bed`, `capture_detail_photo`, `measure_height`, `align_camera`, `live_view`, `fetch_c1_scan`, `fetch_o1_scan` with `start`, `cut_scan` unless `from` is `photo` or `fetch` is false, `align_to_marks`, `build_in_solidcraft`, `show_3d`, `read_from_solidcraft` and `wait_for_solidcraft`, `assemble_parts` and `unfold_model` with `solidcraft`, and `save_project`. And what a call that fails couldn't take back: what it offers the user in the chat (`export_file`, `export_crystal`, `make_assembly_guide`, `edit_assembly_guide`, `render_product`, `offer_3d_view`, `export_svg` with `save`, `quote_price` with `pdf`, `add_iron_on_template` unless `guide` is false), settings that hold for every project (`set_laser_modules`, `measure_device_offset`, `set_bed_photo` with `shown` or `found`, `save_machine`), and the user's library of materials or templates: `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `rename_preset`, `add_material_sample`, `save_template`, `rename_template` and `make_stamp`, which puts the rubber into a library without one. A test reads from the code of each tool whether it reaches such a part of the app, so that a new one is refused as well.
+- **What it takes.** The tools that read, `render_preview`, the geometry of the window (`combine_shapes`, `add_contour` and the like) and the nestings (`nest_objects`, `import_svg` with fill, `count_fits` with place, `find_offcut` and `use_stock`) run inside it, each in turn; a nesting shows its tries as it searches, and Escape ends it and with it the whole call.
+- **What it doesn't take.** `run_tools` itself; `undo`, `redo`, `checkpoint` and `restore_checkpoint`, as `run_tools` is one step itself; what waits for the picture model, the user or a machine, or for a model of this computer that may download first: `generate_pictures`, `make_wrap_picture`, `wait_for_pictures`, `cancel_pictures`, `change_picture_region`, `change_name`, `draw_names`, `upscale_picture`, `personalize_picture`, `sticker_from_picture`, `draw_as_lines`, `cut_out_object`, `read_text`, `vectorize_picture` with `prepare` or `saveSvg`, `remove_background` unless `method` is `plain`, `make_depth_map` with `method` `picture-model`, `add_3d_model` and `unfold_model` with a picture, `import_atomm`, `open_in_xtool`, `open_step_in_xtool`, `save_xtool_files`, `capture_bed`, `capture_detail_photo`, `measure_height`, `align_camera`, `live_view`, `fetch_c1_scan`, `fetch_o1_scan` with `start`, `cut_scan` unless `from` is `photo` or `fetch` is false, `align_to_marks`, `build_in_solidcraft`, `show_3d`, `read_from_solidcraft` and `wait_for_solidcraft`, `assemble_parts` and `unfold_model` with `solidcraft`, and `save_project`. And what a call that fails couldn't take back: what it offers the user in the chat (`export_file`, `export_crystal`, `make_assembly_guide`, `edit_assembly_guide`, `render_product`, `offer_3d_view`, `export_svg` with `save`, `quote_price` with `pdf`, `add_iron_on_template` unless `guide` is false), settings that hold for every project (`set_laser_modules`, `measure_device_offset`, `set_bed_photo` with `shown` or `found`, `save_machine`), the drafts of names that `review_names` takes, and the user's library of materials, templates, blanks or the stock: `save_blank`, `delete_blank`, `save_stock`, `delete_stock`, `book_out`, `add_material`, `update_material`, `remove_material`, `restore_materials`, `save_preset`, `rename_preset`, `add_material_sample`, `save_template`, `rename_template` and `make_stamp`, which puts the rubber into a library without one. A test reads from the code of each tool whether it reaches such a part of the app, so that a new one is refused as well.
 
 The arguments of a call can't use the answer of a call before it, such as the id of a new shape: a call that needs one goes into the next round. Names help here, as a call can name an object that a call before it named, such as `add_text` with `name` and then `update_object` with that name. The chat shows the call as one row with its label, and the agent's instructions ask it to put the changes that don't need each other's answers into one `run_tools`.
 
@@ -574,7 +603,9 @@ Both keep the rules of `make_assembly_guide`: every step has words, at least one
 
 #### Product pictures
 
-[Product pictures](3d.md#product-pictures) says what `render_product` draws, in which shapes and sizes, and how it animates.
+[Product pictures](3d.md#product-pictures) says what `render_product` draws, in which shapes and sizes, and how it animates. It works out what the design is made into, which `made_into` changes; `body`, `color`, `width`, `height`, `depth`, `stand`, `base`, `light` and `lit` say what no drawing holds, such as the colour of a bought mug, each optional.
+
+`make_approval_sheet` takes the same, and what stands on the page beside the drawing: `customer`, `quantity`, `price` (`quote` for that of `quote_price`), `due`, `note`, and `texts` for the words in a picture, which only one who looks at it can read. It refuses while a text of the drawing holds a placeholder such as `{Name}`, and where the quote lacks a figure that it needs.
 
 ### Hinges, locks and the assembly
 

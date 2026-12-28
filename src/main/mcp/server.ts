@@ -90,6 +90,8 @@ export interface McpOptions {
   /** The names that the pictures of change_name draw, and a word once one is in its design. */
   readonly nameOf?: Workspace["nameOf"];
   readonly named?: Workspace["named"];
+  /** The lists of names, for draw_names, review_names and lay_out_names. */
+  readonly nameLists?: Workspace["nameLists"];
   /** What the user chose under the chat for new pictures, for generate_pictures. */
   readonly pictureDefaults?: Workspace["pictureDefaults"];
   /** A picture made small as the style reference, for set_style_reference. */
@@ -100,6 +102,10 @@ export interface McpOptions {
   readonly quoteRates?: Workspace["quoteRates"];
   /** A quote as a PDF that the chat offers to download, for quote_price. */
   readonly offerQuote?: Workspace["offerQuote"];
+  /** Who makes the products, for quote_price and make_approval_sheet. */
+  readonly workshop?: Workspace["workshop"];
+  /** A page made into a PDF or a picture, for make_approval_sheet. */
+  readonly printPaper?: Workspace["printPaper"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
   readonly machines?: Workspace["machines"];
   /** How wide a cell of the user's bed is, for check_document. */
@@ -143,6 +149,8 @@ export interface McpOptions {
   readonly solidcraft?: Workspace["solidcraft"];
   /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
   readonly confirmMove?: Workspace["confirmMove"];
+  /** Whether the user lets a tool delete an order, a blank and such for good, asked in a window. */
+  readonly confirmDelete?: Workspace["confirmDelete"];
   /** Shows the windows each step of a scan that the agent started on the O1 or the C1. */
   readonly scanProgress?: Workspace["scanProgress"];
   /** The live video of the X1 on the canvas of the window, for live_view. */
@@ -163,12 +171,20 @@ export interface McpOptions {
   readonly papercraft?: Workspace["papercraft"];
   /** The icons of the library, for search_icons and add_icon. */
   readonly icons?: Workspace["icons"];
+  /** The user's blanks, for list_blanks, use_blank, save_blank and delete_blank. */
+  readonly blanks?: Workspace["blanks"];
+  /** The user's stock, for list_stock, save_stock, find_offcut, use_stock and book_out. */
+  readonly stock?: Workspace["stock"];
   /** The user's templates, for list_templates, insert_template, save_template and rename_template. */
   readonly templates?: Workspace["templates"];
   /** Who does the long work, such as check_document, off the main process. */
   readonly work?: Workspace["work"];
   /** The user's library of materials, for list_materials, set_material and its presets. */
   readonly materials?: Workspace["materials"];
+  /** The user's orders, for list_orders and the tools beside it. */
+  readonly orders?: Workspace["orders"];
+  /** How the user's jobs came out, for list_results and the tools beside it. */
+  readonly results?: Workspace["results"];
   /** The model of depth maps, the picture model chosen and how a depth map comes along, for make_depth_map. */
   readonly depthModel?: Workspace["depthModel"];
   readonly pictureModel?: Workspace["pictureModel"];
@@ -225,20 +241,26 @@ export const INSTRUCTIONS = [
   'For a piece of boards that the user describes, such as a birdhouse ("Vogelhaus, 20 cm hoch"), a shelf, an organizer, a stand or a house for dolls, call make_board_kit with all of its boards where they lie in space, rather than drawing parts with fingers and slots: it makes the joints, lays the parts onto plates and puts them together in 3D. Choose sizes that suit its use, such as the hole of a birdhouse for its bird, look at it once with render_3d, engrave what the user asked for on the parts, and offer the model with offer_3d_view. A round body of layers, such as an animal or a bowl, is for make_flat_parts with solid.',
   "For a model of 3D as a file (STL, 3MF, OBJ, GLB), such as one that Claude or a CAD app built, that the user wants from wood or acrylic, call make_flat_parts rather than drawing its parts: it takes the model apart into boards with their holes and joints, or into layers, lays them onto plates and puts them together in 3D, ready for offer_3d_view and make_assembly_guide; tell the user what its notes say.",
   "Once you placed the parts with place_parts or built them, offer the model with offer_3d_view: the user turns it in the chat, in the window and on the phone, takes it apart and moves its joints, without SolidCraft. Say in a sentence what it shows, as its answer says.",
-  "For product photos of the piece before it is cut, for a shop or Instagram, call render_product: a picture in the colour and grain of the material on white, light grey or clear, a turntable or the parts coming together as a GIF or a video, in square, portrait or story shape; the chat offers the file to download.",
+  "For product photos of what is sold before it is made, for a shop or Instagram, call render_product, for a mug, a tumbler, a glass, a crystal, a canvas, a sign or a night light as well as for a piece of plates: a picture in the look of its material on white, light grey, dark, on a wall or clear, a turntable or the parts coming together as a GIF or a video, in square, portrait or story shape; the chat offers the file to download.",
+  'For what a customer checks before the product is made, such as "Vorschau zur Freigabe", "send the customer a preview" or "a proof", call make_approval_sheet: a page with the product pictures, every name spelled out, the size, the material and a line to sign, as a PDF or a picture for a messenger. Say which names to look over; a price, a day or a customer stands on it only where the user said so.',
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   'The length of a word, a name or a line of letters is its width, as one reads along it: "the name 10 cm long" means 100 mm wide. Where a size could mean either side, say in your first sentence which side you took.',
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   'Where the user asks what a design costs or what to charge for it, such as "what does it cost", "what should I charge" or "was soll ich verlangen", call quote_price with the count of pieces, and with pdf where a quote to keep or send is wanted: say the price of a piece and of the order, with and without VAT; where its needs list figures, ask the user for them or set the price of the material with update_material, and never make a figure up.',
+  'The user\'s orders (Aufträge) are in list_orders, with what is late or due soon first; a new one is add_order, a change update_order, a file that ran mark_run, and "make it again" (nochmal machen) of an order make_again, which opens exactly the file that ran.',
+  "How a job came out is add_result, as the user says it, such as too dark or not cut through; its answer suggests the values for the next time, which keep_values takes only once the user agreed. Values that list_materials or list_results call proven came out good on that material: prefer them to its standard values and to your own guess, and say so.",
+  'Where the user names something that they buy ready to be decorated, such as "my wine glass" or "a slate", find it with list_blanks and take it with use_blank before you draw: its size, its machine, its material and where it takes print come with it. Where they send the page of a catalog or tell you the measures of one, offer to keep it with save_blank.',
+  "The user's stock holds their sheets, how many of each blank there are, and the offcuts of earlier jobs: list_stock before you ask what material is there, find_offcut where a small job may do with an offcut, use_stock to lay the drawing onto one. Once a job is made, offer book_out, which books only what the user agreed to.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
-  "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
+  "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text, and draw_names where it is part of the outline of the design, as mark_name marked it or a template of the user has it; only where the design is a picture, call personalize_picture.",
+  "For draw_names, preview first and ask the user where many names are new, as each takes pictures of their quota or money; end the turn while it draws. Then read the names letter by letter with review_names, tell the user which look misspelled, and lay them onto the plates with lay_out_names once the user is content.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
   'Where the user leaves a choice to you, such as with "selber" or "you decide", or where what they want is clear, decide and do it, and say in one sentence what you chose; don\'t ask them several questions first.',
   "To take a design to the laser, call open_in_xtool, or save_xtool_files for files; never tell the user to export it through a menu.",
   "Before the first large cut of a material whose kerf nobody measured yet for the laser module that cuts it, where parts fit by it, such as a box, a kit of add_mechanism or a press fit, offer the user a kerf test of make_kerf_test to cut first: list_materials marks a measured kerf with kerfMeasured, and check_document says kerfTest where one is due. Once the user names the narrowest slot that holds the tab, keep its kerf with update_material for the module of the test and bring the design to it with apply_kerf. It is an offer, never a condition: where the user doesn't want one, go on.",
   "Say that a design is done only after you checked it: check_document finds nothing open that isn't meant so, render_preview with zoom or a region shows the gaps between the parts, and with mode outline the holes and fills as the laser follows them, and where there is a template, your design beside it looks like it. A fill never opens or closes a hole for the laser, so don't fill openings of letters only to look right. Say in a sentence what you checked.",
   "For 2D work on material that lies on the bed, set the material and take or read the photo of the bed first, then place the parts on it; keep the holders that the photo found free with reserve_area and holders: true, and flaws of the board and places for later parts with reserve_area too, which the check and the nesting keep parts off; outline_pieces draws the edge of a piece found as a path.",
-  "Where the user wants the same design with other names or words, and it is organic or traced, such as a drawn or generated picture, don't rebuild it with combine_shapes: call personalize_picture with the template and the names, which makes the first name as a sample; once the user likes it, make the others with all, let the user choose one for each name, vectorize each choice, bring it to the size of the template on a layer that cuts, and nest them.",
+  "Where the user wants the same design with other names or words, and it is organic or traced, such as a drawn or generated picture, don't rebuild it with combine_shapes: where it is an outline to cut, mark the name in it with mark_name and draw the others with draw_names; where it is a picture, call personalize_picture with the template and the names, which makes the first name as a sample; once the user likes it, make the others with all, let the user choose one for each name, vectorize each choice, bring it to the size of the template on a layer that cuts, and nest them.",
 ].join("\n");
 
 /**
@@ -532,6 +554,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         rates: options.rates,
         quoteRates: options.quoteRates,
         offerQuote: options.offerQuote,
+        workshop: options.workshop,
+        printPaper: options.printPaper,
         machines: options.machines,
         bedCell: options.bedCell,
         modules: options.modules,
@@ -554,6 +578,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         laser: options.laser,
         solidcraft: options.solidcraft,
         confirmMove: options.confirmMove,
+        confirmDelete: options.confirmDelete,
         scanProgress: options.scanProgress,
         liveView: options.liveView,
         openStep: options.openStep,
@@ -566,9 +591,13 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         nesting: options.nesting,
         papercraft: options.papercraft,
         icons: options.icons,
+        blanks: options.blanks,
+        stock: options.stock,
         templates: options.templates,
         work: options.work,
         materials: options.materials,
+        orders: options.orders,
+        results: options.results,
         depthModel: options.depthModel,
         pictureModel: options.pictureModel,
         showDepth: options.showDepth,

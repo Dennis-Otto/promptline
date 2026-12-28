@@ -6,6 +6,7 @@
  * the files will hold before one is written.
  */
 import { boxOf } from "./check.ts";
+import { type DrawnNames, drawnFill } from "./drawn-names.ts";
 import { followOperations } from "./follow.ts";
 import { jobTime } from "./job.ts";
 import {
@@ -28,11 +29,11 @@ import { MAX_SERIES, seriesCopies } from "./series.ts";
 export class NoPlateError extends DocumentError {}
 
 /** A column that says how many of a row are ordered, in English or in German. */
-const QUANTITY =
+export const QUANTITY =
   /^(?:anzahl|menge|stück|stückzahl|stk\.?|quantity|qty|count|amount)$/i;
 
 /** The cells of the records of a table: a quoted cell keeps its separators and lines, "" a quote. */
-function records(input: string, separator: string | null): string[][] {
+export function records(input: string, separator: string | null): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -68,25 +69,28 @@ function records(input: string, separator: string | null): string[][] {
   return rows.filter((each) => each.some(Boolean));
 }
 
-/** How many a cell of the column of the quantity orders: a whole number, else one. */
+/** How many a cell of the column of the quantity orders, also as "x3": a whole number, else one. */
 function ordered(cell: string | undefined): number {
-  const count = Number.parseInt(cell ?? "", 10);
+  const count = Number.parseInt((cell ?? "").replace(/^[x×]\s*/i, ""), 10);
   return Number.isInteger(count) ? Math.max(0, count) : 1;
 }
 
+/** A row of a table of orders, and how many times it is ordered. */
+export interface OrderedRow {
+  readonly row: Record<string, string>;
+  readonly times: number;
+}
+
 /**
- * The rows of an order, each as many times as it is ordered, times `each`: a table
- * where its first line names a placeholder or a column of the quantity, such as
- * Anzahl or Quantity, split by tabs, semicolons or commas, with quotes kept together;
- * else each line is the value of the first placeholder. Without a line, the design
- * alone, `each` times.
+ * The rows of a table of orders with how many of each: a table where its first line
+ * names a placeholder or a column of the quantity, such as Anzahl or Quantity, split by
+ * tabs, semicolons or commas, with quotes kept together; else each line is the value of
+ * the first placeholder, once. None without a line.
  */
-export function orderRows(
+export function orderTable(
   text: string,
   fields: readonly string[],
-  each = 1,
-): Record<string, string>[] {
-  const times = Math.max(0, Math.round(each));
+): OrderedRow[] {
   // The lines of Windows, of old Macs and of the rest alike, without the mark of a BOM.
   const input = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const lines = input
@@ -100,26 +104,38 @@ export function orderRows(
   const table = records(input, separator);
   const header = table[0] ?? [];
   const count = header.findIndex((cell) => QUANTITY.test(cell));
-  const rows: { row: Record<string, string>; times: number }[] =
-    table.length > 1 &&
+  return table.length > 1 &&
     (count >= 0 || header.some((cell) => fields.includes(cell)))
-      ? table.slice(1).map((cells) => ({
-          row: Object.fromEntries(
-            header.flatMap((name, at) =>
-              at === count ? [] : [[name, cells[at] ?? ""]],
-            ),
+    ? table.slice(1).map((cells) => ({
+        row: Object.fromEntries(
+          header.flatMap((name, at) =>
+            at === count ? [] : [[name, cells[at] ?? ""]],
           ),
-          times: count >= 0 ? ordered(cells[count]) : 1,
-        }))
-      : lines.length > 0
-        ? lines.map((line) => ({
-            row: { [fields[0] ?? "Name"]: line },
-            times: 1,
-          }))
-        : [{ row: {}, times: 1 }];
+        ),
+        times: count >= 0 ? ordered(cells[count]) : 1,
+      }))
+    : lines.map((line) => ({
+        row: { [fields[0] ?? "Name"]: line },
+        times: 1,
+      }));
+}
+
+/**
+ * The rows of an order, each as many times as it is ordered, times `each`, as orderTable
+ * reads them. Without a line, the design alone, `each` times.
+ */
+export function orderRows(
+  text: string,
+  fields: readonly string[],
+  each = 1,
+): Record<string, string>[] {
+  const times = Math.max(0, Math.round(each));
+  const table = orderTable(text, fields);
   // One past the most that a series makes is enough to say that there are too many.
   const all: Record<string, string>[] = [];
-  for (const { row, times: ordered } of rows) {
+  for (const { row, times: ordered } of table.length > 0
+    ? table
+    : [{ row: {}, times: 1 }]) {
     for (
       let at = 0;
       at < ordered * times && all.length <= MAX_SERIES;
@@ -174,6 +190,7 @@ function shifted(
  * The order of a design, one copy for each row: the copies nested on the artboard as
  * tightly as they fit, then those left over on a second plate, and so on, each copy
  * whole on one plate; each plate a document of its own, without the photo of the bed.
+ * With `drawn`, the outline of the design takes the drawn name of each row.
  */
 export function orderPlan(
   document: Document,
@@ -183,8 +200,15 @@ export function orderPlan(
   rates: Rates,
   gap = NEST_GAP,
   turn = false,
+  drawn?: DrawnNames,
 ): Order {
-  const made = seriesCopies(document, ids, rows, outline);
+  const made = seriesCopies(
+    document,
+    ids,
+    rows,
+    outline,
+    drawn && drawnFill(document, drawn),
+  );
   // A text that keeps to the centre of its tag where the history puts it, with the
   // width of its new words, before the copies are measured for the plates.
   let working = applyAll(made.working, followOperations(made.working)).document;

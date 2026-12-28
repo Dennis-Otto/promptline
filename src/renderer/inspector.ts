@@ -86,6 +86,8 @@ import {
   linesOf,
   RASTER_MODES,
 } from "../shared/document/dither.ts";
+import { blankOn, turnedBlank } from "../shared/document/document-blank.ts";
+import { stockCalled, stockOn } from "../shared/document/document-stock.ts";
 import { fitPair } from "../shared/document/fit-text.ts";
 import {
   CARD_FOLDS,
@@ -434,6 +436,7 @@ const ACT_HINTS: Readonly<Partial<Record<string, MessageKey>>> = {
   "outline-stroke": "hint.outlineStroke",
   code: "hint.code",
   lettering: "hint.lettering",
+  names: "hint.names",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
   "box:hinged": "hint.boxHinged",
@@ -480,6 +483,8 @@ const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
 /** Rows of buttons that each choose one, below a title. */
 interface Choices {
   readonly title: string;
+  /** Whether its buttons each do something, as opening a sheet, rather than choose one. */
+  readonly acts?: boolean;
   /** The mark of what no device ran yet, and why it has it, as the tooltip of its tag says. */
   readonly untried?: { readonly mark: DeviceMark; readonly hint: string };
   readonly rows: readonly (readonly Action[])[];
@@ -522,6 +527,10 @@ export interface Inspection {
   readonly crystal?: Choices;
   /** How the rotary attachment of the X1 holds the cup that the artboard is the surface of. */
   readonly rotary?: Choices;
+  /** The blank that the artboard lies on, and the user's blanks to take one of. */
+  readonly blank?: Choices;
+  /** The sheet or the offcut of the stock that the drawing is cut from, and what it does with the stock. */
+  readonly stock?: Choices;
   /** The title of the buttons of the actions that are icons, such as the lines of a text. */
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
@@ -1073,6 +1082,8 @@ function artboardInspection(
   const narrow = cup ? narrower(cup) : 0;
   // Inside a crystal, the artboard is its front, and its depth, margin and points are fields.
   const crystal = machine?.crystal ? crystalOf(document.artboard) : null;
+  const blank = blankOn(document);
+  const stock = stockOn(document);
   return {
     title: text("inspector.artboard"),
     detail: machine
@@ -1173,6 +1184,75 @@ function artboardInspection(
           },
         }
       : {}),
+    // The blank that the user bought, which the artboard is the front or the surface of.
+    blank: {
+      title: blank
+        ? text("inspector.blankOn", { name: blank.name })
+        : text("inspector.blank"),
+      acts: true,
+      rows: [
+        [
+          {
+            act: "blanks",
+            label: text("inspector.blanks"),
+            hint: text("hint.blanks"),
+          },
+          blank
+            ? {
+                act: "leave-blank",
+                label: text("inspector.leaveBlank"),
+                hint: text("hint.leaveBlank"),
+              }
+            : {
+                act: "save-blank",
+                label: text("inspector.saveBlank"),
+                hint: text("hint.saveBlank"),
+              },
+        ],
+      ],
+    },
+    // What the parts are cut from: a sheet or an offcut of the stock.
+    stock: {
+      title: stock
+        ? text(
+            stock.kind === "sheet"
+              ? "inspector.stockSheet"
+              : "inspector.stockOffcut",
+            { name: stockCalled(stock, locale) },
+          )
+        : text("inspector.stock"),
+      acts: true,
+      rows: [
+        [
+          {
+            act: "stock",
+            label: text("stock.menu"),
+            hint: text("hint.stock"),
+          },
+          {
+            act: "stock-book",
+            label: text("stock.book"),
+            hint: text("stock.bookHint"),
+          },
+        ],
+        [
+          {
+            act: "stock-fit",
+            label: text("stock.fit"),
+            hint: text("stock.fitHint"),
+          },
+          ...(stock
+            ? [
+                {
+                  act: "leave-stock",
+                  label: text("inspector.leaveStock"),
+                  hint: text("hint.leaveStock"),
+                },
+              ]
+            : []),
+        ],
+      ],
+    },
     actions: [
       // The working areas of the machines only, those of xTool and the user's own: the
       // user lasers on them, never on a size of paper.
@@ -2538,7 +2618,10 @@ function inspectPlain(
         ? [{ act: "code", label: text("code.edit") }]
         : []),
       ...(object.kind === "path" && object.lettering
-        ? [{ act: "lettering", label: text("lettering.change") }]
+        ? [
+            { act: "lettering", label: text("lettering.change") },
+            { act: "names", label: text("menu.namesList") },
+          ]
         : []),
       ...(object.style.stroke && object.style.strokeWidth > 0
         ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
@@ -3024,6 +3107,8 @@ export function inspectorHtml(
     warning +
     choicesHtml(inspection.rotary, marks, locale) +
     choicesHtml(inspection.crystal, marks, locale) +
+    choicesHtml(inspection.blank, marks, locale) +
+    choicesHtml(inspection.stock, marks, locale) +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.passes ? passStackHtml(inspection.passes, locale) : "") +
     (inspection.gradient
@@ -3049,7 +3134,7 @@ function choicesHtml(
   if (!choices) {
     return "";
   }
-  const { title, untried, rows } = choices;
+  const { title, acts, untried, rows } = choices;
   const tag = untried
     ? markHtml(untried.mark, marks, untried.hint, locale)
     : "";
@@ -3061,7 +3146,7 @@ function choicesHtml(
           `<div class="crystal-look-row">${row
             .map(
               (action) =>
-                `<button type="button" class="crystal-option" data-act="${escapeHtml(action.act)}"${action.hint ? ` title="${escapeHtml(action.hint)}"` : ""} aria-pressed="${action.pressed === true}">${escapeHtml(action.label)}</button>`,
+                `<button type="button" class="crystal-option" data-act="${escapeHtml(action.act)}"${action.hint ? ` title="${escapeHtml(action.hint)}"` : ""}${acts ? "" : ` aria-pressed="${action.pressed === true}"`}>${escapeHtml(action.label)}</button>`,
             )
             .join("")}</div>`,
       )
@@ -3477,7 +3562,19 @@ export function actionEdit(
 ): Edit | null {
   const { width, height } = document.artboard;
   if (act === "swap") {
-    return artboardEdit(document, height, width);
+    const edit = artboardEdit(document, height, width);
+    // A blank that lies flat turns along, with where it takes print.
+    const blank = blankOn(document);
+    const turned = blank && turnedBlank(blank);
+    return edit && turned
+      ? {
+          ...edit,
+          operations: [
+            ...edit.operations,
+            { type: "set-blank", blank: turned },
+          ],
+        }
+      : edit;
   }
   if (act === "fit") {
     return fitEdit(document, pathBounds);

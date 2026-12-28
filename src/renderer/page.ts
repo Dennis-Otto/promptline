@@ -23,7 +23,9 @@ import {
 import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
 import type { GuideDraft, GuidePictureChoice } from "../main/guide-edit.ts";
+import type { MadeApproval } from "../main/mcp/approval-tools.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
+import type { ProductPreview } from "../main/mcp/product-pictures.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SeriesCalls } from "../main/o1/series-ipc.ts";
 import type { QuoteAsked, WindowQuote } from "../main/quote.ts";
@@ -43,6 +45,7 @@ import type {
   ObjectReference,
   ReferenceKind,
 } from "../shared/attachments.ts";
+import type { BlankRecord } from "../shared/blanks/blank-record.ts";
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { ChatMessage } from "../shared/chat-patch.ts";
@@ -54,6 +57,7 @@ import type {
   CompareAnswer,
   CompareRequest,
 } from "../shared/document/compare.ts";
+import type { DrawnNames } from "../shared/document/drawn-names.ts";
 import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
@@ -96,7 +100,16 @@ import type {
 import type { SharedLibraryState } from "../shared/library/shared-library.ts";
 import type { LimitStop, Progress } from "../shared/limit-stop.ts";
 import type { LiveStatus } from "../shared/live.ts";
+import type { NameAct, NameAsk, NameLook } from "../shared/name-look.ts";
 import type { NestLook, SentLook } from "../shared/nest-look.ts";
+import type {
+  AgainSaid,
+  OrderDraft,
+  OrderFields,
+  OrderHere,
+  OrderSaved,
+  OrdersView,
+} from "../shared/orders/page.ts";
 import type {
   NotifyStatus,
   PhoneFile,
@@ -107,11 +120,15 @@ import { formatDollars } from "../shared/picture-models.ts";
 import { pictureWhy } from "../shared/picture-why.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
+import type { Answers, Outcome } from "../shared/results/page.ts";
+import type { Result } from "../shared/results/result.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
 import type { ProductRequest } from "../shared/solid/product.ts";
 import type { SpeechKind } from "../shared/speech/kinds.ts";
+import type { BookChoice } from "../shared/stock/book-out.ts";
+import type { StockRecord } from "../shared/stock/stock-record.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import { trimmedAddress, webLink } from "../shared/web-address.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
@@ -127,6 +144,7 @@ import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 import type { PaperMadeShown } from "./papercraft-sheet.ts";
 import type { AgentReadiness, AgentSetupStep } from "./setup-sheet.ts";
+import type { FitShown } from "./stock-sheet.ts";
 
 /** What the main process tells the page about the system. */
 export interface Appearance {
@@ -465,6 +483,31 @@ export interface AppApi {
     id: string,
     text: string,
   ): Promise<{ job: string } | { refused: string }>;
+  /** How a list of names stands and what the rest of it takes, or why there is none; nothing starts. */
+  namesLook(ask: NameAsk): Promise<NameLook | { refused: string }>;
+  /** Draws the names of a list that aren't drawn yet, or one of them again, in the background. */
+  namesDraw(
+    ask: NameAsk,
+    again?: string,
+  ): Promise<NameLook | { refused: string }>;
+  /** Takes another draft of a name, leaves it out of the pieces or takes it in again. */
+  namesChange(
+    ask: NameAsk,
+    name: string,
+    act: NameAct,
+  ): Promise<NameLook | { refused: string }>;
+  /** The names drawn into a design of the drawing, for its order; null for none. */
+  namesDrawn(ids: readonly string[]): Promise<DrawnNames | null>;
+  /** Lays the pieces of a list onto the plates as one step; null where Escape ended it. */
+  namesLay(
+    ask: NameAsk,
+  ): Promise<
+    | { copies: number; left: number; plates: number }
+    | { refused: string }
+    | null
+  >;
+  /** Calls the listener as a name of a list is drawn, or a list ends. */
+  onNamesChanged(listener: () => void): void;
   /**
    * Changes the style reference of the project: another picture of the chat, on or off
    * for new pictures, or taken away. Whether it changed.
@@ -551,6 +594,54 @@ export interface AppApi {
   takeSharedBack(file: string): Promise<SharedLibraryState>;
   forgetShared(file: string): Promise<SharedLibraryState>;
   onLibrarySharing(listener: (state: SharedLibraryState) => void): void;
+  /** How the user's jobs came out, as app/results.ts answers it. */
+  readonly results: {
+    /** The results of a material, or all of them, the newest first. */
+    list(material?: string): Promise<readonly Result[]>;
+    /** Keeps what the user said of a job, with the values that the materials took. */
+    add(
+      answers: Answers,
+    ): Promise<readonly Outcome[] | { readonly refused: string }>;
+    remove(id: string): Promise<{ readonly refused: string } | null>;
+    /** A picture file as a small photo; null where it can't be read. */
+    photo(bytes: Uint8Array): Promise<string | null>;
+    onChanged(listener: () => void): void;
+  };
+  /** The orders of the user, as app/orders.ts answers them. */
+  readonly orders: {
+    list(): Promise<OrdersView>;
+    /** The order of the project that shows; null for none. */
+    here(): Promise<OrderHere | null>;
+    open(id: string): Promise<OrderSaved>;
+    /** What a new order starts from: the drawing that is open. */
+    draft(): Promise<OrderDraft>;
+    /** A new order of the project that shows, which is saved first where it has no file. */
+    add(fields: OrderFields): Promise<OrderSaved>;
+    save(id: string, fields: OrderFields): Promise<OrderSaved>;
+    remove(id: string): Promise<{ readonly refused: string } | null>;
+    /** Takes the picture of the order from the drawing that shows. */
+    picture(id: string): Promise<OrderSaved>;
+    /** Gives the order the project that is open, or the file that the user points at. */
+    project(id: string, from: "open" | "file"): Promise<OrderSaved>;
+    /** Opens the project of the order in a tab; false where it isn't there or the user cancelled. */
+    show(id: string): Promise<boolean>;
+    /** The price of so many pieces of the open drawing in cents; null where the quote lacks a figure. */
+    price(count: number): Promise<number | null>;
+    /** Notes that a file ran, or, with false, that it didn't. */
+    ran(id: string, run: string, ran: boolean): Promise<OrderSaved>;
+    /** Opens the project and the file that ran, one changed since only with `anyway`. */
+    again(
+      id: string,
+      run: string | undefined,
+      anyway: boolean,
+    ): Promise<AgainSaid>;
+    /** Saves the orders as a table where the user chooses; null where they cancel. */
+    csv(): Promise<
+      { readonly name: string } | { readonly problem: string } | null
+    >;
+    onChanged(listener: () => void): void;
+    onHere(listener: (order: OrderHere | null) => void): void;
+  };
   /** The user's library of materials, for every project. */
   materials(): Promise<LibraryView>;
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
@@ -590,6 +681,45 @@ export interface AppApi {
   ): Promise<LibraryView | { refused: string }>;
   /** Hears of each change of the library, an agent's too. */
   onMaterials(listener: (view: LibraryView) => void): void;
+  /** The user's blanks, which hold for every project. */
+  blanks(): Promise<BlankRecord[]>;
+  /** Keeps a blank, in place of the one of its id or as a new one; the blank kept, or why not. */
+  saveBlank(
+    blank: Omit<BlankRecord, "id"> & { readonly id?: string },
+  ): Promise<BlankRecord | { refused: string }>;
+  /** Deletes a blank; whether there was one. */
+  deleteBlank(id: string): Promise<boolean>;
+  /** Lays the drawing that shows, or a new one in a tab, onto a blank; whether it did. */
+  takeBlank(id: string, fresh: boolean): Promise<boolean>;
+  /** Hears of the blanks after each change, also of an agent or of another computer. */
+  onBlanksChanged(listener: (blanks: BlankRecord[]) => void): void;
+  /** The user's stock of sheets, blanks and offcuts, which holds for every project. */
+  stock(): Promise<StockRecord[]>;
+  /** Keeps a record of the stock, in place of the one of its id or as a new one; the record kept, or why not. */
+  saveStock(
+    record: Omit<StockRecord, "id"> & { readonly id?: string },
+    from?: number,
+  ): Promise<StockRecord | { refused: string }>;
+  /** Another number of a record by hand, which its bookings keep. */
+  countStock(id: string, count: number): Promise<StockRecord | null>;
+  /** Deletes a record; whether there was one. */
+  deleteStock(id: string): Promise<boolean>;
+  /** Which offcuts take all parts of the drawing, of how many large enough; null where Escape ended it. */
+  fitStock(): Promise<{ of: number; fits: FitShown[] } | null>;
+  /** Lays the drawing onto a sheet or an offcut and nests its parts there, one step; null where nothing moved. */
+  takeStock(id: string): Promise<{ left: number; plates: number } | null>;
+  /** Books a job out of the stock as the user chose, for an order where one is named, which remembers it; the offcuts kept. */
+  bookStock(choice: BookChoice, order?: string): Promise<StockRecord[]>;
+  /** Hears of the stock after each change, also of an agent or of another computer. */
+  onStockChanged(listener: (stock: StockRecord[]) => void): void;
+  /** Hears which offcut a search tries now, and what it found. */
+  onStockFitting(
+    listener: (told: {
+      at: number;
+      of: number;
+      fits: readonly FitShown[];
+    }) => void,
+  ): void;
   /** The user's templates, by their names, with their fields and pictures. */
   templates(): Promise<TemplateView[]>;
   /** Hears that the templates changed, as an agent or another computer changed them. */
@@ -762,6 +892,19 @@ export interface AppApi {
   productPicture(
     asked: Readonly<Record<string, unknown>>,
   ): Promise<{ file: string; name: string } | { error: string }>;
+  /** A small product picture for the sheet of the window, with what the design is made into, or why there is none. */
+  productPreview(
+    asked: Readonly<Record<string, unknown>>,
+  ): Promise<ProductPreview | { error: string }>;
+  /** What the page of the sheet to approve says, with its pictures, or why there is none. */
+  approval(
+    asked: Readonly<Record<string, unknown>>,
+  ): Promise<MadeApproval | { error: string }>;
+  /** Saves the sheet to approve as a PDF or a picture where the user chooses: the name of its file, or why it couldn't be written; null where the user cancelled. */
+  approvalSave(
+    asked: Readonly<Record<string, unknown>>,
+    format: "pdf" | "jpeg",
+  ): Promise<{ readonly name: string } | { readonly problem: string } | null>;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (

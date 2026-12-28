@@ -21,6 +21,7 @@ import {
 } from "../document/assembly.ts";
 import { inZone } from "../document/bed.ts";
 import { closedOutlines } from "../document/clip-part.ts";
+import { blankOn } from "../document/document-blank.ts";
 import { linesBytes } from "../document/dxf.ts";
 import { anchorArea, fewerLines } from "../document/fewer-lines.ts";
 import {
@@ -464,13 +465,18 @@ function namedThickness(name: string): number | null {
 }
 
 /**
- * The thickness of the material in mm: as the user's library has the material of the
- * drawing, or as its name says it, as in "Poplar plywood 6 mm"; null where neither does.
+ * The thickness of the material in mm: that of the blank that the drawing lies on, else as
+ * the user's library has the material of the drawing, or as its name says it, as in
+ * "Poplar plywood 6 mm"; null where none does.
  */
 export function materialThickness(
   document: Document,
   library: readonly { readonly id: string; readonly thickness: number }[],
 ): number | null {
+  const blank = blankOn(document)?.thickness;
+  if (blank !== undefined) {
+    return blank;
+  }
   const material = document.material;
   if (!material) {
     return null;

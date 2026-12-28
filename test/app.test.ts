@@ -83,6 +83,7 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import type { SharedLibraryState } from "../src/shared/library/shared-library.ts";
 import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
+import type { OpenOrder, OrderHere } from "../src/shared/orders/page.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
@@ -90,6 +91,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import type { ModelUpdate } from "../src/shared/solid/model-delta.ts";
 import type { WrapLook } from "../src/shared/wrap/look.ts";
 import { tokenCountLine } from "./codex-rollouts.ts";
+import { mug } from "./goods-fixtures.ts";
 import {
   drawn,
   JOINED,
@@ -205,6 +207,15 @@ function fakeElectron(
       isCrashed: () => this.crashed,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
+      // The tools for developers, which take the picture of a page.
+      debugger: {
+        attach: () => {},
+        detach: () => {},
+        sendCommand: async (command: string) =>
+          command === "Page.getLayoutMetrics"
+            ? { cssContentSize: { height: 1123 } }
+            : { data: "" },
+      },
     };
     isDestroyed() {
       return false;
@@ -2196,6 +2207,114 @@ describe("the chat of the app", () => {
     return { agents, runs, configs, commands, saved };
   }
 
+  it("notes the file for the order of the project, which the chat marks and lists here", async () => {
+    const folder = tempFolder("promptline-ordered-");
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Box.promptline"),
+      });
+    // No agent runs for what the chat does here itself.
+    const { agents, runs } = host("");
+    startApp(
+      fake.electron,
+      paths,
+      // The paths of the order are those of this system.
+      process.platform,
+      new History(welcomeDocument()),
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: path.join(folder, "opened.txt") },
+      agents,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    call("edit", {
+      label: "Rename",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { name: "Engraved" } },
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: { laser: { power: 60, speed: 12, passes: 1 } },
+        },
+        {
+          type: "set-material",
+          material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+        },
+        {
+          type: "set-artboard",
+          artboard: { width: 300, height: 200, machine: "x1" },
+        },
+      ],
+    });
+    const { order } = (await call("order-add", { name: "Box" })) as OpenOrder;
+    // The price as the sheet of the quote reckons it, which lacks a figure here.
+    assert.equal(await call("order-price", 2), null);
+    fake.answer(1);
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    const here = async () => (await call("order-here")) as OrderHere | null;
+    const until = Date.now() + 5_000;
+    while (!(await here())?.asked && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.equal((await here())?.asked?.name, "Box");
+    const said: string[] = [];
+    const event = {
+      sender: {
+        send: (
+          channel: string,
+          { type, text }: { type: string; text?: string },
+        ) => {
+          if (channel === "chat-event" && type === "text") {
+            said.push(String(text));
+          }
+        },
+      },
+    };
+    const say = (prompt: string) =>
+      fake.handlers.get("chat")?.(...([event, prompt, []] as never[]));
+    await say("That ran.");
+    await say("Which orders are open?");
+    assert.deepEqual(said, [
+      "Noted: Box ran.",
+      "1 open order:\n\n- **No. 1** Box · In production",
+    ]);
+    // The file of the project and the agents get only how many there are.
+    assert.equal(
+      chatOf(fake).entries.findLast((entry) => entry.type === "text")?.kept,
+      "1 open order. Only the window showed which.",
+    );
+    // An agent deletes an order only once the user agreed.
+    fake.answer(1);
+    assert.equal(await fake.served[0]?.confirmDelete?.("1 · Box"), false);
+    fake.answer(0);
+    assert.equal(await fake.served[0]?.confirmDelete?.("1 · Box"), true);
+    // How it came out is kept here as well, and the material takes what is suggested.
+    await say("Not cut through.");
+    assert.match(said[2] ?? "", /^Noted: Cut: Not through\. Suggestion: /);
+    await say("Next time like this");
+    assert.match(
+      said[3] ?? "",
+      /^Birch plywood 3 mm starts with .* next time\.$/,
+    );
+    const { results } = fake.served[0] ?? {};
+    assert.ok(results?.book.list("plywood-3")[0]?.kept);
+    assert.equal(runs.length, 0);
+    // The agent has the same orders over its tools.
+    const { orders } = fake.served[0] ?? {};
+    assert.ok(orders?.book.find(order.id).runs[0]?.ran);
+    // Orders… of the menu opens their sheet, in the title bar as in the menu bar of macOS.
+    fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+    const items = fake.menus.at(-1)?.template as {
+      label?: string;
+      click?: () => void;
+    }[];
+    items.find((item) => item.label === "Orders…")?.click?.();
+    assert.deepEqual(fake.sent.at(-1), ["menu-command", "orders"]);
+  });
+
   it("runs Claude Code with a token of its own, shows each event, and goes on with its session", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, configs } = host(recording);
@@ -2731,6 +2850,189 @@ describe("the chat of the app", () => {
     assert.equal(notes().length, said);
   });
 
+  it("draws a list of names into a design in the background, and lays them onto the plates", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const folder = tempFolder("promptline-names-");
+    const drawing = path.join(folder, "drawn.png");
+    const picture = letteringPicture(SIGN, MARKED);
+    writeFileSync(drawing, encodePng(drawn(picture, picture.frame, [JOINED])));
+    const history = new History(signDocument());
+    startApp(
+      fake.electron,
+      { ...paths, drawnNames: path.join(folder, "names") },
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PICTURE_STAND_IN: drawing },
+      agents,
+    );
+    await fake.becomeReady();
+    const served = fake.served[0];
+    assert.ok(served);
+    const call = async (channel: string, ...args: unknown[]) =>
+      (await fake.handlers.get(channel)?.(
+        ...([{}, ...args] as never[]),
+      )) as Record<string, unknown>;
+    const notes = () =>
+      chatOf(fake).entries.flatMap((entry) =>
+        entry.type === "note" ? [entry.text] : [],
+      );
+    const states = (look: Record<string, unknown>) =>
+      (look.tiles as { text: string; state: string }[])
+        .map((tile) => `${tile.text}:${tile.state}`)
+        .join(" ");
+    const ask = { source: { ids: ["sign"] }, rows: "Anna\nBen", drafts: 1 };
+    assert.equal(states(await call("names-look", ask)), "Anna:new Ben:new");
+    assert.equal(await call("names-drawn", ["sign"]), null);
+    assert.equal(await call("names-drawn", "sign"), null);
+    for (const channel of ["names-look", "names-draw", "names-lay"]) {
+      assert.match(
+        (await call(channel, null)).refused as string,
+        /no list of names/,
+      );
+    }
+    for (const channel of ["names-draw", "names-lay"]) {
+      assert.match(
+        (await call(channel, { ...ask, rows: "" })).refused as string,
+        /no name/i,
+      );
+    }
+    // Pictures that are off draw nothing, and the list says so.
+    await call("set-settings", { pictureModel: "off" });
+    await call("names-draw", ask);
+    await served.pictureJobs?.wait("pictures-1");
+    assert.match(notes().at(-1) ?? "", /^The list stopped: .*2 names? /);
+    await call("set-settings", { pictureModel: "chatgpt" });
+    const started = await call("names-draw", ask);
+    assert.equal(states(started), "Anna:waiting Ben:waiting");
+    // One more joins those that are drawn.
+    await call("names-draw", { ...ask, rows: "Anna\nBen\nClara" });
+    await served.pictureJobs?.wait("pictures-2");
+    assert.match(notes().at(-1) ?? "", /^3 names are drawn into the design/);
+    assert.ok(fake.sent.some(([channel]) => channel === "names-changed"));
+    // Its pictures show in the sheet, not in the slideshow of the chat.
+    assert.equal(
+      chatOf(fake).entries.some((entry) => entry.type === "pictures"),
+      false,
+    );
+    const kept = { source: { ids: [] }, drafts: 1 };
+    assert.equal(
+      states(await call("names-look", kept)),
+      "Anna:done Ben:done Clara:done",
+    );
+    await call("names-draw", kept, "Ben");
+    await served.pictureJobs?.wait("pictures-3");
+    assert.equal(
+      (await call("names-change", kept, "Clara", "out")).plan !== undefined,
+      true,
+    );
+    assert.equal(
+      states(await call("names-change", kept, "Clara", "nothing")),
+      "Anna:done Ben:done Clara:done",
+    );
+    await call("names-change", kept, "Clara", "out");
+    assert.deepEqual(
+      (
+        (await call("names-drawn", ["sign"])).outlines as { text: string }[]
+      ).map((each) => each.text),
+      ["Muster", "Anna", "Ben", "Clara"],
+    );
+    assert.deepEqual(await call("names-lay", kept), {
+      copies: 2,
+      left: 0,
+      plates: 1,
+    });
+    assert.equal(history.steps.length, 1);
+    assert.equal(history.steps[0]?.author.kind, "user");
+    assert.deepEqual(
+      Object.values(history.document.objects)
+        .map((object) => object.name)
+        .sort(),
+      ["Anna", "Ben"],
+    );
+    history.undo();
+    // The texts of the design in a font that this computer hasn't can't be filled.
+    await fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Add a date",
+          operations: [
+            {
+              type: "add-object",
+              layer: "layer-1",
+              index: 1,
+              object: {
+                id: "date",
+                kind: "text",
+                name: "Datum",
+                transform: [1, 0, 0, 1, 40, 60],
+                style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+                process: null,
+                text: "{Datum}",
+                fontFamily: "Nirgends",
+                fontSize: 5,
+              },
+            },
+          ],
+        },
+      ] as never[]),
+    );
+    const dated = {
+      source: { ids: ["sign", "date"] },
+      rows: "Name;Datum\nAnna;24.12.",
+      drafts: 1,
+    };
+    assert.match(
+      (await call("names-lay", dated)).refused as string,
+      /There is no font Nirgends/,
+    );
+    history.undo();
+    // A name drawn alone is there for the list too, and the chat draws lists itself.
+    const alone = await call("change-name", { id: "sign", text: "Sommer" });
+    await served.pictureJobs?.wait(alone.job as string);
+    const events: { type: string; text?: string; name?: string }[] = [];
+    const event = {
+      sender: {
+        send: (channel: string, chat: (typeof events)[number]) => {
+          if (channel === "chat-event") {
+            events.push(chat);
+          }
+        },
+      },
+    };
+    await fake.handlers.get("chat")?.(
+      ...([event, "Mach das für die Namen Anna, Sommer und Winter"] as never[]),
+    );
+    assert.equal(runs.length, 0);
+    assert.equal(
+      events.find((each) => each.type === "tool")?.name,
+      "draw_names",
+    );
+    assert.match(
+      events.findLast((each) => each.type === "text")?.text ?? "",
+      /^1 name is new: 2 pictures/,
+    );
+    await served.pictureJobs?.wait("pictures-5");
+    assert.match(notes().at(-1) ?? "", /^1 name is drawn into the design/);
+    // Where the message doesn't say that they are names, the agent reads it.
+    await fake.handlers.get("chat")?.(
+      ...([event, "Mach das für Anna, Sommer und Winter"] as never[]),
+    );
+    assert.equal(runs.length, 1);
+    // And where the library has no template of the name that it says.
+    await fake.handlers.get("chat")?.(
+      ...([
+        event,
+        "Nimm die Vorlage Stecker für die Namen Anna und Ben",
+      ] as never[]),
+    );
+    assert.equal(runs.length, 2);
+    // They are there again after a start.
+    assert.equal(readdirSync(path.join(folder, "names")).length, 1);
+  });
+
   it("answers a clear request about the one picture here, without the agent, which reads of it", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);
@@ -3083,6 +3385,23 @@ describe("the chat of the app", () => {
     await chat;
     await until(() => names()[1] === "Later");
     assert.deepEqual(names(), ["Untitled", "Later"]);
+  });
+
+  it("answers a question about the blanks and the stock here, without an agent", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    for (const [question, answer] of [
+      ["List my blanks", /You have no blanks yet/],
+      ["What is left in stock?", /Your stock is empty/],
+    ] as const) {
+      await fake.handlers.get("chat")?.(
+        ...([{ sender: { send: () => {} } }, question] as never[]),
+      );
+      assert.match(JSON.stringify(chatOf(fake).entries), answer);
+    }
+    assert.equal(runs.length, 0);
   });
 
   it("stops a request that runs here at once, keeps its tab meanwhile, and marks no step of the user as its own", async () => {
@@ -7661,9 +7980,13 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "xTool Devices…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "devices"]);
-    // Prepare an Order… opens its sheet there too.
+    // Orders… and the list on plates open their sheets there too.
     bar.template[1]?.submenu
-      ?.find((item) => item.label === "Prepare an Order…")
+      ?.find((item) => item.label === "Orders…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "orders"]);
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Lay Out a List on Plates…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "prepare-order"]);
     // On macOS the buttons of the window keep their place in a larger title bar; words of
@@ -7686,6 +8009,14 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Materials…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "materials"]);
+    // My Blanks… and Stock… open theirs.
+    for (const [label, command] of [
+      ["My Blanks…", "blanks"],
+      ["Stock…", "stock"],
+    ]) {
+      bar.template[1]?.submenu?.find((item) => item.label === label)?.click?.();
+      assert.deepEqual(mac.sent.at(-1), ["menu-command", command]);
+    }
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -7711,9 +8042,12 @@ describe("the project of the app", () => {
         "Export…",
         "Open in xTool Studio",
         "Save xTool Files…",
-        "Prepare an Order…",
+        "Orders…",
+        "Lay Out a List on Plates…",
         "xTool Devices…",
         "Materials…",
+        "My Blanks…",
+        "Stock…",
         "Phone…",
         undefined,
         "New Tab",
@@ -7764,6 +8098,14 @@ describe("the project of the app", () => {
           channel === "menu-command" && command === "materials",
       ),
     );
+    for (const sheet of ["blanks", "stock"]) {
+      assert.ok(
+        linux.sent.some(
+          ([channel, command]) =>
+            channel === "menu-command" && command === sheet,
+        ),
+      );
+    }
     assert.deepEqual(linux.sent.slice(-4), [
       ["open-settings"],
       ["menu-command", "shortcuts"],
@@ -11057,7 +11399,7 @@ describe("the files of an order", () => {
       label?: string;
       click?: () => void;
     }[];
-    items.find((item) => item.label === "Prepare an Order…")?.click?.();
+    items.find((item) => item.label === "Lay Out a List on Plates…")?.click?.();
     assert.ok(
       fake.sent.some(
         ([channel, command]) =>
@@ -11078,7 +11420,7 @@ describe("the files of an order", () => {
       },
     )[1];
     ((file?.submenu ?? []) as { label?: string; click?: () => void }[])
-      .find((item) => item.label === "Prepare an Order…")
+      .find((item) => item.label === "Lay Out a List on Plates…")
       ?.click?.();
     assert.equal(prepared, 1);
     // Without the senders of the page, the menu of the title bar has neither item.
@@ -11091,7 +11433,7 @@ describe("the files of an order", () => {
       () => {},
     ).map((item) => item.label);
     assert.ok(!plain.includes("Report a Problem…"));
-    assert.ok(!plain.includes("Prepare an Order…"));
+    assert.ok(!plain.includes("Lay Out a List on Plates…"));
   });
 });
 
@@ -12439,6 +12781,126 @@ describe("depth maps in the app", () => {
     assert.deepEqual(chatOf(fake).entries, []);
     fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
     assert.equal(chatOf(fake).entries.at(-1)?.type, "download");
+  });
+
+  it("shows a small product picture and the page to approve, and saves the page where the user chooses", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", new History(mug()), fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{}, ...args] as never[]));
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1,
+      0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3,
+    ]);
+    const requests = () =>
+      fake.sent.filter(([channel]) => channel === "model-product");
+    /** Draws the picture that the window is asked for next. */
+    const draw = async (which: number) => {
+      await until(() => requests().length === which);
+      fake.ipcListeners.get("model-product-answer")?.(
+        ...([
+          { sender: window.webContents },
+          (requests()[which - 1] as [string, { id: number }])[1].id,
+          { bytes: jpeg, preview: jpeg },
+        ] as never[]),
+      );
+    };
+    const preview = call("product-preview", { title: "Preview" });
+    await draw(1);
+    assert.equal(((await preview) as { kind: string }).kind, "mug");
+    const page = call("approval", { language: "de" });
+    await draw(2);
+    const { approval } = (await page) as {
+      approval: { texts: { text: string }[]; pictures: string[] };
+    };
+    assert.deepEqual(
+      approval.texts.map(({ text }) => text),
+      ["Emma"],
+    );
+    // Saved with the picture that it shows already, or not where the user cancels.
+    assert.equal(await call("approval-save", { language: "de" }, "pdf"), null);
+    const folder = tempFolder("promptline-approval-");
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async (options: { defaultPath: string }) => ({
+        canceled: false,
+        filePath: path.join(folder, options.defaultPath),
+      });
+    assert.deepEqual(await call("approval-save", { language: "de" }, "pdf"), {
+      name: "Vorschau zur Freigabe Tasse.pdf",
+    });
+    assert.equal(requests().length, 2);
+    assert.ok(
+      "problem" in
+        ((await call("approval-save", null, "pdf")) as { problem: string }),
+    );
+    // Its price from the quote, which says what it still needs.
+    const priced = (await call("approval", {
+      language: "de",
+      price: "quote",
+    })) as { needs: string[]; approval: { price: unknown } };
+    assert.equal(priced.approval.price, null);
+    assert.ok(priced.needs.length > 0);
+    assert.equal(requests().length, 2);
+    // The tools of the chat have the same paper and the same workshop.
+    const [served] = fake.served;
+    assert.deepEqual(served?.workshop?.(), { name: "", logo: "" });
+    assert.equal(
+      Buffer.from(
+        (await served?.printPaper?.("<p>Page</p>", "pdf")) ?? [],
+      ).toString(),
+      "%PDF-1.7",
+    );
+    // None of it is on a card of the chat.
+    assert.deepEqual(chatOf(fake).entries, []);
+  });
+
+  it("makes the page to approve in the chat, without the agent, on a card below the message that asked for it", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", new History(mug()), fake.mcp, {}, {
+      ask: async () => {
+        throw new Error("No agent is asked.");
+      },
+    } as never);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1,
+      0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3,
+    ]);
+    const asked = () =>
+      fake.sent.find(([channel]) => channel === "model-product")?.[1] as
+        | { id: number }
+        | undefined;
+    const said = fake.handlers.get("chat")?.(
+      ...([
+        { sender: { send: () => {} } },
+        "Make a preview to approve",
+      ] as never[]),
+    );
+    await until(() => asked() !== undefined);
+    fake.ipcListeners.get("model-product-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()?.id,
+        { bytes: jpeg, preview: jpeg },
+      ] as never[]),
+    );
+    await said;
+    const { entries } = chatOf(fake);
+    assert.deepEqual(
+      entries.map(({ type }) => type),
+      ["user", "tool", "tool-result", "download", "text", "done"],
+    );
+    assert.match(
+      JSON.stringify(entries),
+      /Please have a look at what it says: “Emma”/,
+    );
   });
 
   it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {

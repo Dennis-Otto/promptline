@@ -5,6 +5,7 @@
  */
 
 import type { z } from "zod";
+import type { BlankRecord } from "../../shared/blanks/blank-record.ts";
 import type { O1Board } from "../../shared/camera/board.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Area, MosaicPlan } from "../../shared/camera/mosaic.ts";
@@ -26,13 +27,18 @@ import type { Icon } from "../../shared/document/icons.ts";
 import type { LetteringDraft } from "../../shared/document/lettering.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { ProcessModules } from "../../shared/document/materials.ts";
-import type { Document, Generated } from "../../shared/document/model.ts";
+import {
+  type Document,
+  DocumentError,
+  type Generated,
+} from "../../shared/document/model.ts";
 import type { Rates } from "../../shared/document/price.ts";
 import type { QuoteRates } from "../../shared/document/quote.ts";
 import type { ReadText } from "../../shared/document/text-read.ts";
 import type { Progress } from "../../shared/limit-stop.ts";
 import type { LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import type { Workshop } from "../../shared/paper.ts";
 import type {
   NoView,
   WindowAsk,
@@ -47,9 +53,13 @@ import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { KeptGuide, ReadGuide } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
 import type { LetteringTold } from "../lettering-job.ts";
+import type { RecordStore } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
+import type { NameLists } from "../name-lists.ts";
 import type { Nesting } from "../nesting.ts";
 import type { BlankLook, BoardScan } from "../o1/printer.ts";
+import type { OrderBook } from "../orders/order-book.ts";
+import type { PaperFormat } from "../paper-print.ts";
 import type { PaperParts } from "../papercraft-ipc.ts";
 import type { PictureDefaults } from "../picture-ask.ts";
 import type { JobHooks, Made, PictureJobs } from "../picture-jobs.ts";
@@ -58,6 +68,7 @@ import type { PictureOptions } from "../pictures.ts";
 import type { PictureDecoder } from "../print-passes.ts";
 import type { AskProduct } from "../product.ts";
 import type { MarksPlacedNote } from "../project.ts";
+import type { ResultBook } from "../results/result-book.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import type {
   BuildResult,
@@ -66,6 +77,7 @@ import type {
 } from "../solidcraft/build.ts";
 import type { CapturedView } from "../solidcraft/views.ts";
 import type { AskStills } from "../stills.ts";
+import type { StockShelf } from "../stock-shelf.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import type { UpscaleHost } from "../upscale-pictures.ts";
 import type { Work } from "../work/jobs.ts";
@@ -82,6 +94,24 @@ import type {
 import type { LiveRequest } from "../x1/live-ipc.ts";
 import type { DeviceTestReader } from "./device-test-tools.ts";
 import type { WebHost } from "./web-tools.ts";
+
+/** How the jobs of the user came out, as the tools reach it. */
+export interface ResultsHost {
+  readonly book: ResultBook;
+}
+
+/** The orders of the user as the tools reach them. */
+export interface OrdersHost {
+  readonly book: OrderBook;
+  /** The file of the project that shows; null for one without. */
+  readonly projectFile: () => string | null;
+  /** The same, saved first where it has none; an error for the agent where the user cancels. */
+  readonly saved: () => Promise<string>;
+  /** A small picture of the drawing, for its order; undefined for an empty one. */
+  readonly picture: () => Promise<string | undefined>;
+  /** The currency of the settings. */
+  readonly currency: () => string;
+}
 
 /** The document that the tools work on, and who calls them. */
 
@@ -227,6 +257,15 @@ export interface Workspace {
    */
   readonly offerQuote?:
     | ((html: string, name: string) => Promise<string>)
+    | undefined;
+  /** Who makes the products, for the papers of the business; no one named without it. */
+  readonly workshop?: (() => Workshop) | undefined;
+  /**
+   * Makes a page of HTML into a file on paper, a PDF or a picture of the page. Without
+   * it, the client makes no sheet to approve.
+   */
+  readonly printPaper?:
+    | ((html: string, format: PaperFormat) => Promise<Uint8Array>)
     | undefined;
   /**
    * SolidCraft, which builds the design in 3D in its window, part by part, as the user
@@ -402,6 +441,11 @@ export interface Workspace {
    * head never moves.
    */
   readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
+  /**
+   * Asks the user in a window whether something of theirs may be deleted for good, by
+   * what it is called; without it, an agent deletes nothing that no undo brings back.
+   */
+  readonly confirmDelete?: ((what: string) => Promise<boolean>) | undefined;
   /** Shows the windows each step of a scan that the agent started on the O1 or the C1. */
   readonly scanProgress?:
     | ((device: ScanDevice, progress: ScanProgress | null) => void)
@@ -439,6 +483,12 @@ export interface Workspace {
   readonly nameOf?: ((file: string) => LetteringDraft | undefined) | undefined;
   /** Hears that another name is in its design, or that it didn't come there, for a word in the chat. */
   readonly named?: LetteringTold["done"] | undefined;
+  /** The lists of names that are drawn into a design, each name by itself; without them, the client draws none. */
+  readonly nameLists?: NameLists | undefined;
+  /** The user's blanks, which hold for every project; without them, the client keeps none. */
+  readonly blanks?: Blanks | undefined;
+  /** The user's stock of sheets, blanks and offcuts; without it, the client keeps none. */
+  readonly stock?: StockShelf | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">
@@ -450,6 +500,10 @@ export interface Workspace {
    * and changes none.
    */
   readonly materials?: MaterialLibrary | undefined;
+  /** The user's orders; without it, the client knows none. */
+  readonly orders?: OrdersHost | undefined;
+  /** How the user's jobs came out; without it, the client knows of none. */
+  readonly results?: ResultsHost | undefined;
   /**
    * The model of depth maps, which make_depth_map downloads at its first call; without
    * it, the client makes depth maps with the picture model alone.
@@ -529,6 +583,12 @@ export interface Workspace {
       ) => Promise<{ readonly file: string } | { readonly refused: string }>)
     | undefined;
 }
+
+/** What the tools take of the user's shelf of blanks. */
+export type Blanks = Pick<
+  RecordStore<BlankRecord>,
+  "list" | "find" | "save" | "remove"
+>;
 
 /** What the tools take of the user's library of materials. */
 export type MaterialLibrary = Pick<
@@ -637,6 +697,21 @@ export interface BedPrinter {
   blanks?: BlankSearcher | undefined;
   /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
   picture?: ((src: string) => Rgba | null) | undefined;
+}
+
+/**
+ * Asks the user before a tool deletes something of theirs that no undo brings back, by
+ * what it is called; a DocumentError where they keep it, or nobody can ask them.
+ */
+export async function askToDelete(
+  workspace: Workspace,
+  what: string,
+): Promise<void> {
+  if (!(await workspace.confirmDelete?.(what))) {
+    throw new DocumentError(
+      `Nothing was deleted: Promptline asks the user in a window before ${what} goes for good, and they kept it. Don't call it again unless they ask for it anew.`,
+    );
+  }
 }
 
 /** Whether a result of a tool is a picture. */

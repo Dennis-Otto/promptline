@@ -180,6 +180,27 @@ describe("the dialogs of the project", () => {
     }
   });
 
+  it("ask outside of the page before an agent deletes for good, Cancel first", async () => {
+    for (const [response, answer] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(
+        dialog,
+        () => null,
+        textOf("de"),
+        () => assert.fail("The page answers no such question."),
+      );
+      assert.equal(await dialogs.mayDelete("1 · Schild"), answer);
+      const asked = calls[0]?.[0] as Record<string, unknown>;
+      assert.equal(asked.message, "„1 · Schild“ löschen?");
+      assert.match(String(asked.detail), /Kein Rückgängig/);
+      assert.deepEqual(asked.buttons, ["Löschen", "Abbrechen"]);
+      assert.equal(asked.defaultId, 1);
+    }
+  });
+
   it("ask before a job without power and speed goes to xTool Studio, Cancel first", async () => {
     for (const [saving, button] of [
       [false, "Open All the Same"],

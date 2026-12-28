@@ -109,7 +109,7 @@ export let productWaiting = false;
 });
 
 /** Whether this window records an MP4, asked of the encoder that makes the videos. */
-const windowRecordsMp4 = () =>
+export const windowRecordsMp4 = () =>
   typeof VideoEncoder === "undefined"
     ? Promise.resolve(false)
     : recordsMp4(async (codec) => {
@@ -152,6 +152,8 @@ productForm.addEventListener("submit", async (event) => {
   void window.app
     .productPicture({
       title,
+      // The parts as this view shows them, not one alone standing up.
+      made_into: "piece",
       motion,
       format,
       background,

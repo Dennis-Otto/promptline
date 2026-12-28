@@ -216,6 +216,21 @@ contextBridge.exposeInMainWorld("app", {
         text: string,
     ): Promise<{ job: string } | { refused: string }> =>
         ipcRenderer.invoke("change-name", { id, text }),
+    // A list of names for a design: how it stands, the names drawn, one of them drawn
+    // again, taken in another draft or left out, and the pieces laid onto the plates.
+    namesLook: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("names-look", ask),
+    namesDraw: (ask: unknown, again?: string): Promise<unknown> =>
+        ipcRenderer.invoke("names-draw", ask, again),
+    namesChange: (ask: unknown, name: string, act: string): Promise<unknown> =>
+        ipcRenderer.invoke("names-change", ask, name, act),
+    namesDrawn: (ids: readonly string[]): Promise<unknown> =>
+        ipcRenderer.invoke("names-drawn", ids),
+    namesLay: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("names-lay", ask),
+    onNamesChanged: (listener: () => void): void => {
+        ipcRenderer.on("names-changed", () => listener());
+    },
     styleReference: (change: unknown): Promise<boolean> =>
         ipcRenderer.invoke("style-reference", change),
     // A project made on several devices: a step, or a part of the offset test, opened
@@ -305,6 +320,37 @@ contextBridge.exposeInMainWorld("app", {
     onMaterials: (listener: (view: unknown) => void): void => {
         ipcRenderer.on("materials", (_event, view) => listener(view));
     },
+    // The user's blanks: listed, kept, deleted, and one taken for this drawing or a new one.
+    blanks: (): Promise<unknown> => ipcRenderer.invoke("blanks"),
+    saveBlank: (blank: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("blank-save", blank),
+    deleteBlank: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("blank-delete", id),
+    takeBlank: (id: string, fresh: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("blank-take", id, fresh),
+    onBlanksChanged: (listener: (blanks: unknown) => void): void => {
+        ipcRenderer.on("blanks-changed", (_event, blanks) => listener(blanks));
+    },
+    // The user's stock: listed, kept, counted by hand, deleted, an offcut found that takes
+    // the drawing, the drawing laid onto one, and a job booked out as the user chose.
+    stock: (): Promise<unknown> => ipcRenderer.invoke("stock"),
+    saveStock: (record: unknown, from?: number): Promise<unknown> =>
+        ipcRenderer.invoke("stock-save", record, from),
+    countStock: (id: string, count: number): Promise<unknown> =>
+        ipcRenderer.invoke("stock-count", id, count),
+    deleteStock: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("stock-delete", id),
+    fitStock: (): Promise<unknown> => ipcRenderer.invoke("stock-fit"),
+    takeStock: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("stock-take", id),
+    bookStock: (choice: unknown, order?: string): Promise<unknown> =>
+        ipcRenderer.invoke("stock-book", choice, order),
+    onStockChanged: (listener: (stock: unknown) => void): void => {
+        ipcRenderer.on("stock-changed", (_event, stock) => listener(stock));
+    },
+    onStockFitting: (listener: (told: unknown) => void): void => {
+        ipcRenderer.on("stock-fitting", (_event, told) => listener(told));
+    },
     // The user's templates: listed, the selection or the drawing saved as one,
     // renamed and deleted.
     templates: (): Promise<unknown> => ipcRenderer.invoke("templates"),
@@ -341,6 +387,58 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("library-sharing-forget", file),
     onLibrarySharing: (listener: (state: unknown) => void): void => {
         ipcRenderer.on("library-sharing", (_event, state) => listener(state));
+    },
+    // How the user's jobs came out: listed by material, said, deleted, and a photo made small.
+    results: {
+        list: (material?: string): Promise<unknown> =>
+            ipcRenderer.invoke("results", material),
+        add: (answers: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("results-add", answers),
+        remove: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("result-delete", id),
+        photo: (bytes: Uint8Array): Promise<unknown> =>
+            ipcRenderer.invoke("result-photo", bytes),
+        onChanged: (listener: () => void): void => {
+            ipcRenderer.on("results-changed", () => listener());
+        },
+    },
+    // The orders of the user: listed, opened, made, changed and deleted, with the project
+    // and the files for xTool Studio of each, of which the user says which one ran.
+    orders: {
+        list: (): Promise<unknown> => ipcRenderer.invoke("orders"),
+        here: (): Promise<unknown> => ipcRenderer.invoke("order-here"),
+        open: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-open", id),
+        draft: (): Promise<unknown> => ipcRenderer.invoke("order-draft"),
+        add: (fields: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("order-add", fields),
+        save: (id: string, fields: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("order-save", id, fields),
+        remove: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-delete", id),
+        picture: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-picture", id),
+        project: (id: string, from: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-project", id, from),
+        show: (id: string): Promise<unknown> =>
+            ipcRenderer.invoke("order-show", id),
+        price: (count: number): Promise<unknown> =>
+            ipcRenderer.invoke("order-price", count),
+        ran: (id: string, run: string, ran: boolean): Promise<unknown> =>
+            ipcRenderer.invoke("order-ran", id, run, ran),
+        again: (
+            id: string,
+            run: string | undefined,
+            anyway: boolean,
+        ): Promise<unknown> =>
+            ipcRenderer.invoke("order-again", id, run, anyway),
+        csv: (): Promise<unknown> => ipcRenderer.invoke("orders-csv"),
+        onChanged: (listener: () => void): void => {
+            ipcRenderer.on("orders-changed", () => listener());
+        },
+        onHere: (listener: (order: unknown) => void): void => {
+            ipcRenderer.on("order-here", (_event, order) => listener(order));
+        },
     },
     // The updates of an installed app: what is known, looked for, downloaded, installed.
     updateState: (): Promise<unknown> => ipcRenderer.invoke("update-state"),
@@ -523,6 +621,14 @@ contextBridge.exposeInMainWorld("app", {
     // A product picture from the command of the 3D view, on a card of the chat.
     productPicture: (asked: unknown): Promise<unknown> =>
         ipcRenderer.invoke("product-picture", asked),
+    // A small one for the sheet of the window, on no card.
+    productPreview: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("product-preview", asked),
+    // The sheet that a customer approves: what its page says, and its file saved.
+    approval: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("approval", asked),
+    approvalSave: (asked: unknown, format: string): Promise<unknown> =>
+        ipcRenderer.invoke("approval-save", asked, format),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));

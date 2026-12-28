@@ -577,7 +577,7 @@ describe("the prints of the passes in xTool Studio", () => {
     assert.equal(await project.saveXtool(), null);
     assert.match(
       String(asked.at(-1)),
-      /failed The files of the order couldn't be saved\. The picture Night/,
+      /failed The files for xTool Studio couldn't be saved\. The picture Night/,
     );
     // Where the work fails, the save fails too, the prints of the other plates made
     // meanwhile not awaited.

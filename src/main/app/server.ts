@@ -4,6 +4,7 @@
 
 import path from "node:path";
 import type { Attachment } from "../../shared/attachments.ts";
+import { blankFrom } from "../../shared/blanks/blank-record.ts";
 import { logged, saidInChat, userMessages } from "../../shared/chat-log.ts";
 import type { Document } from "../../shared/document/model.ts";
 import { chosenInChat } from "../../shared/picture-choice.ts";
@@ -13,7 +14,9 @@ import {
   DEFAULT_SETTINGS,
   MODULE_SETTINGS,
   modulesOf,
+  workshopOf,
 } from "../../shared/settings.ts";
+import { stockFrom } from "../../shared/stock/stock-record.ts";
 import { pageView } from "../agent-view.ts";
 import { keptDownload } from "../chat-download.ts";
 import {
@@ -26,6 +29,8 @@ import { openStep } from "../device-steps.ts";
 import { GEOMETRY_TIMEOUT, pageCompare } from "../geometry.ts";
 import { iconLibrary } from "../icons.ts";
 import { livePause } from "../mcp/live-pause.ts";
+import type { Workspace } from "../mcp/workspace.ts";
+import { paperFile } from "../paper-print.ts";
 import { designFile, type ViewAsk } from "../solidcraft/build.ts";
 import { keptView } from "../solidcraft/views.ts";
 import { pageStills } from "../stills.ts";
@@ -35,6 +40,7 @@ import type { DepthPart } from "./depth.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { AppHost } from "./host.ts";
 import type { ModelsPart } from "./models.ts";
+import type { NameListsPart } from "./name-lists.ts";
 import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
 import type { SettingsPart } from "./settings.ts";
@@ -60,6 +66,7 @@ export function startServer(
     atomm,
     web,
     appWindows,
+    shelves,
     current,
   }: AppHost,
   { changeSettings }: SettingsPart,
@@ -87,11 +94,27 @@ export function startServer(
   }: PicturesPart,
   { templates, generate, styleSmall, nameOf, named }: PictureWorkPart,
   { start: startWrap }: WrapsPart,
+  { lists: nameLists }: NameListsPart,
   { depthModel, depthHost, showDepth, upscaleModel, ppi, liveView }: DepthPart,
   { image3d, readText }: ModelsPart,
   { papercraft, stepHost, offsetTest, deviceTests }: StepsPart,
 ) {
   const { ipcMain } = electron;
+  // The modules of the X1 for each kind of work, which the chat chooses too.
+  const modules: NonNullable<Workspace["modules"]> = {
+    get: () => modulesOf(current.settings),
+    set: (changes) => {
+      changeSettings(
+        Object.fromEntries(
+          Object.entries(changes).map(([kind, module]) => [
+            MODULE_SETTINGS[kind as keyof typeof MODULE_SETTINGS],
+            module,
+          ]),
+        ),
+      );
+      return modulesOf(current.settings);
+    },
+  };
   // A server that can't start leaves the app running, and the chat says why.
   const served = mcp({
     history,
@@ -147,8 +170,17 @@ export function startServer(
     // The product pictures of render_product, a GIF made in the thread of the long work.
     product,
     icons: iconLibrary(path.join(paths.renderer, "icons.json")),
+    blanks: shelves.open("blanks", blankFrom),
+    stock: shelves.open("stock", stockFrom),
     templates,
     materials,
+    // Made after the server, as they need the project: read as a tool asks.
+    get orders() {
+      return current.orders;
+    },
+    get results() {
+      return current.results;
+    },
     // Each window and the phone show what a nesting tries, until its step comes.
     progress: showLook,
     nesting,
@@ -161,6 +193,8 @@ export function startServer(
     // The names that the pictures of change_name draw, and a word once one is in its design.
     nameOf,
     named,
+    // The lists of names, as the sheet of the window has them.
+    nameLists,
     // The style reference of the project, small.
     styleSmall,
     // The style and the background that the user chose under the chat.
@@ -182,6 +216,10 @@ export function startServer(
     rates: () => current.settings,
     quoteRates: () => current.settings,
     offerQuote: (html, name) => current.quoteInChat(html, name),
+    // The name and the logo of the workshop, and the page of a sheet to approve on paper.
+    workshop: () => workshopOf(current.settings),
+    printPaper: (html, format) =>
+      paperFile(electron, html, format, folders.exports()),
     machines: () => current.settings.machines,
     bedCell: () => current.settings.bedCell,
     // The user's own machines, kept in the settings as the inspector keeps them.
@@ -219,21 +257,7 @@ export function startServer(
         return bedViewOf(current.settings);
       },
     },
-    // The modules of the X1 for each kind of work, which the chat chooses too.
-    modules: {
-      get: () => modulesOf(current.settings),
-      set: (changes) => {
-        changeSettings(
-          Object.fromEntries(
-            Object.entries(changes).map(([kind, module]) => [
-              MODULE_SETTINGS[kind as keyof typeof MODULE_SETTINGS],
-              module,
-            ]),
-          ),
-        );
-        return modulesOf(current.settings);
-      },
-    },
+    modules,
     // The design in 3D in SolidCraft's window, saved beside the project.
     ...(solid
       ? {
@@ -362,6 +386,8 @@ export function startServer(
     laser,
     // The agent's photo with its thickness asks the user as the window's does.
     confirmMove: (move) => current.mayMove(move),
+    // What an agent deletes for good, on every computer that shares the library.
+    confirmDelete: (what) => current.dialogs.mayDelete(what),
     // A scan that the agent started shows its steps in each window, as the window's.
     scanProgress: (device, progress) => {
       for (const window of appWindows()) {
@@ -399,7 +425,7 @@ export function startServer(
     const running = await served;
     return running instanceof Error ? null : running.url;
   };
-  return { served, servedUrl };
+  return { served, servedUrl, modules };
 }
 
 /** What the other parts of the app take from this one. */

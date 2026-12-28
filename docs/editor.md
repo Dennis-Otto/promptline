@@ -106,7 +106,7 @@ The inspector shows the few buttons that a selection needs most. *More…* holds
 - **Repeat** as a grid or in a circle, and place as many more copies as fit the free material.
 - **Order.** *Bring to Front*, *Bring Forward*, *Send Backward* and *Send to Back* move an object within its layer.
 - **Follow.** *Follow a side* keeps an object on a side of a path, *Centre on an object* on the middle of another ([Parametric design](parametric.md#objects-that-follow-a-side)).
-- **A series.** *Series of Names…* makes the design once for each name of a list; *Prepare an Order…* in the menu takes a table with quantities and saves a file for each plate.
+- **A series.** *Series of Names…* makes the design once for each name of a list; *Lay Out a List on Plates…* in the menu takes a table with quantities and saves a file for each plate.
 
 ## Change shapes
 
@@ -148,6 +148,33 @@ The buttons of the status bar switch the views; the same are in the context menu
 - **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template. The bin deletes it for good, and saving under a name that a template has already replaces that one; both ask first.
 - **A name drawn into the design** can change too, such as that of a family in a round sign, without a font: [the name in a design](pictures.md#another-name-in-a-design) says how. A template asks for it as the field *Name*.
 - **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
+
+## Your blanks
+
+A blank is what you buy ready to be decorated: a tumbler, a wine glass, a block of crystal, a slate, an acrylic light with its base, a canvas. You measure it once, and from then on one click makes a drawing for it. *My Blanks…* in the menu and in the search of the commands (Ctrl+K, or ⌘K on a Mac) shows them, and so do the start page and the inspector of the artboard.
+
+- **Keep one.** *New blank…* asks for its name, its kind and its measures: the diameters and the height of a cup, the three sides of a crystal, where the usual sizes fill in with a click, or the width, height, thickness and corner radius of a flat piece. *Keep this drawing's…* takes what the drawing is set to. A flat piece of another shape takes its outline *From the selection*, such as one that was traced from a scan.
+- **Where it takes print.** Margins at each edge, such as 12 mm below the rim of a glass, or an outline of its own from the selection. The canvas shows it as a dashed line. What reaches beyond is a finding of [the check](check-and-chat.md#findings-with-their-places), with its place.
+- **Take one.** A click on it lays this drawing onto it, or a new one, whichever is chosen below: the artboard gets its size and a machine that takes it, with its material and the values of the layers for that. This is one step, and one undo takes it back. What you drew stays where it is. A further plate of the same size is one more of the blank.
+- **What it costs.** With its price, the price in the inspector and [the quote](xtool-devices.md#a-quote-for-a-job) reckon with whole blanks instead of the area of the parts.
+- **Where it came from.** *Buying and note* keeps the supplier, the article number, a link, a note and a small photo. The link opens in your browser once you click *Open*, and only an address that begins with `https://`.
+- **In the chat.** *Take my blank Wine glass 350 ml* and *What blanks do I have?* run at once on your computer. Send the page of a catalog, and the agent fills in a blank for each row that you want and asks for what the page doesn't say.
+
+The project keeps what it needs of the blank, so that it opens the same on another computer and after you deleted the blank. Another size of the artboard, or *Leave the blank* in the inspector, ends it.
+
+## Your stock
+
+*Stock…* in the menu and in the search of the commands is the list of what lies on your shelves: the sheets of each material, how many of [your blanks](#your-blanks) are there, and the offcuts that jobs left. It holds for every project.
+
+- **Enter what is there.** *Add* takes a sheet with its material, its size, how many there are and what one cost; the number of a blank; or an offcut. An offcut takes its outline from the photo of the bed or the scan under the drawing, from what the drawing leaves of its sheet, or from the selection, and is a rectangle by its width and height else. Say where it lies, such as *Shelf 2*. A new number by hand is a click on **+** or **−**.
+- **Buy in time.** Give a sheet or a blank its lowest number. What is below it stands above the list, and *Copy the list* takes it into an order, with the supplier and the article number of a blank.
+- **Does it fit an offcut?** Promptline tries the offcuts of the right material and thickness that are large enough, the smallest first, by [the nesting](xtool-devices.md#several-plates) that lays parts anyway, round the holes of earlier jobs too, and shows up to three that take all parts, with the parts on them. Parts keep the direction of the grain on wood, all of them together turned a quarter where that helps, and turn by the degree on acrylic, card and other materials without a grain. Where no offcut takes them all, it says so and offers a sheet.
+- **Take one.** *Take* lays the outline of the offcut under the drawing as its material, or makes the artboard of the sheet, and nests the parts there, 3 mm from the edges. This is one step, and one undo takes it back. *Leave it* in the inspector ends it, and so does another material.
+- **Book it out.** Once the job is made, *Book out…* shows first what would change: one sheet less for each plate, the offcut that is used up, or the blanks, and what is left, drawn with its holes. Change what isn't so, such as a sheet that you spoiled, choose whether the rest goes back whole, cut off square or not at all, and press *Book Out*. Nothing is booked by itself. Each record keeps its last 20 bookings, with what they were for.
+- **What it costs.** A drawing on a sheet or an offcut takes its price in the inspector and in [the quote](xtool-devices.md#a-quote-for-a-job). An offcut is worth its share of the sheet that it came from.
+- **In the chat.** *What is left in stock?*, *What do I have to buy again?* and *Does this fit an offcut?* are answered at once on your computer. The agent books a job out only after it told you what would change and you said yes.
+
+[An order](orders.md#from-the-enquiry-to-the-parcel) that you set to *Done* offers its booking by itself, once. Of a job without an order, Promptline doesn't know whether it was booked out before, so book each one once.
 
 ## Projects, tabs and files
 

@@ -57,6 +57,7 @@ import {
 import { removeEdit, stillThere } from "../../tools/select.ts";
 import { generatedEdit } from "../../tools/shapes.ts";
 import { flipEdit } from "../../tools/transform.ts";
+import { openBlankSheet } from "../blanks/index.ts";
 import { openBoxSheet } from "../box/index.ts";
 import { openChatFind } from "../chat-rows/index.ts";
 import { openCodeSheet } from "../codes/index.ts";
@@ -74,6 +75,7 @@ import { note } from "../elements/index.ts";
 import { openFoldingSheet } from "../folding/index.ts";
 import { openIconSheet } from "../icons/index.ts";
 import { openInlaySheet } from "../inlay/index.ts";
+import { keepProblem } from "../kit/index.ts";
 import { PUZZLE_DEFAULTS, puzzleEdit, sheetsLoaded } from "../later/index.ts";
 import { layerList } from "../layers/index.ts";
 import { openLetteringSheet } from "../lettering/index.ts";
@@ -90,7 +92,9 @@ import {
   openCrystalSheet,
   openModelSheet,
 } from "../model-sheets/index.ts";
+import { openNamesSheet } from "../names/index.ts";
 import { openOrderSheet } from "../order/index.ts";
+import { openOrders } from "../orders/index.ts";
 import { showPanel } from "../panels/index.ts";
 import { openFlatSheet, openPapercraftSheet } from "../papercraft/index.ts";
 import { combine, smoothPaths, transformPath } from "../paths/index.ts";
@@ -104,6 +108,7 @@ import {
 import { plateShown } from "../plates/index.ts";
 import { startPoints } from "../points/index.ts";
 import { openProblemSheet } from "../problem/index.ts";
+import { openApprovalSheet, openProductSheet } from "../product/index.ts";
 import { openQuoteSheet } from "../quote/index.ts";
 import { pointer } from "../rulers/index.ts";
 import { openSeriesSheet } from "../series/index.ts";
@@ -126,6 +131,7 @@ import {
   view,
 } from "../state/index.ts";
 import { addPeelTabs, placeMarks } from "../stickers/index.ts";
+import { openStockSheet } from "../stock/index.ts";
 import { openStretchSheet } from "../stretch/index.ts";
 import { openTemplateSheet } from "../templates/index.ts";
 import { openGridSheet, openKerfSheet } from "../test-grids/index.ts";
@@ -466,6 +472,9 @@ export async function run(command: MenuCommand) {
     case "name-in-design":
       openLetteringSheet(stillThere(current, selection)[0]);
       return;
+    case "names-list":
+      await openNamesSheet();
+      return;
     case "edit-points": {
       const only = stillThere(current, selection);
       if (only.length === 1) {
@@ -509,11 +518,20 @@ export async function run(command: MenuCommand) {
     case "report-problem":
       void openProblemSheet();
       return;
+    case "orders":
+      void openOrders().catch(keepProblem);
+      return;
     case "prepare-order":
       openOrderSheet();
       return;
     case "quote":
       openQuoteSheet();
+      return;
+    case "product-picture":
+      openProductSheet();
+      return;
+    case "approval":
+      openApprovalSheet();
       return;
     case "device-offset":
       openOffsetSheet();
@@ -541,6 +559,18 @@ export async function run(command: MenuCommand) {
       return;
     case "materials":
       openMaterialsSheet();
+      return;
+    case "stock":
+      void openStockSheet();
+      return;
+    case "stock-fit":
+      void openStockSheet("fit");
+      return;
+    case "stock-book":
+      void openStockSheet("book");
+      return;
+    case "blanks":
+      void openBlankSheet();
       return;
     case "solidcraft":
       void buildInSolidcraft();

@@ -423,6 +423,10 @@ export const COMMANDS: readonly Command[] = [
     acts: ["lettering"],
     words: "words.nameInDesign",
   }),
+  menu("names-list", "menu.namesList", "make", {
+    acts: ["names"],
+    words: "words.namesList",
+  }),
   ...(["left", "center", "right"] as const).map((side) =>
     act(`textAlign:${side}`, "command.textAlign", "shape", {
       of: `textAlign.${side}`,
@@ -515,6 +519,26 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.materials",
   }),
+  menu("blanks", "blanks.menu", "laser", {
+    always: true,
+    acts: ["blanks"],
+    words: "words.blanks",
+  }),
+  menu("stock", "stock.menu", "laser", {
+    always: true,
+    acts: ["stock"],
+    words: "words.stock",
+  }),
+  menu("stock-fit", "stock.fit", "laser", {
+    always: true,
+    acts: ["stock-fit"],
+    words: "words.stockFit",
+  }),
+  menu("stock-book", "stock.book", "laser", {
+    always: true,
+    acts: ["stock-book"],
+    words: "words.stockBook",
+  }),
   // The measured kerf of the drawing's material, to the boxes, kits and layers of the design.
   menu("apply-kerf", "menu.applyKerf", "laser", {
     always: true,
@@ -537,6 +561,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.assemble",
   }),
+  menu("orders", "orders.menu", "laser", {
+    always: true,
+    words: "words.orders",
+  }),
   menu("prepare-order", "order.menu", "laser", {
     always: true,
     words: "words.prepare-order",
@@ -544,6 +572,14 @@ export const COMMANDS: readonly Command[] = [
   menu("quote", "quote.menu", "laser", {
     always: true,
     words: "words.quote",
+  }),
+  menu("product-picture", "product.menu", "laser", {
+    always: true,
+    words: "words.product-picture",
+  }),
+  menu("approval", "approval.menu", "laser", {
+    always: true,
+    words: "words.approval",
   }),
   menu("device-offset", "offset.menu", "laser", {
     always: true,

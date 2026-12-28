@@ -46,6 +46,7 @@ import {
   type Process,
 } from "../../shared/document/model.ts";
 import { testCellOf } from "../../shared/document/test-grid.ts";
+import type { Result } from "../../shared/results/result.ts";
 import {
   laserInput,
   libraryOf,
@@ -54,8 +55,10 @@ import {
   modulesHere,
   promptlinesMaterial,
 } from "./material-help.ts";
+import { provenEntries } from "./result-entry.ts";
 import { layerNamed, mm, step } from "./tool-help.ts";
 import {
+  askToDelete,
   type MaterialLibrary,
   type Tool,
   tool,
@@ -73,7 +76,10 @@ function changingLibrary(workspace: Workspace): MaterialLibrary {
 }
 
 /** A material as the agent hears of it: its values, its presets and how many example photos it has. */
-function materialEntry(material: Material) {
+function materialEntry(material: Material, results: readonly Result[]) {
+  const proven = provenEntries(
+    results.filter((result) => result.material.id === material.id),
+  );
   return {
     id: material.id,
     name: material.name,
@@ -114,6 +120,8 @@ function materialEntry(material: Material) {
     ),
     // The standard values for the other modules than the CO2, where it has them.
     ...(material.modules ? { modules: material.modules } : {}),
+    // What came out good on it last, by the user's own word.
+    ...(proven.length > 0 ? { proven } : {}),
     samples: material.samples?.length ?? 0,
     // What the user pays for it, which quote_price reckons with; null for none given.
     price: material.price ?? null,
@@ -194,7 +202,7 @@ export const MATERIAL_TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, kerfs with the kerf measured for a laser module, which counts there in place of kerf, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, kerfs with the kerf measured for a laser module, which counts there in place of kerf, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W or the module that a preset names, which alone runs it; under modules the standard values for another module, such as 20@blue, where it has them; proven, the values that came out good last by the user's own word (list_results has the others): take those before the standard values; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -202,8 +210,9 @@ export const MATERIAL_TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const chosen = chosenMaterial(document, library);
       const own = chosen?.material;
+      const results = workspace.results?.book.list() ?? [];
       return {
-        materials: library.map(materialEntry),
+        materials: library.map((material) => materialEntry(material, results)),
         drawing: chosen
           ? {
               id: chosen.id,
@@ -364,14 +373,19 @@ export const MATERIAL_TOOLS: readonly Tool[] = [
     name: "remove_material",
     title: "Delete a material",
     description:
-      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials brings it back. A drawing that names it keeps its values and its name.",
+      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos, once the user agreed in a window; one of Promptline's is hidden until restore_materials brings it back. A drawing that names it keeps its values and its name.",
     input: { id: z.string() },
     readOnly: false,
     run: (workspace, { id: ref }) => {
       const library = changingLibrary(workspace);
-      const { id } = materialById(workspace, ref);
-      library.remove(id);
-      return { removed: id };
+      const { id, name } = materialById(workspace, ref);
+      const remove = () => {
+        library.remove(id);
+        return { removed: id };
+      };
+      return builtIn(id)
+        ? remove()
+        : askToDelete(workspace, name.en).then(remove);
     },
   }),
   tool({

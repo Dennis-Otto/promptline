@@ -32,6 +32,19 @@ export const MARKED: Lettering = {
   area: { x: 0.1, y: 0.65, width: 0.8, height: 0.15 },
 };
 
+/** A stake for a cake: its name is the widest part of it, so that a short one is a narrow piece. */
+export const stake = (width: number) =>
+  [
+    `M${50 - width / 2} 0 L${50 + width / 2} 0 L${50 + width / 2} 20`,
+    `L52 20 L52 60 L48 60 L48 20 L${50 - width / 2} 20 Z`,
+  ].join(" ");
+
+/** The name of the stake of 100 mm: across its whole width. */
+export const STAKE_NAME: Lettering = {
+  text: "Muster",
+  area: { x: 0, y: 0, width: 1, height: 1 / 3 },
+};
+
 /** A drawing with the sign, moved to 20, 30 mm, with its name marked unless told otherwise. */
 export function signDocument(lettering: Lettering | null = MARKED): Document {
   const document = createDocument({ width: 300, height: 200 });

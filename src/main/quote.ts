@@ -16,14 +16,14 @@ import {
   type Quote,
   quoteOf,
 } from "../shared/document/quote.ts";
-import { type Locale, type Text, textOf } from "../shared/i18n.ts";
-import { quoteDate, quoteFileName, quotePage } from "../shared/quote-page.ts";
+import type { Locale, Text } from "../shared/i18n.ts";
+import { paperDate, type Workshop } from "../shared/paper.ts";
+import { quoteFileName, quotePage } from "../shared/quote-page.ts";
 import type { Settings } from "../shared/settings.ts";
 import type { ElectronApi } from "./app/host.ts";
-import { failureWords } from "./failure-words.ts";
 import { guidePdf } from "./guide-pdf.ts";
+import { type PaperSaved, savePaper } from "./paper-print.ts";
 import type { Work } from "./work/jobs.ts";
-import { writeWhole } from "./write-whole.ts";
 
 /** What a quote of the window is reckoned from. */
 export interface QuoteHost {
@@ -101,41 +101,30 @@ export function quoteDocument(
   design: string,
   locale: Locale,
   now: Date = new Date(),
+  workshop?: Workshop,
 ): { readonly html: string; readonly name: string } {
   return {
-    html: quotePage(quote, { design, date: quoteDate(now, locale) }, locale),
+    html: quotePage(
+      quote,
+      { design, date: paperDate(now, locale), workshop },
+      locale,
+    ),
     name: quoteFileName(design, locale),
   };
 }
 
-/** A quote saved, by the path of its file, or why it wasn't. */
-export type QuoteSaved =
-  { readonly file: string } | { readonly problem: string };
-
-/**
- * The page of a quote printed as a PDF and saved where the user chooses, with the name
- * given: the file, or why it couldn't be written, such as over one that a viewer still
- * has open; null where the user cancelled.
- */
-export async function saveQuotePdf(
+/** The page of a quote printed as a PDF and saved where the user chooses, with the name given, as savePaper says. */
+export function saveQuotePdf(
   electron: Pick<ElectronApi, "BrowserWindow" | "dialog">,
   html: string,
   name: string,
   folder: string,
-  text: Text = textOf("en"),
-): Promise<QuoteSaved | null> {
-  const chosen = await electron.dialog.showSaveDialog({
-    defaultPath: name,
-    filters: [{ name: "PDF", extensions: ["pdf"] }],
-  });
-  if (chosen.canceled || !chosen.filePath) {
-    return null;
-  }
-  const bytes = await guidePdf(electron, html, folder);
-  try {
-    await writeWhole(chosen.filePath, bytes);
-  } catch (error) {
-    return { problem: failureWords(error, text) };
-  }
-  return { file: chosen.filePath };
+  text?: Text,
+): Promise<PaperSaved | null> {
+  return savePaper(
+    electron,
+    name,
+    () => guidePdf(electron, html, folder),
+    text,
+  );
 }

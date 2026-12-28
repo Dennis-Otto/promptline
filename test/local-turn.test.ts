@@ -534,6 +534,14 @@ describe("a message that asks for another name in a design", () => {
         { id, name: "Schild", kind: "path" },
       ]);
     assert.equal(pointed("other"), null);
+    // What a message says of the name that is there is no other one.
+    for (const prompt of [
+      "Ändere den Namen in Großbuchstaben",
+      "Ändere den Namen in Rot",
+      "Change the name to uppercase",
+    ]) {
+      assert.equal(asked(prompt), null, prompt);
+    }
     assert.deepEqual(pointed("sign")?.input, { id: "sign", name: "Sommer" });
   });
 
@@ -556,6 +564,8 @@ describe("a message that asks for another name in a design", () => {
       "Nimm die Vorlage Box mit dem Namen Sommer",
       "Nimm die Vorlage Mond mit dem Namen Sommer",
       "Nimm die Vorlage Türschild mit 3 Löchern und einem Rand",
+      "Nimm die Vorlage Türschild mit Loch",
+      "use my template Türschild with Frame",
     ]) {
       assert.equal(asked(prompt), null, prompt);
     }

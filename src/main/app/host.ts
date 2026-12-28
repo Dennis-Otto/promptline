@@ -12,6 +12,7 @@ import type { DepthLook } from "../../shared/depth-look.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Locale, Text } from "../../shared/i18n.ts";
+import type { OrderHere } from "../../shared/orders/page.ts";
 import type { PhoneLiveAsk, PhoneWaiting } from "../../shared/phone.ts";
 import type { Recipe } from "../../shared/recipes.ts";
 import type { Settings } from "../../shared/settings.ts";
@@ -36,7 +37,7 @@ import type {
 import type { Shelves } from "../library/record-store.ts";
 import type { MaterialStore } from "../material-store.ts";
 import type { McpOptions, RunningMcp } from "../mcp/server.ts";
-import type { BedLaser } from "../mcp/workspace.ts";
+import type { BedLaser, OrdersHost, ResultsHost } from "../mcp/workspace.ts";
 import type { Printer } from "../o1/printer.ts";
 import type { PhonePictureCodec } from "../phone/canvas-pictures.ts";
 import type { PhoneControl } from "../phone/control.ts";
@@ -117,6 +118,8 @@ export interface AppPaths {
   sharing?: string;
   /** The folder of the versions that a later one of another computer took the place of; without it, none is kept. */
   sharingAside?: string;
+  /** The folder of the names drawn into designs; without it, they stay in memory. */
+  drawnNames?: string;
   /** The file of the copy of a project with changes, for after a crash; without it, none is kept. */
   recovery?: string;
   /** The file of the MCP clients that the user allows; without it, they stay in memory. */
@@ -344,6 +347,14 @@ export interface Current {
   quoteInChat: (html: string, name: string) => Promise<string>;
   /** The guides of the chat that keep what they are made of (guides.ts). */
   chatGuides: () => { file: string; name: string }[];
+  /** The orders of the user (orders.ts). */
+  orders: OrdersHost;
+  /** How the user's jobs came out (results.ts). */
+  results: ResultsHost;
+  /** The order of the project that shows, as its window has it (orders.ts). */
+  orderHere: () => OrderHere | null;
+  /** Shows the order of the project that shows, where it is another than before (orders.ts). */
+  showOrder: (() => void) | undefined;
   /** Asks the user whether a device may move its head (turn.ts). */
   mayMove: (move: HeadMove) => Promise<boolean>;
   /** The server of Promptline Lite (phone.ts). */

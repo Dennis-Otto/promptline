@@ -91,14 +91,16 @@ export interface JobHooks {
   readonly ready?: (made: Made) => void;
   /** How many pictures it asks the picture model for at most, for what it will cost, where they aren't those that it gives. */
   readonly asks?: number;
+  /** Whether what started it says itself how it ended, as a list of names does: the chat then hears only that it is done. */
+  readonly said?: boolean;
 }
 
 interface Job {
   done: Promise<Made>;
   readonly stop: AbortController;
-  readonly count: number;
+  count: number;
   readonly started: number;
-  readonly estimate: number | undefined;
+  estimate: number | undefined;
   landed: string[];
   ended: boolean;
 }
@@ -156,6 +158,29 @@ export class PictureJobs {
     }
   }
 
+  /** Tells the chat how a job stands that runs. */
+  #runs(id: string, { count, started, landed, estimate }: Job): void {
+    this.#tell({
+      type: "picture-job",
+      id,
+      state: "running",
+      count,
+      started,
+      ...(landed.length > 0 ? { ready: landed.length } : {}),
+      ...(estimate === undefined ? {} : { estimate }),
+    });
+  }
+
+  /** A job that runs makes so many pictures more, such as of a name that the user added to its list. */
+  more(id: string, count: number): void {
+    const job = this.#jobs.get(id);
+    if (job && !job.ended) {
+      job.count += count;
+      job.estimate = this.#estimate(job.count);
+      this.#runs(id, job);
+    }
+  }
+
   /**
    * Starts making `count` pictures and gives the id of the job at once. Each picture
    * that comes is told to the chat; when they are made, or not, or the job was
@@ -166,32 +191,23 @@ export class PictureJobs {
     make: (run: JobRun) => Promise<Made>,
     hooks: JobHooks | ((made: Made) => void) = {},
   ): string {
-    const { first, ready, asks }: JobHooks =
+    const { first, ready, asks, said }: JobHooks =
       typeof hooks === "function" ? { ready: hooks } : hooks;
     this.#count += 1;
     const id = `pictures-${this.#count}`;
     const started = this.#now();
     const stop = new AbortController();
-    const estimate = this.#estimate(asks ?? count);
-    const priced = estimate === undefined ? {} : { estimate };
     const job: Job = {
       done: Promise.resolve({ files: [] }),
       stop,
       count,
       started,
-      estimate,
+      estimate: this.#estimate(asks ?? count),
       landed: [],
       ended: false,
     };
     this.#jobs.set(id, job);
-    this.#tell({
-      type: "picture-job",
-      id,
-      state: "running",
-      count,
-      started,
-      ...priced,
-    });
+    this.#runs(id, job);
     const run: JobRun = {
       id,
       signal: stop.signal,
@@ -201,15 +217,7 @@ export class PictureJobs {
         }
         const firstOnes = job.landed.length === 0;
         job.landed = [...job.landed, ...files];
-        this.#tell({
-          type: "picture-job",
-          id,
-          state: "running",
-          count,
-          started,
-          ready: job.landed.length,
-          ...priced,
-        });
+        this.#runs(id, job);
         if (firstOnes && first) {
           this.#when(id, () => this.#hook(() => first(files)));
         }
@@ -231,6 +239,16 @@ export class PictureJobs {
           job.landed.length > 0
             ? { files: job.landed, cancelled: true, ...cost }
             : { why: CANCELLED, cancelled: true, ...cost };
+      }
+      if (said) {
+        this.#tell({
+          type: "picture-job",
+          id,
+          state: "done",
+          count: job.landed.length,
+          ...cost,
+        });
+      } else if (stop.signal.aborted) {
         this.#tell({
           type: "picture-job",
           id,

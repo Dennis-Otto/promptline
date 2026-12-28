@@ -8,6 +8,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { agentGapsSteps, batchSteps, sizesSteps } from "./e2e-agent.mjs";
 import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
+import { blankSteps } from "./e2e-blanks.mjs";
 import { byHandSteps } from "./e2e-by-hand.mjs";
 import { c1ToolsSteps, matSteps, startScanSteps } from "./e2e-c1.mjs";
 import {
@@ -52,6 +53,7 @@ import { fitSteps } from "./e2e-fit.mjs";
 import { flatSteps } from "./e2e-flat.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { goneFileSteps } from "./e2e-gone-file.mjs";
+import { goodsSteps } from "./e2e-goods.mjs";
 import {
   agentSays,
   callTool,
@@ -101,11 +103,13 @@ import {
   NO_UPSCALE_MODEL,
   upscaleSteps,
 } from "./e2e-models.mjs";
+import { namesSteps } from "./e2e-names.mjs";
 import { askedNetwork, guardApp, NO_DEVICE_SEARCH } from "./e2e-network.mjs";
 import { o1PassesSteps, o1PrintSteps, o1SeriesSteps } from "./e2e-o1.mjs";
 import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { multiDeviceSteps, orderSteps, xtoolAgainSteps } from "./e2e-order.mjs";
+import { ordersSteps } from "./e2e-orders.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { partsSteps } from "./e2e-parts.mjs";
 import { phoneSteps } from "./e2e-phone.mjs";
@@ -128,6 +132,7 @@ import {
   projectPictureSteps,
   projectSteps,
 } from "./e2e-project.mjs";
+import { resultsSteps } from "./e2e-results.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import {
   combineSteps,
@@ -146,6 +151,7 @@ import {
 import { splitSteps } from "./e2e-split.mjs";
 import { startPageRoom, startSteps } from "./e2e-start.mjs";
 import { startMaterialSteps } from "./e2e-start-material.mjs";
+import { stockSteps } from "./e2e-stock.mjs";
 import { surePhotoSteps } from "./e2e-sure-photo.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
@@ -155,6 +161,7 @@ import { waitForAnswers } from "./e2e-waits.ts";
 import { chosenSteps, stepTimes } from "./e2e-walk.ts";
 import { webSteps } from "./e2e-web.mjs";
 import { commandSteps, settingsSteps, windowSteps } from "./e2e-window.mjs";
+import { workshopSteps } from "./e2e-workshop.mjs";
 import { wrapSteps } from "./e2e-wrap.mjs";
 import { bedSteps, deviceSheetSteps, printCutSteps } from "./e2e-x1.mjs";
 
@@ -571,6 +578,8 @@ const WALK = [
   ["order", orderSteps],
   ["plates", platesSteps],
   ["xtool-again", xtoolAgainSteps],
+  ["orders", ordersSteps],
+  ["results", resultsSteps],
   ["rotary", (page, app) => rotarySteps(page, app, { expect })],
   [
     "wrap",
@@ -736,6 +745,38 @@ const WALK = [
   [
     "lettering",
     (page, app) => letteringSteps(page, app, { expect, menuCommand }),
+  ],
+  ["names", (page, app) => namesSteps(page, app, { expect, menuCommand })],
+  [
+    "goods",
+    (page, app) =>
+      goodsSteps(page, app, { expect, mcpClient, callTool, menuCommand }),
+  ],
+  [
+    "blanks",
+    (page, app) =>
+      blankSteps(page, app, {
+        expect,
+        menuCommand,
+        mcpClient,
+        callTool,
+        useFakeClaude,
+      }),
+  ],
+  [
+    "stock",
+    (page, app) =>
+      stockSteps(page, app, {
+        expect,
+        menuCommand,
+        mcpClient,
+        callTool,
+        useFakeClaude,
+      }),
+  ],
+  [
+    "workshop",
+    (page, app) => workshopSteps(page, app, { expect, menuCommand }),
   ],
   ["mirror", (page, app) => mirrorSteps(page, app, { expect })],
   ["stamp", stampSteps],

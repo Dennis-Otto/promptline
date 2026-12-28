@@ -17,6 +17,7 @@ import {
   withAttachments,
   withReferences,
 } from "../../shared/attachments.ts";
+import { blankFrom } from "../../shared/blanks/blank-record.ts";
 import {
   type ChatAgent,
   type LoggedChip,
@@ -42,6 +43,7 @@ import { writingAfter } from "../../shared/phone.ts";
 import { withChoice, withChosen } from "../../shared/picture-choice.ts";
 import { REPLIES_NOTE, withReplies } from "../../shared/replies.ts";
 import { withSketches } from "../../shared/sketch.ts";
+import { stockFrom } from "../../shared/stock/stock-record.ts";
 import { percentText, resetText } from "../../shared/usage-text.ts";
 import {
   autoModel,
@@ -64,10 +66,17 @@ import {
   steerPrompt,
 } from "../agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "../agents/watchdog.ts";
+import { keptDownload } from "../chat-download.ts";
 import { fileKey } from "../chat-pictures.ts";
 import { languageNote, messageLanguage } from "../language.ts";
 import { linksOf, loadLinks, withLinks } from "../links.ts";
+import { blankRequestOf } from "../local-blank.ts";
 import { mirrorRequestOf } from "../local-mirror.ts";
+import { nameListRequestOf } from "../local-names.ts";
+import { orderRequestOf, ordersKept } from "../local-orders.ts";
+import { productRequestOf } from "../local-product.ts";
+import { resultRequestOf } from "../local-results.ts";
+import { stockRequestOf } from "../local-stock.ts";
 import {
   type LocalRequest,
   localAnswer,
@@ -80,7 +89,7 @@ import {
   untilStopped,
 } from "../local-turn.ts";
 import { askedNow } from "../mcp/asked.ts";
-import type { Workspace } from "../mcp/workspace.ts";
+import type { ToolImage, Workspace } from "../mcp/workspace.ts";
 import { reviewPrompt } from "../review.ts";
 import { readableFiles } from "../webp.ts";
 import { withoutRim } from "../without-rim.ts";
@@ -89,8 +98,10 @@ import type { ChatLogPart } from "./chat-log.ts";
 import type { DrawingPart } from "./drawing.ts";
 import type { AppHost } from "./host.ts";
 import type { ModelsPart } from "./models.ts";
+import type { NameListsPart } from "./name-lists.ts";
 import type { PictureWorkPart } from "./picture-work.ts";
 import type { PicturesPart } from "./pictures.ts";
+import type { ProductsPart } from "./products.ts";
 import type { ServerPart } from "./server.ts";
 import type { SettingsPart } from "./settings.ts";
 import type { TurnPart } from "./turn.ts";
@@ -99,9 +110,18 @@ import type { TurnPart } from "./turn.ts";
 const OTHER_WAIT = 5000;
 
 export function startChat(
-  { electron, history, environment, agents, work, current }: AppHost,
+  {
+    electron,
+    history,
+    environment,
+    agents,
+    work,
+    materials,
+    shelves,
+    current,
+  }: AppHost,
   { text }: SettingsPart,
-  { showTitles, showTurns }: DrawingPart,
+  { nesting, showTitles, showTurns }: DrawingPart,
   { convertWebp, codexToken }: AsksPart,
   {
     webTrail,
@@ -110,10 +130,14 @@ export function startChat(
     attached,
     shownPictures,
     processes,
+    folders,
+    offered: offerCard,
   }: PicturesPart,
   { keepStyle, templates, generate, nameOf, named }: PictureWorkPart,
+  { lists: nameLists }: NameListsPart,
   { workHere }: ModelsPart,
-  { served }: ServerPart,
+  { products }: ProductsPart,
+  { served, modules }: ServerPart,
   {
     warned,
     rollouts,
@@ -127,6 +151,8 @@ export function startChat(
   { inTurn, chosenPicture, claudeTurn, endTurn }: TurnPart,
 ) {
   const { ipcMain, net } = electron;
+  const blanks = shelves.open("blanks", blankFrom);
+  const stock = shelves.open("stock", stockFrom);
   // A message of the chat: the agent that the chat chose works on it, Claude Code or
   // Codex, and the page shows each event.
   ipcMain.handle(
@@ -158,6 +184,13 @@ export function startChat(
       const [sent, ...more] = Array.isArray(files) ? files : [];
       const alone =
         more.length === 0 && !(sent && (chosen || !isPicture(sent.name)));
+      // The files of the order of this project that went to xTool Studio.
+      const runsHere = () => {
+        const order = current.orderHere();
+        return order
+          ? current.orders.book.find(order.id).runs.map(({ id }) => id)
+          : [];
+      };
       const askedHere = (): LocalRequest | null => {
         if (chosen?.choice.lettering) {
           // A picture of another name that the user took goes into its design at once;
@@ -187,8 +220,33 @@ export function startChat(
                 references,
                 current.opened.plate,
               ) ??
+              nameListRequestOf(prompt, history.document, references, () =>
+                templates.list().map(namedTemplate),
+              ) ??
+              blankRequestOf(prompt, () => blanks.list()) ??
+              stockRequestOf(
+                prompt,
+                () => stock.list(),
+                () => ({
+                  blanks: blanks.list(),
+                  library: materials.list(),
+                  locale: current.locale,
+                }),
+              ) ??
               nameRequestOf(prompt, history.document, references, () =>
                 templates.list().map(namedTemplate),
+              ) ??
+              orderRequestOf(prompt, current.orderHere()) ??
+              resultRequestOf(
+                prompt,
+                current.orderHere(),
+                current.results.book.waiting(runsHere()),
+              ) ??
+              productRequestOf(
+                prompt,
+                history.document,
+                references,
+                current.locale,
               )))
         );
       };
@@ -200,11 +258,21 @@ export function startChat(
       if (local) {
         current.openTurn = null;
         const { TOOLS } = await import("../mcp/tools.ts");
+        const { argumentsOf } = await import("../mcp/arguments.ts");
         const before = new Set(history.steps);
+        // The cards of the files that it makes, which follow the message in the chat.
+        const cards: (() => void)[] = [];
+        const { drawing } = history;
         // On the drawing that is open now, also where the user goes to another tab.
         const workspace = askedNow<Workspace>(
           {
+            ...products(),
             ...workHere(stopping.signal),
+            offerFile: async (bytes, name) => {
+              const kept = keptDownload(bytes, name, folders.exports());
+              cards.push(() => offerCard(kept, name, false, drawing));
+              return kept.file;
+            },
             machines: () => current.settings.machines,
             bedCell: () => current.settings.bedCell,
             attachment: attached.read,
@@ -213,16 +281,32 @@ export function startChat(
               current.opened.openInXtool(plate, ids, print),
             generate,
             pictureJobs,
+            // A blank brings its material and the values of the laser along.
+            materials,
+            modules,
+            blanks,
+            stock,
+            nesting,
             templates,
+            orders: current.orders,
+            results: current.results,
             nameOf,
             named,
+            nameLists,
+            pictureModel: () => current.settings.pictureModel,
           },
           stopping.signal,
         );
-        const run = async (name: string, input: object) =>
-          (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number])
-            // The tools check what they are given, so that the types end here.
-            .run(workspace, input as never);
+        const run = async (name: string, input: object) => {
+          const tool = TOOLS.find(
+            (each) => each.name === name,
+          ) as (typeof TOOLS)[number];
+          // As the server reads a call, with what the tool takes where nothing is said.
+          return tool.run(
+            workspace,
+            argumentsOf(tool.input).parse(input) as never,
+          );
+        };
         // The picture sent or chosen lies on the drawing first: its id there.
         let placed: string | undefined;
         const place = async (file: string) => {
@@ -280,7 +364,14 @@ export function startChat(
               local,
               file ? await place(file) : local.picture?.id,
             );
-            return { input, result: await run(local.tool, input) };
+            const result = await run(local.tool, input);
+            return {
+              input,
+              // Of a picture or a page, what it says of it, without its bytes.
+              result: ("image" in (result as object)
+                ? JSON.parse((result as ToolImage).text)
+                : result) as unknown,
+            };
           };
           const { input, result } = await untilStopped(here(), stopping.signal);
           saidHere();
@@ -292,9 +383,13 @@ export function startChat(
             ok: true,
             text: JSON.stringify(result),
           });
+          for (const card of cards) {
+            card();
+          }
           emit({
             type: "text",
             text: localAnswer(current.locale, local, result),
+            kept: ordersKept(current.locale, local, result),
           });
           // What the user drew meanwhile is no step of the answer.
           const made = history.steps.filter(

@@ -2,21 +2,31 @@
  * A message of the chat that Promptline answers here on the computer, without the agent
  * and its quota: one short, clear request about one picture, of the drawing or sent with
  * the message, such as "stell das frei", "mach daraus einen Vektor, 290 mm breit", "make
- * a depth map" or "lies den Text", to open the drawing in xTool Studio, or to draw
- * another name in a design or a template of the user's, which runs the tool that the
- * agent would call, at once. A message that asks for more, names something
- * else or is unclear goes to the agent, as does one whose local tool fails, with why.
+ * a depth map" or "lies den Text", to open the drawing in xTool Studio, to draw another
+ * name in a design or a template of the user's, to picture the product for a shop or for
+ * its customer (local-product.ts), to list the orders or to keep how a job came out,
+ * which runs the tool that the agent would call, at once. A message that asks for more,
+ * names something else or is unclear goes to the agent, as does one whose local tool
+ * fails, with why.
  */
+
 import type { ObjectReference } from "../shared/attachments.ts";
+import type { BlankRecord } from "../shared/blanks/blank-record.ts";
 import { freeName } from "../shared/document/copies.ts";
-import { letteringText, MAX_LETTERING } from "../shared/document/lettering.ts";
 import { letterings } from "../shared/document/lettering-edit.ts";
 import type { Document } from "../shared/document/model.ts";
 import { type Template, templateFields } from "../shared/document/templates.ts";
 import { MANY_SHAPES } from "../shared/document/vectorize.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import type { StockRecord, StockWords } from "../shared/stock/stock-record.ts";
+import { blankAnswer } from "./local-blank.ts";
 import { mirrorAnswer } from "./local-mirror.ts";
-import { MOST_WORDS, wordsOf } from "./local-words.ts";
+import { type DrawnAnswer, namesAnswer } from "./local-names.ts";
+import { ordersAnswer } from "./local-orders.ts";
+import { productAnswer } from "./local-product.ts";
+import { resultAnswer } from "./local-results.ts";
+import { stockAnswer } from "./local-stock.ts";
+import { MOST_WORDS, POLITE, wordsOf, writtenName } from "./local-words.ts";
 import { pickedPlace } from "./pictures.ts";
 
 /**
@@ -35,9 +45,28 @@ export interface LocalRequest {
     | "open_in_xtool"
     | "change_name"
     | "insert_template"
-    | "transform_objects";
+    | "draw_names"
+    | "transform_objects"
+    | "list_orders"
+    | "mark_run"
+    | "add_result"
+    | "keep_values"
+    | "render_product"
+    | "make_approval_sheet"
+    | "use_blank"
+    | "list_blanks"
+    | "list_stock"
+    | "find_offcut";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id?: string; readonly name: string } | null;
+  /** The blank of the user's that it takes, or all of them, for its answer. */
+  readonly blanks?: readonly BlankRecord[];
+  /** The user's stock with what its names go by, for its answer, and whether only what is to be bought again is asked for. */
+  readonly stock?: {
+    readonly records: readonly StockRecord[];
+    readonly words: StockWords;
+    readonly buying: boolean;
+  };
   /** What it mirrors, by name, and how many objects of the plate stay as they are, for its answer. */
   readonly about?: { readonly names: readonly string[]; readonly left: number };
 }
@@ -416,11 +445,29 @@ export function localAnswer(
   if (local.tool === "change_name" || local.tool === "insert_template") {
     return nameAnswer(locale, result);
   }
+  if (local.tool === "draw_names") {
+    return namesAnswer(locale, result as DrawnAnswer);
+  }
+  if (local.tool === "use_blank" || local.tool === "list_blanks") {
+    return blankAnswer(locale, local);
+  }
+  if (local.tool === "list_stock" || local.tool === "find_offcut") {
+    return stockAnswer(locale, local, result);
+  }
   if (local.tool === "transform_objects") {
     return mirrorAnswer(
       locale,
       local.about as NonNullable<LocalRequest["about"]>,
     );
+  }
+  if (local.tool === "list_orders" || local.tool === "mark_run") {
+    return ordersAnswer(locale, local, result);
+  }
+  if (local.tool === "add_result" || local.tool === "keep_values") {
+    return resultAnswer(locale, result);
+  }
+  if (local.tool === "render_product" || local.tool === "make_approval_sheet") {
+    return productAnswer(locale, local.tool, result);
   }
   const text = textOf(locale);
   const { name } = local.picture as { name: string };
@@ -590,9 +637,6 @@ export function namedTemplate(template: Template): NamedTemplate {
   };
 }
 
-/** Politeness round a request for a name, which asks nothing of its own. */
-const POLITE = String.raw`(?:(?:bitte|mal|doch|jetzt|nun|please|now)\s+)*`;
-
 /** The name in a design, as a message calls it. */
 const THE_NAME = String.raw`(?:(?:den|der|die|das|the)\s+)?(?:family\s+|last\s+|first\s+)?(?:familien|nach|vor)?namen?`;
 
@@ -608,29 +652,25 @@ const NAME_ASKS: readonly RegExp[] = [
   ),
 ];
 
-/** A message that asks for a template with another name, such as "nimm die Vorlage Türschild mit dem Namen Muster". */
-const TEMPLATE_ASK = new RegExp(
-  String.raw`^${POLITE}(?:nimm|nehme|füge|setze?|hole?|lade|insert|take|use|add)\s+${POLITE}(?:(?:meine|die|my|the)\s+)?(?:vorlage|template)\s+(?<template>.+?)\s+(?:mit|für|with|for)\s+(?:dem\s+|den\s+|the\s+)?(?:(?:familien|nach|vor)?namen?\s+)?(?<name>.+?)(?:\s+ein)?$`,
-  "iu",
+/** What a message says of the name it already has: "ändere den Namen in Großbuchstaben", "… in Rot". */
+const NO_OTHER_NAME = new Set(
+  "groß klein größer kleiner bild picture arial helvetica großbuchstaben kleinbuchstaben großschrift kleinschrift versalien schreibschrift druckschrift fettschrift kursiv fett kursivschrift rot blau grün gelb schwarz weiß gold silber braun grau orange uppercase lowercase capitals caps script bold italic italics red blue green yellow black white silver brown grey gray".split(
+    " ",
+  ),
 );
 
-/** The most words of a name in such a message: with more, it asks for more than a name. */
-const NAME_WORDS = 3;
+/** What a template can have or be cut with, which no name is: "nimm die Vorlage Türschild mit Loch". */
+const NO_PART = new Set(
+  "loch löchern bohrung bohrungen rahmen rand sockel stab stiel öse magnet magneten schrauben kette herz stern blume blumen herzen sternen hole holes frame border base stick magnet magnets screws chain heart hearts star stars flower flowers".split(
+    " ",
+  ),
+);
 
-/** A name as a message writes it, without its quotes and its full stop; null for what is none. */
-function writtenName(raw: string): string | null {
-  const name = letteringText(
-    raw
-      .replace(/\s+(?:um|aus|bitte|please)?[.!?]*$/iu, "")
-      .replace(/^["„“”'‚‘’«»]+|["„“”'‚‘’«»]+$/gu, ""),
-  );
-  return name.length <= MAX_LETTERING &&
-    name.split(" ").filter((word) => word !== "&").length <= NAME_WORDS &&
-    /^\p{L}[\p{L}\p{M}\p{N}&' .-]*$/u.test(name) &&
-    !/(?:^|\s)(?:und|oder|and|or)(?:\s|$)/iu.test(name)
-    ? name
-    : null;
-}
+/** A message that asks for a template with another name, such as "nimm die Vorlage Türschild mit dem Namen Muster". */
+const TEMPLATE_ASK = new RegExp(
+  String.raw`^${POLITE}(?:nimm|nehme|füge|setze?|hole?|lade|insert|take|use|add)\s+${POLITE}(?:(?:meine|die|my|the)\s+)?(?:vorlage|template)\s+(?<template>.+?)\s+(?:mit|für|with|for)\s+(?:dem\s+|den\s+|the\s+)?(?<named>(?:familien|nach|vor)?namen?\s+)?(?<name>.+?)(?:\s+ein)?$`,
+  "iu",
+);
 
 /**
  * What a message asks where it asks for another name alone, in the one design of the
@@ -653,7 +693,9 @@ export function nameRequestOf(
       (each) => each.name.toLowerCase() === wanted,
     );
     const name = writtenName(asked.name as string);
-    return template?.field && name
+    // After "mit" alone may stand a part of the design as well as a name.
+    const sure = asked.named || !name || !NO_PART.has(name.toLowerCase());
+    return template?.field && name && sure
       ? {
           tool: "insert_template",
           input: { name: template.name, values: { [template.field]: name } },
@@ -664,7 +706,10 @@ export function nameRequestOf(
   const found = NAME_ASKS.map((ask) => ask.exec(said)?.groups?.name).find(
     Boolean,
   );
-  const name = found ? writtenName(found) : null;
+  const name =
+    found && !NO_OTHER_NAME.has(found.toLowerCase())
+      ? writtenName(found)
+      : null;
   const designs = letterings(
     document,
     references.length > 0 ? references.map(({ id }) => id) : undefined,

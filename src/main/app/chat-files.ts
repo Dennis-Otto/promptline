@@ -1,6 +1,6 @@
 /**
- * What the user does with the files of the chat: a picture chosen, a file saved or opened, the
- * model in 3D and the pictures of the product.
+ * What the user does with the files of the chat: a picture chosen, a file saved or opened, and
+ * the model in 3D.
  */
 
 import { logged } from "../../shared/chat-log.ts";
@@ -24,7 +24,7 @@ export function startChatFiles(
   { text }: SettingsPart,
   { changed }: DrawingPart,
   { askGeometry }: AsksPart,
-  { attached, ownDrawing, product, offerFile }: PicturesPart,
+  { attached, ownDrawing }: PicturesPart,
   { keepStyle }: PictureWorkPart,
   { place: roundTheCup }: WrapsPart,
 ) {
@@ -145,23 +145,6 @@ export function startChatFiles(
       current.opened.decodePicture,
     ),
   );
-  // A product picture from the command of the 3D view, as render_product makes it:
-  // on a card of the chat, by the same checks.
-  ipcMain.handle("product-picture", async (_event, asked: unknown) => {
-    const { drawing } = history;
-    return (await import("../mcp/product-pictures.ts")).productFromWindow(
-      {
-        history,
-        client: "Promptline",
-        changed,
-        materials,
-        product,
-        offerFile: (bytes, name) => offerFile(bytes, name, drawing),
-      },
-      asked,
-      current.locale,
-    );
-  });
   // A picture of the chat whole, for the sheet of its pictures, which has it small;
   // only one that the chat holds, else none.
   ipcMain.handle("chat-picture", (_event, file: unknown) => {

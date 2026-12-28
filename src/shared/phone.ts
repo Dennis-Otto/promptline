@@ -612,7 +612,8 @@ export function turnNote(
       };
     }
     if (entry.type === "text" && !said && entry.text.trim()) {
-      said = entry.text;
+      // Never what is only for the window, as a notification lies open on a locked phone.
+      said = ("kept" in entry && entry.kept) || entry.text;
     }
   }
   // A question mark that ends a word, not one within an address.

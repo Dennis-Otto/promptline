@@ -28,6 +28,7 @@ import {
 } from "../document/model.ts";
 import { documentLook, seeThrough, UNCUT } from "../document/own-look.ts";
 import { plateObjects } from "../document/plate-objects.ts";
+import type { ProductScene } from "../product/scene.ts";
 import { radiusOf, unionOf } from "./aim.ts";
 import { layerOfObjects } from "./marks.ts";
 import type { SolidModel } from "./model.ts";
@@ -35,8 +36,17 @@ import { partBox } from "./plates.ts";
 import { stillPlan } from "./stills.ts";
 import { LOOK_ANGLES, type Look, type Pose } from "./views.ts";
 
-/** What lies behind the piece: white, light grey with a soft gradient, or clear, as a PNG. */
-export const PRODUCT_BACKGROUNDS = ["white", "grey", "transparent"] as const;
+/**
+ * What lies behind the piece: white, light grey with a soft gradient, clear, as a PNG, a
+ * dark room, in which glass and light show best, or a plain wall that it hangs on.
+ */
+export const PRODUCT_BACKGROUNDS = [
+  "white",
+  "grey",
+  "transparent",
+  "dark",
+  "wall",
+] as const;
 export type ProductBackground = (typeof PRODUCT_BACKGROUNDS)[number];
 
 /** The files of a product picture or an animation. */
@@ -213,7 +223,7 @@ export function productAsk(
   }
   if (background === "transparent" && format !== "png") {
     reasons.push(
-      "Only a PNG has a clear background: take png, or the background white or grey for a JPEG, a GIF or a video.",
+      "Only a PNG has a clear background: take png, or another background for a JPEG, a GIF or a video.",
     );
   }
   const most = MOST_PIXELS[kind];
@@ -356,7 +366,7 @@ function between(
 }
 
 /** How many frames and how long, for a GIF or a video, by the motion: the frames of a video by its seconds. */
-function timing(
+export function timing(
   ask: ProductAsk,
   parts: number,
 ): { readonly frames: number; readonly seconds: number } {
@@ -691,10 +701,17 @@ export function burnIn(
 }
 
 /**
- * The design burnt, by the design: the same design gives the same one, so that the model
- * of each picture of a turn keeps what it worked out for the faces of the one before.
+ * The design burnt, by the design and the look that it was burnt with: the same design
+ * gives the same one, so that the model of each picture of a turn keeps what it worked
+ * out for the faces of the one before.
  */
-const burntDocuments = new WeakMap<Document, Document>();
+const burntDocuments = new WeakMap<
+  Document,
+  { readonly look: MaterialLook; readonly made: Document }
+>();
+
+/** The designs burnt already: burnt again, a grey would come out lighter. */
+const burntOnce = new WeakSet<Document>();
 
 /**
  * The design with what the laser burns into the material in the colours of the burn,
@@ -702,14 +719,20 @@ const burntDocuments = new WeakMap<Document, Document>();
  * and scores burnt in; what is printed keeps its colours, and the pictures stay as
  * they are, which the window burns in by the look. A design burnt already stays as it is.
  * A picture to score, of which no
- * machine makes anything, is none of its marks.
+ * machine makes anything, is none of its marks. In the look of its material unless
+ * another is given, such as that of the mug that the design goes round.
  */
-export function productDocument(document: Document): Document {
-  const known = burntDocuments.get(document);
-  if (known) {
-    return known;
+export function productDocument(
+  document: Document,
+  material: MaterialLook = documentLook(document),
+): Document {
+  if (burntOnce.has(document)) {
+    return document;
   }
-  const material = documentLook(document);
+  const known = burntDocuments.get(document);
+  if (known?.look === material) {
+    return known.made;
+  }
   const { burnt, unmade } = marksOf(document);
   const changed: Record<Id, DrawObject> = {};
   for (const id of unmade) {
@@ -728,9 +751,10 @@ export function productDocument(document: Document): Document {
     Object.keys(changed).length > 0
       ? { ...document, objects: { ...document.objects, ...changed } }
       : document;
-  burntDocuments.set(document, made);
-  // Burnt once, it stays as it is: a grey burnt again would come out lighter.
-  burntDocuments.set(made, made);
+  burntDocuments.set(document, { look: material, made });
+  if (made !== document) {
+    burntOnce.add(made);
+  }
   return made;
 }
 
@@ -831,11 +855,10 @@ export function productFileName(title: string, format: ProductFormat): string {
   return `${name.slice(0, 80)}.${ENDINGS[format]}`;
 }
 
-/** What the page draws: the model as the product shows it, the plan, the look, the background, the format and the size. */
+/** What the page draws: what stands before the camera, the plan, the background, the format and the size. */
 export interface ProductRequest {
-  readonly model: SolidModel;
+  readonly scene: ProductScene;
   readonly plan: ProductPlan;
-  readonly look: ProductLook;
   readonly background: ProductBackground;
   readonly format: ProductFormat;
   readonly width: number;

@@ -46,7 +46,7 @@ Claude Code or Codex runs with your own plan and with the tools of Promptline. T
 - **Steer it.** Write in between while it works, and it reads that at its next step.
 - **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.
 - **Compare.** Ask for variants, and it lays two or three side by side. A click keeps the one you like, and the others go.
-- **At once, without the agent.** A short, clear request, such as *remove the background*, *turn it into vectors*, *mirror it* or *open it in xTool Studio*, runs on your computer and costs nothing of your plan.
+- **At once, without the agent.** A short, clear request, such as *remove the background*, *turn it into vectors*, *mirror it*, *make a product picture* or *open it in xTool Studio*, runs on your computer and costs nothing of your plan.
 - **Find it again.** Answers end with buttons for what you'll likely say next, a search finds any word of a long chat, and the pictures and PDFs that it made wait in one sheet.
 - **Your plan in sight.** Under each task, the chat says what it used of the limits of your plan. Where a limit stops a task, it goes on by itself once the limit starts anew, or the other agent takes over.
 
@@ -98,7 +98,7 @@ The parts on the plates go together as the piece that they make, as thick as the
 - **From a sentence to a kit.** Describe a birdhouse, a shelf or an organizer in the chat: it comes as boards with fingers, tabs and slots, on plates and together in 3D ([a piece of boards in your words](3d.md#a-piece-of-boards-in-your-words)).
 - **From a 3D model.** An STL, 3MF, OBJ or GLB comes apart into flat parts: boards with their holes, fingers and slots where the model had none, and layers of what is round, on plates and together again in 3D ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)).
 - **Assembly guides.** The chat makes them as a PDF with the finished piece on the cover and a 3D picture of each step, sober as a technical manual, and the phone shows them step by step. The guide thinks along: it checks every step against the model, counts the parts of each step, says what to hold until a later part holds it, and maps the plates by the letters of the parts. For a kit of many parts, it scores the letter of the guide onto each part, small, on a face that won't show in the finished piece.
-- **Product pictures** for your shop or Instagram before anything is cut: the wood in its colour and grain, the engravings burnt in, in soft studio light on white, grey or a clear background. As a picture, a turn round the piece or its parts coming together, as a GIF or a video.
+- **[Product pictures](3d.md#product-pictures)** for your shop or Instagram before anything is made: a box in the colour and grain of its wood, a mug, a tumbler or a glass with the design round it, a crystal, a canvas on the wall, a sign, or a night light that glows in the dark. In soft studio light, as a picture, a turn or the parts coming together, as a GIF or a video, all drawn here on the computer.
 - **In SolidCraft,** a free CAD app that you install beside it: the chat builds the model as you watch, checks it against the plates, and takes what you change in 3D back into the plates. A large model doesn't hold up the chat, which shows how many parts are built.
 - **Hinges, latches and number locks** come as kits sized by your material.
 
@@ -142,11 +142,15 @@ More: [The tools of the C1](xtool-devices.md#the-tools-of-the-c1), [prints on to
   <img src="images/screenshots/quote.png" alt="The sheet Quote for ten tool chests: material, laser and assembly of a piece, then costs, markup, VAT and the total, for one and for ten." width="1280">
 </picture>
 
+- **Orders.** *Orders…* keeps who wants what by when, and which file really ran, with the values of each layer. *Do It Again* opens exactly that file, or says what has changed since ([Orders](orders.md)).
+- **How it came out.** *Too light*, *good* or *burnt edges*: a click after the laser suggests the values for the next time by plain rules, and the material remembers what is proven ([Results](results.md)).
 - **Series.** A copy for each name of a list or each row of a table, the name fitted into the design.
-- **Orders.** *Prepare an Order* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
+- **Names drawn into a design.** Where the name is part of the outline, as in a cake topper, the picture model draws each name of a list in the same hand. You read them side by side before they go onto the plates ([many names in a design](pictures.md#many-names-in-a-design)).
+- **A list on plates.** *Lay Out a List on Plates* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
 - **Nesting** packs the parts by their real outlines, turned by the degree where they may, and keeps the largest rest of the sheet for the next job. You watch it try each layout.
 - **Plates** lie in rows on the canvas, each with its number and a name of your own, such as *Oak*. The bar of the plates says what lies on each and how long it takes.
 - **Larger than the bed.** A sign of 110 cm splits into numbered pieces that join by knobs or dovetails, their seams beside the letters, and the engraving goes on across them.
+- **[A preview to approve](3d.md#a-page-for-the-customer-to-approve).** *Preview to Approve…* makes a page for your customer before you produce: the product picture, every name spelled out to check, the size, the material and a line to sign, as a PDF or a picture for a messenger.
 - **Quotes.** *Quote…* reckons what to charge for one piece and for the count you type, from your own rates, as a PDF.
 
 More: [Several plates](xtool-devices.md#several-plates), [a part larger than the machine](xtool-devices.md#a-part-larger-than-the-machine), [a quote for a job](xtool-devices.md#a-quote-for-a-job).
@@ -198,12 +202,14 @@ More: [Promptline on your phone](phone.md).
 
 - **The + menu** adds QR codes, DataMatrix and barcodes, material tests and kerf tests, and the free icons of Lucide, found by a word in English or German, such as *Herz*.
 - **Templates.** Your own designs, such as a door sign, stay there and come back into any drawing with their fields filled in: the name for `{Name}`, the width for a parameter, or [another name in the lettering of a sign](pictures.md#another-name-in-a-design), drawn in its own look instead of a font.
+- **Your blanks.** Tumblers, glasses, crystals, slates and acrylic lights that you buy: measured once, then taken with a click, with the machine, the material, the price and the area that takes print.
+- **Your stock.** The sheets, the blanks and the offcuts that you have, with where they lie and what to buy again. *Does it fit an offcut?* finds the smallest offcut that takes all parts and lays them onto it, and a job that is made is booked out with a click, its rest back on the shelf.
 - **Stamps and inlays.** A right click on a shape makes a rubber stamp of it, or an inlay whose insert fits its pocket.
 - **Drawings of others.** An SVG or a DXF comes in ready for the laser: red lines are cut, blue and dashed ones scored, filled areas engraved, or as the names of its layers say, and a card shows what Promptline chose, to change it.
 - **The same on every computer.** Materials, templates, recipes and prices stay the same on all of your computers through [a folder of your Nextcloud, OneDrive or iCloud](library.md), without an account at Promptline.
 - **Every command by its name.** Ctrl+K, or ⌘K on a Mac, finds each of them in English or German.
 
-More: [Working by hand](editor.md).
+More: [Your blanks](editor.md#your-blanks), [your stock](editor.md#your-stock) and [working by hand](editor.md).
 
 ## Your other agents too
 

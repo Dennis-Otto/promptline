@@ -75,6 +75,7 @@ import {
   linesStep,
   objectStep,
 } from "../picture-steps/index.ts";
+import { productProgress } from "../product/index.ts";
 import { current, modulesHere, setUpscaledLocally } from "../state/index.ts";
 
 /** The work that traces the dark shapes of a picture as they are, for a drawing above it. */
@@ -596,6 +597,9 @@ export function wireAnswers(): void {
       rows()?.setAttribute("data-progress", line);
       if (productWaiting) {
         productStatus.textContent = `${text("model3d.productMaking")} ${line}`;
+      }
+      if (of > 1) {
+        productProgress(line);
       }
       window.app.modelProductProgress(id);
     };

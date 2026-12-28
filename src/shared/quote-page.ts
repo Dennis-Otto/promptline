@@ -16,18 +16,13 @@ import {
 } from "./document/quote.ts";
 import { deviceName } from "./document/steps.ts";
 import { formatNumber, type Locale, plateTitle, textOf } from "./i18n.ts";
-
-const ESCAPED: Readonly<Record<string, string>> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
-function escaped(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ESCAPED[character] as string);
-}
+import {
+  escaped,
+  paperFileName,
+  paperHeader,
+  paperPage,
+  type Workshop,
+} from "./paper.ts";
 
 /** A number with at most so many decimals, in the language. */
 function decimal(locale: Locale, value: number, places: number): string {
@@ -205,17 +200,9 @@ export function quoteTables(quote: Quote, locale: Locale): string {
   );
 }
 
-/** The style of the page of a quote, for A4: black on white, its tables ruled thin. */
+/** The style of the page of a quote, for A4: its tables ruled thin. */
 const STYLE = `
 @page { size: A4; margin: 18mm 18mm 20mm; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10pt; line-height: 1.45; color: #1d1d22; }
-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1.5pt solid #1d1d22; padding-bottom: 4mm; margin-bottom: 6mm; }
-h1 { font-size: 20pt; font-weight: 600; margin: 0; letter-spacing: 0.01em; }
-.about { margin: 1mm 0 0; color: #55555c; }
-.facts { margin: 0; text-align: right; color: #55555c; }
-.facts div { margin: 0; }
-.facts b { color: #1d1d22; font-weight: 600; margin-right: 2mm; }
 h3 { font-size: 10.5pt; font-weight: 600; margin: 6mm 0 2mm; text-transform: uppercase; letter-spacing: 0.06em; color: #55555c; }
 table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
 tr { page-break-inside: avoid; }
@@ -241,6 +228,8 @@ export interface QuoteAbout {
   readonly design: string;
   /** The day of the quote, as the language writes it. */
   readonly date: string;
+  /** Who makes the quote, where the user gave a name or a logo. */
+  readonly workshop?: Workshop | undefined;
 }
 
 /** The page of a quote as HTML for a PDF, in the language. */
@@ -250,30 +239,23 @@ export function quotePage(
   locale: Locale,
 ): string {
   const text = textOf(locale);
-  const facts = [
-    [text("quote.date"), about.date],
-    [text("quote.count"), String(quote.count)],
-  ]
-    .map(
-      ([label, value]) =>
-        `<div><b>${escaped(label as string)}</b>${escaped(value as string)}</div>`,
-    )
-    .join("");
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><title>${escaped(text("quote.title"))} – ${escaped(about.design)}</title><style>${STYLE}</style></head><body><header><div><h1>${escaped(text("quote.title"))}</h1><p class="about">${escaped(about.design)}</p></div><div class="facts">${facts}</div></header>${quoteTables(quote, locale)}</body></html>`;
-}
-
-/** The day of a quote as the language writes it, such as 19 December 2026 or 19. Dezember 2026. */
-export function quoteDate(date: Date, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB", {
-    dateStyle: "long",
-  }).format(date);
+  return paperPage(
+    `${text("quote.title")} – ${about.design}`,
+    STYLE,
+    paperHeader({
+      title: text("quote.title"),
+      about: about.design,
+      facts: [
+        [text("quote.date"), about.date],
+        [text("quote.count"), String(quote.count)],
+      ],
+      workshop: about.workshop,
+    }) + quoteTables(quote, locale),
+    locale,
+  );
 }
 
 /** A name for the file of a quote: its design without the characters that a file name can't hold. */
 export function quoteFileName(design: string, locale: Locale): string {
-  const name = design
-    .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
-    .trim()
-    .slice(0, 100);
-  return `${textOf(locale)("quote.title")} ${name || textOf(locale)("window.untitled")}.pdf`;
+  return paperFileName("quote.title", design, "pdf", locale);
 }

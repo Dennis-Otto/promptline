@@ -55,6 +55,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   preview: null,
   nameOf: null,
   named: null,
+  nameLists: /\bnameLists\b/,
   pictureJobs: /\bpictureJobs\b/,
   pictureDefaults: null,
   styleSmall: null,
@@ -63,6 +64,9 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   rates: null,
   quoteRates: null,
   offerQuote: /\bofferQuote\b/,
+  workshop: null,
+  // Only the bytes of a page, which offerFile puts into the chat.
+  printPaper: null,
   machines: null,
   bedCell: null,
   modules: /\bmodules\.set\(/,
@@ -86,6 +90,7 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   laser: /\bpairedLaser\(/,
   solidcraft: /\bsolidcraftJob\(|\bwaitForSolidcraft\(|\.solidcraft\b/,
   confirmMove: /\bconfirmMove\b/,
+  confirmDelete: /\baskToDelete\(/,
   scanProgress: null,
   liveView: /\bliveView\b/,
   openStep: /\bopenStep\b/,
@@ -97,10 +102,17 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   nesting: null,
   papercraft: null,
   icons: null,
+  // A change of the shelf, not a look into it.
+  blanks: /\bblanks[^;]*\.save\(|\bblanksOf\(\w+\)\.remove\(/,
+  stock: /\bstock\.save\(|\bstockOf\(\w+\)\.remove\(|\bkeepBooked\(/,
   templates: /\.save\(\{?\s*name\b|\btemplates[^;]*\.save\(/,
   work: null,
   // A change of the library, not a look into it.
   materials: /\b(changingLibrary|keptRubber)\(/,
+  // What the user said of a job, not a look into it.
+  results: /\bresults\.(add|keep|remove)\(/,
+  // A change of the list of orders, not a look into it.
+  orders: /\borders\.book\.(add|change|remove|ran|again)\(/,
   depthModel: null,
   pictureModel: null,
   showDepth: null,
@@ -154,6 +166,8 @@ const TAKEN: Readonly<Record<string, string>> = {
     "the entry in the chat opens the design as it stands, and the assembly is a step",
   insert_template:
     "the picture of a name that it has drawn finds its design gone where a later call fails, and changes nothing",
+  lay_out_names:
+    "the list that it lays out stays as it is, and the pieces are a step",
   make_board_kit:
     "it makes its own boards, and never asks SolidCraft for a body as make_flat_parts does",
   read_web_page:

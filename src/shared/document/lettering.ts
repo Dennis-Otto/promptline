@@ -23,9 +23,15 @@ export const MAX_LETTERING = 60;
 /** The least side of the room of a name, as a share. */
 export const LEAST_AREA = 0.02;
 
-/** A name as it is kept, its spaces tidied. */
+/** A text with its spaces tidied. */
+const spaced = (text: string) => text.trim().replace(/\s+/g, " ");
+
+/**
+ * A name as it is kept: its spaces tidied, and each letter with its accent as the one
+ * character that a keyboard writes, so that "Zoë" of a table of a Mac is the same name.
+ */
 export function letteringText(text: string): string {
-  return text.trim().replace(/\s+/g, " ");
+  return spaced(text).normalize("NFC");
 }
 
 /** A room of a name in shares, to a millionth of the outline. */
@@ -43,7 +49,8 @@ export function letteringProblem(raw: unknown): string | null {
   return typeof text === "string" &&
     text.length > 0 &&
     text.length <= MAX_LETTERING &&
-    text === letteringText(text) &&
+    // A drawing may hold a letter and its accent as two characters.
+    text === spaced(text) &&
     share(x, 0) &&
     share(y, 0) &&
     share(width, LEAST_AREA) &&
@@ -76,7 +83,7 @@ export interface LetteringDraft {
 }
 
 /** A box of a chat of a file, checked; null for none. */
-function boxFrom(raw: unknown): LetteringBox | null {
+export function letteringBoxFrom(raw: unknown): LetteringBox | null {
   const { x, y, width, height } = (raw ?? {}) as Record<string, unknown>;
   const all = [x, y, width, height];
   return all.every(
@@ -91,8 +98,8 @@ function boxFrom(raw: unknown): LetteringBox | null {
 /** What a picture of the chat is for, as a file keeps it, checked; null for none. */
 export function letteringDraftOf(raw: unknown): LetteringDraft | null {
   const { id, text, area, frame } = (raw ?? {}) as Record<string, unknown>;
-  const room = boxFrom(area);
-  const place = boxFrom(frame);
+  const room = letteringBoxFrom(area);
+  const place = letteringBoxFrom(frame);
   return typeof id === "string" &&
     id.length > 0 &&
     typeof text === "string" &&

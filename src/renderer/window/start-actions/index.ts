@@ -7,6 +7,7 @@ import { askPage } from "../../alerts/index.ts";
 import { text } from "../../language.ts";
 import type { MenuCommand } from "../../menu.ts";
 import { wordsToReplace } from "../../start-page.ts";
+import { openBlankSheet, takeBlank } from "../blanks/index.ts";
 import { send } from "../chat/index.ts";
 import { run } from "../commands/index.ts";
 import { fileInput } from "../composer/index.ts";
@@ -53,6 +54,8 @@ export function wireStartActions(): void {
     const part = target.closest<HTMLElement>("[data-add]")?.dataset.add;
     const recipe = target.closest<HTMLElement>("[data-recipe]")?.dataset.recipe;
     const recent = target.closest<HTMLElement>("[data-recent]")?.dataset.recent;
+    const blank =
+      target.closest<HTMLElement>("[data-start-blank]")?.dataset.startBlank;
     const start = target.closest<HTMLElement>("[data-start]")?.dataset.start;
     const gone = target.closest<HTMLElement>("[data-delete-recipe]")?.dataset
       .deleteRecipe;
@@ -88,6 +91,11 @@ export function wireStartActions(): void {
     } else if (recipe) {
       leaveStart();
       runRecipe(recipe);
+    } else if (blank) {
+      // It goes with the step, and comes back with its undo.
+      void takeBlank(blank, false);
+    } else if (start === "blanks") {
+      void openBlankSheet();
     } else if (start === "chat") {
       // The one field to type into: the chat's.
       showPanel("chat");

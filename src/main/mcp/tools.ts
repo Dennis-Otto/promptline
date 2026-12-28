@@ -7,9 +7,11 @@
  * that runs several of them. server.ts serves them over MCP.
  */
 import { z } from "zod";
+import { APPROVAL_TOOLS } from "./approval-tools.ts";
 import { ARRANGE_TOOLS, GROUP_TOOLS } from "./arrange-tools.ts";
 import { ASSEMBLY_TOOLS } from "./assembly-tools.ts";
 import { atommTools } from "./atomm-tools.ts";
+import { BLANK_TOOLS } from "./blank-tools.ts";
 import { CAMERA_TOOLS } from "./camera-tools.ts";
 import { CODE_TOOLS } from "./code-tools.ts";
 import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
@@ -22,8 +24,10 @@ import { GUIDE_TOOLS } from "./guide-tools.ts";
 import { HISTORY_TOOLS } from "./history-tools.ts";
 import { KERF_TOOLS } from "./kerf-tools.ts";
 import { MATERIAL_TOOLS } from "./material-tools.ts";
+import { NAME_LIST_TOOLS } from "./name-list-tools.ts";
 import { NAME_TOOLS } from "./name-tools.ts";
 import { OBJECT_TOOLS } from "./object-tools.ts";
+import { ORDER_TOOLS } from "./order-tools.ts";
 import { PART_TOOLS } from "./part-tools.ts";
 import { PASS_TOOLS } from "./pass-tools.ts";
 import { PATH_TOOLS, STROKE_TOOLS } from "./path-tools.ts";
@@ -38,6 +42,7 @@ import { PLATE_TOOLS, XTOOL_FILE_TOOLS } from "./plate-tools.ts";
 import { PREVIEW_TOOLS } from "./preview-tools.ts";
 import { PRICE_TOOLS } from "./price-tools.ts";
 import { FOLLOW_TOOLS, SIDE_TOOLS } from "./relation-tools.ts";
+import { RESULT_TOOLS } from "./result-tools.ts";
 import {
   KEPT_ITEMS,
   MAX_ANSWERS,
@@ -53,6 +58,7 @@ import { SHEET_TOOLS } from "./sheet-tools.ts";
 import { SOLID_TOOLS } from "./solid-tools.ts";
 import { SPLIT_TOOLS } from "./split-tools.ts";
 import { STICKER_TOOLS } from "./sticker-tools.ts";
+import { STOCK_TOOLS } from "./stock-tools.ts";
 import { TEXT_TOOLS } from "./text-tools.ts";
 import { WEB_TOOLS } from "./web-tools.ts";
 import { WINDOW_TOOLS } from "./window-tools.ts";
@@ -65,10 +71,16 @@ export const TOOLS: readonly Tool[] = [
   ...EXPORT_TOOLS,
   ...OBJECT_TOOLS,
   ...MATERIAL_TOOLS,
+  ...ORDER_TOOLS,
+  ...RESULT_TOOLS,
+  ...BLANK_TOOLS,
+  ...STOCK_TOOLS,
   ...SERIES_TOOLS,
   ...NAME_TOOLS,
+  ...NAME_LIST_TOOLS,
   ...STICKER_TOOLS,
   ...PRICE_TOOLS,
+  ...APPROVAL_TOOLS,
   ...PART_TOOLS,
   ...SPLIT_TOOLS,
   ...KERF_TOOLS,

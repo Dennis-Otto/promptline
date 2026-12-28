@@ -4,7 +4,12 @@
  * with the time of the laser and the price; its button saves a file of xTool Studio
  * for each plate. Plain functions, so that the tests run them.
  */
+import {
+  type DrawnNames,
+  namesMissing,
+} from "../shared/document/drawn-names.ts";
 import { spokenTime } from "../shared/document/job.ts";
+import { LETTERING_FIELD } from "../shared/document/lettering-edit.ts";
 import type {
   Document,
   Id,
@@ -44,7 +49,27 @@ function plateSize(document: Document, locale: Locale): string {
   return `${formatNumber(locale, width)} × ${formatNumber(locale, height)} mm`;
 }
 
-/** The order that the sheet makes of the design, or why it makes none, in the language. */
+/** The columns that fill a design: the name drawn into its outline, where it has some, and the placeholders of its texts. */
+function orderFields(
+  document: Document,
+  ids: readonly Id[],
+  drawn: DrawnNames | null,
+): string[] {
+  return [
+    ...new Set([
+      ...(drawn ? [LETTERING_FIELD] : []),
+      ...placeholders(document, ids),
+    ]),
+  ];
+}
+
+/** How many names that aren't drawn yet the sheet says before it counts the rest. */
+const SAID_NAMES = 5;
+
+/**
+ * The order that the sheet makes of the design, or why it makes none, in the language.
+ * `drawn` are the names drawn into the design, one of which each row takes.
+ */
 export function orderOf(
   document: Document,
   ids: readonly Id[],
@@ -52,19 +77,39 @@ export function orderOf(
   outline: (text: TextObject, words: string) => string | null,
   rates: Rates,
   locale: Locale = "en",
+  drawn: DrawnNames | null = null,
 ): Order | string {
   const text = textOf(locale);
   const each = Number.isFinite(form.each) ? form.each : 1;
   const gap = Number.isFinite(form.gap) ? Math.max(0, form.gap) : 2;
-  const rows = orderRows(form.rows, placeholders(document, ids), each);
+  const rows = orderRows(form.rows, orderFields(document, ids, drawn), each);
   if (ids.length === 0 || rows.length === 0) {
     return text("order.nothing");
   }
   if (rows.length > MAX_SERIES) {
     return text("order.tooMany", { max: MAX_SERIES });
   }
+  const missing = drawn ? namesMissing(drawn, rows) : [];
+  if (missing.length > 0) {
+    const more = missing.length - SAID_NAMES;
+    return text("order.notDrawn", {
+      names: [
+        ...missing.slice(0, SAID_NAMES),
+        ...(more > 0 ? [text("series.more", { count: more })] : []),
+      ].join(", "),
+    });
+  }
   try {
-    return orderPlan(document, ids, rows, outline, rates, gap, form.turn);
+    return orderPlan(
+      document,
+      ids,
+      rows,
+      outline,
+      rates,
+      gap,
+      form.turn,
+      drawn ?? undefined,
+    );
   } catch (error) {
     // Anything else is a fault, for the report of problems.
     if (error instanceof NoPlateError) {

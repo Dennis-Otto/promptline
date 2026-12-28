@@ -45,6 +45,23 @@ export let activeTabName = "";
 /** The tabs that the bar shows, for the bar in another language. */
 export let tabList: TabList | null = null;
 
+/** Of more tabs than fit, brings the one chosen into view; that tab, where there is one. */
+function showChosenTab(): HTMLElement | null {
+  const chosen = docTabs.querySelector<HTMLElement>('[aria-selected="true"]');
+  chosen?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  return chosen;
+}
+
+// In a window made narrower, it lay beyond the end of the bar before. The observer never
+// hears of a width that came and went within a frame, such as of a window made wide and
+// narrow at once, though the row scrolled with it: so the window says it as well.
+new ResizeObserver(() => {
+  showChosenTab();
+}).observe(docTabs);
+window.addEventListener("resize", () => {
+  showChosenTab();
+});
+
 export function showTabs(list: TabList) {
   tabList = list;
   // The keys of the bar stay in it where the arrows went from tab to tab.
@@ -55,9 +72,7 @@ export function showTabs(list: TabList) {
   const scrolled = docTabs.firstElementChild?.scrollLeft ?? 0;
   docTabs.innerHTML = tabsHtml(list, locale);
   (docTabs.firstElementChild as HTMLElement).scrollLeft = scrolled;
-  const chosen = docTabs.querySelector<HTMLElement>('[aria-selected="true"]');
-  // Of more tabs than fit, the one chosen comes into view.
-  chosen?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const chosen = showChosenTab();
   if (held && chosen) {
     heldFocus.hold(chosen);
     chosen.focus({ preventScroll: true });

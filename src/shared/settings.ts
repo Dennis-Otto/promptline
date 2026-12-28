@@ -22,6 +22,7 @@ import {
   type ProcessModules,
 } from "./document/materials.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
+import type { Workshop } from "./paper.ts";
 import { isPictureStyle, type PictureStyle } from "./picture-styles.ts";
 import { REFUSED_PORTS } from "./ports.ts";
 
@@ -128,6 +129,12 @@ export interface Settings {
   readonly quoteMargin: number | null;
   readonly vatRate: number | null;
   readonly currency: string;
+  /**
+   * Who makes the products, on the quotes and the sheets that a customer approves: the
+   * name of the workshop, and its logo as a data URL; "" for none.
+   */
+  readonly workshopName: string;
+  readonly workshopLogo: string;
   /** The offsets between devices, measured once, by their pair, such as o1>x1, in mm. */
   readonly deviceOffsets: Offsets;
   /** The machines of the user's own, beside those of xTool, with their working areas. */
@@ -191,6 +198,8 @@ export const DEFAULT_SETTINGS: Settings = {
   quoteMargin: null,
   vatRate: null,
   currency: "EUR",
+  workshopName: "",
+  workshopLogo: "",
   deviceOffsets: {},
   machines: [],
   startMachine: "x1",
@@ -359,6 +368,17 @@ function amount(value: unknown, most: number): number | null {
 /** The widest space between two slats of a bed that a setting takes, in mm. */
 export const MAX_BED_CELL = 200;
 
+/** The longest name of a workshop, and the largest logo as a data URL, in characters: some 400 KB. */
+export const MAX_WORKSHOP_NAME = 80;
+export const MAX_LOGO = 550_000;
+
+/** Who makes the products, as the papers of the business name it. */
+export function workshopOf(
+  settings: Pick<Settings, "workshopName" | "workshopLogo">,
+): Workshop {
+  return { name: settings.workshopName, logo: settings.workshopLogo };
+}
+
 /** The settings that may be empty, as a quote's figures are until the user gives them. */
 const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
   "machineRate",
@@ -475,6 +495,18 @@ const CHECKS: {
   currency: (value) =>
     typeof value === "string" && /^[A-Za-z]{3}$/.test(value.trim())
       ? value.trim().toUpperCase()
+      : null,
+  // A line of text, its spaces tidied; "" for none.
+  workshopName: (value) =>
+    typeof value === "string" && value.length <= 200
+      ? value.trim().replace(/\s+/g, " ").slice(0, MAX_WORKSHOP_NAME).trim()
+      : null,
+  workshopLogo: (value) =>
+    value === "" ||
+    (typeof value === "string" &&
+      value.length <= MAX_LOGO &&
+      /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value))
+      ? value
       : null,
   deviceOffsets: offsetsOf,
   machines: ownMachines,

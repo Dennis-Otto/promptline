@@ -110,7 +110,7 @@ export function limitNote(window: LimitWindow, now: number): string {
 }
 
 /** The words of Claude Code and of Codex that say a limit of the user's plan stopped them. */
-const LIMIT_WORDS =
+export const LIMIT_WORDS =
   /you['’]ve hit your\b[^.·|]*?\blimit|usage limit reached|you['’]ve reached your\b[^.·|]*?\blimit/i;
 
 /** The months as Codex writes them, by their place. */

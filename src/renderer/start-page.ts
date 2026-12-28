@@ -7,6 +7,11 @@
  */
 
 import { ArrowUp, type IconNode } from "lucide";
+import {
+  type BlankRecord,
+  blankSize,
+  byName,
+} from "../shared/blanks/blank-record.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { ADD_ICONS } from "./add-menu.ts";
@@ -59,6 +64,8 @@ export function startPageHtml(
   locale: Locale = "en",
   /** The list of the materials, as materialPickerHtml draws it; empty where no laser works. */
   materials = "",
+  /** The user's blanks, one of which begins the drawing. */
+  blanks: readonly BlankRecord[] = [],
 ): string {
   const text = textOf(locale);
   const ideas = START_IDEAS.map(
@@ -82,6 +89,7 @@ export function startPageHtml(
       /** The name of the button that deletes it, for a recipe. */
       remove?: string;
     }[],
+    more = "",
   ) =>
     items.length === 0
       ? ""
@@ -94,7 +102,7 @@ export function startPageHtml(
                 : "") +
               "</li>",
           )
-          .join("")}</ul></section>`;
+          .join("")}${more}</ul></section>`;
   return (
     `<h2>${escapeHtml(text("start.title"))}</h2>` +
     `<button type="button" class="start-chat" data-start="chat"><span>${escapeHtml(text("start.chat"))}</span><b class="start-go" aria-hidden="true">${iconSvg(ArrowUp).replace('class="lucide"', 'class="lucide start-go-icon"')}</b></button>` +
@@ -104,6 +112,23 @@ export function startPageHtml(
     `<h3 class="start-heading">${escapeHtml(text("start.atOnce"))}</h3>` +
     `<div class="ideas parts">${parts}</div>` +
     `<div class="start-lists">` +
+    list(
+      "start.blanks",
+      byName(blanks)
+        .slice(0, 6)
+        .map((blank) => ({
+          attribute: "data-start-blank",
+          value: blank.id,
+          label: blank.name,
+          title: text("blanks.take", {
+            name: blank.name,
+            size: blankSize(blank, locale),
+          }),
+        })),
+      blanks.length > 6
+        ? `<li><button type="button" class="start-item start-more" data-start="blanks">${escapeHtml(text("start.moreBlanks"))}</button></li>`
+        : "",
+    ) +
     list(
       "start.recipes",
       recipes.slice(0, 6).map((recipe) => ({

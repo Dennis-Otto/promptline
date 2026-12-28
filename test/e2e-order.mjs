@@ -12,7 +12,7 @@ import { removeFolder } from "./remove-folder.mjs";
  * An order on two plates, saved as a file for each, and its quote.
  */
 export async function orderSteps(page, app) {
-  // Prepare an Order: a plate 60 × 40 mm, ordered one more time than a plate takes,
+  // The list on plates: a plate 60 × 40 mm, ordered one more time than a plate takes,
   // goes onto two plates, shown side by side while the sheet is open; the button saves
   // a file of xTool Studio for each in the folder chosen, which the dialog answers here.
   const orderFolder = await app.evaluate(() =>

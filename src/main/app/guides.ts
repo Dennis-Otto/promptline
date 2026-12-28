@@ -11,6 +11,7 @@ import {
   guideFileName,
   guidePictureNames,
 } from "../../shared/assembly-guide.ts";
+import { workshopOf } from "../../shared/settings.ts";
 import { keptDownload } from "../chat-download.ts";
 import { THUMB_PIXELS } from "../chat-pictures.ts";
 import {
@@ -94,6 +95,14 @@ export function startGuides(
       })),
     work,
   };
+  /** The quote of so many pieces of the open document, as its sheet reckons it without minutes typed. */
+  const quoteOf = async (count: number) =>
+    (
+      await windowQuote(
+        quoteHost,
+        quoteAsked({ count, assemblyMinutes: null, design: "" }),
+      )
+    ).quote;
   ipcMain.handle("quote", (_event, asked: unknown) =>
     windowQuote(quoteHost, quoteAsked(asked)),
   );
@@ -104,6 +113,8 @@ export function startGuides(
       quote,
       ask.design || text("window.untitled"),
       localeOf(current.settings),
+      new Date(),
+      workshopOf(current.settings),
     );
     const saved = await saveQuotePdf(
       electron,
@@ -233,4 +244,8 @@ export function startGuides(
       added,
     };
   });
+  return { quoteOf };
 }
+
+/** What the other parts of the app take from this one. */
+export type GuidesPart = ReturnType<typeof startGuides>;

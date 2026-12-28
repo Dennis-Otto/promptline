@@ -4,6 +4,7 @@
 
 import { isWebp } from "../../../shared/document/image.ts";
 import { kerfTestModule } from "../../../shared/document/kerf-test.ts";
+import { laserText } from "../../../shared/document/laser-text.ts";
 import {
   chosenMaterial,
   type LibraryView,
@@ -40,7 +41,6 @@ import {
 import { testMaterial } from "../../material-test-view.ts";
 import {
   deletedMaterialsHtml,
-  laserText,
   materialDetailHtml,
   materialListHtml,
   materialStep,
@@ -62,6 +62,7 @@ import {
   chooseMaterial,
   layerMaterial,
 } from "../material-choice/index.ts";
+import { showMaterialResults } from "../results/index.ts";
 import {
   current,
   library,
@@ -433,6 +434,7 @@ function showMaterialsSheet() {
   }
   detailShown = shape;
   detail.innerHTML = material ? materialDetailHtml(material, locale, bed) : "";
+  showMaterialResults(detail, material);
   if (editing && focused.name) {
     detail
       .querySelector<HTMLInputElement>(`[name="${CSS.escape(focused.name)}"]`)
