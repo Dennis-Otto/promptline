@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
@@ -158,13 +158,13 @@ describe("the job of the laser", () => {
     assert.equal(cutOrderEdit(scored), null);
   });
 
-  it("moves each cut to its place as a copy of the list moved at each step does", () => {
+  it("moves each cut to its place as a copy of the list moved at each step does", async () => {
     const at = fc.record({
       x: fc.integer({ min: 0, max: 300 }),
       y: fc.integer({ min: 0, max: 200 }),
       size: fc.integer({ min: 1, max: 80 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(at, { maxLength: 40 }), (places) => {
         const document = made([
           {
@@ -503,7 +503,7 @@ describe("the order of the cuts of many objects", () => {
     };
   };
 
-  it("orders any rectangles as the slow way did, ties and all", () => {
+  it("orders any rectangles as the slow way did, ties and all", async () => {
     const whole = fc.tuple(
       fc.integer({ min: -20, max: 40 }),
       fc.integer({ min: -20, max: 40 }),
@@ -517,7 +517,7 @@ describe("the order of the cuts of many objects", () => {
       fc.double({ min: 0, max: 300, noNaN: true }),
     );
     for (const box of [whole, any]) {
-      fc.assert(
+      await fc.assert(
         fc.property(fc.array(box, { maxLength: 80 }), (boxes) => {
           const { document, ids } = cutting(boxes);
           assert.deepEqual(
@@ -560,8 +560,8 @@ describe("the order of the cuts of many objects", () => {
     assert.deepEqual(order.slice(0, 3), ["Probe 0", "Probe 200", "Probe 400"]);
   });
 
-  it("moves each object to its place, as moving them all in a list for each would", () => {
-    fc.assert(
+  it("moves each object to its place, as moving them all in a list for each would", async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.tuple(
