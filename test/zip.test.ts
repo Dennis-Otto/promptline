@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Worker } from "node:worker_threads";
 import { crc32 } from "node:zlib";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { deflateSync, unzipSync, type Zippable, zipSync } from "fflate";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { WorkPool } from "../src/main/work/thread.ts";
