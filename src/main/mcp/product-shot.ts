@@ -48,6 +48,7 @@ import {
   modelForPictures,
   NO_VIEW,
   noLayersHiddenForViews,
+  notDrawn,
   refusedFor,
 } from "./model-stills.ts";
 import type { Workspace } from "./workspace.ts";
@@ -399,7 +400,7 @@ export async function productShot(
   });
   if ("unavailable" in made) {
     throw refusedFor(
-      [`The product picture wasn't drawn: ${made.unavailable}.`],
+      [notDrawn("The product picture wasn't", made.unavailable)],
       lead,
     );
   }

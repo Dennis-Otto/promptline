@@ -204,6 +204,18 @@ describe("product pictures and animations, from the chat", () => {
       }),
       { message: "The product picture wasn't drawn: WebGL isn't available." },
     );
+    // The page's own reason is a sentence already, which gets no second full stop.
+    await assert.rejects(
+      workspace(
+        assembledBox(),
+        {},
+        "this system gives it no WebGL to draw with.",
+      ).call({ title: "Box" }),
+      {
+        message:
+          "The product picture wasn't drawn: this system gives it no WebGL to draw with.",
+      },
+    );
   });
 
   it("makes a picture for the command of the 3D view, by the same checks", async () => {

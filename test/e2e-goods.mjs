@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import opentype from "opentype.js";
 import { removeFolder } from "./remove-folder.mjs";
+import { hasWebgl } from "./webgl.mjs";
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 
@@ -113,7 +114,8 @@ const DRAWINGS = {
  * product picture says what the design is made into, shows the fields of it alone and a
  * small picture that follows them, and Make puts the large one onto a card of the chat.
  * The page to approve shows the names of the design in plain letters and what is still
- * open, takes what the user types, and goes to a file as a PDF and as a picture.
+ * open, takes what the user types, and goes to a file as a PDF and as a picture. Without
+ * WebGL, as on a server of the CI without a graphics card, both sheets and the tool say why.
  */
 export async function goodsSteps(
   page,
@@ -183,10 +185,26 @@ export async function goodsSteps(
           `${error.message}\nThe sheet of the picture says: ${await page.textContent("#product-form .product-wait")}`,
         );
       });
+  /**
+   * Chooses in the sheet, whose picture then looks different: that one is waited for, as
+   * the preview rests a moment before it follows, and longer on a slow computer.
+   */
   const pick = async (name, value) => {
+    const picture = "#product-form .product-stage img";
+    const before = await page.getAttribute(picture, "src");
     await page.selectOption(`#product-form [name="${name}"]`, value);
-    // The preview rests a moment before it follows.
-    await page.waitForTimeout(300);
+    await page
+      .waitForFunction(
+        ([picture, before]) =>
+          document.querySelector(picture).getAttribute("src") !== before,
+        [picture, before],
+        { timeout: 60_000 },
+      )
+      .catch((error) => {
+        throw new Error(
+          `The product picture looks the same with the ${name} "${value}": ${error.message}`,
+        );
+      });
     await drawn();
   };
   /** The fields that the sheet shows of those that count for some goods alone. */
@@ -219,14 +237,51 @@ export async function goodsSteps(
         JSON.stringify(await window.app.chatLog()).split(name).length - 1,
       name,
     );
+  /** Both sheets where the system draws nothing in 3D: why, and nothing to make or save. */
+  const saysWhy = async (form, buttons) => {
+    await page.waitForFunction(
+      (form) => document.querySelector(form).dataset.waiting === undefined,
+      form,
+      { timeout: 60_000 },
+    );
+    const said = await page.textContent(`${form} .product-wait`);
+    const open = await page.locator(`${form} :is(${buttons}):enabled`).count();
+    expect(
+      /: this system gives it no WebGL to draw with\.$/.test(said) &&
+        open === 0,
+      `Without WebGL, ${form} says "${said}", with ${open} buttons to press.`,
+    );
+  };
   try {
     await draw("mug");
+    if (!(await hasWebgl(page))) {
+      await menuCommand(app, "product-picture");
+      await page.waitForSelector("#product-sheet[open]");
+      await saysWhy("#product-form", '[type="submit"]');
+      await page.click('#product-form [data-product="approve"]');
+      await page.waitForSelector("#approval-sheet[open]");
+      await saysWhy(
+        "#approval-form",
+        '[type="submit"], [data-approval="save"]',
+      );
+      await page.click('#approval-form [value="cancel"]');
+      await page.waitForSelector("#approval-sheet", { state: "hidden" });
+      const answer = await client?.callTool({
+        name: "render_product",
+        arguments: { title: "Mug" },
+      });
+      expect(
+        !answer || (answer.isError && /WebGL/.test(JSON.stringify(answer))),
+        `render_product without WebGL answered ${JSON.stringify(answer).slice(0, 300)}.`,
+      );
+      console.log(
+        "Product pictures: this system has no WebGL, and the sheets say so.",
+      );
+      return;
+    }
     await open("Automatic (Mug)", "kind,body,colour,background,motion");
     await still("mug");
-    const white = await page.getAttribute("#product-form img", "src");
     await pick("colour", "black");
-    const black = await page.getAttribute("#product-form img", "src");
-    expect(white !== black, "A black mug looks as a white one.");
     await still("mug-black");
     await pick("colour", "");
     await page.click('#product-form [type="submit"]');
@@ -368,12 +423,7 @@ export async function goodsSteps(
     await still("night-light-blue");
     // Drawn mirrored, for an engraving from behind, it shows its front: this one, whose
     // letters read the right way round, comes out turned over then.
-    const front = await page.getAttribute("#product-form img", "src");
     await pick("side", "behind");
-    expect(
-      front !== (await page.getAttribute("#product-form img", "src")),
-      "A night light engraved from behind looks as one from the front.",
-    );
     await still("night-light-behind");
     await close();
 
