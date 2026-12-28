@@ -302,3 +302,9 @@ name = "manual-step"
 color = "1d76db"
 description = "A bot waits for a step that only a person can take, such as an upload; closes once it is done"
 group = "release"
+
+[[label]]
+name = "stop-updating"
+color = "fbca04"
+description = "Renovate leaves it alone: it waits for a person or the release; the branch bot sets it"
+group = "release"
