@@ -10,7 +10,7 @@
  * computers wrote at once is one more version of its entry. docs/library.md
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -433,21 +433,28 @@ export class LibrarySync {
 
   /** What a file of the folder holds, read again only where it changed; an error where it can't be read. */
   async #look(shelf: ShelfName, file: string, now: number): Promise<Seen> {
-    const { size, mtimeMs } = await stat(file);
-    const stamp = `${size} ${mtimeMs}`;
-    const before = this.#seen.get(file);
-    if (before?.stamp === stamp) {
-      return before;
+    // Its time and what it holds come of the same file, also where the service puts
+    // another in its place in between.
+    const handle = await open(file, "r");
+    try {
+      const { size, mtimeMs } = await handle.stat();
+      const stamp = `${size} ${mtimeMs}`;
+      const before = this.#seen.get(file);
+      if (before?.stamp === stamp) {
+        return before;
+      }
+      const text = await handle.readFile("utf8");
+      const entry = entryFrom(shelf, text);
+      return {
+        stamp,
+        entry,
+        ...(entry
+          ? {}
+          : { broken: isNewerEntry(text) ? Number.POSITIVE_INFINITY : now }),
+      };
+    } finally {
+      await handle.close();
     }
-    const text = await readFile(file, "utf8");
-    const entry = entryFrom(shelf, text);
-    return {
-      stamp,
-      entry,
-      ...(entry
-        ? {}
-        : { broken: isNewerEntry(text) ? Number.POSITIVE_INFINITY : now }),
-    };
   }
 
   /** Brings the entries of both together, and says whether any of them moved. */
