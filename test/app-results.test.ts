@@ -129,6 +129,22 @@ describe("the results of the app", () => {
     assert.equal(app.shelves.open("results", () => null).list().length, 3);
   });
 
+  it("stand in the order that they came in, also where a quick computer keeps them within a millisecond", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 28) });
+    const { book } = started();
+    const job = book.add(
+      said([
+        [cut(60), "good"],
+        [engraved, "good"],
+      ]),
+    );
+    const next = book.add(said([[cut(70), "good"]]));
+    assert.deepEqual(
+      book.list().map(({ id }) => id),
+      [...job, ...next].map(({ result }) => result.id).reverse(),
+    );
+  });
+
   it("keep the values of a preset in it, and good ones that the material didn't have", async () => {
     const app = started();
     const plywood = app.materials.find("plywood-3");
