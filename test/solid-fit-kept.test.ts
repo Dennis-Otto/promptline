@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Facing, Placement } from "../src/shared/document/assembly.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import type { ChosenPart } from "../src/shared/solid/build.ts";
@@ -117,7 +117,7 @@ function same(placed: readonly ChosenPart[], thickness = T): void {
 }
 
 describe("the fit of each part, kept while it and the parts near it stay", () => {
-  it("is the fit and the moves of every part against all the others", () => {
+  it("is the fit and the moves of every part against all the others", async () => {
     // Places on a coarse grid of 3 mm, so that parts touch, overlap and sit in holes.
     const pick = fc.tuple(
       fc.nat(LIBRARY.length - 1),
@@ -127,7 +127,7 @@ describe("the fit of each part, kept while it and the parts near it stay", () =>
       fc.nat(5),
       fc.nat(3),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(pick, { minLength: 1, maxLength: 24, size: "max" }),
         fc.nat(),

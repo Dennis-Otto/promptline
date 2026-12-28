@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   type Grown,
   grownStep,
@@ -118,7 +118,7 @@ describe("the words of the agent as they stream", () => {
     assert.equal(step.kept, 0);
   });
 
-  it("shows what the whole message shows, in whatever pieces it comes", () => {
+  it("shows what the whole message shows, in whatever pieces it comes", async () => {
     const word = fc.constantFrom(
       "Lid",
       " the",
@@ -139,7 +139,7 @@ describe("the words of the agent as they stream", () => {
       "  ",
       "<",
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(word, { maxLength: 60 }),
         fc.nat(),

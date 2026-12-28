@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   evenSnap,
   type Guide,
@@ -232,12 +232,12 @@ describe("smart guides", () => {
     assert.equal(tenth.transform[4], Math.round((before[4] + 0.1) * 10) / 10);
   });
 
-  it("line up as looking through every mark of every box did, ties and all", () => {
+  it("line up as looking through every mark of every box did, ties and all", async () => {
     // Places on a coarse grid, so that marks meet and lie as far on both sides.
     const place = fc.integer({ min: -10, max: 60 }).map((at) => at / 2);
     const size = fc.integer({ min: 0, max: 12 }).map((at) => at / 2);
     const box = fc.record({ x: place, y: place, width: size, height: size });
-    fc.assert(
+    await fc.assert(
       fc.property(
         box,
         fc.array(box, { maxLength: 30 }),

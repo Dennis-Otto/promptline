@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   ANCHOR,
   BED_VEIL,
@@ -177,8 +177,8 @@ describe("the view", () => {
     assert.deepEqual(pan(view, 5, -5), { scale: 2, offsetX: 15, offsetY: 15 });
   });
 
-  it("multiplies transforms as SVG does, b first", () => {
-    fc.assert(
+  it("multiplies transforms as SVG does, b first", async () => {
+    await fc.assert(
       fc.property(
         // + 0 makes the -0 of fast-check a 0, which a product of matrices gives.
         fc.double({ min: -100, max: 100, noNaN: true }).map((x) => x + 0),
