@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { removeFolder } from "./remove-folder.mjs";
+import { hasWebgl } from "./webgl.mjs";
 
 export async function workshopSteps(page, app, { expect, menuCommand }) {
   const folder = mkdtempSync(path.join(tmpdir(), "promptline-workshop-"));
@@ -35,6 +36,17 @@ export async function workshopSteps(page, app, { expect, menuCommand }) {
   const closed = (sheet) =>
     page.waitForSelector(`${sheet}[open]`, { state: "detached" });
   const { active: first } = await tabs();
+  // Without WebGL, as on a server of the CI without a graphics card, both sheets say so in
+  // place of their picture and their page; what the order fills in stays the same.
+  const webgl = await hasWebgl(page);
+  const saysWhy = (form) =>
+    page.waitForFunction(
+      (form) =>
+        /WebGL/.test(
+          document.querySelector(`${form} .product-wait`).textContent,
+        ),
+      form,
+    );
   /** The tab that shows, by its name; its drawing is the one of main then. */
   const shows = (name) =>
     page.waitForFunction(
@@ -165,16 +177,20 @@ export async function workshopSteps(page, app, { expect, menuCommand }) {
         fields.due === "2027-01-15",
       `The page starts from ${JSON.stringify(fields)}, not from its order.`,
     );
-    await page.waitForFunction(() => {
-      const paper = document.querySelector("#approval-form .approval-page");
-      return (
-        !document
-          .querySelector("#approval-form")
-          .hasAttribute("data-waiting") &&
-        /Muster/.test(paper.shadowRoot?.textContent ?? "") &&
-        /32,00/.test(paper.shadowRoot?.textContent ?? "")
-      );
-    });
+    if (webgl) {
+      await page.waitForFunction(() => {
+        const paper = document.querySelector("#approval-form .approval-page");
+        return (
+          !document
+            .querySelector("#approval-form")
+            .hasAttribute("data-waiting") &&
+          /Muster/.test(paper.shadowRoot?.textContent ?? "") &&
+          /32,00/.test(paper.shadowRoot?.textContent ?? "")
+        );
+      });
+    } else {
+      await saysWhy("#approval-form");
+    }
     await shoot("approval");
     // What the user changes stays while they look at the picture.
     await page.fill('#approval-form [name="note"]', "Mit Kork");
@@ -195,9 +211,14 @@ export async function workshopSteps(page, app, { expect, menuCommand }) {
     await openOrder();
     await page.click('#orders-form [data-order-action="product"]');
     await page.waitForSelector("#product-sheet[open]");
-    await page.waitForFunction(
-      () => !document.querySelector("#product-form .product-stage img").hidden,
-    );
+    if (webgl) {
+      await page.waitForFunction(
+        () =>
+          !document.querySelector("#product-form .product-stage img").hidden,
+      );
+    } else {
+      await saysWhy("#product-form");
+    }
     await page.click('#product-form [value="cancel"]');
     await closed("#product-sheet");
 
@@ -263,6 +284,6 @@ export async function workshopSteps(page, app, { expect, menuCommand }) {
     if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
       await page.click('#alert button[data-answer="1"]');
     }
-    removeFolder(folder);
+    await removeFolder(folder);
   }
 }

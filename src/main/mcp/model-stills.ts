@@ -281,6 +281,11 @@ export function refusedFor(
   );
 }
 
+/** What the window didn't draw and why, in one sentence: some of its reasons end with a full stop of their own. */
+export function notDrawn(what: string, why: string): string {
+  return `${what} drawn: ${why.replace(/\.$/, "")}.`;
+}
+
 /**
  * The model for 3D pictures by the checks of render_3d and render_product, each reason
  * at once: the window that draws them (`drawn`), the parts of the model, no layer that
@@ -502,7 +507,7 @@ export async function drawnStills(
   });
   if ("unavailable" in drawn) {
     throw new DocumentError(
-      `The 3D pictures weren't drawn: ${drawn.unavailable}.`,
+      notDrawn("The 3D pictures weren't", drawn.unavailable),
     );
   }
   const names = new Map(
