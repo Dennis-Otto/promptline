@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { documentFrom } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -206,8 +206,8 @@ function whole(document: Document): void {
 }
 
 describe("a drawing after any steps", () => {
-  it("is whole, comes back from its file and by undo and redo, and is the same in the window", () => {
-    fc.assert(
+  it("is whole, comes back from its file and by undo and redo, and is the same in the window", async () => {
+    await fc.assert(
       fc.property(STEPS, (steps) => {
         const history = new History(createDocument());
         const start = saved(history.document);

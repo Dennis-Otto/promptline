@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { DocumentFeed } from "../src/main/document-feed.ts";
 import {
   DocumentStream,
@@ -228,7 +228,7 @@ describe("documentPatch and patched", () => {
     assert.deepEqual(patched(before, morePatch), more);
   });
 
-  it("makes the document after any run of steps from the one before", () => {
+  it("makes the document after any run of steps from the one before", async () => {
     const step = fc.oneof(
       fc.record({
         kind: fc.constant("add"),
@@ -244,7 +244,7 @@ describe("documentPatch and patched", () => {
         x: fc.integer({ min: -5, max: 5 }),
       }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
         const before = withObjects("a", "b");
         let document = before;
@@ -288,7 +288,7 @@ describe("documentPatch and patched", () => {
 });
 
 describe("documentPatch of steps that each run several operations", () => {
-  it("makes the document after any runs, also where an object comes back as it was", () => {
+  it("makes the document after any runs, also where an object comes back as it was", async () => {
     const ids = ["a", "b", "c", "d", "7"] as const;
     const step = fc.record({
       kind: fc.constantFrom("add", "remove", "move", "back"),
@@ -297,7 +297,7 @@ describe("documentPatch of steps that each run several operations", () => {
       // Whether the run of operations ends after this one.
       ends: fc.boolean(),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(step, { maxLength: 16 }),
         fc.boolean(),
@@ -475,11 +475,11 @@ describe("the layers of a patch", () => {
     assert.equal(documentPatch(before, without).layers, undefined);
   });
 
-  it("gives the ids of any list by its runs on the list before", () => {
+  it("gives the ids of any list by its runs on the list before", async () => {
     const ids = fc.uniqueArray(fc.constantFrom(..."abcdefghijklmnop"), {
       maxLength: 16,
     });
-    fc.assert(
+    await fc.assert(
       fc.property(ids, ids, (before, later) => {
         const runs = idRuns(before, later);
         assert.deepEqual(runIds(runs, before), later);
@@ -502,7 +502,7 @@ describe("the layers of a patch", () => {
     ]);
   });
 
-  it("makes the document after any run of steps on objects and layers, as the layers whole made it", () => {
+  it("makes the document after any run of steps on objects and layers, as the layers whole made it", async () => {
     const layers = ["layer-1", "two", "three"] as const;
     const ids = ["a", "b", "c", "d", "e", "f"] as const;
     const step = fc.record({
@@ -521,7 +521,7 @@ describe("the layers of a patch", () => {
       index: fc.nat({ max: 8 }),
       ends: fc.boolean(),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 20 }), (steps) => {
         const before = after(
           withObjects("a", "b", "c"),

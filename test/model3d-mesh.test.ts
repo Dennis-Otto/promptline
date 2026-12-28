@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { Matrix4, Vector3 } from "three";
 import {
   BACK,
@@ -132,8 +132,8 @@ describe("the triangles of a part, made straight into arrays", () => {
     }
   });
 
-  it("are the same as before for random outlines with holes", () => {
-    fc.assert(
+  it("are the same as before for random outlines with holes", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 3, max: 40 }),
         fc.double({ min: 5, max: 60, noNaN: true }),

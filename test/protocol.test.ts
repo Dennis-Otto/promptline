@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import {
   isAppUrl,
   modelPathOf,
@@ -49,8 +49,8 @@ describe("resolveAppFile", () => {
     );
   });
 
-  it("never names a file outside its folder", () => {
-    fc.assert(
+  it("never names a file outside its folder", async () => {
+    await fc.assert(
       fc.property(fc.string(), (tail) => {
         const file = resolveAppFile(
           root,

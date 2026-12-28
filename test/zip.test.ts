@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Worker } from "node:worker_threads";
 import { crc32 } from "node:zlib";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { deflateSync, unzipSync, type Zippable, zipSync } from "fflate";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { WorkPool } from "../src/main/work/thread.ts";
@@ -35,8 +35,8 @@ function packed(name: string, bytes: Uint8Array, deflated = true): PackedFile {
 const TIME = new Date(2026, 11, 12, 15, 7, 31).getTime();
 
 describe("a zip of files packed beforehand", () => {
-  it("is byte for byte what fflate's zipSync writes, of any files and names", () => {
-    fc.assert(
+  it("is byte for byte what fflate's zipSync writes, of any files and names", async () => {
+    await fc.assert(
       fc.property(
         fc.uniqueArray(
           fc.record({

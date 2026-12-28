@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Vector } from "../src/shared/document/assembly.ts";
 import type { WorldBox } from "../src/shared/solid/aim.ts";
 import { APART_REACH, apartMoves } from "../src/shared/solid/apart.ts";
@@ -117,7 +117,7 @@ describe("the model taken apart", () => {
     assert.equal(way(moves.get("upper")), "+z");
   });
 
-  it("gives the very moves of every part against all the others, in their order", () => {
+  it("gives the very moves of every part against all the others, in their order", async () => {
     // Boxes on a coarse grid of places, so that many touch, reach into each other or lie
     // a hair apart, about the NEAR and TOUCH of apart.ts.
     const place = fc.oneof(
@@ -133,7 +133,7 @@ describe("the model taken apart", () => {
       maxLength: 60,
       size: "max",
     });
-    fc.assert(
+    await fc.assert(
       fc.property(boxes, (list) => {
         const map = new Map<string, WorldBox>(
           list.map(([x, y, z, w, h, d], at) => [
