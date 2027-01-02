@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.55.1](https://github.com/Dennis-Otto/promptline/compare/v1.55.0...v1.55.1) (2027-01-02)
+
+### Bug fixes
+
+- The results of one job always stand in the order in which its works ran, also where a quick computer keeps them within the same millisecond.
+
 ## [1.55.0](https://github.com/Dennis-Otto/promptline/compare/v1.54.0...v1.55.0) (2026-12-28)
 
 ### Features
